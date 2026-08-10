@@ -1,0 +1,163 @@
+"""Nutrition data layer: food library, daily log, and goals.
+
+Foods store each nutrient *per 100 g/ml*. A log entry references a food plus an
+amount in grams, so tweaking a portion ("a bit more cheese today") is just
+changing the grams — no need to duplicate the food.
+"""
+from __future__ import annotations
+
+from datetime import date
+
+from core import config
+from core.db import Database
+
+from .nutrients import NUTRIENT_KEYS, NUTRIENTS
+
+_nutrient_cols = ",\n    ".join(f"{k} REAL NOT NULL DEFAULT 0" for k in NUTRIENT_KEYS)
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS foods (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    brand TEXT DEFAULT '',
+    source TEXT DEFAULT 'manual',        -- manual | ah | jumbo
+    product_id TEXT DEFAULT '',
+    serving_grams REAL DEFAULT 100,      -- default portion size for quick logging
+    serving_label TEXT DEFAULT '',       -- e.g. "1 slice", "1 cup"
+    archived INTEGER DEFAULT 0,
+    {_nutrient_cols}
+);
+
+CREATE TABLE IF NOT EXISTS log_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,                    -- ISO date
+    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+    grams REAL NOT NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_log_day ON log_entries(day);
+
+CREATE TABLE IF NOT EXISTS goals (
+    nutrient TEXT PRIMARY KEY,
+    target REAL NOT NULL,
+    direction TEXT NOT NULL,             -- min | max | target
+    enabled INTEGER DEFAULT 1
+);
+"""
+
+
+class NutritionDB:
+    def __init__(self) -> None:
+        self.db = Database(config.db_path("nutrition"))
+        self.db.executescript(SCHEMA)
+        self._seed_goals()
+        self._seed_foods()
+
+    def _seed_foods(self) -> None:
+        """A few example foods on first run so the app isn't empty. Delete them
+        anytime — they're normal library entries."""
+        if self.db.query_one("SELECT 1 FROM foods LIMIT 1"):
+            return
+        examples = [
+            # name, serving_g, label, kcal, protein, carbs, sugar, fat, sat, trans, fiber, sodium, salt
+            ("Chicken breast", 150, "fillet", 165, 31, 0, 0, 3.6, 1.0, 0, 0, 74, 0.19),
+            ("Oats", 40, "portion", 379, 13, 67, 1, 7, 1.2, 0, 10, 6, 0.02),
+            ("Whole milk", 250, "glass", 61, 3.4, 4.8, 4.8, 3.3, 1.9, 0, 0, 43, 0.11),
+            ("Banana", 120, "medium", 89, 1.1, 23, 12, 0.3, 0.1, 0, 2.6, 1, 0.0),
+            ("Greek yoghurt", 150, "cup", 59, 10, 3.6, 3.2, 0.4, 0.1, 0, 0, 36, 0.09),
+        ]
+        for row in examples:
+            name, sg, sl, *vals = row
+            data = {"name": name, "serving_grams": sg, "serving_label": sl,
+                    "source": "manual"}
+            data.update(dict(zip(NUTRIENT_KEYS, vals)))
+            self.upsert_food(data)
+
+    # --- goals ---------------------------------------------------------------
+    def _seed_goals(self) -> None:
+        if self.db.query_one("SELECT 1 FROM goals LIMIT 1"):
+            return
+        for n in NUTRIENTS:
+            if n.default_goal is not None:
+                self.db.execute(
+                    "INSERT INTO goals(nutrient,target,direction,enabled) VALUES(?,?,?,1)",
+                    (n.key, n.default_goal, n.goal_dir),
+                )
+
+    def goals(self) -> dict[str, dict]:
+        return {g["nutrient"]: g for g in self.db.query("SELECT * FROM goals")}
+
+    def set_goal(self, nutrient: str, target: float, direction: str, enabled: bool) -> None:
+        self.db.execute(
+            "INSERT INTO goals(nutrient,target,direction,enabled) VALUES(?,?,?,?) "
+            "ON CONFLICT(nutrient) DO UPDATE SET target=?,direction=?,enabled=?",
+            (nutrient, target, direction, int(enabled), target, direction, int(enabled)),
+        )
+
+    # --- foods ---------------------------------------------------------------
+    def foods(self, include_archived: bool = False) -> list[dict]:
+        where = "" if include_archived else "WHERE archived = 0"
+        return self.db.query(f"SELECT * FROM foods {where} ORDER BY name COLLATE NOCASE")
+
+    def get_food(self, food_id: int) -> dict | None:
+        return self.db.query_one("SELECT * FROM foods WHERE id = ?", (food_id,))
+
+    def upsert_food(self, data: dict, food_id: int | None = None) -> int:
+        cols = ["name", "brand", "source", "product_id", "serving_grams",
+                "serving_label", *NUTRIENT_KEYS]
+        values = [data.get(c, 0) for c in cols]
+        if food_id:
+            assignments = ",".join(f"{c}=?" for c in cols)
+            self.db.execute(f"UPDATE foods SET {assignments} WHERE id=?",
+                            [*values, food_id])
+            return food_id
+        placeholders = ",".join("?" for _ in cols)
+        cur = self.db.execute(
+            f"INSERT INTO foods({','.join(cols)}) VALUES({placeholders})", values)
+        return cur.lastrowid
+
+    def archive_food(self, food_id: int) -> None:
+        self.db.execute("UPDATE foods SET archived = 1 WHERE id = ?", (food_id,))
+
+    # --- log -----------------------------------------------------------------
+    def add_entry(self, day: str, food_id: int, grams: float) -> int:
+        cur = self.db.execute(
+            "INSERT INTO log_entries(day,food_id,grams) VALUES(?,?,?)",
+            (day, food_id, grams))
+        return cur.lastrowid
+
+    def update_entry_grams(self, entry_id: int, grams: float) -> None:
+        self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (grams, entry_id))
+
+    def delete_entry(self, entry_id: int) -> None:
+        self.db.execute("DELETE FROM log_entries WHERE id=?", (entry_id,))
+
+    def entries_for_day(self, day: str) -> list[dict]:
+        """Log rows for a day with the food joined and per-entry nutrient totals."""
+        scaled = ",".join(f"f.{k} * e.grams / 100.0 AS {k}" for k in NUTRIENT_KEYS)
+        return self.db.query(
+            f"""SELECT e.id AS entry_id, e.grams, e.food_id,
+                       f.name, f.brand, f.serving_grams, f.serving_label, {scaled}
+                FROM log_entries e JOIN foods f ON f.id = e.food_id
+                WHERE e.day = ? ORDER BY e.created_at""",
+            (day,))
+
+    def totals_for_day(self, day: str) -> dict[str, float]:
+        sums = ",".join(
+            f"COALESCE(SUM(f.{k} * e.grams / 100.0),0) AS {k}" for k in NUTRIENT_KEYS)
+        row = self.db.query_one(
+            f"""SELECT {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
+                WHERE e.day = ?""", (day,))
+        return {k: (row[k] if row else 0.0) for k in NUTRIENT_KEYS}
+
+    def daily_totals_range(self, start: str, end: str) -> list[dict]:
+        sums = ",".join(
+            f"COALESCE(SUM(f.{k} * e.grams / 100.0),0) AS {k}" for k in NUTRIENT_KEYS)
+        return self.db.query(
+            f"""SELECT e.day, {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
+                WHERE e.day BETWEEN ? AND ? GROUP BY e.day ORDER BY e.day""",
+            (start, end))
+
+
+def today_iso() -> str:
+    return date.today().isoformat()
