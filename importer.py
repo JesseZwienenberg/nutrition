@@ -52,7 +52,12 @@ _CONNECTORS: dict = {}
 # Open Food Facts: a free, open, stable product database (incl. Lidl, Aldi, store
 # brands and more), keyed by barcode, with nutrition per 100 g. No auth; just a
 # descriptive User-Agent as they request.
-_OFF_SEARCH = "https://world.openfoodfacts.org/cgi/search.pl"
+#
+# Search uses the newer search-a-licious service (search.openfoodfacts.org),
+# not the legacy world.openfoodfacts.org/cgi/search.pl or /api/v2/search —
+# both of those routinely return HTTP 503 under load. Barcode lookups still
+# go through the stable world.openfoodfacts.org v2 product API.
+_OFF_SEARCH = "https://search.openfoodfacts.org/search"
 _OFF_PRODUCT = "https://world.openfoodfacts.org/api/v2/product/{code}.json"
 _OFF_UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
@@ -282,8 +287,7 @@ def _off_search(query: str, limit: int = 12) -> dict:
     try:
         r = requests.get(
             _OFF_SEARCH,
-            params={"search_terms": query, "search_simple": 1,
-                    "action": "process", "json": 1, "page_size": limit,
+            params={"q": query, "page_size": limit,
                     "fields": "code,product_name,brands,"
                               "image_front_small_url,image_front_url"},
             headers={"User-Agent": _OFF_UA}, timeout=12)
@@ -294,14 +298,17 @@ def _off_search(query: str, limit: int = 12) -> dict:
         print(f"[import] Open Food Facts search failed: {reason}")
         return {"hits": [], "error": reason}
     hits = []
-    for p in data.get("products", []):
+    for p in data.get("hits", []):
         name = (p.get("product_name") or "").strip()
         if not name or not p.get("code"):
             continue
+        brand = p.get("brands") or ""
+        if isinstance(brand, list):
+            brand = ", ".join(brand)
         hits.append({
             "id": str(p["code"]),
             "title": name,
-            "brand": p.get("brands") or "",
+            "brand": brand,
             "image": p.get("image_front_small_url") or p.get("image_front_url") or "",
         })
     return {"hits": hits, "error": None}
