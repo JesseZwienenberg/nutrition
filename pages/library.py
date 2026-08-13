@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import os
 from uuid import uuid4
 
@@ -68,14 +70,18 @@ def render(db: NutritionDB) -> None:
                        lambda: _import_dialog(db, grid.refresh),
                        sub="From supermarkets", bg=theme.BLUE).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import")
+            theme.tile("Import CSV", "upload_file",
+                       lambda: _csv_import_dialog(db, grid.refresh),
+                       sub="Bulk add from a file", bg=theme.ACCENT).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-import-csv")
         grid()
 
 
 # --- shared bits -------------------------------------------------------------
-def _save_upload(event) -> str:
-    ext = os.path.splitext(event.name)[1].lower() or ".jpg"
+async def _save_upload(event) -> str:
+    ext = os.path.splitext(event.file.name)[1].lower() or ".jpg"
     fname = f"{uuid4().hex}{ext}"
-    (config.IMAGES_DIR / fname).write_bytes(event.content.read())
+    await event.file.save(config.IMAGES_DIR / fname)
     return fname
 
 
@@ -101,10 +107,11 @@ def _photo_picker(current: dict):
                     food_square({"image_path": current.get("image_path", ""),
                                  "name": current.get("name", "?")})
                 with ui.column().classes("gap-2 grow"):
+                    async def handle_photo(e):
+                        current.update(image_path=await _save_upload(e))
+                        draw()
                     ui.upload(auto_upload=True, max_files=1,
-                              on_upload=lambda e: (
-                                  current.update(image_path=_save_upload(e)),
-                                  draw())).props(
+                              on_upload=handle_photo).props(
                         'accept="image/*" flat label="Choose photo"').classes(
                         "max-w-full")
                     with ui.row().classes("gap-2 w-full no-wrap items-center"):
@@ -464,4 +471,163 @@ def _import_dialog(db, on_saved) -> None:
             with ui.dialog() as d2:
                 _food_form(db, d2, None, prefill, on_saved, "Confirm imported food")
             d2.open()
+    dialog.open()
+
+
+# --- CSV import ----------------------------------------------------------------
+# Column headers are matched case-insensitively; several common spellings map to
+# the same field so exports from other trackers/spreadsheets tend to just work.
+_CSV_META_ALIASES = {
+    "name": "name", "product": "name", "product name": "name",
+    "food": "name", "food name": "name",
+    "brand": "brand", "manufacturer": "brand",
+    "serving_grams": "serving_grams", "serving": "serving_grams",
+    "serving_g": "serving_grams", "serving (g)": "serving_grams",
+    "serving size": "serving_grams", "portion": "serving_grams",
+    "serving_label": "serving_label", "serving name": "serving_label",
+    "portion name": "serving_label",
+    "image_path": "image_path", "image": "image_path", "image_url": "image_path",
+    "image url": "image_path", "photo": "image_path", "photo url": "image_path",
+}
+_CSV_NUTRIENT_SYNONYMS = {
+    "energy_kcal": ["calories", "kcal", "energy"],
+    "protein_g": ["protein"],
+    "carbs_g": ["carbs", "carbohydrates", "carbohydrate"],
+    "sugar_g": ["sugar", "sugars"],
+    "fat_g": ["fat"],
+    "saturated_g": ["saturated fat", "saturated", "sat fat"],
+    "trans_g": ["trans fat", "trans"],
+    "fiber_g": ["fiber", "fibre"],
+    "sodium_mg": ["sodium"],
+    "salt_g": ["salt"],
+}
+
+
+def _csv_header_map() -> dict[str, str]:
+    """Lowercase, stripped header text -> canonical field key."""
+    m = dict(_CSV_META_ALIASES)
+    for n in NUTRIENTS:
+        m[n.key.lower()] = n.key
+        m[n.label.lower()] = n.key
+        m[f"{n.label.lower()} ({n.unit})"] = n.key
+    for key, synonyms in _CSV_NUTRIENT_SYNONYMS.items():
+        for s in synonyms:
+            m[s] = key
+    return m
+
+
+def _csv_template() -> str:
+    header = ["name", "brand", "serving_grams", "serving_label", "image_url",
+              *NUTRIENT_KEYS]
+    example = ["Peanut butter", "Calvé", 15, "tbsp",
+               "https://example.com/peanut-butter.jpg",
+               588, 22, 20, 6, 50, 10, 0, 6, 400, 1.0]
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(header)
+    writer.writerow(example)
+    return buf.getvalue()
+
+
+def _parse_csv(text: str) -> tuple[list[dict], list[str]]:
+    """Return (rows ready for db.upsert_food, notes about skipped/ignored bits)."""
+    header_map = _csv_header_map()
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        return [], ["The file has no header row."]
+
+    resolved, unknown = {}, []
+    for h in reader.fieldnames:
+        key = header_map.get((h or "").strip().lower())
+        if key:
+            resolved[h] = key
+        elif (h or "").strip():
+            unknown.append(h)
+    if "name" not in resolved.values():
+        return [], ['No "name" column found — add one so each row has a product name.']
+
+    rows: list[dict] = []
+    notes: list[str] = []
+    for i, raw in enumerate(reader, start=2):  # header is row 1
+        row = {resolved[h]: v for h, v in raw.items() if h in resolved}
+        name = (row.get("name") or "").strip()
+        if not name:
+            notes.append(f"Row {i}: skipped — no name")
+            continue
+        image = (row.get("image_path") or "").strip()
+        if image and not image.startswith(("http://", "https://")):
+            notes.append(f'Row {i} ("{name}"): image URL ignored — must start '
+                        "with http:// or https://")
+            image = ""
+        data = {
+            "name": name,
+            "brand": (row.get("brand") or "").strip(),
+            "serving_grams": parse_decimal(row.get("serving_grams")) or 100,
+            "serving_label": (row.get("serving_label") or "").strip(),
+            "image_path": image, "source": "csv", "is_meal": 0,
+            **{k: parse_decimal(row.get(k)) for k in NUTRIENT_KEYS},
+        }
+        rows.append(data)
+    if unknown:
+        label = "column" if len(unknown) == 1 else "columns"
+        notes.append(f"Ignored unrecognised {label}: {', '.join(unknown)}")
+    return rows, notes
+
+
+def _csv_import_dialog(db, on_saved) -> None:
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style(
+            "width:94vw;max-width:520px;max-height:88vh;overflow-y:auto;padding:20px"):
+        with ui.row().classes("items-center justify-between w-full"):
+            ui.label("Import from CSV").classes("ph-display text-2xl")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
+        ui.label("One row per product, nutrients per 100 g / 100 ml. An "
+                 "image_url column is optional.").classes("ph-muted text-sm")
+        ui.button("Download template", icon="download", on_click=lambda: ui.download(
+            _csv_template(), "food_template.csv", "text/csv")).props(
+            "flat no-caps dense color=primary").style("padding-left:0")
+
+        state: dict = {"rows": []}
+        result_box = ui.column().classes("w-full gap-2").style("margin-top:8px")
+
+        def do_import() -> None:
+            for row in state["rows"]:
+                db.upsert_food(row)
+            ui.notify(f'Imported {len(state["rows"])} product'
+                      f'{"s" if len(state["rows"]) != 1 else ""}', type="positive")
+            dialog.close()
+            on_saved()
+
+        async def handle_upload(e) -> None:
+            result_box.clear()
+            try:
+                text = await e.file.text("utf-8-sig")
+            except UnicodeDecodeError:
+                with result_box:
+                    ui.label("Couldn’t read that file as text — is it a .csv?"
+                             ).classes("text-sm").style(f"color:{theme.WARN}")
+                return
+            rows, notes = _parse_csv(text)
+            state["rows"] = rows
+            with result_box:
+                if rows:
+                    plural = "s" if len(rows) != 1 else ""
+                    ui.label(f"{len(rows)} product{plural} ready to import."
+                             ).classes("text-sm font-medium")
+                    preview = ", ".join(r["name"] for r in rows[:5])
+                    if len(rows) > 5:
+                        preview += f" … and {len(rows) - 5} more"
+                    ui.label(preview).classes("ph-muted text-xs")
+                for note in notes:
+                    ui.label(note).classes("text-xs").style(f"color:{theme.WARN}")
+                if rows:
+                    plural = "s" if len(rows) != 1 else ""
+                    theme.big_button(f"Import {len(rows)} product{plural}", "check",
+                                     do_import, bg=theme.PRIMARY, fg="white",
+                                     icon_color="white")
+
+        ui.upload(auto_upload=True, max_files=1, on_upload=handle_upload).props(
+            'accept=".csv" flat label="Choose CSV file"').classes(
+            "w-full").style("margin-top:8px")
     dialog.open()
