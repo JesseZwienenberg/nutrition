@@ -86,18 +86,17 @@ def _detect_jumbo_version() -> str | None:
     global _jumbo_version
     if _jumbo_version:
         return _jumbo_version
-    timeouts = 0
     for v in _JUMBO_VERSIONS:
         try:
             r = requests.get(f"https://mobileapi.jumbo.com/{v}/search",
                              headers={"User-Agent": _JUMBO_UA},
                              params={"q": "melk", "limit": 1, "offset": 0},
-                             timeout=5)
+                             timeout=2.5)
         except requests.Timeout:
-            timeouts += 1
-            if timeouts >= 2:  # network to Jumbo is unhealthy; stop probing
-                break
-            continue
+            # A stall here (TLS connects, then nothing) means Jumbo's edge is
+            # tarpitting non-app traffic entirely — every other version will
+            # behave the same way, so stop probing after the first one.
+            break
         except Exception:  # noqa: BLE001
             continue
         if r.status_code == 200:
@@ -112,8 +111,14 @@ def _build_connector(source: str):
         from supermarktconnector.ah import AHConnector
         return AHConnector()
     from supermarktconnector.jumbo import JumboConnector
+    version = _detect_jumbo_version()
+    if version is None:
+        # Don't fall through to a guessed default version — if none of the
+        # known versions answered, Jumbo is unreachable right now and a
+        # search call would just hang for the full 12s timeout for nothing.
+        raise requests.Timeout("Jumbo API did not respond on any known version")
     conn = JumboConnector()
-    conn.jumbo_api_version = _detect_jumbo_version() or JumboConnector.jumbo_api_version
+    conn.jumbo_api_version = version
     return conn
 
 
