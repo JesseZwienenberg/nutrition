@@ -122,13 +122,47 @@ def _photo_picker(current: dict):
     draw()
 
 
+def parse_decimal(text: str | None) -> float:
+    """Parse a user-typed number, accepting '.' or ',' as the decimal separator."""
+    text = (text or "").strip().replace(",", ".")
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+# Salt and sodium are two ways of labelling the same thing: table salt (NaCl)
+# is ~39.3% sodium by mass, which regulators round to a fixed EU/Codex factor —
+# salt (g) = sodium (mg) / 1000 * 2.5, i.e. sodium (mg) = salt (g) * 400.
+_SODIUM_MG_PER_SALT_G = 400
+
+
+def _sanity_warnings(v: dict[str, float]) -> list[str]:
+    """Soft, non-blocking checks — a subset can't legitimately exceed its whole."""
+    msgs = []
+    if v["sugar_g"] > v["carbs_g"] + 0.5:
+        msgs.append("Sugar is more than total carbs")
+    if v["saturated_g"] + v["trans_g"] > v["fat_g"] + 0.5:
+        msgs.append("Saturated + trans fat is more than total fat")
+    if v["salt_g"] > 0 and v["sodium_mg"] > 0:
+        expected = v["salt_g"] * _SODIUM_MG_PER_SALT_G
+        if abs(v["sodium_mg"] - expected) > max(50.0, expected * 0.25):
+            msgs.append("Sodium and salt don't match the usual ratio "
+                        "(salt ≈ sodium × 2.5)")
+    expected_kcal = v["protein_g"] * 4 + v["carbs_g"] * 4 + v["fat_g"] * 9
+    if v["energy_kcal"] > 0 and expected_kcal > 0:
+        if abs(v["energy_kcal"] - expected_kcal) > expected_kcal * 0.3 + 30:
+            msgs.append("Calories look inconsistent with protein/carbs/fat")
+    return msgs
+
+
 def _nutrient_inputs(prefill: dict) -> dict:
     inputs = {}
     with ui.grid(columns=2).classes("gap-2 w-full"):
         for n in NUTRIENTS:
-            inputs[n.key] = ui.number(f"{n.label} ({n.unit})",
-                                      value=prefill.get(n.key, 0), min=0,
-                                      step=0.1).props("outlined dense")
+            value = prefill.get(n.key, 0) or 0
+            inputs[n.key] = ui.input(f"{n.label} ({n.unit})", value=f"{value:g}").props(
+                "outlined dense inputmode=decimal").classes("ph-num")
     return inputs
 
 
@@ -161,6 +195,34 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
         ui.label("Per 100 g / 100 ml").classes("ph-muted text-xs").style(
             "margin-top:6px")
         inputs = _nutrient_inputs(prefill)
+        warnings_box = ui.column().classes("w-full gap-1").style("margin-top:4px")
+
+        def value(key: str) -> float:
+            return parse_decimal(inputs[key].value)
+
+        def refresh_warnings() -> None:
+            warnings_box.clear()
+            msgs = _sanity_warnings({k: value(k) for k in inputs})
+            with warnings_box:
+                for msg in msgs:
+                    with ui.row().classes("items-center gap-1 no-wrap"):
+                        ui.icon("warning", color="amber-8").classes("text-sm")
+                        ui.label(msg).classes("text-xs").style("color:#9a6b00")
+
+        def sync_salt_sodium(changed: str) -> None:
+            salt, sodium = value("salt_g"), value("sodium_mg")
+            if changed == "salt_g" and salt > 0 and sodium == 0:
+                inputs["sodium_mg"].value = f"{salt * _SODIUM_MG_PER_SALT_G:g}"
+            elif changed == "sodium_mg" and sodium > 0 and salt == 0:
+                inputs["salt_g"].value = f"{sodium / _SODIUM_MG_PER_SALT_G:g}"
+            refresh_warnings()
+
+        for key, inp in inputs.items():
+            if key in ("salt_g", "sodium_mg"):
+                inp.on("blur", lambda _e, k=key: sync_salt_sodium(k))
+            else:
+                inp.on("blur", lambda _e: refresh_warnings())
+        refresh_warnings()
 
         def save():
             if not (name.value or "").strip():
@@ -172,7 +234,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                     "serving_grams": serving.value or 100,
                     "serving_label": serving_label.value or "",
                     "image_path": current["image_path"], "is_meal": 0,
-                    **{k: (inp.value or 0) for k, inp in inputs.items()}}
+                    **{k: value(k) for k in inputs}}
             db.upsert_food(data, food_id)
             ui.notify("Saved", type="positive")
             dialog.close()
