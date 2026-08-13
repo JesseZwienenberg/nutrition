@@ -1,4 +1,4 @@
-"""Trends: charts of intake over a date range."""
+"""Trends: calorie and macro charts over a selectable range."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -9,26 +9,16 @@ from core import theme
 
 from ..db import NutritionDB
 from ..nutrients import BY_KEY
-from ..ui import subnav
+from ..ui import NAV
 
 
 def render(db: NutritionDB) -> None:
     state = {"days": 14}
 
-    with theme.shell("Nutrition", subtitle="Trends",
-                     home_url="http://localhost:8000", accent="#e08a3c"):
-        subnav("/trends")
+    with theme.page_shell("Trends", subtitle="How you're doing",
+                          active="trends"):
 
-        with ui.row().classes("items-center gap-2"):
-            ui.label("Range:").classes("ph-muted text-sm")
-            for days, label in [(7, "7 days"), (14, "14 days"), (30, "30 days"),
-                                (90, "90 days")]:
-                def _set(d=days):
-                    state["days"] = d
-                    charts.refresh()
-                b = ui.button(label, on_click=_set).props("flat dense no-caps")
-                if days == state["days"]:
-                    b.props("color=primary")
+        chips = ui.row().classes("gap-2 w-full")
 
         @ui.refreshable
         def charts() -> None:
@@ -36,57 +26,75 @@ def render(db: NutritionDB) -> None:
             start = end - timedelta(days=state["days"] - 1)
             rows = db.daily_totals_range(start.isoformat(), end.isoformat())
             goals = db.goals()
-
-            # Build a continuous day axis (fill gaps with 0).
             axis = [(start + timedelta(days=i)).isoformat()
                     for i in range(state["days"])]
             by_day = {r["day"]: r for r in rows}
+            labels = [d[5:] for d in axis]
 
-            def series_for(key):
+            def s(key):
                 return [round(by_day.get(d, {}).get(key, 0) or 0, 1) for d in axis]
 
-            labels = [d[5:] for d in axis]  # MM-DD
-
             if not rows:
-                with ui.element("div").classes("ph-card p-6 w-full"):
-                    ui.label("No data in this range yet — log a few days and your "
-                             "trends will show up here.").classes("ph-muted text-sm")
+                with theme.card(pad=40):
+                    with ui.column().classes("items-center w-full gap-2"):
+                        ui.icon("show_chart").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No data in this range yet").classes("ph-muted")
                 return
 
-            # Calories line with goal marker
-            cal_goal = goals.get("energy_kcal")
+            cg = goals.get("energy_kcal")
             mark = {}
-            if cal_goal and cal_goal["enabled"]:
+            if cg and cg["enabled"]:
                 mark = {"markLine": {"silent": True, "symbol": "none",
-                                     "lineStyle": {"color": "#c9603f", "type": "dashed"},
-                                     "data": [{"yAxis": cal_goal["target"],
-                                               "label": {"formatter": "goal"}}]}}
-            with ui.element("div").classes("ph-card p-4 w-full"):
-                theme.section("Calories per day")
-                ui.echart({
-                    "tooltip": {"trigger": "axis"},
-                    "grid": {"left": 40, "right": 16, "top": 20, "bottom": 30},
-                    "xAxis": {"type": "category", "data": labels,
-                              "axisLabel": {"fontSize": 10}},
-                    "yAxis": {"type": "value"},
-                    "color": [BY_KEY["energy_kcal"].color],
-                    "series": [{"type": "line", "smooth": True, "areaStyle": {"opacity": .12},
-                                "data": series_for("energy_kcal"), **mark}],
-                }).classes("w-full").style("height:260px")
+                                     "lineStyle": {"color": theme.WARN,
+                                                   "type": "dashed"},
+                                     "data": [{"yAxis": cg["target"]}]}}
+            keys = ["protein_g", "carbs_g", "fat_g", "fiber_g"]
+            with ui.element("div").classes("ph-grid w-full").style(
+                    "grid-template-columns:repeat(auto-fit,minmax(340px,1fr))"):
+                with theme.card(pad=16):
+                    ui.label("Calories per day").classes("text-sm ph-muted")
+                    ui.echart({
+                        "tooltip": {"trigger": "axis"},
+                        "grid": {"left": 6, "right": 10, "top": 16, "bottom": 24,
+                                 "containLabel": True},
+                        "xAxis": {"type": "category", "data": labels,
+                                  "axisLabel": {"fontSize": 10, "color": theme.MUTED},
+                                  "axisTick": {"show": False}},
+                        "yAxis": {"type": "value", "axisLabel": {"fontSize": 10}},
+                        "color": [theme.PRIMARY],
+                        "series": [{"type": "line", "smooth": True,
+                                    "areaStyle": {"opacity": .12},
+                                    "data": s("energy_kcal"), **mark}],
+                    }).classes("w-full").style("height:300px")
+                with theme.card(pad=16):
+                    ui.label("Macros per day (g)").classes("text-sm ph-muted")
+                    ui.echart({
+                        "tooltip": {"trigger": "axis"},
+                        "legend": {"bottom": 0, "textStyle": {"fontSize": 11}},
+                        "grid": {"left": 6, "right": 10, "top": 16, "bottom": 44,
+                                 "containLabel": True},
+                        "xAxis": {"type": "category", "data": labels,
+                                  "axisLabel": {"fontSize": 10, "color": theme.MUTED},
+                                  "axisTick": {"show": False}},
+                        "yAxis": {"type": "value", "axisLabel": {"fontSize": 10}},
+                        "color": [BY_KEY[k].color for k in keys],
+                        "series": [{"name": BY_KEY[k].label, "type": "line",
+                                    "smooth": True, "data": s(k)} for k in keys],
+                    }).classes("w-full").style("height:300px")
 
-            # Macros multi-line
-            with ui.element("div").classes("ph-card p-4 w-full"):
-                theme.section("Macros per day (grams)")
-                macro_keys = ["protein_g", "carbs_g", "fat_g", "fiber_g"]
-                ui.echart({
-                    "tooltip": {"trigger": "axis"},
-                    "legend": {"bottom": 0, "textStyle": {"fontSize": 11}},
-                    "grid": {"left": 40, "right": 16, "top": 20, "bottom": 40},
-                    "xAxis": {"type": "category", "data": labels,
-                              "axisLabel": {"fontSize": 10}},
-                    "yAxis": {"type": "value"},
-                    "color": [BY_KEY[k].color for k in macro_keys],
-                    "series": [{"name": BY_KEY[k].label, "type": "line", "smooth": True,
-                                "data": series_for(k)} for k in macro_keys],
-                }).classes("w-full").style("height:280px")
+        def draw_chips():
+            chips.clear()
+            with chips:
+                for d, lbl in [(7, "7 days"), (14, "14 days"), (30, "30 days"),
+                               (90, "90 days")]:
+                    on = d == state["days"]
+                    ui.button(lbl, on_click=lambda dd=d: (
+                        state.update(days=dd), draw_chips(), charts.refresh())).props(
+                        "unelevated no-caps").style(
+                        f"border-radius:14px;min-width:76px;padding:8px 4px;"
+                        f"background:{theme.PRIMARY if on else theme.SURFACE};"
+                        f"color:{'white' if on else theme.MUTED};"
+                        f"border:1px solid {theme.LINE}")
+        draw_chips()
         charts()

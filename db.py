@@ -24,9 +24,19 @@ CREATE TABLE IF NOT EXISTS foods (
     product_id TEXT DEFAULT '',
     serving_grams REAL DEFAULT 100,      -- default portion size for quick logging
     serving_label TEXT DEFAULT '',       -- e.g. "1 slice", "1 cup"
+    image_path TEXT DEFAULT '',          -- local filename or remote URL
+    is_meal INTEGER DEFAULT 0,           -- 1 = a meal (combination of products)
     archived INTEGER DEFAULT 0,
     {_nutrient_cols}
 );
+
+CREATE TABLE IF NOT EXISTS meal_components (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    meal_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+    grams REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mc_meal ON meal_components(meal_id);
 
 CREATE TABLE IF NOT EXISTS log_entries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -50,8 +60,17 @@ class NutritionDB:
     def __init__(self) -> None:
         self.db = Database(config.db_path("nutrition"))
         self.db.executescript(SCHEMA)
+        self._migrate()
         self._seed_goals()
         self._seed_foods()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after the first release, if missing."""
+        cols = {r["name"] for r in self.db.query("PRAGMA table_info(foods)")}
+        if "image_path" not in cols:
+            self.db.execute("ALTER TABLE foods ADD COLUMN image_path TEXT DEFAULT ''")
+        if "is_meal" not in cols:
+            self.db.execute("ALTER TABLE foods ADD COLUMN is_meal INTEGER DEFAULT 0")
 
     def _seed_foods(self) -> None:
         """A few example foods on first run so the app isn't empty. Delete them
@@ -95,17 +114,26 @@ class NutritionDB:
         )
 
     # --- foods ---------------------------------------------------------------
-    def foods(self, include_archived: bool = False) -> list[dict]:
-        where = "" if include_archived else "WHERE archived = 0"
-        return self.db.query(f"SELECT * FROM foods {where} ORDER BY name COLLATE NOCASE")
+    def foods(self, include_archived: bool = False, only=None) -> list[dict]:
+        """All library items. ``only`` can be 'product' or 'meal' to filter."""
+        clauses = [] if include_archived else ["archived = 0"]
+        if only == "product":
+            clauses.append("is_meal = 0")
+        elif only == "meal":
+            clauses.append("is_meal = 1")
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        return self.db.query(
+            f"SELECT * FROM foods {where} ORDER BY is_meal DESC, name COLLATE NOCASE")
 
     def get_food(self, food_id: int) -> dict | None:
         return self.db.query_one("SELECT * FROM foods WHERE id = ?", (food_id,))
 
     def upsert_food(self, data: dict, food_id: int | None = None) -> int:
+        text_cols = {"name", "brand", "source", "product_id", "serving_label",
+                     "image_path"}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
-                "serving_label", *NUTRIENT_KEYS]
-        values = [data.get(c, 0) for c in cols]
+                "serving_label", "image_path", "is_meal", *NUTRIENT_KEYS]
+        values = [data.get(c, "" if c in text_cols else 0) for c in cols]
         if food_id:
             assignments = ",".join(f"{c}=?" for c in cols)
             self.db.execute(f"UPDATE foods SET {assignments} WHERE id=?",
@@ -115,6 +143,44 @@ class NutritionDB:
         cur = self.db.execute(
             f"INSERT INTO foods({','.join(cols)}) VALUES({placeholders})", values)
         return cur.lastrowid
+
+    # --- meals (combinations of products) ------------------------------------
+    def meal_components(self, meal_id: int) -> list[dict]:
+        return self.db.query(
+            """SELECT mc.food_id, mc.grams, f.name, f.image_path
+               FROM meal_components mc JOIN foods f ON f.id = mc.food_id
+               WHERE mc.meal_id = ? ORDER BY mc.id""", (meal_id,))
+
+    def save_meal(self, name: str, image_path: str, components: list[dict],
+                  meal_id: int | None = None, serving_label: str = "portion") -> int:
+        """Create/update a meal from components [{food_id, grams}, ...].
+
+        The meal's per-100g values are computed from its parts and cached on the
+        foods row, so logging and totals work exactly like any other food. A
+        default serving = the whole meal (sum of component grams).
+        """
+        total_grams = sum(float(c["grams"]) for c in components)
+        totals = {k: 0.0 for k in NUTRIENT_KEYS}
+        for c in components:
+            food = self.get_food(c["food_id"])
+            if not food:
+                continue
+            factor = float(c["grams"]) / 100.0
+            for k in NUTRIENT_KEYS:
+                totals[k] += (food[k] or 0) * factor
+        per100 = {k: (totals[k] / total_grams * 100 if total_grams else 0)
+                  for k in NUTRIENT_KEYS}
+        data = {"name": name, "brand": "", "source": "meal", "product_id": "",
+                "serving_grams": total_grams or 100,
+                "serving_label": serving_label or "portion",
+                "image_path": image_path, "is_meal": 1, **per100}
+        mid = self.upsert_food(data, meal_id)
+        self.db.execute("DELETE FROM meal_components WHERE meal_id = ?", (mid,))
+        for c in components:
+            self.db.execute(
+                "INSERT INTO meal_components(meal_id, food_id, grams) VALUES(?,?,?)",
+                (mid, c["food_id"], float(c["grams"])))
+        return mid
 
     def archive_food(self, food_id: int) -> None:
         self.db.execute("UPDATE foods SET archived = 1 WHERE id = ?", (food_id,))
@@ -137,7 +203,8 @@ class NutritionDB:
         scaled = ",".join(f"f.{k} * e.grams / 100.0 AS {k}" for k in NUTRIENT_KEYS)
         return self.db.query(
             f"""SELECT e.id AS entry_id, e.grams, e.food_id,
-                       f.name, f.brand, f.serving_grams, f.serving_label, {scaled}
+                       f.name, f.brand, f.serving_grams, f.serving_label,
+                       f.image_path, {scaled}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 WHERE e.day = ? ORDER BY e.created_at""",
             (day,))

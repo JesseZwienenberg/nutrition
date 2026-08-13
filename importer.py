@@ -1,49 +1,60 @@
 """Import foods from Albert Heijn / Jumbo via their mobile APIs.
 
 Uses the `supermarktconnector` package. These are *unofficial* endpoints: they
-can change, they rate-limit, and not every product exposes full nutrition. So
-everything here is defensive — a failed lookup or a missing field never breaks
-the app, it just leaves those values at 0 for you to fill in by hand. Whatever
-comes back is always editable in the food form before you save.
+can change, rate-limit, or block requests, and not every product exposes full
+nutrition. Everything here is defensive — a failed lookup never breaks the app —
+but unlike before, failures are now reported (with the real reason) instead of
+silently looking like "no results".
 
-Note: this reaches out to ah.nl / jumbo.com, so it only works when run on your
-own machine with internet access.
+Only works on a machine with internet access to ah.nl / jumbo.com.
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 
+import requests
+
 from .nutrients import NUTRIENT_KEYS
 
-# Maps substrings found in Dutch/English nutrient labels to our keys. Checked in
-# order, so more specific labels ("verzadigd") must come before general ("vet").
+log = logging.getLogger("nutrition.importer")
+
+# supermarktconnector calls requests.get/post with no timeout, so a slow or
+# unreachable store would hang. Give every request a default timeout so it fails
+# fast and we can show a real message.
+_ORIG_REQUEST = requests.sessions.Session.request
+
+
+def _request_with_timeout(self, *args, **kwargs):
+    kwargs.setdefault("timeout", 12)
+    return _ORIG_REQUEST(self, *args, **kwargs)
+
+
+requests.sessions.Session.request = _request_with_timeout
+
 _LABEL_MAP: list[tuple[str, str]] = [
-    ("energie", "energy_kcal"),
-    ("kcal", "energy_kcal"),
-    ("eiwit", "protein_g"),
-    ("protein", "protein_g"),
-    ("waarvan verzadigd", "saturated_g"),
-    ("verzadigd", "saturated_g"),
+    ("energie", "energy_kcal"), ("kcal", "energy_kcal"),
+    ("eiwit", "protein_g"), ("protein", "protein_g"),
+    ("waarvan verzadigd", "saturated_g"), ("verzadigd", "saturated_g"),
     ("saturate", "saturated_g"),
-    ("waarvan transvet", "trans_g"),
-    ("transvet", "trans_g"),
-    ("trans", "trans_g"),
-    ("vet", "fat_g"),
-    ("fat", "fat_g"),
-    ("waarvan suiker", "sugar_g"),
-    ("suiker", "sugar_g"),
-    ("sugar", "sugar_g"),
-    ("koolhydra", "carbs_g"),
-    ("carbohydra", "carbs_g"),
-    ("vezel", "fiber_g"),
-    ("fibre", "fiber_g"),
-    ("fiber", "fiber_g"),
-    ("natrium", "sodium_mg"),
-    ("sodium", "sodium_mg"),
-    ("zout", "salt_g"),
-    ("salt", "salt_g"),
+    ("waarvan transvet", "trans_g"), ("transvet", "trans_g"), ("trans", "trans_g"),
+    ("vet", "fat_g"), ("fat", "fat_g"),
+    ("waarvan suiker", "sugar_g"), ("suiker", "sugar_g"), ("sugar", "sugar_g"),
+    ("koolhydra", "carbs_g"), ("carbohydra", "carbs_g"),
+    ("vezel", "fiber_g"), ("fibre", "fiber_g"), ("fiber", "fiber_g"),
+    ("natrium", "sodium_mg"), ("sodium", "sodium_mg"),
+    ("zout", "salt_g"), ("salt", "salt_g"),
 ]
+
+_CONNECTORS: dict = {}
+
+# Open Food Facts: a free, open, stable product database (incl. Lidl, Aldi, store
+# brands and more), keyed by barcode, with nutrition per 100 g. No auth; just a
+# descriptive User-Agent as they request.
+_OFF_SEARCH = "https://world.openfoodfacts.org/cgi/search.pl"
+_OFF_PRODUCT = "https://world.openfoodfacts.org/api/v2/product/{code}.json"
+_OFF_UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
 
 @dataclass
@@ -52,20 +63,74 @@ class ImportResult:
     brand: str = ""
     source: str = "manual"
     product_id: str = ""
+    image: str = ""
     values: dict = field(default_factory=lambda: {k: 0.0 for k in NUTRIENT_KEYS})
     warnings: list[str] = field(default_factory=list)
 
 
-def _connector(source: str):
+# Jumbo periodically bumps its mobile API version and retires old ones (v15 now
+# hangs, v17 returns 404). Rather than hardcode a number that goes stale, we
+# probe a range once and cache whichever version actually answers.
+_JUMBO_VERSIONS = ["v17", "v18", "v19", "v20", "v21", "v16", "v22", "v23"]
+_JUMBO_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:102.0) "
+             "Gecko/20100101 Firefox/102.0")
+_jumbo_version: str | None = None
+
+
+def _detect_jumbo_version() -> str | None:
+    global _jumbo_version
+    if _jumbo_version:
+        return _jumbo_version
+    timeouts = 0
+    for v in _JUMBO_VERSIONS:
+        try:
+            r = requests.get(f"https://mobileapi.jumbo.com/{v}/search",
+                             headers={"User-Agent": _JUMBO_UA},
+                             params={"q": "melk", "limit": 1, "offset": 0},
+                             timeout=5)
+        except requests.Timeout:
+            timeouts += 1
+            if timeouts >= 2:  # network to Jumbo is unhealthy; stop probing
+                break
+            continue
+        except Exception:  # noqa: BLE001
+            continue
+        if r.status_code == 200:
+            _jumbo_version = v
+            print(f"[import] jumbo API version detected: {v}")
+            return v
+    return None
+
+
+def _build_connector(source: str):
     if source == "ah":
         from supermarktconnector.ah import AHConnector
         return AHConnector()
     from supermarktconnector.jumbo import JumboConnector
-    return JumboConnector()
+    conn = JumboConnector()
+    conn.jumbo_api_version = _detect_jumbo_version() or JumboConnector.jumbo_api_version
+    return conn
+
+
+def _connector(source: str):
+    # Cache: AHConnector fetches an auth token on construction, so rebuilding it
+    # on every keystroke is slow. Reuse until something goes wrong.
+    if source not in _CONNECTORS:
+        _CONNECTORS[source] = _build_connector(source)
+    return _CONNECTORS[source]
+
+
+def _describe(exc: Exception) -> str:
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        return f"store returned HTTP {exc.response.status_code}"
+    if isinstance(exc, requests.Timeout):
+        return "the store timed out"
+    if isinstance(exc, requests.ConnectionError):
+        return "could not connect to the store"
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _num(text) -> float | None:
-    """Pull the first number out of something like '1131 kJ / 271 kcal' or '3,5 g'."""
     if text is None:
         return None
     s = str(text).replace(",", ".")
@@ -73,27 +138,96 @@ def _num(text) -> float | None:
     return float(m.group()) if m else None
 
 
-def search(source: str, query: str, limit: int = 8) -> list[dict]:
-    """Return a light list of {id, title, brand} candidates. Never raises."""
+def _parse_hits(raw) -> list[dict]:
+    """Handle AH (products = list) and Jumbo (products = {'data': [...]})."""
+    if not isinstance(raw, dict):
+        return []
+    products = raw.get("products")
+    if isinstance(products, list):
+        items = products
+    elif isinstance(products, dict):
+        items = products.get("data") or products.get("products") or []
+    else:
+        items = raw.get("data") or []
+    hits = []
+    for p in items or []:
+        if isinstance(p, dict) and isinstance(p.get("product"), dict):
+            inner = p["product"]
+            p = inner.get("data", inner)
+        if not isinstance(p, dict):
+            continue
+        hits.append({
+            "id": str(p.get("id") or p.get("webshopId") or p.get("sku") or ""),
+            "title": p.get("title") or p.get("name") or "Unknown",
+            "brand": p.get("brand") or "",
+            "image": _first_image(p),
+        })
+    return hits
+
+
+def search(source: str, query: str, limit: int = 10) -> dict:
+    """Return {'hits': [...], 'error': str|None}. Never raises.
+
+    ``error`` is a human-readable reason when the store call failed, so the UI
+    can distinguish "no matches" from "Jumbo blocked us".
+    """
+    query = (query or "").strip()
+    if not query:
+        return {"hits": [], "error": None}
+    if source == "off":
+        return _off_search(query, limit)
     try:
         conn = _connector(source)
         raw = conn.search_products(query=query, size=limit, page=0)
-    except Exception:
-        return []
-    products = (raw or {}).get("products", {})
-    items = products.get("data") if isinstance(products, dict) else raw.get("products")
-    out = []
-    for p in items or []:
-        out.append({
-            "id": str(p.get("id") or p.get("webshopId") or ""),
-            "title": p.get("title") or p.get("name") or "Unknown",
-            "brand": p.get("brand") or "",
-        })
-    return out
+    except Exception as exc:  # noqa: BLE001
+        _CONNECTORS.pop(source, None)  # force a rebuild next time
+        reason = _describe(exc)
+        log.warning("%s search failed: %s", source, reason)
+        print(f"[import] {source} search failed: {reason}")
+        return {"hits": [], "error": reason}
+    hits = _parse_hits(raw)
+    if not hits:
+        keys = list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__
+        print(f"[import] {source} returned no parseable products; top-level={keys}")
+    return {"hits": hits, "error": None}
+
+
+def _first_image(node) -> str:
+    found = []
+
+    def visit(n):
+        if found:
+            return
+        if isinstance(n, dict):
+            # An image descriptor object, e.g. Jumbo's {"url": "...png", "width": 360}
+            url = n.get("url")
+            if isinstance(url, str) and url.startswith("http") and any(
+                    url.lower().split("?")[0].endswith(e)
+                    for e in (".jpg", ".jpeg", ".png", ".webp")):
+                found.append(url)
+                return
+            for key in ("image", "images", "imageUrl", "thumbnail", "primaryView"):
+                v = n.get(key)
+                if isinstance(v, list) and v:
+                    for item in v:
+                        u = item.get("url") if isinstance(item, dict) else item
+                        if isinstance(u, str) and u.startswith("http"):
+                            found.append(u)
+                            return
+                elif isinstance(v, str) and v.startswith("http"):
+                    found.append(v)
+                    return
+            for v in n.values():
+                visit(v)
+        elif isinstance(n, list):
+            for v in n:
+                visit(v)
+
+    visit(node)
+    return found[0] if found else ""
 
 
 def _extract_nutrition(details: dict) -> dict[str, float]:
-    """Walk a product-details blob and map any nutrient rows we recognise."""
     values = {k: 0.0 for k in NUTRIENT_KEYS}
 
     def visit(node):
@@ -117,18 +251,114 @@ def _extract_nutrition(details: dict) -> dict[str, float]:
     return values
 
 
-def import_product(source: str, product_id: str, title: str = "", brand: str = "") -> ImportResult:
-    """Fetch details for a product and best-effort extract per-100g nutrition."""
-    result = ImportResult(name=title, brand=brand, source=source, product_id=product_id)
+def import_product(source: str, product_id: str, title: str = "", brand: str = "",
+                   image: str = "") -> ImportResult:
+    if source == "off":
+        return _off_import(product_id, title, brand, image)
+    result = ImportResult(name=title, brand=brand, source=source,
+                          product_id=product_id, image=image)
     try:
         conn = _connector(source)
         details = conn.get_product_details(product_id)
-    except Exception as exc:  # noqa: BLE001 - importer must never crash the app
-        result.warnings.append(f"Could not fetch details ({exc}). Enter values manually.")
+    except Exception as exc:  # noqa: BLE001
+        _CONNECTORS.pop(source, None)
+        reason = _describe(exc)
+        print(f"[import] {source} details failed: {reason}")
+        result.warnings.append(f"Couldn't fetch details ({reason}). "
+                               "Enter values manually.")
         return result
 
     result.values.update(_extract_nutrition(details or {}))
+    if not result.image:
+        result.image = _first_image(details or {})
     if not any(result.values.values()):
         result.warnings.append(
             "No nutrition fields were found for this product — please fill them in.")
+    return result
+
+
+# --- Open Food Facts ---------------------------------------------------------
+def _off_search(query: str, limit: int = 12) -> dict:
+    try:
+        r = requests.get(
+            _OFF_SEARCH,
+            params={"search_terms": query, "search_simple": 1,
+                    "action": "process", "json": 1, "page_size": limit,
+                    "fields": "code,product_name,brands,"
+                              "image_front_small_url,image_front_url"},
+            headers={"User-Agent": _OFF_UA}, timeout=12)
+        r.raise_for_status()
+        data = r.json()
+    except Exception as exc:  # noqa: BLE001
+        reason = _describe(exc)
+        print(f"[import] Open Food Facts search failed: {reason}")
+        return {"hits": [], "error": reason}
+    hits = []
+    for p in data.get("products", []):
+        name = (p.get("product_name") or "").strip()
+        if not name or not p.get("code"):
+            continue
+        hits.append({
+            "id": str(p["code"]),
+            "title": name,
+            "brand": p.get("brands") or "",
+            "image": p.get("image_front_small_url") or p.get("image_front_url") or "",
+        })
+    return {"hits": hits, "error": None}
+
+
+def _f(nutriments: dict, key: str, mult: float = 1.0) -> float:
+    v = nutriments.get(key)
+    n = _num(v)
+    return round(n * mult, 3) if n is not None else 0.0
+
+
+def _map_off_nutriments(n: dict) -> dict:
+    energy = n.get("energy-kcal_100g")
+    if energy is None and n.get("energy_100g") is not None:  # only kJ available
+        kj = _num(n.get("energy_100g"))
+        energy = (kj / 4.184) if kj is not None else None
+    return {
+        "energy_kcal": round(_num(energy) or 0.0, 1),
+        "protein_g": _f(n, "proteins_100g"),
+        "carbs_g": _f(n, "carbohydrates_100g"),
+        "sugar_g": _f(n, "sugars_100g"),
+        "fat_g": _f(n, "fat_100g"),
+        "saturated_g": _f(n, "saturated-fat_100g"),
+        "trans_g": _f(n, "trans-fat_100g"),
+        "fiber_g": _f(n, "fiber_100g"),
+        "sodium_mg": _f(n, "sodium_100g", 1000.0),  # OFF sodium is in grams
+        "salt_g": _f(n, "salt_100g"),
+    }
+
+
+def _off_import(code: str, title: str = "", brand: str = "",
+                image: str = "") -> ImportResult:
+    result = ImportResult(name=title, brand=brand, source="off",
+                          product_id=code, image=image)
+    try:
+        r = requests.get(
+            _OFF_PRODUCT.format(code=code),
+            params={"fields": "product_name,brands,nutriments,"
+                              "image_front_url,image_url"},
+            headers={"User-Agent": _OFF_UA}, timeout=12)
+        r.raise_for_status()
+        data = r.json()
+    except Exception as exc:  # noqa: BLE001
+        reason = _describe(exc)
+        print(f"[import] Open Food Facts details failed: {reason}")
+        result.warnings.append(f"Couldn't fetch details ({reason}). "
+                               "Enter values manually.")
+        return result
+    prod = data.get("product") or {}
+    if not result.name:
+        result.name = prod.get("product_name") or title
+    if not result.brand:
+        result.brand = prod.get("brands") or brand
+    if not result.image:
+        result.image = prod.get("image_front_url") or prod.get("image_url") or ""
+    result.values.update(_map_off_nutriments(prod.get("nutriments") or {}))
+    if not any(result.values.values()):
+        result.warnings.append(
+            "No nutrition on file for this product — please fill it in.")
     return result

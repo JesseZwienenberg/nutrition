@@ -1,201 +1,387 @@
-"""Library: manage your food library and import from supermarkets."""
+"""Library: products *and* meals (combinations of products); import from stores."""
 from __future__ import annotations
 
-from nicegui import ui
+import asyncio
+import os
+from uuid import uuid4
 
-from core import theme
+from nicegui import run, ui
+
+from core import config, theme
 
 from .. import importer
 from ..db import NutritionDB
-from ..nutrients import NUTRIENTS
-from ..ui import fmt, subnav
+from ..nutrients import NUTRIENT_KEYS, NUTRIENTS
+from ..ui import fmt, food_square, food_thumb
+
+_IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
 
 def render(db: NutritionDB) -> None:
-    with theme.shell("Nutrition", subtitle="Food library",
-                     home_url="http://localhost:8000", accent="#e08a3c"):
-        subnav("/library")
-
-        with ui.row().classes("items-center justify-between w-full"):
-            theme.section("Your foods")
-            with ui.row().classes("gap-2"):
-                ui.button("Import from supermarket", icon="shopping_cart",
-                          on_click=lambda: _import_dialog(db, table.refresh)).props(
-                    "no-caps outline color=primary")
-                ui.button("Add food", icon="add",
-                          on_click=lambda: _edit_dialog(db, None, table.refresh)).props(
-                    "no-caps color=primary")
+    with theme.page_shell("Foods", subtitle="Products & meals", active="foods"):
 
         @ui.refreshable
-        def table() -> None:
+        def grid() -> None:
             foods = db.foods()
-            with ui.element("div").classes("ph-card p-4 w-full"):
-                if not foods:
-                    ui.label("No foods yet. Add one by hand or import from a "
-                             "supermarket.").classes("ph-muted text-sm")
-                    return
+            if not foods:
+                with theme.card(pad=40):
+                    with ui.column().classes("items-center w-full gap-2"):
+                        ui.icon("photo_library").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No foods yet").classes("ph-muted")
+                        ui.label("Add a product, build a meal, or import a product."
+                                 ).classes("ph-muted text-xs")
+                return
+            with ui.element("div").classes("ph-grid w-full").style(
+                    "grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"):
                 for f in foods:
-                    with ui.row().classes("items-center gap-3 w-full py-2").style(
-                            "border-top:1px solid var(--ph-line)"):
-                        with ui.column().classes("gap-0 grow"):
-                            ui.label(f'{f["name"]}'
-                                     f'{" · " + f["brand"] if f["brand"] else ""}'
-                                     ).classes("text-sm")
-                            ui.label(
-                                f'per 100 g · {fmt(f["energy_kcal"], "kcal")} kcal · '
-                                f'P {fmt(f["protein_g"], "g")} · '
-                                f'C {fmt(f["carbs_g"], "g")} · '
-                                f'F {fmt(f["fat_g"], "g")}'
-                                + (f'  ·  {f["source"].upper()}'
-                                   if f["source"] != "manual" else "")
-                            ).classes("ph-muted text-xs ph-num")
-                        ui.button(icon="edit",
-                                  on_click=lambda fid=f["id"]: _edit_dialog(
-                                      db, fid, table.refresh)).props(
-                            "flat dense color=grey-7")
-                        ui.button(icon="delete",
-                                  on_click=lambda fid=f["id"]: (
-                                      db.archive_food(fid), table.refresh(),
-                                      ui.notify("Removed"))).props(
-                            "flat dense color=grey-6")
-        table()
+                    is_meal = bool(f["is_meal"])
+                    open_fn = (_meal_dialog if is_meal else _edit_dialog)
+                    with ui.element("div").classes("ph-lift").style(
+                            "cursor:pointer;position:relative").on(
+                            "click",
+                            lambda fid=f["id"], fn=open_fn: fn(
+                                db, fid, grid.refresh)).mark(f'foodtile-{f["id"]}'):
+                        food_square(f)
+                        if is_meal:
+                            with ui.element("div").style(
+                                    "position:absolute;top:8px;left:8px;"
+                                    f"background:{theme.PURPLE};color:white;"
+                                    "border-radius:10px;padding:2px 8px;font-size:11px;"
+                                    "font-weight:600"):
+                                ui.label("MEAL")
+                        ui.label(f["name"]).classes("text-sm font-medium").style(
+                            "margin-top:6px")
+                        ui.label(f'{fmt(f["energy_kcal"], "kcal")} kcal / 100 g'
+                                 ).classes("ph-muted text-xs ph-num")
+
+        with ui.row().classes("w-full gap-4").style("flex-wrap:wrap"):
+            theme.tile("Add product", "add",
+                       lambda: _edit_dialog(db, None, grid.refresh),
+                       sub="A single food", bg=theme.PRIMARY).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-addfood")
+            theme.tile("Build a meal", "lunch_dining",
+                       lambda: _meal_dialog(db, None, grid.refresh),
+                       sub="Combine products", bg=theme.PURPLE).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-meal")
+            theme.tile("Import product", "shopping_cart",
+                       lambda: _import_dialog(db, grid.refresh),
+                       sub="Albert Heijn or Jumbo", bg=theme.BLUE).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-import")
+        grid()
+
+
+# --- shared bits -------------------------------------------------------------
+def _save_upload(event) -> str:
+    ext = os.path.splitext(event.name)[1].lower() or ".jpg"
+    fname = f"{uuid4().hex}{ext}"
+    (config.IMAGES_DIR / fname).write_bytes(event.content.read())
+    return fname
+
+
+def _photo_picker(current: dict):
+    holder = ui.element("div").classes("w-full")
+
+    def draw():
+        holder.clear()
+        with holder:
+            with ui.row().classes("items-center gap-3 no-wrap w-full"):
+                with ui.element("div").style("width:96px"):
+                    food_square({"image_path": current.get("image_path", ""),
+                                 "name": current.get("name", "?")})
+                with ui.column().classes("gap-2"):
+                    ui.upload(auto_upload=True, max_files=1,
+                              on_upload=lambda e: (
+                                  current.update(image_path=_save_upload(e)),
+                                  draw())).props(
+                        'accept="image/*" flat label="Choose photo"').classes(
+                        "max-w-full")
+                    if current.get("image_path"):
+                        ui.button("Remove photo", icon="close",
+                                  on_click=lambda: (current.update(image_path=""),
+                                                    draw())).props(
+                            "flat dense no-caps color=grey-7")
+    draw()
 
 
 def _nutrient_inputs(prefill: dict) -> dict:
-    """Render the per-100g nutrient grid and return {key: input}."""
     inputs = {}
     with ui.grid(columns=2).classes("gap-2 w-full"):
         for n in NUTRIENTS:
-            inputs[n.key] = ui.number(
-                f"{n.label} ({n.unit})", value=prefill.get(n.key, 0),
-                min=0, step=0.1).props("outlined dense")
+            inputs[n.key] = ui.number(f"{n.label} ({n.unit})",
+                                      value=prefill.get(n.key, 0), min=0,
+                                      step=0.1).props("outlined dense")
     return inputs
 
 
-def _edit_dialog(db: NutritionDB, food_id, on_saved) -> None:
-    food = db.get_food(food_id) if food_id else {}
-    with ui.dialog() as dialog, ui.element("div").classes("ph-card p-6").style(
-            "width:560px;max-width:95vw"):
-        ui.label("Edit food" if food_id else "New food").classes(
-            "ph-display text-lg")
-        ui.label("Values are per 100 g / 100 ml.").classes("ph-muted text-xs mb-2")
-        name = ui.input("Name", value=food.get("name", "")).props(
-            "outlined dense").classes("w-full")
-        with ui.row().classes("gap-2 w-full"):
-            brand = ui.input("Brand (optional)", value=food.get("brand", "")).props(
-                "outlined dense").classes("grow")
-            serving = ui.number("Default serving (g)",
-                                value=food.get("serving_grams", 100),
-                                min=0, step=5).props("outlined dense").classes("w-40")
-        serving_label = ui.input("Serving label (e.g. slice, cup)",
-                                 value=food.get("serving_label", "")).props(
-            "outlined dense").classes("w-full")
-        theme.section("Nutrition per 100 g")
-        inputs = _nutrient_inputs(food)
+# --- product form ------------------------------------------------------------
+def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
+    with ui.element("div").classes("ph-card").style(
+            "width:94vw;max-width:460px;max-height:88vh;overflow-y:auto;padding:20px"):
+        with ui.row().classes("items-center justify-between w-full"):
+            ui.label(title).classes("ph-display text-2xl")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
 
-        def _save():
-            if not (name.value or "").strip():
-                ui.notify("Give the food a name", type="warning")
-                return
-            data = {
-                "name": name.value.strip(), "brand": brand.value or "",
-                "source": food.get("source", "manual"),
-                "product_id": food.get("product_id", ""),
-                "serving_grams": serving.value or 100,
-                "serving_label": serving_label.value or "",
-                **{k: (inp.value or 0) for k, inp in inputs.items()},
-            }
-            db.upsert_food(data, food_id)
-            ui.notify("Saved", type="positive")
-            dialog.close()
-            on_saved()
+        current = {"image_path": prefill.get("image_path", ""),
+                   "name": prefill.get("name", "")}
+        _photo_picker(current)
 
-        with ui.row().classes("justify-end gap-2 w-full mt-4"):
-            ui.button("Cancel", on_click=dialog.close).props("flat no-caps color=grey-7")
-            ui.button("Save", icon="check", on_click=_save).props(
-                "no-caps color=primary")
-    dialog.open()
-
-
-def _import_dialog(db: NutritionDB, on_saved) -> None:
-    with ui.dialog() as dialog, ui.element("div").classes("ph-card p-6").style(
-            "width:560px;max-width:95vw"):
-        ui.label("Import from supermarket").classes("ph-display text-lg")
-        ui.label("Searches Albert Heijn / Jumbo. Nutrition isn't available for "
-                 "every product — you can edit anything before saving.").classes(
-            "ph-muted text-xs mb-2")
-        with ui.row().classes("gap-2 w-full items-end"):
-            source = ui.select({"ah": "Albert Heijn", "jumbo": "Jumbo"},
-                               value="ah", label="Store").props(
-                "outlined dense").classes("w-40")
-            query = ui.input("Search").props("outlined dense").classes("grow")
-            ui.button("Search", icon="search",
-                      on_click=lambda: _do_search()).props("no-caps color=primary")
-        results = ui.column().classes("w-full gap-1 mt-2")
-
-        def _do_search():
-            results.clear()
-            hits = importer.search(source.value, (query.value or "").strip())
-            with results:
-                if not hits:
-                    ui.label("No results (or the store API couldn't be reached). "
-                             "You can still add the food by hand.").classes(
-                        "ph-muted text-sm")
-                    return
-                for h in hits:
-                    with ui.row().classes("items-center gap-2 w-full py-1").style(
-                            "border-top:1px solid var(--ph-line)"):
-                        ui.label(f'{h["title"]}').classes("text-sm grow")
-                        ui.button("Use", on_click=lambda hh=h: _pick(hh)).props(
-                            "flat dense no-caps color=primary")
-
-        def _pick(hit):
-            res = importer.import_product(source.value, hit["id"],
-                                          hit["title"], hit["brand"])
-            for w in res.warnings:
-                ui.notify(w, type="warning")
-            dialog.close()
-            # Hand off to the edit dialog, prefilled, so the user confirms/edits.
-            prefill = {"name": res.name, "brand": res.brand, "source": res.source,
-                       "product_id": res.product_id, "serving_grams": 100,
-                       "serving_label": "", **res.values}
-            _edit_prefilled(db, prefill, on_saved)
-
-        with ui.row().classes("justify-end w-full mt-3"):
-            ui.button("Close", on_click=dialog.close).props("flat no-caps color=grey-7")
-    dialog.open()
-
-
-def _edit_prefilled(db: NutritionDB, prefill: dict, on_saved) -> None:
-    """Like the edit dialog but seeded from an import result (new food)."""
-    with ui.dialog() as dialog, ui.element("div").classes("ph-card p-6").style(
-            "width:560px;max-width:95vw"):
-        ui.label("Confirm imported food").classes("ph-display text-lg")
-        ui.label("Check the values (per 100 g) and save.").classes(
-            "ph-muted text-xs mb-2")
         name = ui.input("Name", value=prefill.get("name", "")).props(
             "outlined dense").classes("w-full")
-        brand = ui.input("Brand", value=prefill.get("brand", "")).props(
+        name.on_value_change(lambda e: current.update(name=e.value))
+        with ui.row().classes("gap-2 w-full no-wrap"):
+            brand = ui.input("Brand", value=prefill.get("brand", "")).props(
+                "outlined dense").classes("grow")
+            serving = ui.number("Serving (g)",
+                                value=prefill.get("serving_grams", 100), min=0,
+                                step=5).props("outlined dense").classes("w-32")
+        serving_label = ui.input("Serving name (slice, cup…)",
+                                 value=prefill.get("serving_label", "")).props(
             "outlined dense").classes("w-full")
-        theme.section("Nutrition per 100 g")
+
+        ui.label("Per 100 g / 100 ml").classes("ph-muted text-xs").style(
+            "margin-top:6px")
         inputs = _nutrient_inputs(prefill)
 
-        def _save():
+        def save():
             if not (name.value or "").strip():
                 ui.notify("Give the food a name", type="warning")
                 return
             data = {"name": name.value.strip(), "brand": brand.value or "",
                     "source": prefill.get("source", "manual"),
                     "product_id": prefill.get("product_id", ""),
-                    "serving_grams": 100, "serving_label": "",
+                    "serving_grams": serving.value or 100,
+                    "serving_label": serving_label.value or "",
+                    "image_path": current["image_path"], "is_meal": 0,
                     **{k: (inp.value or 0) for k, inp in inputs.items()}}
-            db.upsert_food(data, None)
-            ui.notify("Saved to library", type="positive")
+            db.upsert_food(data, food_id)
+            ui.notify("Saved", type="positive")
             dialog.close()
             on_saved()
 
-        with ui.row().classes("justify-end gap-2 w-full mt-4"):
-            ui.button("Cancel", on_click=dialog.close).props("flat no-caps color=grey-7")
-            ui.button("Save", icon="check", on_click=_save).props(
-                "no-caps color=primary")
+        theme.big_button("Save", "check", save,
+                         bg=theme.PRIMARY, fg="white", icon_color="white")
+        if food_id:
+            ui.button("Delete product", icon="delete",
+                      on_click=lambda: (db.archive_food(food_id), dialog.close(),
+                                        on_saved(), ui.notify("Removed"))).props(
+                "flat no-caps color=negative").classes("w-full")
+
+
+def _edit_dialog(db, food_id, on_saved) -> None:
+    prefill = db.get_food(food_id) if food_id else {}
+    with ui.dialog() as dialog:
+        _food_form(db, dialog, food_id, prefill or {}, on_saved,
+                   "Edit product" if food_id else "New product")
+    dialog.open()
+
+
+# --- meal builder ------------------------------------------------------------
+def _meal_dialog(db, meal_id, on_saved) -> None:
+    meal = db.get_food(meal_id) if meal_id else {}
+    # working list of components: {food_id, grams, name, image_path}
+    comps = []
+    if meal_id:
+        comps = [dict(c) for c in db.meal_components(meal_id)]
+    current = {"image_path": meal.get("image_path", ""),
+               "name": meal.get("name", "")}
+
+    products = db.foods(only="product")
+    prod_options = {p["id"]: p["name"] for p in products}
+    prod_by_id = {p["id"]: p for p in products}
+
+    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+            "width:94vw;max-width:480px;max-height:90vh;overflow-y:auto;padding:20px"):
+        with ui.row().classes("items-center justify-between w-full"):
+            ui.label("Edit meal" if meal_id else "New meal").classes(
+                "ph-display text-2xl")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
+        ui.label("A meal is a combination of products. Its nutrition is the sum "
+                 "of its parts.").classes("ph-muted text-xs")
+
+        _photo_picker(current)
+        name = ui.input("Meal name", value=meal.get("name", "")).props(
+            "outlined dense").classes("w-full")
+        name.on_value_change(lambda e: current.update(name=e.value))
+
+        ui.label("Ingredients").classes("ph-muted text-xs").style("margin-top:8px")
+
+        @ui.refreshable
+        def comp_list() -> None:
+            if not comps:
+                ui.label("No ingredients yet — add some below.").classes(
+                    "ph-muted text-sm")
+                return
+            for i, c in enumerate(comps):
+                with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                        "border-top:1px solid var(--ph-line);padding:6px 0"):
+                    food_thumb(c, size=40)
+                    ui.label(c["name"]).classes("text-sm grow")
+                    g = ui.number(value=c["grams"], min=0, step=5).props(
+                        "dense outlined suffix=g").classes("w-24")
+                    g.on("blur", lambda e, idx=i, inp=g: (
+                        comps[idx].update(grams=float(inp.value or 0)),
+                        preview.refresh()))
+                    ui.button(icon="close", on_click=lambda idx=i: (
+                        comps.pop(idx), comp_list.refresh(), preview.refresh())).props(
+                        "flat round dense color=grey-6")
+        comp_list()
+
+        with ui.row().classes("items-end gap-2 w-full no-wrap").style("margin-top:6px"):
+            sel = ui.select(prod_options, label="Product", with_input=True).props(
+                "outlined dense").classes("grow")
+            grams = ui.number("g", value=100, min=0, step=5).props(
+                "outlined dense").classes("w-24")
+
+            def add_comp():
+                if not sel.value:
+                    ui.notify("Pick a product", type="warning")
+                    return
+                p = prod_by_id[sel.value]
+                comps.append({"food_id": p["id"], "grams": float(grams.value or 0),
+                              "name": p["name"], "image_path": p["image_path"]})
+                sel.value = None
+                comp_list.refresh()
+                preview.refresh()
+            ui.button(icon="add", on_click=add_comp).props("round unelevated color=primary")
+
+        @ui.refreshable
+        def preview() -> None:
+            total_g = sum(c["grams"] for c in comps)
+            tot = {k: 0.0 for k in NUTRIENT_KEYS}
+            for c in comps:
+                p = prod_by_id.get(c["food_id"])
+                if not p:
+                    continue
+                f = c["grams"] / 100.0
+                for k in NUTRIENT_KEYS:
+                    tot[k] += (p[k] or 0) * f
+            with theme.card(pad=14, cls="w-full"):
+                ui.label("Meal total").classes("ph-muted text-xs")
+                ui.label(f'{tot["energy_kcal"]:.0f} kcal · {total_g:.0f} g').classes(
+                    "ph-num text-lg")
+                ui.label(f'P {fmt(tot["protein_g"], "g")} · '
+                         f'C {fmt(tot["carbs_g"], "g")} · '
+                         f'F {fmt(tot["fat_g"], "g")} · '
+                         f'Fiber {fmt(tot["fiber_g"], "g")}').classes(
+                    "ph-muted text-xs ph-num")
+        with ui.column().classes("w-full").style("margin-top:10px"):
+            preview()
+
+        def save():
+            if not (name.value or "").strip():
+                ui.notify("Give the meal a name", type="warning")
+                return
+            if not comps:
+                ui.notify("Add at least one ingredient", type="warning")
+                return
+            db.save_meal(name.value.strip(), current["image_path"], comps, meal_id)
+            ui.notify("Meal saved", type="positive")
+            dialog.close()
+            on_saved()
+
+        theme.big_button("Save meal", "check", save,
+                         bg=theme.PURPLE, fg="white", icon_color="white")
+        if meal_id:
+            ui.button("Delete meal", icon="delete",
+                      on_click=lambda: (db.archive_food(meal_id), dialog.close(),
+                                        on_saved(), ui.notify("Removed"))).props(
+                "flat no-caps color=negative").classes("w-full")
+    dialog.open()
+
+
+# --- supermarket import (runs off the event loop; never freezes the UI) ------
+def _import_dialog(db, on_saved) -> None:
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style(
+            "width:94vw;max-width:520px;max-height:88vh;overflow-y:auto;padding:20px"):
+        with ui.row().classes("items-center justify-between w-full"):
+            ui.label("Import product").classes("ph-display text-2xl")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
+        with ui.row().classes("gap-2 w-full no-wrap items-center"):
+            source = ui.select({"off": "Open Food Facts (Lidl & more)",
+                                "ah": "Albert Heijn", "jumbo": "Jumbo"},
+                               value="off").props("outlined dense").classes("w-52")
+            query = ui.input(placeholder="Search a product…").props(
+                "outlined dense rounded").classes("grow")
+        results = ui.element("div").classes("w-full")
+
+        async def do_search():
+            results.clear()
+            with results:
+                spinner_row = ui.row().classes("items-center gap-2").style(
+                    "padding:10px 0")
+                with spinner_row:
+                    ui.spinner(size="sm")
+                    ui.label(f"Searching {source.value.upper()}…").classes(
+                        "ph-muted text-sm")
+            try:
+                res = await asyncio.wait_for(
+                    run.io_bound(importer.search, source.value,
+                                 (query.value or "").strip()),
+                    timeout=_IMPORT_TIMEOUT)
+            except asyncio.TimeoutError:
+                res = None
+            except Exception as exc:  # noqa: BLE001
+                res = {"hits": [], "error": f"{type(exc).__name__}: {exc}"}
+            results.clear()
+            store = {"off": "Open Food Facts", "ah": "Albert Heijn",
+                     "jumbo": "Jumbo"}.get(source.value, source.value.upper())
+            with results:
+                if res is None:
+                    ui.label(f"{store} didn’t respond in time. Try again, switch "
+                             "stores, or add the food by hand.").classes(
+                        "ph-muted text-sm").style("padding:8px 0")
+                    return
+                if res["error"]:
+                    ui.label(f"{store} couldn’t be searched — {res['error']}. "
+                             "Try again, switch stores, or add the food by hand."
+                             ).classes("text-sm").style(
+                        f"color:{theme.WARN};padding:8px 0")
+                    return
+                hits = res["hits"]
+                if not hits:
+                    ui.label(f"No matches on {store}. You can still add the food "
+                             "by hand.").classes("ph-muted text-sm").style(
+                        "padding:8px 0")
+                    return
+                for h in hits:
+                    with ui.element("div").classes("ph-card ph-lift w-full").style(
+                            "padding:8px;cursor:pointer;margin-top:8px").on(
+                            "click", lambda hh=h: pick(hh)):
+                        with ui.row().classes("items-center gap-3 no-wrap w-full"):
+                            food_thumb({"image_path": h.get("image", ""),
+                                        "name": h["title"]}, size=48)
+                            ui.label(h["title"]).classes("text-sm grow")
+                            ui.icon("add_circle").style(f"color:{theme.PRIMARY}")
+
+        query.on("keydown.enter", do_search)
+        theme.big_button("Search", "search", do_search)
+
+        async def pick(hit):
+            note = ui.notification(f'Fetching {hit["title"]}…', spinner=True,
+                                   timeout=None)
+            try:
+                res = await asyncio.wait_for(
+                    run.io_bound(importer.import_product, source.value, hit["id"],
+                                 hit["title"], hit["brand"], hit.get("image", "")),
+                    timeout=_IMPORT_TIMEOUT)
+            except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+                note.dismiss()
+                ui.notify("Couldn’t fetch that product — add it by hand instead.",
+                          type="warning")
+                return
+            note.dismiss()
+            for w in res.warnings:
+                ui.notify(w, type="warning")
+            dialog.close()
+            prefill = {"name": res.name, "brand": res.brand, "source": res.source,
+                       "product_id": res.product_id, "serving_grams": 100,
+                       "serving_label": "", "image_path": res.image, **res.values}
+            with ui.dialog() as d2:
+                _food_form(db, d2, None, prefill, on_saved, "Confirm imported food")
+            d2.open()
     dialog.open()
