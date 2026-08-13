@@ -584,9 +584,14 @@ def _csv_import_dialog(db, on_saved) -> None:
                 "flat round dense color=dark")
         ui.label("One row per product, nutrients per 100 g / 100 ml. An "
                  "image_url column is optional.").classes("ph-muted text-sm")
-        ui.button("Download template", icon="download", on_click=lambda: ui.download(
-            _csv_template(), "food_template.csv", "text/csv")).props(
-            "flat no-caps dense color=primary").style("padding-left:0")
+        with ui.row().classes("items-center gap-1 no-wrap"):
+            ui.button("Download template", icon="download",
+                      on_click=lambda: ui.download(
+                          _csv_template(), "food_template.csv", "text/csv")).props(
+                "flat no-caps dense color=primary").style("padding-left:0")
+            ui.button("Generate one with AI", icon="auto_awesome",
+                      on_click=_prompt_generator_dialog).props(
+                "flat no-caps dense color=primary")
 
         state: dict = {"rows": []}
         result_box = ui.column().classes("w-full gap-2").style("margin-top:8px")
@@ -630,4 +635,98 @@ def _csv_import_dialog(db, on_saved) -> None:
         ui.upload(auto_upload=True, max_files=1, on_upload=handle_upload).props(
             'accept=".csv" flat label="Choose CSV file"').classes(
             "w-full").style("margin-top:8px")
+    dialog.open()
+
+
+# --- AI prompt generator (writes a CSV-import prompt, no AI call happens here) --
+def _prompt_csv_columns() -> list[tuple[str, str]]:
+    """(column, description) pairs, in the exact order the CSV importer expects."""
+    cols = [
+        ("name", "product name, in Dutch"),
+        ("brand", "brand/manufacturer — leave empty unless the brand meaningfully "
+                  "changes the product (see rule below)"),
+        ("serving_grams", "a typical single serving/portion size, in grams"),
+        ("serving_label", 'a short label for that serving, e.g. "stuk", "plak", '
+                          '"glas"'),
+        ("image_url", "a direct link to as simple an image as possible — ideally a "
+                      "plain icon/illustration on a transparent background (PNG), "
+                      "not a photo. Leave empty if you can't find one."),
+    ]
+    cols += [(n.key, f"{n.label.lower()} per 100 g / 100 ml, in {n.unit}")
+             for n in NUTRIENTS]
+    return cols
+
+
+def _build_import_prompt(products_text: str) -> str:
+    items = [p.strip() for p in products_text.split(",") if p.strip()]
+    columns = _prompt_csv_columns()
+    header = ",".join(c for c, _ in columns)
+    col_lines = "\n".join(f"- {c}: {desc}" for c, desc in columns)
+    product_lines = "\n".join(f"- {p}" for p in items)
+    return f"""Generate a CSV file for importing groceries into a nutrition-tracking app.
+
+Output ONLY the CSV (no explanation, no markdown code fence). One row per \
+product. The header row must be exactly:
+{header}
+
+Column meanings:
+{col_lines}
+
+Naming: rewrite each product name into "Base (Modifier)" style — the main \
+product first, a distinguishing type/variety in parentheses after it, both \
+capitalized. For example "scharrel ei" becomes "Ei (Scharrel)". Keep names \
+in Dutch.
+
+Brand: some items below are written as "Product - Store/brand". Only put \
+that in the brand column if the brand genuinely matters for the product \
+(e.g. a specific branded item, or a variety like free-range/organic that \
+varies meaningfully by seller). If the product is generic and would be \
+essentially the same regardless of where it's bought (e.g. a bell pepper, \
+a banana), leave brand empty even though a store was mentioned — that's \
+just where I happened to buy it.
+
+Nutrition values: use realistic, typical values per 100 g / 100 ml for \
+each product (Dutch food composition data such as NEVO/Voedingscentrum, or \
+general nutrition knowledge). Use 0 only where a nutrient genuinely \
+doesn't apply — not as a placeholder for "unknown".
+
+Products to include:
+{product_lines}
+"""
+
+
+def _prompt_generator_dialog() -> None:
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style(
+            "width:94vw;max-width:560px;max-height:88vh;overflow-y:auto;padding:20px"):
+        with ui.row().classes("items-center justify-between w-full"):
+            ui.label("Generate a CSV with AI").classes("ph-display text-2xl")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
+        ui.label('List your products, separated by commas. Add "- store" after '
+                 "one only when the brand actually matters, e.g. "
+                 '"Paprika, Ei (Scharrel) - Albert Heijn".').classes(
+            "ph-muted text-sm")
+        products = ui.textarea(
+            placeholder="Paprika - Jumbo, Druiven, Ei (Scharrel) - Albert Heijn"
+        ).props("outlined").classes("w-full").style("margin-top:6px")
+
+        preview = ui.textarea().props("outlined readonly").classes(
+            "w-full ph-num text-xs").style(
+            "margin-top:10px;display:none;font-family:monospace")
+
+        def generate() -> None:
+            text = (products.value or "").strip()
+            if not text:
+                ui.notify("List at least one product first", type="warning")
+                return
+            prompt = _build_import_prompt(text)
+            preview.value = prompt
+            preview.style("display:block")
+            ui.clipboard.write(prompt)
+            ui.notify("Prompt copied — paste it into your AI of choice, then "
+                      "import the CSV it gives you back.", type="positive")
+
+        theme.big_button("Copy prompt to clipboard", "content_copy", generate,
+                         bg=theme.ACCENT, fg="white", icon_color="white")
     dialog.open()
