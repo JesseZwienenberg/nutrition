@@ -334,23 +334,47 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                         "flat round dense color=grey-6")
         comp_list()
 
-        with ui.row().classes("items-end gap-2 w-full no-wrap").style("margin-top:6px"):
-            sel = ui.select(prod_options, label="Product", with_input=True).props(
-                "outlined dense").classes("grow")
-            grams = ui.number("g", value=100, min=0, step=5).props(
-                "outlined dense").classes("w-24")
+        with ui.column().classes("w-full gap-2").style("margin-top:6px"):
+            with ui.row().classes("items-end gap-2 w-full no-wrap"):
+                sel = ui.select(prod_options, label="Product", with_input=True).props(
+                    "outlined dense").classes("grow")
+                grams = ui.number("g", value=100, min=0, step=5).props(
+                    "outlined dense").classes("w-24")
 
-            def add_comp():
-                if not sel.value:
-                    ui.notify("Pick a product", type="warning")
-                    return
-                p = prod_by_id[sel.value]
-                comps.append({"food_id": p["id"], "grams": float(grams.value or 0),
-                              "name": p["name"], "image_path": p["image_path"]})
-                sel.value = None
-                comp_list.refresh()
-                preview.refresh()
-            ui.button(icon="add", on_click=add_comp).props("round unelevated color=primary")
+                def add_comp():
+                    if not sel.value:
+                        ui.notify("Pick a product", type="warning")
+                        return
+                    p = prod_by_id[sel.value]
+                    comps.append({"food_id": p["id"], "grams": float(grams.value or 0),
+                                  "name": p["name"], "image_path": p["image_path"]})
+                    sel.value = None
+                    comp_list.refresh()
+                    preview.refresh()
+                ui.button(icon="add", on_click=add_comp).props(
+                    "round unelevated color=primary")
+
+            quick_row = ui.row().classes("gap-2 w-full").style("display:none")
+            with quick_row:
+                def set_from_serving(mult):
+                    p = prod_by_id.get(sel.value)
+                    if not p:
+                        return
+                    grams.value = round(float(p["serving_grams"] or 100) * mult)
+                for mult, lbl in [(0.5, "½"), (1, "1×"), (1.5, "1½"), (2, "2×")]:
+                    ui.button(lbl, on_click=lambda m=mult: set_from_serving(m)).props(
+                        "flat no-caps dense color=primary").style(
+                        f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
+                        "min-width:48px")
+
+            def on_sel_change(e):
+                p = prod_by_id.get(e.value)
+                if p:
+                    grams.value = float(p["serving_grams"] or 100)
+                    quick_row.style("display:flex")
+                else:
+                    quick_row.style("display:none")
+            sel.on_value_change(on_sel_change)
 
         @ui.refreshable
         def preview() -> None:
