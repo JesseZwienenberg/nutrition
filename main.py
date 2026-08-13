@@ -34,6 +34,12 @@ def page_today():
     today.render(db)
 
 
+@ui.page("/today/{day}")
+def page_today_day(day: str):
+    theme.apply_theme()
+    today.render(db, day)
+
+
 @ui.page("/library")
 def page_library():
     theme.apply_theme()

@@ -1,7 +1,7 @@
 """Today: a visual daily log — photo grid, tap for detail, big button to add."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from nicegui import ui
 
@@ -9,7 +9,7 @@ from core import theme
 
 from ..db import NutritionDB, today_iso
 from ..nutrients import BY_KEY, NUTRIENTS
-from ..ui import NAV, fmt, food_square, food_thumb, macro_line
+from ..ui import NAV, fmt, food_square, food_thumb, macro_line, open_day_picker
 
 
 def _nice_date(iso: str) -> str:
@@ -17,11 +17,20 @@ def _nice_date(iso: str) -> str:
     return f"{d:%A} {d.day} {d:%b}"
 
 
-def render(db: NutritionDB) -> None:
-    state = {"day": today_iso()}
+def _valid_day(day: str | None) -> str:
+    if day:
+        try:
+            return date.fromisoformat(day).isoformat()
+        except ValueError:
+            pass
+    return today_iso()
 
-    with theme.page_shell("Today", subtitle=_nice_date(state["day"]),
-                          active="today"):
+
+def render(db: NutritionDB, day: str | None = None) -> None:
+    state = {"day": _valid_day(day)}
+
+    with theme.page_shell("", active="today", show_title=False):
+        _day_header(state)
 
         def refresh_all():
             summary.refresh()
@@ -71,8 +80,10 @@ def render(db: NutritionDB) -> None:
                     totals = db.totals_for_day(state["day"])
                     goals = db.goals()
                     cal_goal = goals.get("energy_kcal")
+                    is_today = state["day"] == today_iso()
                     with theme.card(pad=22):
-                        ui.label("Today's totals").classes("ph-muted text-sm")
+                        ui.label("Today's totals" if is_today else "Totals").classes(
+                            "ph-muted text-sm")
                         with ui.row().classes("items-end gap-2").style("margin-top:4px"):
                             ui.label(f'{totals["energy_kcal"]:.0f}').classes(
                                 "ph-num text-4xl")
@@ -94,6 +105,38 @@ def render(db: NutritionDB) -> None:
                             for k in ("protein_g", "carbs_g", "fat_g", "fiber_g"):
                                 _mini_macro(k, totals[k], goals.get(k))
                 summary()
+
+
+def _relative_label(d: date) -> str:
+    delta = (d - date.today()).days
+    if delta == -1:
+        return "Yesterday"
+    if delta == 1:
+        return "Tomorrow"
+    return f"{-delta} days ago" if delta < 0 else f"In {delta} days"
+
+
+def _day_header(state: dict) -> None:
+    d = date.fromisoformat(state["day"])
+    is_today = state["day"] == today_iso()
+
+    def go(delta: int) -> None:
+        ui.navigate.to(f"/today/{(d + timedelta(days=delta)).isoformat()}")
+
+    with ui.column().classes("gap-0").style("margin-bottom:2px"):
+        with ui.row().classes("items-center gap-1"):
+            ui.button(icon="chevron_left", on_click=lambda: go(-1)).props(
+                "flat round dense color=dark")
+            ui.label("Today" if is_today else _nice_date(state["day"])).classes(
+                "ph-display text-4xl leading-none")
+            ui.button(icon="chevron_right", on_click=lambda: go(1)).props(
+                "flat round dense color=dark")
+            ui.button(icon="calendar_month",
+                      on_click=lambda: open_day_picker(state["day"])).props(
+                "flat round dense color=dark").style("margin-left:4px")
+        subtitle = _nice_date(state["day"]) if is_today else _relative_label(d)
+        ui.label(subtitle).classes("ph-muted text-sm").style(
+            "margin-top:6px;margin-left:4px")
 
 
 def _mini_macro(key, total, goal) -> None:
@@ -230,7 +273,8 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         ui.notify(f'Added {food["name"]}', type="positive")
         dialog.close()
         refresh_all()
-    theme.big_button("Add to today", "check", add,
+    is_today = state["day"] == today_iso()
+    theme.big_button("Add to today" if is_today else "Add", "check", add,
                      bg=theme.PRIMARY, fg="white", icon_color="white").mark(
         "confirm-add")
 

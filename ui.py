@@ -69,6 +69,19 @@ def food_square(food: dict, radius: int = 16) -> None:
             f"color:{color};font-size:40px")
 
 
+def open_day_picker(current_day: str) -> None:
+    """A calendar dialog; picking a date navigates to that day's log."""
+    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+            "padding:12px"):
+        def pick(e) -> None:
+            if not e.value:
+                return
+            dialog.close()
+            ui.navigate.to(f"/today/{e.value}")
+        ui.date(value=current_day, on_change=pick).props("flat")
+    dialog.open()
+
+
 def macro_line(row: dict) -> str:
     return (f'{fmt(row["energy_kcal"], "kcal")} kcal · '
             f'P {fmt(row["protein_g"], "g")} · C {fmt(row["carbs_g"], "g")} · '
