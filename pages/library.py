@@ -66,7 +66,7 @@ def render(db: NutritionDB) -> None:
                 "flex:1 1 200px;min-height:120px").mark("tile-meal")
             theme.tile("Import product", "shopping_cart",
                        lambda: _import_dialog(db, grid.refresh),
-                       sub="Albert Heijn or Jumbo", bg=theme.BLUE).style(
+                       sub="From supermarkets", bg=theme.BLUE).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import")
         grid()
 
@@ -82,6 +82,17 @@ def _save_upload(event) -> str:
 def _photo_picker(current: dict):
     holder = ui.element("div").classes("w-full")
 
+    def use_url(value: str):
+        value = (value or "").strip()
+        if not value:
+            return
+        if not value.startswith(("http://", "https://")):
+            ui.notify("Enter a full image URL (starting with http:// or https://)",
+                      type="warning")
+            return
+        current.update(image_path=value)
+        draw()
+
     def draw():
         holder.clear()
         with holder:
@@ -89,13 +100,20 @@ def _photo_picker(current: dict):
                 with ui.element("div").style("width:96px"):
                     food_square({"image_path": current.get("image_path", ""),
                                  "name": current.get("name", "?")})
-                with ui.column().classes("gap-2"):
+                with ui.column().classes("gap-2 grow"):
                     ui.upload(auto_upload=True, max_files=1,
                               on_upload=lambda e: (
                                   current.update(image_path=_save_upload(e)),
                                   draw())).props(
                         'accept="image/*" flat label="Choose photo"').classes(
                         "max-w-full")
+                    with ui.row().classes("gap-2 w-full no-wrap items-center"):
+                        url_input = ui.input(
+                            placeholder="or paste an image URL…").props(
+                            "outlined dense").classes("grow")
+                        ui.button(icon="link",
+                                  on_click=lambda: use_url(url_input.value)).props(
+                            "flat dense round color=grey-7")
                     if current.get("image_path"):
                         ui.button("Remove photo", icon="close",
                                   on_click=lambda: (current.update(image_path=""),
@@ -302,7 +320,7 @@ def _import_dialog(db, on_saved) -> None:
             ui.button(icon="close", on_click=dialog.close).props(
                 "flat round dense color=dark")
         with ui.row().classes("gap-2 w-full no-wrap items-center"):
-            source = ui.select({"off": "Open Food Facts (Lidl & more)",
+            source = ui.select({"off": "Lidl",
                                 "ah": "Albert Heijn", "jumbo": "Jumbo"},
                                value="off").props("outlined dense").classes("w-52")
             query = ui.input(placeholder="Search a product…").props(
@@ -310,13 +328,15 @@ def _import_dialog(db, on_saved) -> None:
         results = ui.element("div").classes("w-full")
 
         async def do_search():
+            store = {"off": "Lidl", "ah": "Albert Heijn",
+                     "jumbo": "Jumbo"}.get(source.value, source.value.upper())
             results.clear()
             with results:
                 spinner_row = ui.row().classes("items-center gap-2").style(
                     "padding:10px 0")
                 with spinner_row:
                     ui.spinner(size="sm")
-                    ui.label(f"Searching {source.value.upper()}…").classes(
+                    ui.label(f"Searching {store}…").classes(
                         "ph-muted text-sm")
             try:
                 res = await asyncio.wait_for(
@@ -328,8 +348,6 @@ def _import_dialog(db, on_saved) -> None:
             except Exception as exc:  # noqa: BLE001
                 res = {"hits": [], "error": f"{type(exc).__name__}: {exc}"}
             results.clear()
-            store = {"off": "Open Food Facts", "ah": "Albert Heijn",
-                     "jumbo": "Jumbo"}.get(source.value, source.value.upper())
             with results:
                 if res is None:
                     ui.label(f"{store} didn’t respond in time. Try again, switch "
