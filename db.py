@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS foods (
     serving_label TEXT DEFAULT '',       -- e.g. "1 slice", "1 cup"
     image_path TEXT DEFAULT '',          -- local filename or remote URL
     is_meal INTEGER DEFAULT 0,           -- 1 = a meal (combination of products)
+    verified INTEGER DEFAULT 0,          -- 1 = you've manually checked its data
     archived INTEGER DEFAULT 0,
     {_nutrient_cols}
 );
@@ -71,6 +72,8 @@ class NutritionDB:
             self.db.execute("ALTER TABLE foods ADD COLUMN image_path TEXT DEFAULT ''")
         if "is_meal" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN is_meal INTEGER DEFAULT 0")
+        if "verified" not in cols:
+            self.db.execute("ALTER TABLE foods ADD COLUMN verified INTEGER DEFAULT 0")
 
     def _seed_foods(self) -> None:
         """A few example foods on first run so the app isn't empty. Delete them
@@ -132,7 +135,7 @@ class NutritionDB:
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
                      "image_path"}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
-                "serving_label", "image_path", "is_meal", *NUTRIENT_KEYS]
+                "serving_label", "image_path", "is_meal", "verified", *NUTRIENT_KEYS]
         values = [data.get(c, "" if c in text_cols else 0) for c in cols]
         if food_id:
             assignments = ",".join(f"{c}=?" for c in cols)

@@ -52,6 +52,19 @@ def render(db: NutritionDB) -> None:
                                     "border-radius:10px;padding:2px 8px;font-size:11px;"
                                     "font-weight:600"):
                                 ui.label("MEAL")
+                        else:
+                            verified = bool(f["verified"])
+                            with ui.element("div").style(
+                                    "position:absolute;top:8px;right:8px;"
+                                    "background:white;border-radius:50%;width:24px;"
+                                    "height:24px;display:flex;align-items:center;"
+                                    "justify-content:center;"
+                                    "box-shadow:0 1px 3px rgba(0,0,0,.25)").tooltip(
+                                    "Checked" if verified else "Not checked yet"):
+                                ui.icon("check_circle" if verified else
+                                       "radio_button_unchecked").style(
+                                    f"color:{theme.GOOD if verified else theme.MUTED};"
+                                    "font-size:18px")
                         ui.label(f["name"]).classes("text-sm font-medium").style(
                             "margin-top:6px")
                         ui.label(f'{fmt(f["energy_kcal"], "kcal")} kcal / 100 g'
@@ -231,6 +244,10 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                 inp.on("blur", lambda _e: refresh_warnings())
         refresh_warnings()
 
+        verified_cb = ui.checkbox("I've checked this product's data",
+                                  value=bool(prefill.get("verified", 0))).style(
+            "margin-top:6px")
+
         def save():
             if not (name.value or "").strip():
                 ui.notify("Give the food a name", type="warning")
@@ -241,6 +258,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                     "serving_grams": serving.value or 100,
                     "serving_label": serving_label.value or "",
                     "image_path": current["image_path"], "is_meal": 0,
+                    "verified": int(verified_cb.value),
                     **{k: value(k) for k in inputs}}
             db.upsert_food(data, food_id)
             ui.notify("Saved", type="positive")
