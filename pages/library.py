@@ -57,6 +57,24 @@ def render(db: NutritionDB) -> None:
                                     "border-radius:10px;padding:2px 8px;font-size:11px;"
                                     "font-weight:600"):
                                 ui.label("MEAL")
+                            if f["stale"]:
+                                def _recompute(fid=f["id"]):
+                                    db.recompute_meal(fid)
+                                    ui.notify("Nutrition recomputed", type="positive")
+                                    grid.refresh()
+                                with ui.element("div").style(
+                                        "position:absolute;top:8px;right:8px;"
+                                        "background:#fff3e0;border-radius:14px;"
+                                        "padding:3px 8px;display:flex;"
+                                        "align-items:center;gap:3px;cursor:pointer;"
+                                        "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
+                                        "click.stop", _recompute).tooltip(
+                                        "An ingredient changed — tap to recompute "
+                                        "nutrition"):
+                                    ui.icon("warning", color="amber-9").style(
+                                        "font-size:14px")
+                                    ui.icon("refresh", color="amber-9").style(
+                                        "font-size:14px")
                         else:
                             verified = bool(f["verified"])
                             with ui.element("div").style(
@@ -353,6 +371,20 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 "flat round dense color=dark")
         ui.label("A meal is a combination of products. Its nutrition is the sum "
                  "of its parts.").classes("ph-muted text-xs")
+
+        if meal.get("stale"):
+            with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                    "background:#fff3e0;border-radius:12px;padding:8px 10px;"
+                    "margin-top:6px"):
+                ui.icon("warning", color="amber-9").classes("text-lg")
+                ui.label("An ingredient has changed since this meal's nutrition "
+                         "was last calculated.").classes("text-xs grow").style(
+                    "color:#8a5a00")
+                ui.button("Recompute", icon="refresh", on_click=lambda: (
+                    db.recompute_meal(meal_id),
+                    ui.notify("Nutrition recomputed", type="positive"),
+                    dialog.close(), on_saved())).props(
+                    "unelevated no-caps dense color=amber-9")
 
         _photo_picker(current)
         name = ui.input("Meal name", value=meal.get("name", "")).props(

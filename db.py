@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS foods (
     archived INTEGER DEFAULT 0,
     price REAL DEFAULT 0,                -- what you paid, for `price_grams` grams
     price_grams REAL DEFAULT 0,          -- grams the price applies to; 0 = unknown
+    stale INTEGER DEFAULT 0,             -- meals only: 1 = an ingredient changed
+                                          -- since nutrition was last calculated
     {_nutrient_cols}
 );
 
@@ -100,6 +102,8 @@ class NutritionDB:
             self.db.execute("ALTER TABLE foods ADD COLUMN price REAL DEFAULT 0")
         if "price_grams" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN price_grams REAL DEFAULT 0")
+        if "stale" not in cols:
+            self.db.execute("ALTER TABLE foods ADD COLUMN stale INTEGER DEFAULT 0")
 
     def _seed_foods(self) -> None:
         """A few example foods on first run so the app isn't empty. Delete them
@@ -162,17 +166,30 @@ class NutritionDB:
                      "image_path"}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
                 "serving_label", "image_path", "is_meal", "verified",
-                "price", "price_grams", *NUTRIENT_KEYS]
+                "price", "price_grams", "stale", *NUTRIENT_KEYS]
         values = [data.get(c, "" if c in text_cols else 0) for c in cols]
         if food_id:
+            # A product's nutrition changing invalidates any meal that uses it
+            # as an ingredient — figure that out from the pre-edit values
+            # before they're overwritten below.
+            is_meal_edit = bool(data.get("is_meal"))
+            old = None if is_meal_edit else self.get_food(food_id)
             assignments = ",".join(f"{c}=?" for c in cols)
             self.db.execute(f"UPDATE foods SET {assignments} WHERE id=?",
                             [*values, food_id])
+            if old and not old["is_meal"] and any(
+                    (old[k] or 0) != (data.get(k, 0) or 0) for k in NUTRIENT_KEYS):
+                self._mark_dependent_meals_stale(food_id)
             return food_id
         placeholders = ",".join("?" for _ in cols)
         cur = self.db.execute(
             f"INSERT INTO foods({','.join(cols)}) VALUES({placeholders})", values)
         return cur.lastrowid
+
+    def _mark_dependent_meals_stale(self, product_id: int) -> None:
+        self.db.execute(
+            "UPDATE foods SET stale = 1 WHERE is_meal = 1 AND id IN "
+            "(SELECT meal_id FROM meal_components WHERE food_id = ?)", (product_id,))
 
     # --- meals (combinations of products) ------------------------------------
     def meal_components(self, meal_id: int) -> list[dict]:
@@ -224,6 +241,16 @@ class NutritionDB:
                 "INSERT INTO meal_components(meal_id, food_id, grams) VALUES(?,?,?)",
                 (mid, c["food_id"], float(c["grams"])))
         return mid
+
+    def recompute_meal(self, meal_id: int) -> None:
+        """Refresh a meal's cached nutrition from its ingredients' current
+        values, without touching its name, photo, or recipe. Clears ``stale``."""
+        meal = self.get_food(meal_id)
+        if not meal or not meal["is_meal"]:
+            return
+        components = self.meal_components(meal_id)
+        self.save_meal(meal["name"], meal["image_path"], components, meal_id,
+                       meal["serving_label"] or "portion")
 
     def archive_food(self, food_id: int) -> None:
         self.db.execute("UPDATE foods SET archived = 1 WHERE id = ?", (food_id,))
