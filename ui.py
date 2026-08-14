@@ -248,20 +248,23 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
             fill_color = theme.GOOD
 
         with ui.element("div").classes("w-full").style(
-                "height:6px;border-radius:3px;background:#e4e9e0;"
-                "position:relative;margin:16px 0 6px"):
+                "height:12px;border-radius:6px;background:#d9e0d2;"
+                f"border:1px solid {theme.LINE};"
+                "position:relative;margin:22px 0 10px"):
             ui.element("div").tooltip(f'Today: {fmt(total, n.unit)} {n.unit}').style(
                 f"position:absolute;top:50%;left:0;width:{pct(total):.2f}%;"
-                f"height:11px;border-radius:5.5px;background:{fill_color};"
-                "transform:translateY(-50%);transition:width .3s ease")
+                f"height:20px;border-radius:10px;background:{fill_color};"
+                "transform:translateY(-50%);transition:width .3s ease;"
+                "box-shadow:0 1px 3px rgba(28,45,38,.25)")
             for v, color, label in (
                     (ul, theme.WARN, "Unhealthy"), (hl, theme.ACCENT, "Healthy"),
                     (ideal, theme.GOOD, "Ideal"), (hh, theme.ACCENT, "Healthy"),
                     (uh, theme.WARN, "Unhealthy")):
                 ui.element("div").tooltip(f'{label}: {fmt(v, n.unit)} {n.unit}').style(
                     f"position:absolute;top:50%;left:{pct(v):.2f}%;"
-                    f"width:2px;height:17px;background:{color};"
-                    "transform:translate(-50%,-50%);border-radius:1px")
+                    f"width:4px;height:28px;background:{color};"
+                    "transform:translate(-50%,-50%);border-radius:2px;"
+                    "box-shadow:0 0 0 1.5px white")
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
