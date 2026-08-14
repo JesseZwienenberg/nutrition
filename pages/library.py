@@ -20,19 +20,24 @@ _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
 
 def render(db: NutritionDB) -> None:
+    state = {"only": None}  # None | "product" | "meal"
+
     with theme.page_shell("Foods", subtitle="Products & meals", active="foods"):
 
         @ui.refreshable
         def grid() -> None:
-            foods = db.foods()
+            foods = db.foods(only=state["only"])
             if not foods:
                 with theme.card(pad=40):
                     with ui.column().classes("items-center w-full gap-2"):
                         ui.icon("photo_library").classes("text-5xl").style(
                             f"color:{theme.LINE}")
-                        ui.label("No foods yet").classes("ph-muted")
-                        ui.label("Add a product, build a meal, or import a product."
-                                 ).classes("ph-muted text-xs")
+                        if state["only"]:
+                            ui.label(f'No {state["only"]}s yet').classes("ph-muted")
+                        else:
+                            ui.label("No foods yet").classes("ph-muted")
+                            ui.label("Add a product, build a meal, or import a "
+                                     "product.").classes("ph-muted text-xs")
                 return
             with ui.element("div").classes("ph-grid w-full").style(
                     "grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"):
@@ -91,6 +96,23 @@ def render(db: NutritionDB) -> None:
                        lambda: _csv_import_dialog(db, grid.refresh),
                        sub="Bulk add from a file", bg=theme.ACCENT).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import-csv")
+
+        chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
+
+        def draw_chips() -> None:
+            chips.clear()
+            with chips:
+                for value, label in [(None, "All"), ("product", "Products"),
+                                     ("meal", "Meals")]:
+                    on = state["only"] == value
+                    ui.button(label, on_click=lambda v=value: (
+                        state.update(only=v), draw_chips(), grid.refresh())).props(
+                        "unelevated no-caps").style(
+                        f"border-radius:14px;padding:8px 16px;"
+                        f"background:{theme.PRIMARY if on else theme.SURFACE};"
+                        f"color:{'white' if on else theme.MUTED};"
+                        f"border:1px solid {theme.LINE}")
+        draw_chips()
         grid()
 
 

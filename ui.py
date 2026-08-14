@@ -77,14 +77,14 @@ def food_square(food: dict, radius: int = 16) -> None:
 def open_day_picker(current_day: str) -> None:
     """A calendar dialog; picking a date navigates to that day's log."""
     with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
-            "padding:48px"):
+            "padding:32px;width:820px;max-width:94vw;box-sizing:border-box"):
         def pick(e) -> None:
             if not e.value:
                 return
             dialog.close()
             ui.navigate.to(f"/today/{e.value}")
         ui.date(value=current_day, on_change=pick).props("flat").style(
-            "width:760px;max-width:94vw;font-size:2.6rem")
+            "width:100%;font-size:2.2rem")
     dialog.open()
 
 
