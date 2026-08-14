@@ -146,9 +146,9 @@ def macro_line(row: dict) -> str:
 
 def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
     """A gauge showing where ``total`` sits relative to a nutrient's five goal
-    thresholds — a calm, single-color track with small red/amber/green dots
-    marking unhealthy_low/healthy_low/ideal/healthy_high/unhealthy_high, and a
-    pin marking today's value."""
+    thresholds — a calm track with thin red/amber/green vertical lines marking
+    unhealthy_low/healthy_low/ideal/healthy_high/unhealthy_high, and a thicker
+    fill from zero up to today's value, colored by which zone it falls in."""
     n = BY_KEY[nutrient_key]
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
@@ -166,21 +166,28 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
         def pct(v: float) -> float:
             return max(0.0, min(100.0, v / span * 100))
 
+        if total < ul or total > uh:
+            fill_color = theme.WARN
+        elif total < hl or total > hh:
+            fill_color = theme.ACCENT
+        else:
+            fill_color = theme.GOOD
+
         with ui.element("div").classes("w-full").style(
-                "height:6px;border-radius:4px;background:#e4e9e0;"
-                "position:relative;margin:14px 0 4px"):
+                "height:6px;border-radius:3px;background:#e4e9e0;"
+                "position:relative;margin:16px 0 6px"):
+            ui.element("div").tooltip(f'Today: {fmt(total, n.unit)} {n.unit}').style(
+                f"position:absolute;top:50%;left:0;width:{pct(total):.2f}%;"
+                f"height:11px;border-radius:5.5px;background:{fill_color};"
+                "transform:translateY(-50%);transition:width .3s ease")
             for v, color, label in (
                     (ul, theme.WARN, "Unhealthy"), (hl, theme.ACCENT, "Healthy"),
                     (ideal, theme.GOOD, "Ideal"), (hh, theme.ACCENT, "Healthy"),
                     (uh, theme.WARN, "Unhealthy")):
                 ui.element("div").tooltip(f'{label}: {fmt(v, n.unit)} {n.unit}').style(
                     f"position:absolute;top:50%;left:{pct(v):.2f}%;"
-                    f"width:8px;height:8px;border-radius:50%;background:{color};"
-                    "transform:translate(-50%,-50%);box-shadow:0 0 0 2px white")
-            ui.element("div").tooltip(f'Today: {fmt(total, n.unit)} {n.unit}').style(
-                f"position:absolute;top:50%;left:{pct(total):.2f}%;"
-                "transform:translate(-50%,-50%);width:3px;height:18px;"
-                f"background:{theme.INK};border-radius:2px")
+                    f"width:2px;height:17px;background:{color};"
+                    "transform:translate(-50%,-50%);border-radius:1px")
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:

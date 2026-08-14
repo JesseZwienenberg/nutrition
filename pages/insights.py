@@ -81,21 +81,32 @@ def _breakdown(db: NutritionDB, day: str, nutrient_key: str) -> list[dict]:
     return head
 
 
+# A slice gets a photo once it's this big; the photo then grows linearly with
+# the slice's share, capped at 2x size once the slice reaches _ICON_MAX_SHARE.
+_ICON_MIN_SHARE = 0.05
+_ICON_MAX_SHARE = 0.10
+_ICON_BASE_SIZE = 28
+
+
 def _slice_label(value: float, grand_total: float, image_path: str) -> dict:
-    """A tiny product photo inside the slice once it's big enough to hold one;
-    a plain percentage for mid-size slices; nothing for slivers (still in the
-    legend and tooltip)."""
+    """A tiny product photo (scaled to the slice's share) once it's big enough
+    to hold one; a plain percentage when there's no photo; nothing for
+    slivers (still in the legend and tooltip)."""
     share = value / grand_total if grand_total else 0.0
-    if image_path and share >= 0.08:
+    if share >= _ICON_MIN_SHARE and image_path:
         uri = _icon_data_uri(image_path)
         if uri:
+            t = min(max((share - _ICON_MIN_SHARE) /
+                        (_ICON_MAX_SHARE - _ICON_MIN_SHARE), 0.0), 1.0)
+            size = round(_ICON_BASE_SIZE * (1 + t))
             return {
                 "show": True, "position": "inside", "formatter": "{img|}",
-                "rich": {"img": {"height": 42, "width": 42, "borderRadius": 10,
+                "rich": {"img": {"height": size, "width": size,
+                                 "borderRadius": round(size * 0.24),
                                  "borderColor": theme.SURFACE, "borderWidth": 2,
                                  "backgroundColor": {"image": uri}}},
             }
-    if share >= 0.05:
+    if share >= _ICON_MIN_SHARE:
         return {"show": True, "formatter": "{d}%", "fontSize": 11,
                 "color": theme.MUTED}
     return {"show": False}
@@ -179,7 +190,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                       "textStyle": {"fontSize": 12}},
                             "color": colors,
                             "series": [{
-                                "type": "pie", "radius": ["28%", "58%"],
+                                "type": "pie", "radius": ["26%", "80%"],
                                 "center": ["36%", "50%"],
                                 "avoidLabelOverlap": True,
                                 "itemStyle": {"borderColor": theme.SURFACE,
@@ -188,6 +199,6 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 "data": points,
                             }],
                         }).classes("w-full").style(
-                            "height:900px;max-width:1200px")
+                            "height:750px;max-width:1200px")
                 draw_list()
                 draw_chart()
