@@ -74,6 +74,31 @@ def food_square(food: dict, radius: int = 16) -> None:
             f"color:{color};font-size:40px")
 
 
+def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
+    """A grams + portions number-input pair kept in sync with each other —
+    editing either one updates the other. ``on_grams(new_grams)`` fires
+    whenever a field commits a change. Returns (grams_input, portions_input)."""
+    serving = serving_grams if serving_grams and serving_grams > 0 else 100.0
+    g = ui.number(value=grams_value, min=0, step=5).props(
+        "dense outlined suffix=g").classes("w-24 ph-num")
+    p = ui.number(value=round(grams_value / serving, 2), min=0, step=0.25).props(
+        "dense outlined suffix=×").classes("w-20 ph-num")
+
+    def from_grams() -> None:
+        gv = float(g.value or 0)
+        p.value = round(gv / serving, 2)
+        on_grams(gv)
+
+    def from_portions() -> None:
+        gv = round(float(p.value or 0) * serving, 1)
+        g.value = gv
+        on_grams(gv)
+
+    g.on("blur", lambda: from_grams())
+    p.on("blur", lambda: from_portions())
+    return g, p
+
+
 def open_day_picker(current_day: str) -> None:
     """A calendar dialog; picking a date navigates to that day's log."""
     with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(

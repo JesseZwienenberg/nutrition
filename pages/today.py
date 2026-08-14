@@ -302,13 +302,29 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                 ui.label(f'1 {food["serving_label"]} ≈ {fmt(serving, "g")} g').classes(
                     "ph-muted text-sm")
 
-    grams_label = ui.label().classes("ph-num text-4xl w-full text-center").style(
-        "margin-top:10px")
+    with ui.row().classes("items-end justify-center gap-3 w-full no-wrap").style(
+            "margin-top:10px"):
+        grams_input = ui.number("Grams", value=sheet_state["grams"], min=0,
+                                step=5).props("outlined dense suffix=g").classes(
+            "w-28 ph-num")
+        portions_input = ui.number("Portions", value=round(sheet_state["grams"]
+                                                            / serving, 2),
+                                   min=0, step=0.25).props("outlined dense").classes(
+            "w-28 ph-num")
 
-    def set_grams(v: float):
-        sheet_state["grams"] = max(0.0, round(v))
-        grams_label.text = f'{sheet_state["grams"]:.0f} g'
-    set_grams(sheet_state["grams"])
+    def set_grams(v: float, *, sync_portions: bool = True) -> None:
+        sheet_state["grams"] = max(0.0, round(v, 1))
+        grams_input.value = sheet_state["grams"]
+        if sync_portions:
+            portions_input.value = round(sheet_state["grams"] / serving, 2)
+
+    grams_input.on("blur", lambda: set_grams(float(grams_input.value or 0)))
+    portions_input.on("blur", lambda: set_grams(
+        float(portions_input.value or 0) * serving, sync_portions=False))
+
+    def set_amount_enabled(enabled: bool) -> None:
+        for inp in (grams_input, portions_input):
+            inp.props(remove="disable") if enabled else inp.props(add="disable")
 
     simple_controls = ui.column().classes("w-full gap-2")
     with simple_controls:
@@ -345,6 +361,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         turning_off = custom["on"]
         custom["on"] = not custom["on"]
         simple_controls.set_visibility(not custom["on"])
+        set_amount_enabled(not custom["on"])
         if custom["on"]:
             custom["comps"] = _base_comps_for(db, food["id"], sheet_state["grams"])
             on_change(False)

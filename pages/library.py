@@ -14,7 +14,7 @@ from core import config, theme
 from .. import importer
 from ..db import NutritionDB, price_per_100g
 from ..nutrients import CURRENCY, NUTRIENT_KEYS, NUTRIENTS
-from ..ui import fmt, fmt_price, food_square, food_thumb
+from ..ui import fmt, fmt_price, food_square, food_thumb, portion_inputs
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -371,23 +371,46 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 with ui.row().classes("items-center gap-2 w-full no-wrap").style(
                         "border-top:1px solid var(--ph-line);padding:6px 0"):
                     food_thumb(c, size=40)
-                    ui.label(c["name"]).classes("text-sm grow")
-                    g = ui.number(value=c["grams"], min=0, step=5).props(
-                        "dense outlined suffix=g").classes("w-24")
-                    g.on("blur", lambda e, idx=i, inp=g: (
-                        comps[idx].update(grams=float(inp.value or 0)),
-                        preview.refresh()))
+                    ui.label(c["name"]).classes("text-sm grow").style(
+                        "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+                        "min-width:0")
+
+                    def _on_grams(gv: float, idx=i) -> None:
+                        comps[idx].update(grams=gv)
+                        preview.refresh()
+                    serving = (prod_by_id.get(c["food_id"]) or {}).get(
+                        "serving_grams", 100)
+                    portion_inputs(serving, c["grams"], _on_grams)
+
                     ui.button(icon="close", on_click=lambda idx=i: (
                         comps.pop(idx), comp_list.refresh(), preview.refresh())).props(
                         "flat round dense color=grey-6")
         comp_list()
 
         with ui.column().classes("w-full gap-2").style("margin-top:6px"):
+            sel = ui.select(prod_options, label="Product", with_input=True).props(
+                "outlined dense").classes("w-full")
+
+            def cur_serving() -> float:
+                p = prod_by_id.get(sel.value)
+                return float((p or {}).get("serving_grams") or 100)
+
             with ui.row().classes("items-end gap-2 w-full no-wrap"):
-                sel = ui.select(prod_options, label="Product", with_input=True).props(
-                    "outlined dense").classes("grow")
-                grams = ui.number("g", value=100, min=0, step=5).props(
-                    "outlined dense").classes("w-24")
+                grams = ui.number("Grams", value=100, min=0, step=5).props(
+                    "outlined dense suffix=g").classes("w-24 ph-num")
+                portions = ui.number("Portions", value=1, min=0, step=0.25).props(
+                    "outlined dense").classes("w-24 ph-num")
+
+                def set_amount(*, g: float | None = None,
+                               p: float | None = None) -> None:
+                    serving = cur_serving()
+                    if p is not None:
+                        g = round(p * serving, 1)
+                    grams.value = g
+                    portions.value = round((g or 0) / serving, 2)
+
+                grams.on("blur", lambda: set_amount(g=float(grams.value or 0)))
+                portions.on("blur", lambda: set_amount(p=float(portions.value or 0)))
 
                 def add_comp():
                     if not sel.value:
@@ -404,21 +427,15 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
 
             quick_row = ui.row().classes("gap-2 w-full").style("display:none")
             with quick_row:
-                def set_from_serving(mult):
-                    p = prod_by_id.get(sel.value)
-                    if not p:
-                        return
-                    grams.value = round(float(p["serving_grams"] or 100) * mult)
                 for mult, lbl in [(0.5, "½"), (1, "1×"), (1.5, "1½"), (2, "2×")]:
-                    ui.button(lbl, on_click=lambda m=mult: set_from_serving(m)).props(
+                    ui.button(lbl, on_click=lambda m=mult: set_amount(p=m)).props(
                         "flat no-caps dense color=primary").style(
                         f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
                         "min-width:48px")
 
             def on_sel_change(e):
-                p = prod_by_id.get(e.value)
-                if p:
-                    grams.value = float(p["serving_grams"] or 100)
+                if prod_by_id.get(e.value):
+                    set_amount(p=1)
                     quick_row.style("display:flex")
                 else:
                     quick_row.style("display:none")
