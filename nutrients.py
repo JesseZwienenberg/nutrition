@@ -15,22 +15,36 @@ class Nutrient:
     label: str        # display name
     unit: str         # g, mg, kcal
     color: str        # chart colour
-    goal_dir: str     # "max" (stay under), "min" (reach at least), or "target"
-    default_goal: float | None = None  # pre-filled when you first open Goals
+    goal_dir: str     # "max" (stay under), "min" (reach at least), or "target" —
+                       # which side of the healthy band matters most, used where a
+                       # single reference line/value is shown (e.g. chart markers)
+    # (unhealthy_low, healthy_low, ideal, healthy_high, unhealthy_high) — the five
+    # goal thresholds, pre-filled the first time you open Goals for this nutrient.
+    default_thresholds: tuple[float, float, float, float, float] | None = None
 
 
 # Order here is the order shown everywhere.
 NUTRIENTS: list[Nutrient] = [
-    Nutrient("energy_kcal", "Calories", "kcal", "#2f4858", "target", 2000),
-    Nutrient("protein_g", "Protein", "g", "#2d7dd2", "min", 120),
-    Nutrient("carbs_g", "Carbs", "g", "#e0a458", "target", None),
-    Nutrient("sugar_g", "Sugar", "g", "#d64550", "max", 50),
-    Nutrient("fat_g", "Fat", "g", "#7768ae", "target", None),
-    Nutrient("saturated_g", "Saturated fat", "g", "#9a86c4", "max", None),
-    Nutrient("trans_g", "Trans fat", "g", "#c1272d", "max", 2),
-    Nutrient("fiber_g", "Fiber", "g", "#4c9f70", "min", 30),
-    Nutrient("sodium_mg", "Sodium", "mg", "#5a7d7c", "max", 2300),
-    Nutrient("salt_g", "Salt", "g", "#8a9b9a", "max", 6),
+    Nutrient("energy_kcal", "Calories", "kcal", "#2f4858", "target",
+             (1400, 1700, 2000, 2300, 2600)),
+    Nutrient("protein_g", "Protein", "g", "#2d7dd2", "min",
+             (40, 80, 120, 180, 250)),
+    Nutrient("carbs_g", "Carbs", "g", "#e0a458", "target",
+             (100, 180, 250, 320, 400)),
+    Nutrient("sugar_g", "Sugar", "g", "#d64550", "max",
+             (0, 0, 25, 50, 75)),
+    Nutrient("fat_g", "Fat", "g", "#7768ae", "target",
+             (30, 50, 70, 90, 110)),
+    Nutrient("saturated_g", "Saturated fat", "g", "#9a86c4", "max",
+             (0, 0, 15, 20, 30)),
+    Nutrient("trans_g", "Trans fat", "g", "#c1272d", "max",
+             (0, 0, 0, 2, 4)),
+    Nutrient("fiber_g", "Fiber", "g", "#4c9f70", "min",
+             (10, 20, 30, 40, 60)),
+    Nutrient("sodium_mg", "Sodium", "mg", "#5a7d7c", "max",
+             (0, 0, 1500, 2300, 3000)),
+    Nutrient("salt_g", "Salt", "g", "#8a9b9a", "max",
+             (0, 0, 4, 6, 8)),
 ]
 
 NUTRIENT_KEYS = [n.key for n in NUTRIENTS]

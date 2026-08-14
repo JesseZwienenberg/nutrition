@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from core import config
 from core.db import Database
 
-from .nutrients import NUTRIENT_KEYS, NUTRIENTS
+from .nutrients import BY_KEY, NUTRIENT_KEYS, NUTRIENTS
 
 _nutrient_cols = ",\n    ".join(f"{k} REAL NOT NULL DEFAULT 0" for k in NUTRIENT_KEYS)
 
@@ -63,11 +63,18 @@ CREATE TABLE IF NOT EXISTS log_entry_components (
 );
 CREATE INDEX IF NOT EXISTS idx_lec_entry ON log_entry_components(entry_id);
 
+-- Five thresholds per nutrient describing the healthy range, from worst-low
+-- to worst-high: unhealthy_low <= healthy_low <= ideal <= healthy_high <=
+-- unhealthy_high. Both "low" values are 0 for nutrients with no lower harm
+-- (e.g. sugar), collapsing that side of the band to a point.
 CREATE TABLE IF NOT EXISTS goals (
     nutrient TEXT PRIMARY KEY,
-    target REAL NOT NULL,
-    direction TEXT NOT NULL,             -- min | max | target
-    enabled INTEGER DEFAULT 1
+    enabled INTEGER DEFAULT 1,
+    unhealthy_low REAL DEFAULT 0,
+    healthy_low REAL DEFAULT 0,
+    ideal REAL DEFAULT 0,
+    healthy_high REAL DEFAULT 0,
+    unhealthy_high REAL DEFAULT 0
 );
 """
 
@@ -105,6 +112,15 @@ class NutritionDB:
         if "stale" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN stale INTEGER DEFAULT 0")
 
+        # goals moved from a single target+direction to five threshold columns;
+        # there's no sensible way to derive one from the other, so old goals
+        # are dropped and reseeded with fresh defaults on first run after the
+        # upgrade.
+        goal_cols = {r["name"] for r in self.db.query("PRAGMA table_info(goals)")}
+        if goal_cols and "ideal" not in goal_cols:
+            self.db.execute("DROP TABLE goals")
+            self.db.executescript(SCHEMA)
+
     def _seed_foods(self) -> None:
         """A few example foods on first run so the app isn't empty. Delete them
         anytime — they're normal library entries."""
@@ -130,20 +146,35 @@ class NutritionDB:
         if self.db.query_one("SELECT 1 FROM goals LIMIT 1"):
             return
         for n in NUTRIENTS:
-            if n.default_goal is not None:
+            if n.default_thresholds is not None:
+                lo2, lo1, ideal, hi1, hi2 = n.default_thresholds
                 self.db.execute(
-                    "INSERT INTO goals(nutrient,target,direction,enabled) VALUES(?,?,?,1)",
-                    (n.key, n.default_goal, n.goal_dir),
+                    "INSERT INTO goals(nutrient,enabled,unhealthy_low,healthy_low,"
+                    "ideal,healthy_high,unhealthy_high) VALUES(?,1,?,?,?,?,?)",
+                    (n.key, lo2, lo1, ideal, hi1, hi2),
                 )
 
     def goals(self) -> dict[str, dict]:
-        return {g["nutrient"]: g for g in self.db.query("SELECT * FROM goals")}
+        """Each goal's five thresholds, plus a synthesized ``target``
+        (= ``ideal``) and ``direction`` (from the nutrient's static
+        classification) for callers that just want a single reference value."""
+        rows = {g["nutrient"]: dict(g) for g in self.db.query("SELECT * FROM goals")}
+        for key, g in rows.items():
+            g["target"] = g["ideal"]
+            g["direction"] = BY_KEY[key].goal_dir if key in BY_KEY else "target"
+        return rows
 
-    def set_goal(self, nutrient: str, target: float, direction: str, enabled: bool) -> None:
+    def set_goal(self, nutrient: str, *, unhealthy_low: float, healthy_low: float,
+                ideal: float, healthy_high: float, unhealthy_high: float,
+                enabled: bool) -> None:
         self.db.execute(
-            "INSERT INTO goals(nutrient,target,direction,enabled) VALUES(?,?,?,?) "
-            "ON CONFLICT(nutrient) DO UPDATE SET target=?,direction=?,enabled=?",
-            (nutrient, target, direction, int(enabled), target, direction, int(enabled)),
+            "INSERT INTO goals(nutrient,enabled,unhealthy_low,healthy_low,ideal,"
+            "healthy_high,unhealthy_high) VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(nutrient) DO UPDATE SET enabled=?,unhealthy_low=?,"
+            "healthy_low=?,ideal=?,healthy_high=?,unhealthy_high=?",
+            (nutrient, int(enabled), unhealthy_low, healthy_low, ideal, healthy_high,
+             unhealthy_high, int(enabled), unhealthy_low, healthy_low, ideal,
+             healthy_high, unhealthy_high),
         )
 
     # --- foods ---------------------------------------------------------------
