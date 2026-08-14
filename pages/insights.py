@@ -21,7 +21,7 @@ from ..ui import threshold_bar
 _PIE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 _OTHER_COLOR = "#898781"
 _MAX_SLICES = 6
-_MAX_ICON_BYTES = 2_000_000  # skip oversized photos rather than bloat the chart payload
+_MAX_ICON_BYTES = 6_000_000  # a full-res phone photo is easily 2-5MB; don't skip those
 _FETCH_TIMEOUT = 2.5
 
 # Imported products commonly carry a remote (store-hosted) photo URL rather
@@ -114,27 +114,29 @@ _ICON_BASE_SIZE = 28
 
 
 def _slice_label(value: float, grand_total: float, image_path: str) -> dict:
-    """A tiny product photo (scaled to the slice's share) once it's big enough
-    to hold one; a plain percentage when there's no photo; nothing for
-    slivers (still in the legend and tooltip)."""
+    """The percentage, always positioned outside with a leader line — plus a
+    tiny product photo (scaled to the slice's share) above it when one loads.
+    Nothing for slivers (still in the legend and tooltip)."""
     share = value / grand_total if grand_total else 0.0
-    if share >= _ICON_MIN_SHARE and image_path:
-        uri = _icon_data_uri(image_path)
-        if uri:
-            t = min(max((share - _ICON_MIN_SHARE) /
-                        (_ICON_MAX_SHARE - _ICON_MIN_SHARE), 0.0), 1.0)
-            size = round(_ICON_BASE_SIZE * (1 + t))
-            return {
-                "show": True, "position": "inside", "formatter": "{img|}",
-                "rich": {"img": {"height": size, "width": size,
-                                 "borderRadius": round(size * 0.24),
-                                 "borderColor": theme.SURFACE, "borderWidth": 2,
-                                 "backgroundColor": {"image": uri}}},
-            }
-    if share >= _ICON_MIN_SHARE:
-        return {"show": True, "formatter": "{d}%", "fontSize": 11,
-                "color": theme.MUTED}
-    return {"show": False}
+    if share < _ICON_MIN_SHARE:
+        return {"show": False}
+
+    uri = _icon_data_uri(image_path) if image_path else None
+    if uri:
+        t = min(max((share - _ICON_MIN_SHARE) /
+                    (_ICON_MAX_SHARE - _ICON_MIN_SHARE), 0.0), 1.0)
+        size = round(_ICON_BASE_SIZE * (1 + t))
+        return {
+            "show": True, "position": "outside", "formatter": "{img|}\n{d}%",
+            "fontSize": 11, "color": theme.MUTED, "align": "center",
+            "rich": {"img": {"height": size, "width": size,
+                             "borderRadius": round(size * 0.24),
+                             "borderColor": theme.SURFACE, "borderWidth": 2,
+                             "backgroundColor": {"image": uri},
+                             "align": "center"}},
+        }
+    return {"show": True, "position": "outside", "formatter": "{d}%",
+            "fontSize": 11, "color": theme.MUTED}
 
 
 def render(db: NutritionDB, day: str | None = None) -> None:
@@ -215,8 +217,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                       "textStyle": {"fontSize": 12}},
                             "color": colors,
                             "series": [{
-                                "type": "pie", "radius": ["26%", "80%"],
-                                "center": ["36%", "50%"],
+                                "type": "pie", "radius": ["20%", "62%"],
+                                "center": ["42%", "50%"],
                                 "avoidLabelOverlap": True,
                                 "itemStyle": {"borderColor": theme.SURFACE,
                                              "borderWidth": 2},
