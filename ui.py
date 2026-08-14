@@ -244,6 +244,44 @@ def macro_line(row: dict) -> str:
             f'F {fmt(row["fat_g"], "g")}')
 
 
+def _zone_color(total: float, goal: dict) -> str:
+    """Red if beyond the unhealthy bound, amber if beyond the healthy bound
+    (but not unhealthy), green if within the healthy range."""
+    ul, hl = goal["unhealthy_low"], goal["healthy_low"]
+    hh, uh = goal["healthy_high"], goal["unhealthy_high"]
+    if total < ul or total > uh:
+        return theme.WARN
+    if total < hl or total > hh:
+        return theme.ACCENT
+    return theme.GOOD
+
+
+def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
+    """A minimal version of threshold_bar: just a solid bar (no threshold
+    marks) filled to how much of the ideal value has been reached (capped at
+    full), colored by the same healthy/unhealthy zone as threshold_bar."""
+    n = BY_KEY[nutrient_key]
+    with ui.column().classes("gap-1 w-full"):
+        with ui.row().classes("items-baseline justify-between w-full gap-2"):
+            ui.label(n.label).classes("text-sm")
+            goal_text = (f'/{fmt(goal["ideal"], n.unit)}'
+                        if goal and goal["enabled"] else "")
+            ui.label(f'{fmt(total, n.unit)}{goal_text} {n.unit}').classes(
+                "ph-num text-sm")
+        if not goal or not goal["enabled"] or not goal["ideal"]:
+            with ui.element("div").classes("w-full").style(
+                    "height:8px;border-radius:4px;background:#d9e0d2"):
+                pass
+            return
+        pct = min(total / goal["ideal"], 1.0)
+        with ui.element("div").classes("w-full").style(
+                "height:8px;border-radius:4px;background:#d9e0d2;overflow:hidden"):
+            ui.element("div").style(
+                f"height:100%;width:{pct*100:.1f}%;border-radius:4px;"
+                f"background:{_zone_color(total, goal)};"
+                "transition:width .3s ease")
+
+
 def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
     """A gauge showing where ``total`` sits relative to a nutrient's five goal
     thresholds — a calm track with thin red/amber/green vertical lines marking
@@ -266,12 +304,7 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
         def pct(v: float) -> float:
             return max(0.0, min(100.0, v / span * 100))
 
-        if total < ul or total > uh:
-            fill_color = theme.WARN
-        elif total < hl or total > hh:
-            fill_color = theme.ACCENT
-        else:
-            fill_color = theme.GOOD
+        fill_color = _zone_color(total, goal)
 
         with ui.element("div").classes("w-full").style(
                 "height:12px;border-radius:6px;background:#d9e0d2;"

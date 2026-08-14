@@ -8,8 +8,9 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, today_iso
-from ..nutrients import BY_KEY, NUTRIENTS
-from ..ui import NAV, fmt, food_square, food_thumb, macro_line, open_day_picker
+from ..nutrients import NUTRIENTS
+from ..ui import (NAV, fmt, food_square, food_thumb, macro_line,
+                  mini_intake_bar, open_day_picker)
 
 
 def _nice_date(iso: str) -> str:
@@ -87,32 +88,15 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 def summary() -> None:
                     totals = db.totals_for_day(state["day"])
                     goals = db.goals()
-                    cal_goal = goals.get("energy_kcal")
                     is_today = state["day"] == today_iso()
                     with theme.link_card(f'/today/{state["day"]}/insights', pad=22,
                                          accent=theme.PRIMARY, mark="link-insights"):
                         ui.label("Today's totals" if is_today else "Totals").classes(
                             "ph-muted text-sm")
-                        with ui.row().classes("items-end gap-2").style("margin-top:4px"):
-                            ui.label(f'{totals["energy_kcal"]:.0f}').classes(
-                                "ph-num text-4xl")
-                            ui.label("kcal").classes("ph-muted text-sm").style(
-                                "margin-bottom:6px")
-                        if cal_goal and cal_goal["enabled"] and cal_goal["target"]:
-                            pct = min(totals["energy_kcal"] / cal_goal["target"], 1.0)
-                            over = totals["energy_kcal"] > cal_goal["target"]
-                            with ui.element("div").classes("w-full").style(
-                                    "height:10px;border-radius:6px;background:#eef0ec;"
-                                    "overflow:hidden;margin:8px 0 4px"):
-                                ui.element("div").style(
-                                    f"height:100%;width:{pct*100:.1f}%;border-radius:6px;"
-                                    f"background:{theme.WARN if over else theme.ACCENT};"
-                                    "transition:width .3s ease")
-                            ui.label(f'of {cal_goal["target"]:.0f} kcal goal').classes(
-                                "ph-muted text-xs")
-                        with ui.column().classes("gap-3 w-full").style("margin-top:14px"):
-                            for k in ("protein_g", "carbs_g", "fat_g", "fiber_g"):
-                                _mini_macro(k, totals[k], goals.get(k))
+                        with ui.column().classes("gap-3 w-full").style(
+                                "margin-top:10px"):
+                            for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g"):
+                                mini_intake_bar(k, totals[k], goals.get(k))
                 summary()
 
 
@@ -146,28 +130,6 @@ def _day_header(db, state: dict) -> None:
         subtitle = _nice_date(state["day"]) if is_today else _relative_label(d)
         ui.label(subtitle).classes("ph-muted text-sm").style(
             "margin-top:6px;margin-left:4px")
-
-
-def _mini_macro(key, total, goal) -> None:
-    n = BY_KEY[key]
-    with ui.column().classes("gap-1 w-full"):
-        with ui.row().classes("items-baseline justify-between w-full"):
-            with ui.row().classes("items-center gap-2"):
-                ui.element("div").style(
-                    f"width:8px;height:8px;border-radius:50%;background:{n.color}")
-                ui.label(n.label).classes("text-sm")
-            g_txt = (f'/ {fmt(goal["target"], n.unit)}'
-                     if goal and goal["enabled"] else "")
-            ui.label(f'{fmt(total, n.unit)}{g_txt} {n.unit}').classes(
-                "ph-num text-sm").style(f"color:{n.color}")
-        if goal and goal["enabled"] and goal["target"]:
-            pct = min(total / goal["target"], 1.0)
-            over = total > goal["target"] and goal["direction"] == "max"
-            with ui.element("div").classes("w-full").style(
-                    "height:6px;border-radius:5px;background:#eef0ec;overflow:hidden"):
-                ui.element("div").style(
-                    f"height:100%;width:{pct*100:.1f}%;border-radius:5px;"
-                    f"background:{theme.WARN if over else n.color}")
 
 
 # --- add sheet (bottom-sheet food picker) ------------------------------------
