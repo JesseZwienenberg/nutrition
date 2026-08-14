@@ -114,6 +114,10 @@ def render(db: NutritionDB) -> None:
                        lambda: _csv_import_dialog(db, grid.refresh),
                        sub="Bulk add from a file", bg=theme.ACCENT).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import-csv")
+            theme.tile("Compare foods", "compare_arrows",
+                       lambda: ui.navigate.to("/compare"),
+                       sub="Side by side", bg=theme.BERRY).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-compare")
 
         chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
 

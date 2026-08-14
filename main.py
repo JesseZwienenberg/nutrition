@@ -11,8 +11,8 @@ from core import config, theme
 from core.registry import get_app
 
 from apps.nutrition.db import NutritionDB
-from apps.nutrition.pages import (goals, home, insights, leaderboards, library,
-                                  today, trends)
+from apps.nutrition.pages import (compare, goals, home, insights, leaderboards,
+                                  library, today, trends)
 
 APP = get_app("nutrition")
 PORT = APP.port if APP else 8080
@@ -69,6 +69,12 @@ def page_goals():
 def page_leaderboards():
     theme.apply_theme()
     leaderboards.render(db)
+
+
+@ui.page("/compare")
+def page_compare():
+    theme.apply_theme()
+    compare.render(db)
 
 
 def main() -> None:
