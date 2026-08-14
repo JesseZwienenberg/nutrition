@@ -144,22 +144,32 @@ def render(db: NutritionDB, day: str | None = None) -> None:
     totals = db.totals_for_day(day)
     goals = db.goals()
 
-    with theme.page_shell(_nice_date(day), subtitle="Insights", active="today"):
-        ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
-        with theme.card(pad=20, cls="w-full"):
-            with ui.column().classes("w-full gap-4"):
-                for n in NUTRIENTS:
-                    threshold_bar(n.key, totals[n.key], goals.get(n.key))
+    # Each figure below is a snap point: scrolling past the midpoint of one
+    # smoothly settles on the next, and back up settles on the previous.
+    ui.add_head_html("""<style>
+        html { scroll-snap-type: y mandatory; }
+        .insights-snap { scroll-snap-align: center; }
+    </style>""")
 
-        ui.label("Where it came from").classes("ph-display text-xl").style(
-            "margin-top:22px")
-        with theme.card(pad=20, cls="w-full"):
-            state = {"nutrient": "energy_kcal"}
-            with ui.row().classes("w-full gap-6 items-start").style("flex-wrap:wrap"):
-                nutrient_list = ui.column().classes("gap-1").style(
-                    "flex:0 0 170px;min-width:150px")
-                chart_holder = ui.column().classes("items-center").style(
-                    "flex:1 1 600px;min-width:380px")
+    with theme.page_shell(_nice_date(day), subtitle="Insights", active="today"):
+        with ui.column().classes("w-full gap-3 insights-snap"):
+            ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
+            with theme.card(pad=20, cls="w-full"):
+                with ui.column().classes("w-full gap-4"):
+                    for n in NUTRIENTS:
+                        threshold_bar(n.key, totals[n.key], goals.get(n.key))
+
+        with ui.column().classes("w-full gap-3 insights-snap").style(
+                "margin-top:22px"):
+            ui.label("Where it came from").classes("ph-display text-xl")
+            with theme.card(pad=20, cls="w-full"):
+                state = {"nutrient": "energy_kcal"}
+                with ui.row().classes("w-full gap-6 items-start").style(
+                        "flex-wrap:wrap"):
+                    nutrient_list = ui.column().classes("gap-1").style(
+                        "flex:0 0 170px;min-width:150px")
+                    chart_holder = ui.column().classes("items-center").style(
+                        "flex:1 1 600px;min-width:380px")
 
                 def select_nutrient(key: str) -> None:
                     state["nutrient"] = key
