@@ -1,4 +1,5 @@
-"""Compare: nutrition (and price) for two or more foods, side by side."""
+"""Compare: nutrition (and price) for two or more foods, side by side, each
+at whatever amount you set for it."""
 from __future__ import annotations
 
 from nicegui import ui
@@ -7,7 +8,7 @@ from core import theme
 
 from ..db import NutritionDB, price_per_100g
 from ..nutrients import NUTRIENTS
-from ..ui import fmt, fmt_price, food_square
+from ..ui import fmt, fmt_price, food_square, portion_inputs
 
 
 def render(db: NutritionDB) -> None:
@@ -16,7 +17,12 @@ def render(db: NutritionDB) -> None:
         by_id = {f["id"]: f for f in foods}
         options = {f["id"]: f'{f["name"]}{" (meal)" if f["is_meal"] else ""}'
                   for f in foods}
-        state: dict = {"ids": []}
+        state: dict = {"ids": [], "amounts": {}}
+        # The currently-mounted "refresh just the numbers" closure — amount
+        # edits call this instead of a full re-render, so the grams/portions
+        # inputs in the header row never get torn down (and lose focus)
+        # while you're mid-keystroke.
+        refresh: dict = {}
 
         with ui.row().classes("items-end gap-2 w-full no-wrap").style(
                 "flex-wrap:wrap"):
@@ -28,7 +34,9 @@ def render(db: NutritionDB) -> None:
                 if not picker.value or picker.value in state["ids"]:
                     picker.value = None
                     return
+                food = by_id[picker.value]
                 state["ids"].append(picker.value)
+                state["amounts"][picker.value] = float(food["serving_grams"] or 100)
                 picker.value = None
                 draw()
             ui.button(icon="add", on_click=add_food).props(
@@ -38,7 +46,13 @@ def render(db: NutritionDB) -> None:
 
         def remove_food(food_id: int) -> None:
             state["ids"].remove(food_id)
+            state["amounts"].pop(food_id, None)
             draw()
+
+        def set_amount(food_id: int, grams: float) -> None:
+            state["amounts"][food_id] = grams
+            if "values" in refresh:
+                refresh["values"]()
 
         def cell(*, best: bool = False):
             return ui.element("div").style(
@@ -52,85 +66,121 @@ def render(db: NutritionDB) -> None:
 
         def draw() -> None:
             table_area.clear()
+            refresh.clear()
             with table_area:
-                if len(state["ids"]) < 2:
+                if not state["ids"]:
                     with theme.card(pad=40):
                         with ui.column().classes("items-center w-full gap-2"):
                             ui.icon("compare_arrows").classes("text-5xl").style(
                                 f"color:{theme.LINE}")
-                            ui.label("Add at least two foods to compare").classes(
-                                "ph-muted")
-                            ui.label("The best value in each row is highlighted."
-                                     ).classes("ph-muted text-xs")
+                            ui.label("Add a food to compare").classes("ph-muted")
+                            ui.label("Add a second one to see the best value "
+                                     "in each row highlighted.").classes(
+                                "ph-muted text-xs")
                     return
                 sel = [by_id[i] for i in state["ids"] if i in by_id]
                 cols = len(sel)
+                grid_cols = f"170px repeat({cols},1fr)"
 
                 with ui.element("div").classes("w-full").style("overflow-x:auto"):
                     with ui.element("div").style(
-                            "display:grid;gap:1px;background:var(--ph-line);"
                             "border-radius:14px;overflow:hidden;"
-                            f"min-width:{170 + cols * 150}px;"
-                            f"grid-template-columns:170px repeat({cols},1fr)"):
+                            f"min-width:{170 + cols * 180}px"):
 
-                        # header row: empty corner + one card per food
-                        with cell():
-                            pass
-                        for f in sel:
+                        # header row: photo/name/remove + an editable amount
+                        # (grams and portions, kept in sync) per food. Kept
+                        # out of the refreshable values section below so
+                        # editing an amount never rebuilds the input you're
+                        # typing into.
+                        with ui.element("div").style(
+                                "display:grid;gap:1px;background:var(--ph-line);"
+                                f"grid-template-columns:{grid_cols}"):
                             with cell():
-                                with ui.column().classes("items-center gap-1 w-full"):
-                                    with ui.element("div").style("width:52px"):
-                                        food_square(f, radius=12)
-                                    ui.label(f["name"]).classes(
-                                        "text-xs font-medium text-center").style(
-                                        "line-height:1.2")
-                                    ui.button(icon="close", on_click=(
-                                        lambda fid=f["id"]: remove_food(fid))).props(
-                                        "flat round dense size=sm color=grey-6")
-
-                        # kcal per (each food's own) serving — informational, no highlight
-                        with cell():
-                            ui.label("kcal / serving").classes("text-sm ph-muted")
-                        for f in sel:
-                            kcal = f["energy_kcal"] * (f["serving_grams"] or 100) / 100
-                            with cell():
-                                value_label(f'{fmt(kcal, "kcal")} kcal', False)
-
-                        # price per 100g — cheaper is better
-                        prices = {f["id"]: price_per_100g(f) for f in sel}
-                        known = [p for p in prices.values() if p is not None]
-                        best_price = min(known) if len(set(known)) > 1 else None
-                        with cell():
-                            ui.label("Price / 100g").classes("text-sm ph-muted")
-                        for f in sel:
-                            p = prices[f["id"]]
-                            is_best = (p is not None and best_price is not None
-                                      and abs(p - best_price) < 1e-9)
-                            with cell(best=is_best):
-                                if p is None:
-                                    ui.label("—").classes("ph-muted text-sm")
-                                else:
-                                    value_label(fmt_price(p), is_best)
-
-                        # every nutrient, per 100g — best per row highlighted using
-                        # the nutrient's own "more is better" / "less is better"
-                        # direction; skipped when every food ties (nothing to
-                        # highlight) or the direction is neutral ("target").
-                        for n in NUTRIENTS:
-                            values = {f["id"]: (f[n.key] or 0) for f in sel}
-                            distinct = len(set(round(v, 6) for v in values.values()))
-                            best_val = None
-                            if distinct > 1:
-                                if n.goal_dir == "min":
-                                    best_val = max(values.values())
-                                elif n.goal_dir == "max":
-                                    best_val = min(values.values())
-                            with cell():
-                                ui.label(n.label).classes("text-sm ph-muted")
+                                pass
                             for f in sel:
-                                v = values[f["id"]]
-                                is_best = (best_val is not None
-                                          and abs(v - best_val) < 1e-9)
-                                with cell(best=is_best):
-                                    value_label(f'{fmt(v, n.unit)} {n.unit}', is_best)
+                                with cell():
+                                    with ui.column().classes(
+                                            "items-center gap-1 w-full"):
+                                        with ui.element("div").style("width:52px"):
+                                            food_square(f, radius=12)
+                                        ui.label(f["name"]).classes(
+                                            "text-xs font-medium text-center"
+                                            ).style("line-height:1.2")
+                                        ui.button(icon="close", on_click=(
+                                            lambda fid=f["id"]: remove_food(fid))
+                                            ).props(
+                                            "flat round dense size=sm color=grey-6")
+                                        portion_inputs(
+                                            f["serving_grams"],
+                                            state["amounts"][f["id"]],
+                                            lambda gv, fid=f["id"]: set_amount(
+                                                fid, gv))
+
+                        values_holder = ui.column().classes("w-full gap-0")
+
+                        def draw_values() -> None:
+                            values_holder.clear()
+                            with values_holder:
+                                with ui.element("div").style(
+                                        "display:grid;gap:1px;"
+                                        "background:var(--ph-line);"
+                                        f"grid-template-columns:{grid_cols}"):
+                                    # cost for the amount set above — cheaper
+                                    # is better
+                                    costs = {}
+                                    for f in sel:
+                                        p100 = price_per_100g(f)
+                                        costs[f["id"]] = (
+                                            p100 * state["amounts"][f["id"]] / 100
+                                            if p100 is not None else None)
+                                    known = [c for c in costs.values()
+                                            if c is not None]
+                                    best_cost = (min(known)
+                                                if len(set(known)) > 1 else None)
+                                    with cell():
+                                        ui.label("Cost").classes("text-sm ph-muted")
+                                    for f in sel:
+                                        c = costs[f["id"]]
+                                        is_best = (c is not None and
+                                                  best_cost is not None and
+                                                  abs(c - best_cost) < 1e-9)
+                                        with cell(best=is_best):
+                                            if c is None:
+                                                ui.label("—").classes(
+                                                    "ph-muted text-sm")
+                                            else:
+                                                value_label(fmt_price(c), is_best)
+
+                                    # every nutrient, scaled to each food's
+                                    # chosen amount — best per row highlighted
+                                    # using the nutrient's own "more is
+                                    # better"/"less is better" direction;
+                                    # skipped when every food ties or the
+                                    # direction is neutral ("target")
+                                    for n in NUTRIENTS:
+                                        values = {
+                                            f["id"]: (f[n.key] or 0) *
+                                            state["amounts"][f["id"]] / 100
+                                            for f in sel}
+                                        distinct = len(set(
+                                            round(v, 6) for v in values.values()))
+                                        best_val = None
+                                        if distinct > 1:
+                                            if n.goal_dir == "min":
+                                                best_val = max(values.values())
+                                            elif n.goal_dir == "max":
+                                                best_val = min(values.values())
+                                        with cell():
+                                            ui.label(n.label).classes(
+                                                "text-sm ph-muted")
+                                        for f in sel:
+                                            v = values[f["id"]]
+                                            is_best = (best_val is not None and
+                                                      abs(v - best_val) < 1e-9)
+                                            with cell(best=is_best):
+                                                value_label(
+                                                    f'{fmt(v, n.unit)} {n.unit}',
+                                                    is_best)
+                        refresh["values"] = draw_values
+                        draw_values()
         draw()

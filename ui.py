@@ -95,15 +95,29 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
         "dense outlined suffix=g").classes("w-24 ph-num")
     p = ui.number(value=round(grams_value / serving, 2), min=0, step=0.25).props(
         "dense outlined suffix=×").classes("w-20 ph-num")
+    # Setting one field's value to keep it in sync fires the OTHER field's
+    # own on_value_change too — without this guard, that reverse handler
+    # then recomputes and overwrites the field the user actually typed in
+    # with a rounded-and-converted-back value (e.g. typing 250g with a 150g
+    # serving becomes "1.67", which converts back to 250.5g, not 250g).
+    guard = {"active": False}
 
     def from_grams(e) -> None:
+        if guard["active"]:
+            return
+        guard["active"] = True
         gv = float(e.value or 0)
         p.value = round(gv / serving, 2)
+        guard["active"] = False
         on_grams(gv)
 
     def from_portions(e) -> None:
+        if guard["active"]:
+            return
+        guard["active"] = True
         gv = round(float(e.value or 0) * serving, 1)
         g.value = gv
+        guard["active"] = False
         on_grams(gv)
 
     g.on_value_change(from_grams)

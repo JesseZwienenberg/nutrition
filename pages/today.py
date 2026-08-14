@@ -313,11 +313,22 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                                    min=0, step=0.25).props("outlined dense").classes(
             "w-28 ph-num")
 
+    # Guards against a rounding round-trip: setting portions_input.value
+    # below fires ITS on_value_change too, which would otherwise recompute
+    # grams from the rounded portions and overwrite what was actually typed
+    # (e.g. 250g with a 150g serving becomes "1.67", which converts back to
+    # 250.5g, not 250g).
+    grams_guard = {"active": False}
+
     def set_grams(v: float, *, sync_portions: bool = True) -> None:
+        if grams_guard["active"]:
+            return
+        grams_guard["active"] = True
         sheet_state["grams"] = max(0.0, round(v, 1))
         grams_input.value = sheet_state["grams"]
         if sync_portions:
             portions_input.value = round(sheet_state["grams"] / serving, 2)
+        grams_guard["active"] = False
 
     # Synced live (on_value_change), not on "blur"/"change": a deferred
     # commit event fires at essentially the same moment as clicking "Add"
@@ -453,11 +464,20 @@ def _open_detail(db, row, refresh_all) -> None:
                                     "ph-num text-sm")
                 redraw()
 
+                # Guards against a rounding round-trip overwriting a typed
+                # grams value — see the matching comment in draw_simple's
+                # sibling flow above (_sheet_amount) for the full reasoning.
+                grams_guard = {"active": False}
+
                 def set_grams(v: float, *, sync_portions: bool = True) -> None:
+                    if grams_guard["active"]:
+                        return
+                    grams_guard["active"] = True
                     state["grams"] = max(0.0, round(v, 1))
                     grams_input.value = state["grams"]
                     if sync_portions:
                         portions_input.value = round(state["grams"] / serving, 2)
+                    grams_guard["active"] = False
                     redraw()
 
                 # Synced live (on_value_change), not on "blur"/"change" — see
