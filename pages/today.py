@@ -89,7 +89,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     goals = db.goals()
                     cal_goal = goals.get("energy_kcal")
                     is_today = state["day"] == today_iso()
-                    with theme.card(pad=22):
+                    with theme.link_card(f'/today/{state["day"]}/insights', pad=22,
+                                         accent=theme.PRIMARY, mark="link-insights"):
                         ui.label("Today's totals" if is_today else "Totals").classes(
                             "ph-muted text-sm")
                         with ui.row().classes("items-end gap-2").style("margin-top:4px"):
