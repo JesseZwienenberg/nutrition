@@ -43,12 +43,11 @@ def render(db: NutritionDB) -> None:
                     "grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"):
                 for f in foods:
                     is_meal = bool(f["is_meal"])
-                    open_fn = (_meal_dialog if is_meal else _edit_dialog)
                     with ui.element("div").classes("ph-lift").style(
                             "cursor:pointer;position:relative").on(
                             "click",
-                            lambda fid=f["id"], fn=open_fn: fn(
-                                db, fid, grid.refresh)).mark(f'foodtile-{f["id"]}'):
+                            lambda fid=f["id"]: ui.navigate.to(f"/food/{fid}")
+                            ).mark(f'foodtile-{f["id"]}'):
                         food_square(f)
                         if is_meal:
                             with ui.element("div").style(

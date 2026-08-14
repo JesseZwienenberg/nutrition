@@ -6,7 +6,8 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import NutritionDB, price_per_100g
+from ..db import (NutritionDB, cheapest_ordered, density_ordered,
+                  price_per_100g, value_ordered)
 from ..nutrients import NUTRIENTS, BY_KEY
 from ..ui import fmt, fmt_price, food_thumb
 
@@ -48,7 +49,7 @@ def render(db: NutritionDB) -> None:
         def draw_cheapest() -> None:
             cheapest_holder.clear()
             with cheapest_holder:
-                _board(_cheapest_ordered(priced),
+                _board(cheapest_ordered(priced),
                       lambda v: f"{fmt_price(v)} / 100 g", theme.PRIMARY,
                       state["selected"], "Add a price to a food to see it "
                       "ranked here.")
@@ -62,14 +63,14 @@ def render(db: NutritionDB) -> None:
                     with theme.card(pad=16):
                         ui.label(f"Most {n.label.lower()} per 100 g").classes(
                             "text-sm ph-muted")
-                        _board(_density_ordered(foods, n),
+                        _board(density_ordered(foods, n.key),
                               lambda v: f"{fmt(v, n.unit)} {n.unit}", n.color,
                               state["selected"],
                               "No foods have this nutrient recorded yet.")
                     with theme.card(pad=16):
                         ui.label(f"Best value: {n.label.lower()} per €").classes(
                             "text-sm ph-muted")
-                        _board(_value_ordered(priced, n),
+                        _board(value_ordered(priced, n.key),
                               lambda v: f"{fmt(v, n.unit)} {n.unit}/€", n.color,
                               state["selected"],
                               "Add prices to foods with this nutrient to "
@@ -171,26 +172,3 @@ def _board(entries: list[tuple[dict, float]], value_fmt, color: str,
         for idx in seg:
             f, v = entries[idx]
             _row(idx + 1, f, value_fmt(v), color, highlight=idx == pos)
-
-
-# --- best-first ordered lists, shared by the boards above and their ranks ----
-def _cheapest_ordered(priced: list[dict]) -> list[tuple[dict, float]]:
-    ranked = sorted(priced, key=price_per_100g)
-    return [(f, price_per_100g(f)) for f in ranked]
-
-
-def _density_ordered(foods: list[dict], n) -> list[tuple[dict, float]]:
-    ranked = [f for f in foods if (f[n.key] or 0) > 0]
-    ranked.sort(key=lambda f: f[n.key] or 0, reverse=True)
-    return [(f, f[n.key]) for f in ranked]
-
-
-def _value_ordered(priced: list[dict], n) -> list[tuple[dict, float]]:
-    scored = []
-    for f in priced:
-        p100 = price_per_100g(f)
-        amount = f[n.key] or 0
-        if p100 and amount > 0:
-            scored.append((f, amount / p100))
-    scored.sort(key=lambda t: t[1], reverse=True)
-    return scored

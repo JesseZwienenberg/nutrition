@@ -11,8 +11,8 @@ from core import config, theme
 from core.registry import get_app
 
 from apps.nutrition.db import NutritionDB
-from apps.nutrition.pages import (compare, goals, home, insights, leaderboards,
-                                  library, today, trends)
+from apps.nutrition.pages import (compare, food_detail, goals, home, insights,
+                                  leaderboards, library, today, trends)
 
 APP = get_app("nutrition")
 PORT = APP.port if APP else 8080
@@ -51,6 +51,12 @@ def page_today_insights(day: str):
 def page_library():
     theme.apply_theme()
     library.render(db)
+
+
+@ui.page("/food/{food_id}")
+def page_food_detail(food_id: int):
+    theme.apply_theme()
+    food_detail.render(db, food_id)
 
 
 @ui.page("/trends")

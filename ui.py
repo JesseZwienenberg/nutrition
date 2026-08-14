@@ -111,6 +111,18 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     return g, p
 
 
+def rank_color(rank: int, total: int) -> str:
+    """A hex color interpolated from GOOD (rank 1) to WARN (last rank), so a
+    "#2 of 69" reads green and a "#68 of 69" reads red at a glance."""
+    if total <= 1:
+        return theme.GOOD
+    t = (rank - 1) / (total - 1)
+    good = (0x2f, 0x8f, 0x5b)
+    warn = (0xc9, 0x60, 0x3f)
+    r, g, b = (round(good[i] + (warn[i] - good[i]) * t) for i in range(3))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
 def confirm_dialog(title: str, message: str, on_confirm, *,
                    confirm_label: str = "Delete") -> None:
     """A small yes/no dialog; ``on_confirm`` only runs if the user confirms."""

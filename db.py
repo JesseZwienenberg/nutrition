@@ -88,6 +88,42 @@ def price_per_100g(food: dict) -> float | None:
     return None
 
 
+# --- best-first ranked lists, shared by the leaderboards & food-detail pages -
+def cheapest_ordered(priced: list[dict]) -> list[tuple[dict, float]]:
+    """[(food, price_per_100g), ...], cheapest first. ``priced`` must already
+    be filtered to foods with a known price."""
+    ranked = sorted(priced, key=price_per_100g)
+    return [(f, price_per_100g(f)) for f in ranked]
+
+
+def density_ordered(foods: list[dict], nutrient_key: str) -> list[tuple[dict, float]]:
+    """[(food, amount_per_100g), ...], most first. Foods with no/zero amount
+    for this nutrient are excluded."""
+    ranked = [f for f in foods if (f[nutrient_key] or 0) > 0]
+    ranked.sort(key=lambda f: f[nutrient_key] or 0, reverse=True)
+    return [(f, f[nutrient_key]) for f in ranked]
+
+
+def value_ordered(priced: list[dict], nutrient_key: str) -> list[tuple[dict, float]]:
+    """[(food, amount_per_euro), ...], best value first. ``priced`` must
+    already be filtered to foods with a known price."""
+    scored = []
+    for f in priced:
+        p100 = price_per_100g(f)
+        amount = f[nutrient_key] or 0
+        if p100 and amount > 0:
+            scored.append((f, amount / p100))
+    scored.sort(key=lambda t: t[1], reverse=True)
+    return scored
+
+
+def rank_of(ordered: list[tuple[dict, float]], food_id: int) -> tuple[int, int] | None:
+    """1-based (rank, total) of ``food_id`` within a best-first ordered list
+    (as returned by the *_ordered functions above), or None if absent."""
+    ids = [f["id"] for f, _ in ordered]
+    return (ids.index(food_id) + 1, len(ids)) if food_id in ids else None
+
+
 class NutritionDB:
     def __init__(self) -> None:
         self.db = Database(config.db_path("nutrition"))
@@ -392,6 +428,28 @@ class NutritionDB:
                GROUP BY f.id
                ORDER BY log_count DESC, f.name COLLATE NOCASE
                LIMIT ?""", (since, limit))
+
+    def food_log_stats(self, food_id: int) -> dict:
+        """How often/recently a food has been logged: last day eaten, and
+        entry counts for the last week/month/year plus all-time."""
+        today = date.today()
+        row = self.db.query_one(
+            "SELECT MAX(day) AS last_day, COUNT(*) AS total FROM log_entries "
+            "WHERE food_id = ?", (food_id,))
+
+        def count_since(days: int) -> int:
+            since = (today - timedelta(days=days)).isoformat()
+            r = self.db.query_one(
+                "SELECT COUNT(*) AS c FROM log_entries WHERE food_id = ? "
+                "AND day >= ?", (food_id, since))
+            return r["c"] if r else 0
+
+        return {
+            "last_day": row["last_day"] if row else None,
+            "total": row["total"] if row else 0,
+            "week": count_since(7), "month": count_since(30),
+            "year": count_since(365),
+        }
 
 
 def today_iso() -> str:
