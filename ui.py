@@ -134,7 +134,7 @@ def _calorie_circle_size(kcal: float, ideal: float) -> int:
     if kcal <= 0:
         return 0
     ratio = kcal / ideal if ideal else 0.5
-    return round(6 + min(ratio, 2.0) * 15)
+    return round(12 + min(ratio, 2.0) * 26)
 
 
 def open_day_picker(db, current_day: str) -> None:
@@ -146,7 +146,8 @@ def open_day_picker(db, current_day: str) -> None:
     state = {"month": sel_date.replace(day=1)}
 
     with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
-            "padding:24px;width:480px;max-width:94vw;box-sizing:border-box"):
+            "padding:32px;width:960px;max-width:94vw;max-height:92vh;"
+            "overflow-y:auto;box-sizing:border-box"):
         header = ui.row().classes("items-center justify-between w-full")
         grid_holder = ui.column().classes("w-full")
 
@@ -170,10 +171,10 @@ def open_day_picker(db, current_day: str) -> None:
             header.clear()
             with header:
                 ui.button(icon="chevron_left", on_click=lambda: go_month(-1)).props(
-                    "flat round dense color=dark")
-                ui.label(f"{month:%B %Y}").classes("ph-display text-xl")
+                    "flat round dense color=dark size=lg")
+                ui.label(f"{month:%B %Y}").classes("ph-display text-3xl")
                 ui.button(icon="chevron_right", on_click=lambda: go_month(1)).props(
-                    "flat round dense color=dark")
+                    "flat round dense color=dark size=lg")
 
             grid_holder.clear()
             days = list(_calendar.Calendar(firstweekday=0).itermonthdates(
@@ -183,19 +184,19 @@ def open_day_picker(db, current_day: str) -> None:
             with grid_holder:
                 with ui.element("div").style(
                         "display:grid;grid-template-columns:repeat(7,1fr);"
-                        "gap:2px;margin-top:12px"):
+                        "gap:8px;margin-top:16px"):
                     for wd in ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"):
-                        ui.label(wd).classes("ph-muted text-xs text-center").style(
-                            "padding:4px 0")
+                        ui.label(wd).classes("ph-muted text-base text-center").style(
+                            "padding:6px 0")
                     for d in days:
                         in_month = d.month == month.month
                         selected = d == sel_date
                         size = _calorie_circle_size(totals.get(d.isoformat(), 0) or 0,
                                                     ideal)
                         with ui.element("div").style(
-                                "aspect-ratio:1;display:flex;align-items:center;"
-                                "justify-content:center;position:relative;"
-                                "cursor:pointer;border-radius:10px;"
+                                "aspect-ratio:1;min-height:96px;display:flex;"
+                                "align-items:center;justify-content:center;"
+                                "position:relative;cursor:pointer;border-radius:14px;"
                                 f'background:{theme.PRIMARY_SOFT if selected else "transparent"}'
                                 ).on("click", lambda dd=d: pick_day(dd)):
                             if size:
@@ -203,7 +204,7 @@ def open_day_picker(db, current_day: str) -> None:
                                     f"position:absolute;width:{size}px;height:{size}px;"
                                     "border-radius:50%;"
                                     f'background:{theme.ACCENT if in_month else theme.LINE}')
-                            ui.label(str(d.day)).classes("ph-num text-xs").style(
+                            ui.label(str(d.day)).classes("ph-num text-lg").style(
                                 "position:relative;"
                                 f'color:{theme.INK if in_month else theme.MUTED};'
                                 f'{"font-weight:700;" if selected else ""}')
