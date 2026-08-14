@@ -82,19 +82,42 @@ def render(db: NutritionDB) -> None:
 
 def _calorie_ring(total: float, goal: dict | None) -> None:
     target = goal["target"] if goal and goal["enabled"] else 0
+    series = []
     if target:
-        remaining = max(target - total, 0)
         over = max(total - target, 0)
+        remaining = max(target - total, 0)
         subtext = f"of {target:.0f} kcal"
-        data = [{"value": min(total, target) + over,
-                 "itemStyle": {"color": theme.WARN if over else theme.ACCENT}},
-                {"value": remaining, "itemStyle": {"color": "#edf1ea"}}]
+        # Outer ring: progress toward the goal, capped at a full circle once
+        # reached — turns red once you're over.
+        series.append({
+            "type": "pie", "radius": ["72%", "90%"], "silent": True,
+            "label": {"show": False}, "startAngle": 90,
+            "data": [{"value": min(total, target),
+                     "itemStyle": {"color": theme.WARN if over else theme.ACCENT}},
+                    {"value": remaining, "itemStyle": {"color": "#edf1ea"}}],
+        })
+        if over:
+            # Inner ring only appears once over goal: how far over, as its
+            # own 0-100% arc (capped at 2x the goal) — otherwise a big
+            # overage would just look like "a full red circle" with no way
+            # to tell +1 kcal over from +1000.
+            over_ratio = min(over / target, 1.0)
+            series.append({
+                "type": "pie", "radius": ["56%", "68%"], "silent": True,
+                "label": {"show": False}, "startAngle": 90,
+                "data": [{"value": over_ratio, "itemStyle": {"color": theme.WARN}},
+                        {"value": 1 - over_ratio,
+                         "itemStyle": {"color": "#f6ded4"}}],
+            })
     else:
         subtext = "kcal today"
-        data = [{"value": max(total, 1), "itemStyle": {"color": theme.ACCENT}}]
+        series.append({
+            "type": "pie", "radius": ["72%", "90%"], "silent": True,
+            "label": {"show": False}, "startAngle": 90,
+            "data": [{"value": max(total, 1), "itemStyle": {"color": theme.ACCENT}}],
+        })
     ui.echart({
-        "series": [{"type": "pie", "radius": ["72%", "90%"], "silent": True,
-                    "label": {"show": False}, "data": data, "startAngle": 90}],
+        "series": series,
         "title": {"text": f"{total:.0f}", "subtext": subtext, "left": "center",
                   "top": "38%",
                   "textStyle": {"fontSize": 42, "fontFamily": "IBM Plex Mono",
