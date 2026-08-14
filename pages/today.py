@@ -318,11 +318,13 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         if sync_portions:
             portions_input.value = round(sheet_state["grams"] / serving, 2)
 
-    # "change" (not "blur") so the stepper arrows sync instantly, not just on
-    # tabbing away — it only fires on committed edits, not per keystroke.
-    grams_input.on("change", lambda: set_grams(float(grams_input.value or 0)))
-    portions_input.on("change", lambda: set_grams(
-        float(portions_input.value or 0) * serving, sync_portions=False))
+    # Synced live (on_value_change), not on "blur"/"change": a deferred
+    # commit event fires at essentially the same moment as clicking "Add"
+    # right after typing an amount, which can race the click and log a
+    # stale grams value.
+    grams_input.on_value_change(lambda e: set_grams(float(e.value or 0)))
+    portions_input.on_value_change(lambda e: set_grams(
+        float(e.value or 0) * serving, sync_portions=False))
 
     def set_amount_enabled(enabled: bool) -> None:
         for inp in (grams_input, portions_input):

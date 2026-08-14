@@ -76,28 +76,35 @@ def food_square(food: dict, radius: int = 16) -> None:
 
 def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     """A grams + portions number-input pair kept in sync with each other —
-    editing either one updates the other. ``on_grams(new_grams)`` fires
-    whenever a field commits a change. Returns (grams_input, portions_input)."""
+    editing either one (typing, stepper arrows, ...) updates the other right
+    away. ``on_grams(new_grams)`` fires whenever a field's value changes.
+    Returns (grams_input, portions_input).
+
+    Synced via ``on_value_change`` rather than a "blur"/"change" listener: a
+    deferred commit event fires at essentially the same moment as a
+    subsequent button click (e.g. clicking "Add" right after typing an
+    amount), which races the click and can leave the value stale when the
+    click's handler reads it. ``on_value_change`` updates the value live as
+    it's edited, so it's already correct well before any later click.
+    """
     serving = serving_grams if serving_grams and serving_grams > 0 else 100.0
     g = ui.number(value=grams_value, min=0, step=5).props(
         "dense outlined suffix=g").classes("w-24 ph-num")
     p = ui.number(value=round(grams_value / serving, 2), min=0, step=0.25).props(
         "dense outlined suffix=×").classes("w-20 ph-num")
 
-    def from_grams() -> None:
-        gv = float(g.value or 0)
+    def from_grams(e) -> None:
+        gv = float(e.value or 0)
         p.value = round(gv / serving, 2)
         on_grams(gv)
 
-    def from_portions() -> None:
-        gv = round(float(p.value or 0) * serving, 1)
+    def from_portions(e) -> None:
+        gv = round(float(e.value or 0) * serving, 1)
         g.value = gv
         on_grams(gv)
 
-    # "change" (not "blur") so the stepper arrows sync instantly, not just on
-    # tabbing away — it only fires on committed edits, not per keystroke.
-    g.on("change", lambda: from_grams())
-    p.on("change", lambda: from_portions())
+    g.on_value_change(from_grams)
+    p.on_value_change(from_portions)
     return g, p
 
 

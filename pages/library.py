@@ -409,19 +409,29 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                     grams.value = g
                     portions.value = round((g or 0) / serving, 2)
 
-                # "change" (not "blur") so the stepper arrows sync instantly,
-                # not just on tabbing away — it only fires on committed edits,
-                # not per keystroke.
-                grams.on("change", lambda: set_amount(g=float(grams.value or 0)))
-                portions.on("change", lambda: set_amount(p=float(portions.value or 0)))
+                # Synced live (on_value_change), not on "blur"/"change": a
+                # deferred commit event fires at essentially the same moment
+                # as clicking "+" right after typing an amount, which can
+                # race the click and add the ingredient with a stale grams
+                # value (needing a second click to pick up the real one).
+                grams.on_value_change(lambda e: set_amount(g=float(e.value or 0)))
+                portions.on_value_change(lambda e: set_amount(p=float(e.value or 0)))
+
+                def pending_comp() -> dict | None:
+                    """The product picked in ``sel`` (with whatever amount is
+                    currently set), if it hasn't been added to ``comps`` yet."""
+                    p = prod_by_id.get(sel.value)
+                    if not p:
+                        return None
+                    return {"food_id": p["id"], "grams": float(grams.value or 0),
+                            "name": p["name"], "image_path": p["image_path"]}
 
                 def add_comp():
-                    if not sel.value:
+                    comp = pending_comp()
+                    if not comp:
                         ui.notify("Pick a product", type="warning")
                         return
-                    p = prod_by_id[sel.value]
-                    comps.append({"food_id": p["id"], "grams": float(grams.value or 0),
-                                  "name": p["name"], "image_path": p["image_path"]})
+                    comps.append(comp)
                     sel.value = None
                     comp_list.refresh()
                     preview.refresh()
@@ -487,6 +497,12 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
             if not (name.value or "").strip():
                 ui.notify("Give the meal a name", type="warning")
                 return
+            # A product picked but never explicitly added with "+" (e.g. you
+            # set its amount and went straight for Save) still counts.
+            comp = pending_comp()
+            if comp:
+                comps.append(comp)
+                sel.value = None
             if not comps:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
