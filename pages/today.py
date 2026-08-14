@@ -134,11 +134,11 @@ def _day_header(state: dict) -> None:
     with ui.column().classes("gap-0").style("margin-bottom:2px"):
         with ui.row().classes("items-center gap-1"):
             ui.button(icon="chevron_left", on_click=lambda: go(-1)).props(
-                "flat round dense color=dark")
+                "flat round color=dark size=xl")
             ui.label("Today" if is_today else _nice_date(state["day"])).classes(
                 "ph-display text-4xl leading-none")
             ui.button(icon="chevron_right", on_click=lambda: go(1)).props(
-                "flat round dense color=dark")
+                "flat round color=dark size=xl")
             ui.button(icon="calendar_month",
                       on_click=lambda: open_day_picker(state["day"])).props(
                 "flat round dense color=dark").style("margin-left:4px")

@@ -91,10 +91,6 @@ def render(db: NutritionDB) -> None:
                        lambda: _csv_import_dialog(db, grid.refresh),
                        sub="Bulk add from a file", bg=theme.ACCENT).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import-csv")
-            theme.tile("Leaderboards", "leaderboard",
-                       lambda: ui.navigate.to("/leaderboards"),
-                       sub="Best per nutrient & value", bg=theme.BERRY).style(
-                "flex:1 1 200px;min-height:120px").mark("tile-leaderboards")
         grid()
 
 
