@@ -14,7 +14,7 @@ from core import config, theme
 from .. import importer
 from ..db import NutritionDB, price_per_100g
 from ..nutrients import CURRENCY, NUTRIENT_KEYS, NUTRIENTS
-from ..ui import fmt, fmt_price, food_square, food_thumb, portion_inputs
+from ..ui import confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -514,9 +514,16 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
         theme.big_button("Save meal", "check", save,
                          bg=theme.PURPLE, fg="white", icon_color="white")
         if meal_id:
+            def do_delete() -> None:
+                db.archive_food(meal_id)
+                dialog.close()
+                on_saved()
+                ui.notify("Removed")
             ui.button("Delete meal", icon="delete",
-                      on_click=lambda: (db.archive_food(meal_id), dialog.close(),
-                                        on_saved(), ui.notify("Removed"))).props(
+                      on_click=lambda: confirm_dialog(
+                          "Delete this meal?",
+                          f'"{meal.get("name", "This meal")}" will be removed from '
+                          "your library.", do_delete)).props(
                 "flat no-caps color=negative").classes("w-full")
     dialog.open()
 

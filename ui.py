@@ -108,6 +108,22 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     return g, p
 
 
+def confirm_dialog(title: str, message: str, on_confirm, *,
+                   confirm_label: str = "Delete") -> None:
+    """A small yes/no dialog; ``on_confirm`` only runs if the user confirms."""
+    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+            "width:90vw;max-width:360px;padding:20px"):
+        ui.label(title).classes("ph-display text-xl")
+        ui.label(message).classes("ph-muted text-sm").style("margin-top:4px")
+        with ui.row().classes("w-full gap-2 justify-end").style("margin-top:18px"):
+            ui.button("Cancel", on_click=dialog.close).props(
+                "flat no-caps color=grey-7")
+            ui.button(confirm_label, on_click=lambda: (
+                dialog.close(), on_confirm())).props(
+                "unelevated no-caps color=negative")
+    dialog.open()
+
+
 def open_day_picker(current_day: str) -> None:
     """A calendar dialog; picking a date navigates to that day's log."""
     with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
