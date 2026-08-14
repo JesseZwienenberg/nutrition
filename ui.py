@@ -319,11 +319,18 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
                     (ul, theme.WARN, "Unhealthy"), (hl, theme.ACCENT, "Healthy"),
                     (ideal, theme.GOOD, "Ideal"), (hh, theme.ACCENT, "Healthy"),
                     (uh, theme.WARN, "Unhealthy")):
-                ui.element("div").tooltip(f'{label}: {fmt(v, n.unit)} {n.unit}').style(
-                    f"position:absolute;top:50%;left:{pct(v):.2f}%;"
-                    f"width:4px;height:28px;background:{color};"
-                    "transform:translate(-50%,-50%);border-radius:2px;"
-                    "box-shadow:0 0 0 1.5px white")
+                # The visible tick is a thin 4px line, but that's a tiny target
+                # to aim a mouse at — wrap it in a wider invisible hit area that
+                # carries the tooltip, so hovering "near" the tick still works.
+                with ui.element("div").tooltip(
+                        f'{label}: {fmt(v, n.unit)} {n.unit}').style(
+                        f"position:absolute;top:50%;left:{pct(v):.2f}%;"
+                        "width:22px;height:36px;cursor:pointer;"
+                        "transform:translate(-50%,-50%);display:flex;"
+                        "align-items:center;justify-content:center"):
+                    ui.element("div").style(
+                        f"width:4px;height:28px;background:{color};"
+                        "border-radius:2px;box-shadow:0 0 0 1.5px white")
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
