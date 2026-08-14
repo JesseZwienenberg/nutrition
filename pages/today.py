@@ -318,8 +318,10 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         if sync_portions:
             portions_input.value = round(sheet_state["grams"] / serving, 2)
 
-    grams_input.on("blur", lambda: set_grams(float(grams_input.value or 0)))
-    portions_input.on("blur", lambda: set_grams(
+    # "change" (not "blur") so the stepper arrows sync instantly, not just on
+    # tabbing away — it only fires on committed edits, not per keystroke.
+    grams_input.on("change", lambda: set_grams(float(grams_input.value or 0)))
+    portions_input.on("change", lambda: set_grams(
         float(portions_input.value or 0) * serving, sync_portions=False))
 
     def set_amount_enabled(enabled: bool) -> None:
@@ -334,8 +336,10 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             ui.button(icon="add", on_click=lambda: set_grams(
                 sheet_state["grams"] + 10)).props("round outline color=primary size=lg")
 
-        with ui.row().classes("justify-center gap-2 w-full").style("margin-top:6px"):
-            for mult, lbl in [(0.5, "½"), (1, "1×"), (1.5, "1½"), (2, "2×")]:
+        with ui.row().classes("justify-center gap-2 w-full").style(
+                "margin-top:6px;flex-wrap:wrap"):
+            for mult, lbl in [(1 / 3, "⅓"), (0.5, "½"), (1, "1×"), (1.5, "1½"),
+                              (2, "2×"), (3, "3×")]:
                 ui.button(lbl, on_click=lambda m=mult: set_grams(serving * m)).props(
                     "flat no-caps color=primary").style(
                     f"background:{theme.PRIMARY_SOFT};border-radius:12px;"

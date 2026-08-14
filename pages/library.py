@@ -409,8 +409,11 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                     grams.value = g
                     portions.value = round((g or 0) / serving, 2)
 
-                grams.on("blur", lambda: set_amount(g=float(grams.value or 0)))
-                portions.on("blur", lambda: set_amount(p=float(portions.value or 0)))
+                # "change" (not "blur") so the stepper arrows sync instantly,
+                # not just on tabbing away — it only fires on committed edits,
+                # not per keystroke.
+                grams.on("change", lambda: set_amount(g=float(grams.value or 0)))
+                portions.on("change", lambda: set_amount(p=float(portions.value or 0)))
 
                 def add_comp():
                     if not sel.value:
@@ -425,9 +428,11 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 ui.button(icon="add", on_click=add_comp).props(
                     "round unelevated color=primary")
 
-            quick_row = ui.row().classes("gap-2 w-full").style("display:none")
+            quick_row = ui.row().classes("gap-2 w-full").style(
+                "display:none;flex-wrap:wrap")
             with quick_row:
-                for mult, lbl in [(0.5, "½"), (1, "1×"), (1.5, "1½"), (2, "2×")]:
+                for mult, lbl in [(1 / 3, "⅓"), (0.5, "½"), (1, "1×"), (1.5, "1½"),
+                                  (2, "2×"), (3, "3×")]:
                     ui.button(lbl, on_click=lambda m=mult: set_amount(p=m)).props(
                         "flat no-caps dense color=primary").style(
                         f"background:{theme.PRIMARY_SOFT};border-radius:12px;"

@@ -94,8 +94,10 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
         g.value = gv
         on_grams(gv)
 
-    g.on("blur", lambda: from_grams())
-    p.on("blur", lambda: from_portions())
+    # "change" (not "blur") so the stepper arrows sync instantly, not just on
+    # tabbing away — it only fires on committed edits, not per keystroke.
+    g.on("change", lambda: from_grams())
+    p.on("change", lambda: from_portions())
     return g, p
 
 
