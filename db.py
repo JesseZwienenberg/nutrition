@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS foods (
     is_meal INTEGER DEFAULT 0,           -- 1 = a meal (combination of products)
     verified INTEGER DEFAULT 0,          -- 1 = you've manually checked its data
     archived INTEGER DEFAULT 0,
+    price REAL DEFAULT 0,                -- what you paid, for `price_grams` grams
+    price_grams REAL DEFAULT 0,          -- grams the price applies to; 0 = unknown
     {_nutrient_cols}
 );
 
@@ -68,6 +70,15 @@ CREATE TABLE IF NOT EXISTS goals (
 """
 
 
+def price_per_100g(food: dict) -> float | None:
+    """What 100 g/ml of this food costs, or None if no price is on file."""
+    grams = food.get("price_grams") or 0
+    price = food.get("price") or 0
+    if grams > 0 and price > 0:
+        return price / grams * 100
+    return None
+
+
 class NutritionDB:
     def __init__(self) -> None:
         self.db = Database(config.db_path("nutrition"))
@@ -85,6 +96,10 @@ class NutritionDB:
             self.db.execute("ALTER TABLE foods ADD COLUMN is_meal INTEGER DEFAULT 0")
         if "verified" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN verified INTEGER DEFAULT 0")
+        if "price" not in cols:
+            self.db.execute("ALTER TABLE foods ADD COLUMN price REAL DEFAULT 0")
+        if "price_grams" not in cols:
+            self.db.execute("ALTER TABLE foods ADD COLUMN price_grams REAL DEFAULT 0")
 
     def _seed_foods(self) -> None:
         """A few example foods on first run so the app isn't empty. Delete them
@@ -146,7 +161,8 @@ class NutritionDB:
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
                      "image_path"}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
-                "serving_label", "image_path", "is_meal", "verified", *NUTRIENT_KEYS]
+                "serving_label", "image_path", "is_meal", "verified",
+                "price", "price_grams", *NUTRIENT_KEYS]
         values = [data.get(c, "" if c in text_cols else 0) for c in cols]
         if food_id:
             assignments = ",".join(f"{c}=?" for c in cols)
@@ -175,19 +191,32 @@ class NutritionDB:
         """
         total_grams = sum(float(c["grams"]) for c in components)
         totals = {k: 0.0 for k in NUTRIENT_KEYS}
+        cost = 0.0
+        cost_known = bool(components)
         for c in components:
             food = self.get_food(c["food_id"])
             if not food:
+                cost_known = False
                 continue
             factor = float(c["grams"]) / 100.0
             for k in NUTRIENT_KEYS:
                 totals[k] += (food[k] or 0) * factor
+            p100 = price_per_100g(food)
+            if p100 is None:
+                cost_known = False
+            else:
+                cost += p100 * factor
         per100 = {k: (totals[k] / total_grams * 100 if total_grams else 0)
                   for k in NUTRIENT_KEYS}
+        # A meal's price is only meaningful if every ingredient has a known
+        # price — otherwise it would silently understate the true cost.
+        price = cost if cost_known else 0
+        price_grams = total_grams if cost_known else 0
         data = {"name": name, "brand": "", "source": "meal", "product_id": "",
                 "serving_grams": total_grams or 100,
                 "serving_label": serving_label or "portion",
-                "image_path": image_path, "is_meal": 1, **per100}
+                "image_path": image_path, "is_meal": 1,
+                "price": price, "price_grams": price_grams, **per100}
         mid = self.upsert_food(data, meal_id)
         self.db.execute("DELETE FROM meal_components WHERE meal_id = ?", (mid,))
         for c in components:

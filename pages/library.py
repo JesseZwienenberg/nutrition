@@ -12,9 +12,9 @@ from nicegui import run, ui
 from core import config, theme
 
 from .. import importer
-from ..db import NutritionDB
-from ..nutrients import NUTRIENT_KEYS, NUTRIENTS
-from ..ui import fmt, food_square, food_thumb
+from ..db import NutritionDB, price_per_100g
+from ..nutrients import CURRENCY, NUTRIENT_KEYS, NUTRIENTS
+from ..ui import fmt, fmt_price, food_square, food_thumb
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -69,6 +69,10 @@ def render(db: NutritionDB) -> None:
                             "margin-top:6px")
                         ui.label(f'{fmt(f["energy_kcal"], "kcal")} kcal / 100 g'
                                  ).classes("ph-muted text-xs ph-num")
+                        p100 = price_per_100g(f)
+                        if p100 is not None:
+                            ui.label(f'{fmt_price(p100)} / 100 g').classes(
+                                "ph-muted text-xs ph-num")
 
         with ui.row().classes("w-full gap-4").style("flex-wrap:wrap"):
             theme.tile("Add product", "add",
@@ -87,6 +91,10 @@ def render(db: NutritionDB) -> None:
                        lambda: _csv_import_dialog(db, grid.refresh),
                        sub="Bulk add from a file", bg=theme.ACCENT).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import-csv")
+            theme.tile("Leaderboards", "leaderboard",
+                       lambda: ui.navigate.to("/leaderboards"),
+                       sub="Best per nutrient & value", bg=theme.BERRY).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-leaderboards")
         grid()
 
 
@@ -212,6 +220,27 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                                  value=prefill.get("serving_label", "")).props(
             "outlined dense").classes("w-full")
 
+        ui.label("Price paid (optional)").classes("ph-muted text-xs").style(
+            "margin-top:6px")
+        with ui.row().classes("items-center gap-2 w-full no-wrap"):
+            price = ui.number("Price", value=prefill.get("price", 0) or 0, min=0,
+                              step=0.01).props(
+                f"outlined dense prefix={CURRENCY}").classes("grow")
+            ui.label("for").classes("ph-muted text-xs")
+            price_grams = ui.number(value=prefill.get("price_grams", 0) or
+                                    prefill.get("serving_grams", 100), min=0,
+                                    step=5).props("outlined dense suffix=g").classes(
+                "w-28")
+        price_hint = ui.label().classes("ph-muted text-xs")
+
+        def refresh_price_hint() -> None:
+            p100 = price_per_100g({"price": price.value or 0,
+                                   "price_grams": price_grams.value or 0})
+            price_hint.set_text(f"= {fmt_price(p100)} / 100 g" if p100 else "")
+        price.on("blur", lambda _e: refresh_price_hint())
+        price_grams.on("blur", lambda _e: refresh_price_hint())
+        refresh_price_hint()
+
         ui.label("Per 100 g / 100 ml").classes("ph-muted text-xs").style(
             "margin-top:6px")
         inputs = _nutrient_inputs(prefill)
@@ -259,6 +288,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                     "serving_label": serving_label.value or "",
                     "image_path": current["image_path"], "is_meal": 0,
                     "verified": int(verified_cb.value),
+                    "price": price.value or 0, "price_grams": price_grams.value or 0,
                     **{k: value(k) for k in inputs}}
             db.upsert_food(data, food_id)
             ui.notify("Saved", type="positive")
@@ -380,13 +410,21 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
         def preview() -> None:
             total_g = sum(c["grams"] for c in comps)
             tot = {k: 0.0 for k in NUTRIENT_KEYS}
+            cost = 0.0
+            cost_known = bool(comps)
             for c in comps:
                 p = prod_by_id.get(c["food_id"])
                 if not p:
+                    cost_known = False
                     continue
                 f = c["grams"] / 100.0
                 for k in NUTRIENT_KEYS:
                     tot[k] += (p[k] or 0) * f
+                p100 = price_per_100g(p)
+                if p100 is None:
+                    cost_known = False
+                else:
+                    cost += p100 * f
             with theme.card(pad=14, cls="w-full"):
                 ui.label("Meal total").classes("ph-muted text-xs")
                 ui.label(f'{tot["energy_kcal"]:.0f} kcal · {total_g:.0f} g').classes(
@@ -396,6 +434,12 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                          f'F {fmt(tot["fat_g"], "g")} · '
                          f'Fiber {fmt(tot["fiber_g"], "g")}').classes(
                     "ph-muted text-xs ph-num")
+                if cost_known:
+                    ui.label(f'≈ {fmt_price(cost)} total').classes(
+                        "ph-muted text-xs ph-num")
+                elif comps:
+                    ui.label("Add prices to ingredients to see a meal cost"
+                             ).classes("ph-muted text-xs")
         with ui.column().classes("w-full").style("margin-top:10px"):
             preview()
 
@@ -530,6 +574,8 @@ _CSV_META_ALIASES = {
     "portion name": "serving_label",
     "image_path": "image_path", "image": "image_path", "image_url": "image_path",
     "image url": "image_path", "photo": "image_path", "photo url": "image_path",
+    "price": "price", "price_grams": "price_grams", "price (g)": "price_grams",
+    "price for (g)": "price_grams", "price grams": "price_grams",
 }
 _CSV_NUTRIENT_SYNONYMS = {
     "energy_kcal": ["calories", "kcal", "energy"],
@@ -560,9 +606,9 @@ def _csv_header_map() -> dict[str, str]:
 
 def _csv_template() -> str:
     header = ["name", "brand", "serving_grams", "serving_label", "image_url",
-              *NUTRIENT_KEYS]
+              "price", "price_grams", *NUTRIENT_KEYS]
     example = ["Peanut butter", "Calvé", 15, "tbsp",
-               "https://example.com/peanut-butter.jpg",
+               "https://example.com/peanut-butter.jpg", 2.49, 350,
                588, 22, 20, 6, 50, 10, 0, 6, 400, 1.0]
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -607,6 +653,8 @@ def _parse_csv(text: str) -> tuple[list[dict], list[str]]:
             "serving_grams": parse_decimal(row.get("serving_grams")) or 100,
             "serving_label": (row.get("serving_label") or "").strip(),
             "image_path": image, "source": "csv", "is_meal": 0,
+            "price": parse_decimal(row.get("price")),
+            "price_grams": parse_decimal(row.get("price_grams")),
             **{k: parse_decimal(row.get(k)) for k in NUTRIENT_KEYS},
         }
         rows.append(data)

@@ -36,5 +36,7 @@ NUTRIENTS: list[Nutrient] = [
 NUTRIENT_KEYS = [n.key for n in NUTRIENTS]
 BY_KEY = {n.key: n for n in NUTRIENTS}
 
+CURRENCY = "€"
+
 # The three macros used for the energy-breakdown donut (kcal per gram).
 MACRO_KCAL_PER_G = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}

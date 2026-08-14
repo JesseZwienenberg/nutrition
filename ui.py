@@ -5,7 +5,7 @@ from nicegui import ui
 
 from core import theme
 
-from .nutrients import BY_KEY
+from .nutrients import BY_KEY, CURRENCY
 
 # Bottom tab bar for the whole app.
 NAV = [
@@ -13,6 +13,7 @@ NAV = [
     ("today", "Today", "wb_sunny", "/today"),
     ("foods", "Foods", "photo_library", "/library"),
     ("trends", "Trends", "show_chart", "/trends"),
+    ("leaderboards", "Leaderboards", "leaderboard", "/leaderboards"),
 ]
 
 _PLACEHOLDER_COLORS = ["#1f6f5c", "#e08a3c", "#2d7dd2", "#7768ae", "#c9603f",
@@ -25,6 +26,10 @@ def fmt(value: float, unit: str) -> str:
     if value >= 100:
         return f"{value:,.0f}"
     return f"{value:.1f}".rstrip("0").rstrip(".")
+
+
+def fmt_price(value: float) -> str:
+    return f"{CURRENCY}{value:,.2f}"
 
 
 def image_src(image_path: str | None) -> str:
