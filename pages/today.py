@@ -61,11 +61,19 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                             "grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"):
                         for r in rows:
                             with ui.element("div").classes("ph-card ph-lift").style(
-                                    "padding:10px;cursor:pointer").on(
+                                    "padding:10px;cursor:pointer;position:relative").on(
                                     "click",
                                     lambda rr=r: _open_detail(db, rr, refresh_all)).mark(
                                     f'entry-{r["entry_id"]}'):
                                 food_square(r, radius=14)
+                                if r["customized"]:
+                                    with ui.element("div").style(
+                                            "position:absolute;top:16px;left:16px;"
+                                            f"background:{theme.ACCENT};color:white;"
+                                            "border-radius:9px;padding:1px 7px;"
+                                            "font-size:10px;font-weight:600").tooltip(
+                                            "Ingredients tweaked for this entry"):
+                                        ui.label("TWEAKED")
                                 ui.label(r["name"]).classes(
                                     "text-sm font-medium").style("margin-top:6px")
                                 ui.label(f'{fmt(r["grams"], "g")} g · '
@@ -230,9 +238,55 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
     search.on_value_change(lambda e: draw(e.value))
 
 
+def _base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
+    """The meal's recipe, scaled so the components sum to ``total_grams``."""
+    base = db.meal_components(meal_id)
+    total_base = sum(c["grams"] for c in base) or 1.0
+    scale = total_grams / total_base
+    return [{"food_id": c["food_id"], "grams": round(c["grams"] * scale, 1),
+             "name": c["name"], "image_path": c["image_path"]} for c in base]
+
+
+def _ingredient_rows(comps: list[dict], on_change) -> list[tuple[dict, object]]:
+    """Editable rows for a list of {food_id, grams, name, image_path}.
+
+    Returns [(comp, input_element), ...] — the blur handler below keeps the
+    display in sync as a nicety, but callers should do a final read from
+    these input elements at save time rather than trust it: a click on a
+    Save/Add button elsewhere in the dialog can race ahead of this field's
+    blur event, so relying on blur alone can silently drop the last edit.
+    """
+    refs: list[tuple[dict, object]] = []
+    for i, c in enumerate(comps):
+        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                "border-top:1px solid var(--ph-line);padding:6px 0"):
+            food_thumb(c, size=36)
+            ui.label(c["name"]).classes("text-sm grow")
+            g = ui.number(value=c["grams"], min=0, step=5).props(
+                "dense outlined suffix=g").classes("w-24")
+            refs.append((c, g))
+            g.on("blur", lambda e, idx=i, inp=g: (
+                comps[idx].update(grams=float(inp.value or 0)), on_change(False)))
+            ui.button(icon="close", on_click=lambda idx=i: (
+                comps.pop(idx), on_change(True))).props(
+                "flat round dense color=grey-6")
+    if not comps:
+        ui.label("No ingredients left — remove the whole entry instead if you "
+                 "didn't eat any of it.").classes("ph-muted text-xs")
+    return refs
+
+
+def _sync_comps(refs: list[tuple[dict, object]]) -> None:
+    """Authoritative final read of each row's live input value."""
+    for c, inp in refs:
+        c["grams"] = float(inp.value or 0)
+
+
 def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     food = sheet_state["food"]
     serving = float(food["serving_grams"] or 100)
+    is_meal = bool(food["is_meal"])
+    custom = {"on": False, "comps": [], "refs": []}
 
     with ui.row().classes("items-center gap-2 w-full"):
         ui.button(icon="arrow_back_ios_new",
@@ -256,20 +310,67 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         grams_label.text = f'{sheet_state["grams"]:.0f} g'
     set_grams(sheet_state["grams"])
 
-    with ui.row().classes("items-center justify-center gap-4 w-full"):
-        ui.button(icon="remove", on_click=lambda: set_grams(
-            sheet_state["grams"] - 10)).props("round outline color=primary size=lg")
-        ui.button(icon="add", on_click=lambda: set_grams(
-            sheet_state["grams"] + 10)).props("round outline color=primary size=lg")
+    simple_controls = ui.column().classes("w-full gap-2")
+    with simple_controls:
+        with ui.row().classes("items-center justify-center gap-4 w-full"):
+            ui.button(icon="remove", on_click=lambda: set_grams(
+                sheet_state["grams"] - 10)).props("round outline color=primary size=lg")
+            ui.button(icon="add", on_click=lambda: set_grams(
+                sheet_state["grams"] + 10)).props("round outline color=primary size=lg")
 
-    with ui.row().classes("justify-center gap-2 w-full").style("margin-top:6px"):
-        for mult, lbl in [(0.5, "½"), (1, "1×"), (1.5, "1½"), (2, "2×")]:
-            ui.button(lbl, on_click=lambda m=mult: set_grams(serving * m)).props(
-                "flat no-caps color=primary").style(
-                f"background:{theme.PRIMARY_SOFT};border-radius:12px;min-width:56px")
+        with ui.row().classes("justify-center gap-2 w-full").style("margin-top:6px"):
+            for mult, lbl in [(0.5, "½"), (1, "1×"), (1.5, "1½"), (2, "2×")]:
+                ui.button(lbl, on_click=lambda m=mult: set_grams(serving * m)).props(
+                    "flat no-caps color=primary").style(
+                    f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
+                    "min-width:56px")
+
+    customize_area = ui.column().classes("w-full gap-1")
+
+    def draw_customize() -> None:
+        customize_area.clear()
+        if not custom["on"]:
+            return
+        with customize_area:
+            ui.label("Ingredients this time").classes("ph-muted text-xs").style(
+                "margin-top:6px")
+            custom["refs"] = _ingredient_rows(custom["comps"], on_change)
+
+    def on_change(rebuild: bool) -> None:
+        set_grams(sum(c["grams"] for c in custom["comps"]))
+        if rebuild:
+            draw_customize()
+
+    def toggle_customize() -> None:
+        turning_off = custom["on"]
+        custom["on"] = not custom["on"]
+        simple_controls.set_visibility(not custom["on"])
+        if custom["on"]:
+            custom["comps"] = _base_comps_for(db, food["id"], sheet_state["grams"])
+            on_change(False)
+        elif turning_off:
+            _sync_comps(custom["refs"])
+            set_grams(sum(c["grams"] for c in custom["comps"]))
+        toggle_btn.text = ("Use a plain amount instead" if custom["on"]
+                           else "Customize ingredients")
+        draw_customize()
+
+    if is_meal:
+        toggle_btn = ui.button("Customize ingredients", on_click=toggle_customize).props(
+            "flat no-caps dense color=primary").classes("w-full").style(
+            "margin-top:6px")
+    draw_customize()
 
     def add():
-        db.add_entry(state["day"], food["id"], sheet_state["grams"])
+        if custom["on"]:
+            _sync_comps(custom["refs"])
+            comps = [c for c in custom["comps"] if c["grams"] > 0]
+            if not comps:
+                ui.notify("Add at least one ingredient", type="warning")
+                return
+            db.add_entry_with_components(state["day"], food["id"], comps)
+        else:
+            db.add_entry(state["day"], food["id"], sheet_state["grams"])
         ui.notify(f'Added {food["name"]}', type="positive")
         dialog.close()
         refresh_all()
@@ -279,45 +380,106 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         "confirm-add")
 
 
-# --- detail dialog (tap an eaten item) ---------------------------------------
+# --- detail dialog (tap an eaten item) ----------------------------------------
 def _open_detail(db, row, refresh_all) -> None:
-    grams = {"v": float(row["grams"])}
+    is_meal = bool(row.get("is_meal"))
+    food = db.get_food(row["food_id"]) or row
+    state = {"grams": float(row["grams"]), "customize": bool(row.get("customized")),
+             "comps": [], "refs": []}
+    if state["customize"]:
+        state["comps"] = [dict(c) for c in db.entry_components(row["entry_id"])]
+
     with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
-            "width:92vw;max-width:440px;padding:20px"):
+            "width:92vw;max-width:440px;max-height:88vh;overflow-y:auto;padding:20px"):
         with ui.row().classes("items-center gap-3 w-full no-wrap"):
             food_thumb(row, size=80)
             with ui.column().classes("gap-0 grow"):
                 ui.label(row["name"]).classes("ph-display text-2xl")
                 ui.label(macro_line(row)).classes("ph-muted text-xs ph-num")
 
-        amount = ui.label().classes("ph-num text-3xl w-full text-center").style(
-            "margin-top:12px")
-        detail_holder = ui.element("div").classes("w-full")
+        body = ui.column().classes("w-full gap-1")
 
-        def redraw():
-            g = grams["v"]
-            amount.text = f"{g:.0f} g"
-            detail_holder.clear()
-            scale = g / row["grams"] if row["grams"] else 0
-            with detail_holder:
-                with ui.grid(columns=2).classes("w-full gap-x-6 gap-y-1").style(
+        def draw_simple() -> None:
+            body.clear()
+            with body:
+                amount = ui.label().classes(
+                    "ph-num text-3xl w-full text-center").style("margin-top:12px")
+                grid_holder = ui.grid(columns=2).classes(
+                    "w-full gap-x-6 gap-y-1").style("margin-top:8px")
+
+                def redraw() -> None:
+                    amount.text = f'{state["grams"]:.0f} g'
+                    grid_holder.clear()
+                    with grid_holder:
+                        for n in NUTRIENTS:
+                            val = food[n.key] * state["grams"] / 100.0
+                            with ui.row().classes(
+                                    "items-baseline justify-between w-full"):
+                                ui.label(n.label).classes("text-sm ph-muted")
+                                ui.label(f'{fmt(val, n.unit)} {n.unit}').classes(
+                                    "ph-num text-sm")
+                redraw()
+
+                with ui.row().classes(
+                        "items-center justify-center gap-4 w-full").style(
                         "margin-top:8px"):
-                    for n in NUTRIENTS:
-                        val = row[n.key] * scale
-                        with ui.row().classes("items-baseline justify-between w-full"):
-                            ui.label(n.label).classes("text-sm ph-muted")
-                            ui.label(f'{fmt(val, n.unit)} {n.unit}').classes(
-                                "ph-num text-sm")
-        redraw()
+                    def bump(delta: float) -> None:
+                        state["grams"] = max(0.0, state["grams"] + delta)
+                        redraw()
+                    ui.button(icon="remove", on_click=lambda: bump(-10)).props(
+                        "round outline color=primary size=lg")
+                    ui.button(icon="add", on_click=lambda: bump(10)).props(
+                        "round outline color=primary size=lg")
 
-        with ui.row().classes("items-center justify-center gap-4 w-full").style(
-                "margin-top:8px"):
-            ui.button(icon="remove", on_click=lambda: (
-                grams.update(v=max(0, grams["v"] - 10)), redraw())).props(
-                "round outline color=primary size=lg")
-            ui.button(icon="add", on_click=lambda: (
-                grams.update(v=grams["v"] + 10), redraw())).props(
-                "round outline color=primary size=lg")
+                if is_meal:
+                    ui.button("Customize ingredients", on_click=to_customize).props(
+                        "flat no-caps dense color=primary").classes("w-full").style(
+                        "margin-top:6px")
+
+        def draw_customize() -> None:
+            body.clear()
+            with body:
+                ui.label("Ingredients this time").classes("ph-muted text-xs").style(
+                    "margin-top:6px")
+                state["refs"] = _ingredient_rows(state["comps"], on_change)
+                ui.button("Use a plain amount instead", on_click=to_simple).props(
+                    "flat no-caps dense color=primary").classes("w-full").style(
+                    "margin-top:6px")
+
+        def on_change(_rebuild: bool) -> None:
+            draw_customize()
+
+        def to_customize() -> None:
+            state["customize"] = True
+            if not state["comps"]:
+                state["comps"] = _base_comps_for(db, row["food_id"], state["grams"])
+            draw_customize()
+
+        def to_simple() -> None:
+            _sync_comps(state["refs"])
+            state["customize"] = False
+            state["grams"] = sum(c["grams"] for c in state["comps"]) or state["grams"]
+            draw_simple()
+
+        if state["customize"]:
+            draw_customize()
+        else:
+            draw_simple()
+
+        def save() -> None:
+            if state["customize"]:
+                _sync_comps(state["refs"])
+                comps = [c for c in state["comps"] if c["grams"] > 0]
+                if not comps:
+                    ui.notify("Add at least one ingredient, or remove this entry "
+                              "instead", type="warning")
+                    return
+                db.update_entry_components(row["entry_id"], comps)
+            else:
+                db.clear_entry_components(row["entry_id"])
+                db.update_entry_grams(row["entry_id"], state["grams"])
+            dialog.close()
+            refresh_all()
 
         with ui.row().classes("justify-between w-full no-wrap gap-2").style(
                 "margin-top:14px"):
@@ -325,9 +487,6 @@ def _open_detail(db, row, refresh_all) -> None:
                       on_click=lambda: (db.delete_entry(row["entry_id"]),
                                         dialog.close(), refresh_all())).props(
                 "flat no-caps color=negative")
-            ui.button("Save", icon="check",
-                      on_click=lambda: (db.update_entry_grams(
-                          row["entry_id"], grams["v"]),
-                          dialog.close(), refresh_all())).props(
+            ui.button("Save", icon="check", on_click=save).props(
                 "unelevated no-caps color=primary")
     dialog.open()

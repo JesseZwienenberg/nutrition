@@ -6,7 +6,7 @@ changing the grams — no need to duplicate the food.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from core import config
 from core.db import Database
@@ -47,6 +47,17 @@ CREATE TABLE IF NOT EXISTS log_entries (
     created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_log_day ON log_entries(day);
+
+-- Per-instance ingredient tweaks for a logged meal (e.g. "less tomato today").
+-- Only present when this particular entry deviates from the meal's recipe;
+-- the recipe itself (meal_components) is untouched.
+CREATE TABLE IF NOT EXISTS log_entry_components (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id INTEGER NOT NULL REFERENCES log_entries(id) ON DELETE CASCADE,
+    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+    grams REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lec_entry ON log_entry_components(entry_id);
 
 CREATE TABLE IF NOT EXISTS goals (
     nutrient TEXT PRIMARY KEY,
@@ -195,38 +206,105 @@ class NutritionDB:
             (day, food_id, grams))
         return cur.lastrowid
 
+    def add_entry_with_components(self, day: str, food_id: int,
+                                   components: list[dict]) -> int:
+        """Log a meal with this instance's ingredient amounts overridden —
+        e.g. the same meal but with less/no tomato today. Leaves the saved
+        recipe (meal_components) untouched."""
+        total = sum(float(c["grams"]) for c in components)
+        entry_id = self.add_entry(day, food_id, total)
+        for c in components:
+            self.db.execute(
+                "INSERT INTO log_entry_components(entry_id, food_id, grams) "
+                "VALUES(?,?,?)", (entry_id, c["food_id"], float(c["grams"])))
+        return entry_id
+
+    def entry_components(self, entry_id: int) -> list[dict]:
+        return self.db.query(
+            """SELECT lec.food_id, lec.grams, f.name, f.image_path
+               FROM log_entry_components lec JOIN foods f ON f.id = lec.food_id
+               WHERE lec.entry_id = ? ORDER BY lec.id""", (entry_id,))
+
+    def update_entry_components(self, entry_id: int, components: list[dict]) -> None:
+        total = sum(float(c["grams"]) for c in components)
+        self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (total, entry_id))
+        self.db.execute("DELETE FROM log_entry_components WHERE entry_id=?", (entry_id,))
+        for c in components:
+            self.db.execute(
+                "INSERT INTO log_entry_components(entry_id, food_id, grams) "
+                "VALUES(?,?,?)", (entry_id, c["food_id"], float(c["grams"])))
+
+    def clear_entry_components(self, entry_id: int) -> None:
+        """Revert an entry back to the food's standard per-100g values."""
+        self.db.execute("DELETE FROM log_entry_components WHERE entry_id=?", (entry_id,))
+
     def update_entry_grams(self, entry_id: int, grams: float) -> None:
         self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (grams, entry_id))
 
     def delete_entry(self, entry_id: int) -> None:
         self.db.execute("DELETE FROM log_entries WHERE id=?", (entry_id,))
 
+    @staticmethod
+    def _components_cte() -> str:
+        """A CTE totalling each entry's per-instance component overrides (if
+        any), so they can be swapped in wherever a plain food/grams total is
+        computed."""
+        sums = ",".join(f"SUM(cf.{k} * lec.grams / 100.0) AS {k}"
+                        for k in NUTRIENT_KEYS)
+        return (f"WITH comp_totals AS ("
+                f"SELECT lec.entry_id, {sums} "
+                f"FROM log_entry_components lec JOIN foods cf ON cf.id = lec.food_id "
+                f"GROUP BY lec.entry_id)")
+
     def entries_for_day(self, day: str) -> list[dict]:
-        """Log rows for a day with the food joined and per-entry nutrient totals."""
-        scaled = ",".join(f"f.{k} * e.grams / 100.0 AS {k}" for k in NUTRIENT_KEYS)
+        """Log rows for a day with the food joined and per-entry nutrient
+        totals. An entry with per-instance ingredient overrides is totalled
+        from those instead of the food's standard per-100g values."""
+        coalesced = ",".join(
+            f"COALESCE(ct.{k}, f.{k} * e.grams / 100.0) AS {k}" for k in NUTRIENT_KEYS)
         return self.db.query(
-            f"""SELECT e.id AS entry_id, e.grams, e.food_id,
+            f"""{self._components_cte()}
+                SELECT e.id AS entry_id, e.grams, e.food_id, f.is_meal,
+                       (ct.entry_id IS NOT NULL) AS customized,
                        f.name, f.brand, f.serving_grams, f.serving_label,
-                       f.image_path, {scaled}
+                       f.image_path, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 WHERE e.day = ? ORDER BY e.created_at""",
             (day,))
 
     def totals_for_day(self, day: str) -> dict[str, float]:
         sums = ",".join(
-            f"COALESCE(SUM(f.{k} * e.grams / 100.0),0) AS {k}" for k in NUTRIENT_KEYS)
+            f"COALESCE(SUM(COALESCE(ct.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
+            for k in NUTRIENT_KEYS)
         row = self.db.query_one(
-            f"""SELECT {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
+            f"""{self._components_cte()}
+                SELECT {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 WHERE e.day = ?""", (day,))
         return {k: (row[k] if row else 0.0) for k in NUTRIENT_KEYS}
 
     def daily_totals_range(self, start: str, end: str) -> list[dict]:
         sums = ",".join(
-            f"COALESCE(SUM(f.{k} * e.grams / 100.0),0) AS {k}" for k in NUTRIENT_KEYS)
+            f"COALESCE(SUM(COALESCE(ct.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
+            for k in NUTRIENT_KEYS)
         return self.db.query(
-            f"""SELECT e.day, {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
+            f"""{self._components_cte()}
+                SELECT e.day, {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 WHERE e.day BETWEEN ? AND ? GROUP BY e.day ORDER BY e.day""",
             (start, end))
+
+    def popular_foods(self, limit: int = 6, days: int = 30) -> list[dict]:
+        """Foods logged most often in the last ``days`` days."""
+        since = (date.today() - timedelta(days=days)).isoformat()
+        return self.db.query(
+            """SELECT f.*, COUNT(*) AS log_count
+               FROM log_entries e JOIN foods f ON f.id = e.food_id
+               WHERE e.day >= ? AND f.archived = 0
+               GROUP BY f.id
+               ORDER BY log_count DESC, f.name COLLATE NOCASE
+               LIMIT ?""", (since, limit))
 
 
 def today_iso() -> str:
