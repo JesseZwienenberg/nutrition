@@ -36,6 +36,24 @@ def _stat_tile(label: str, value: str) -> None:
         ui.label(label).classes("ph-muted text-xs text-center")
 
 
+def _table_row(label: str, value_text: str,
+               rank: tuple[int, int] | None) -> None:
+    """One row of the nutrition table: label, plain-colored value, and a
+    rank colored green->red by how good it is (only the rank is colored)."""
+    style = "border-top:1px solid var(--ph-line);padding:6px 0"
+    ui.label(label).classes("text-sm").style(style)
+    ui.label(value_text).classes("ph-num text-sm").style(
+        f"{style};text-align:right")
+    if rank:
+        r, total = rank
+        ui.label(f"#{r} of {total}").classes(
+            "ph-num text-sm font-semibold").style(
+            f"{style};text-align:right;color:{rank_color(r, total)}")
+    else:
+        ui.label("—").classes("ph-muted text-sm").style(
+            f"{style};text-align:right")
+
+
 def render(db: NutritionDB, food_id: int) -> None:
     food = db.get_food(food_id)
     if not food:
@@ -92,38 +110,22 @@ def render(db: NutritionDB, food_id: int) -> None:
                     "unelevated no-caps color=primary").style(
                     "margin-top:4px;align-self:flex-start")
 
-        ui.label("Nutrition per 100 g").classes("ph-display text-xl").style(
+        ui.label("Nutrition & rankings").classes("ph-display text-xl").style(
             "margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
-            with ui.grid(columns=2).classes("gap-x-8 gap-y-2 w-full"):
-                for n in NUTRIENTS:
-                    with ui.row().classes(
-                            "items-baseline justify-between w-full"):
-                        ui.label(n.label).classes("text-sm ph-muted")
-                        ui.label(f'{fmt(food[n.key], n.unit)} {n.unit}').classes(
-                            "ph-num text-sm").style(f"color:{n.color}")
+            with ui.element("div").style(
+                    "display:grid;grid-template-columns:1fr auto auto;"
+                    "gap:2px 20px;align-items:baseline"):
+                ui.label("").classes("text-xs")
+                ui.label("Per 100 g").classes("ph-muted text-xs").style(
+                    "text-align:right")
+                ui.label("Rank").classes("ph-muted text-xs").style(
+                    "text-align:right")
 
-        ui.label("How it compares").classes("ph-display text-xl").style(
-            "margin-top:22px")
-        with theme.card(pad=16, cls="w-full"):
-            entries = []
-            if p100 is not None:
-                cr = rank_of(cheapest_ordered(priced), food_id)
-                if cr:
-                    entries.append(("Cheapest per 100 g", cr))
-            for n in NUTRIENTS:
-                if (food[n.key] or 0) > 0:
-                    dr = rank_of(density_ordered(foods, n.key), food_id)
-                    if dr:
-                        entries.append((f"Most {n.label.lower()} per 100 g", dr))
-            if not entries:
-                ui.label("Not enough data to rank this food yet.").classes(
-                    "ph-muted text-sm")
-            for label, (rank, total) in entries:
-                with ui.row().classes(
-                        "items-center justify-between w-full").style(
-                        "border-top:1px solid var(--ph-line);padding:8px 0"):
-                    ui.label(label).classes("text-sm")
-                    ui.label(f"#{rank} of {total}").classes(
-                        "ph-num text-sm font-semibold").style(
-                        f"color:{rank_color(rank, total)}")
+                if p100 is not None:
+                    _table_row("Price", fmt_price(p100),
+                              rank_of(cheapest_ordered(priced), food_id))
+                for n in NUTRIENTS:
+                    rank = (rank_of(density_ordered(foods, n.key), food_id)
+                           if (food[n.key] or 0) > 0 else None)
+                    _table_row(n.label, f'{fmt(food[n.key], n.unit)} {n.unit}', rank)
