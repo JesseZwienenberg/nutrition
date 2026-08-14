@@ -262,8 +262,10 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         with ui.column().classes("gap-0"):
             ui.label(food["name"]).classes("text-xl font-medium")
             if food["serving_label"]:
-                ui.label(f'1 {food["serving_label"]} ≈ {fmt(serving, "g")} g').classes(
-                    "ph-muted text-sm")
+                label_text = (f'One portion: {food["serving_label"]} '
+                              f'(≈ {fmt(serving, "g")} g)' if is_meal else
+                              f'1 {food["serving_label"]} ≈ {fmt(serving, "g")} g')
+                ui.label(label_text).classes("ph-muted text-sm")
 
     with ui.row().classes("items-end justify-center gap-3 w-full no-wrap").style(
             "margin-top:10px"):

@@ -394,6 +394,18 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
             "outlined dense").classes("w-full")
         name.on_value_change(lambda e: current.update(name=e.value))
 
+        # "portion" is just the internal fallback when nothing's been typed —
+        # don't show that literal word back to the user as if it were a
+        # real answer.
+        _label_val = meal.get("serving_label") or ""
+        if _label_val == "portion":
+            _label_val = ""
+        serving_label = ui.input(
+            "What's one portion?", value=_label_val,
+            placeholder='e.g. "3 plates" — however much this recipe makes, '
+                        "split into portions").props("outlined dense").classes(
+            "w-full")
+
         ui.label("Ingredients").classes("ph-muted text-xs").style("margin-top:8px")
 
         @ui.refreshable
@@ -541,7 +553,8 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
             if not comps:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
-            db.save_meal(name.value.strip(), current["image_path"], comps, meal_id)
+            db.save_meal(name.value.strip(), current["image_path"], comps, meal_id,
+                        (serving_label.value or "").strip())
             ui.notify("Meal saved", type="positive")
             dialog.close()
             on_saved()
