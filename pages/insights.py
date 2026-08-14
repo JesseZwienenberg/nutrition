@@ -23,12 +23,36 @@ _OTHER_COLOR = "#898781"
 _MAX_SLICES = 6
 _MAX_ICON_BYTES = 6_000_000  # a full-res phone photo is easily 2-5MB; don't skip those
 _FETCH_TIMEOUT = 2.5
+_ICON_UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
 # Imported products commonly carry a remote (store-hosted) photo URL rather
 # than a local upload, so those need fetching too. Cache by URL — process
 # lifetime is plenty since photos rarely change — so it only costs a real
-# network round trip once per photo, not once per page view.
-_remote_icon_cache: dict[str, str | None] = {}
+# network round trip once per photo, not once per page view. Only successes
+# are cached: a transient fetch failure shouldn't poison the icon forever.
+_remote_icon_cache: dict[str, str] = {}
+
+_MAGIC_BYTES = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+    (b"BM", "image/bmp"),
+)
+
+
+def _sniff_mime(data: bytes) -> str | None:
+    """The real image format, read from its magic bytes rather than guessed
+    from a filename extension or a (possibly missing/generic) HTTP header —
+    a wrong *declared* MIME type on a data: URI makes the browser silently
+    refuse to decode otherwise-valid image bytes, unlike a plain <img src>
+    fetch, which just sniffs the real format itself."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    for magic, mime in _MAGIC_BYTES:
+        if data.startswith(magic):
+            return mime
+    return None
 
 
 def _icon_data_uri(image_path: str) -> str | None:
@@ -43,29 +67,39 @@ def _icon_data_uri(image_path: str) -> str | None:
     if not image_path:
         return None
     if image_path.startswith(("http://", "https://")):
-        if image_path not in _remote_icon_cache:
-            _remote_icon_cache[image_path] = _fetch_remote_icon(image_path)
-        return _remote_icon_cache[image_path]
+        if image_path in _remote_icon_cache:
+            return _remote_icon_cache[image_path]
+        uri = _fetch_remote_icon(image_path)
+        if uri:
+            _remote_icon_cache[image_path] = uri
+        return uri
     path = config.IMAGES_DIR / image_path
     try:
         if not path.is_file() or path.stat().st_size > _MAX_ICON_BYTES:
             return None
         data = path.read_bytes()
-    except OSError:
+    except OSError as exc:
+        print(f"[insights] couldn't read local icon {image_path}: {exc}")
         return None
-    mime = mimetypes.guess_type(image_path)[0] or "image/jpeg"
+    mime = (_sniff_mime(data) or mimetypes.guess_type(image_path)[0]
+            or "image/jpeg")
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
 def _fetch_remote_icon(url: str) -> str | None:
     try:
-        r = requests.get(url, timeout=_FETCH_TIMEOUT)
+        r = requests.get(url, timeout=_FETCH_TIMEOUT,
+                         headers={"User-Agent": _ICON_UA})
         r.raise_for_status()
-    except requests.RequestException:
+    except requests.RequestException as exc:
+        print(f"[insights] couldn't fetch remote icon {url}: {exc}")
         return None
     if len(r.content) > _MAX_ICON_BYTES:
+        print(f"[insights] remote icon {url} is {len(r.content)} bytes, "
+              "skipping")
         return None
-    mime = (r.headers.get("Content-Type", "").split(";")[0]
+    mime = (_sniff_mime(r.content)
+            or (r.headers.get("Content-Type", "").split(";")[0])
             or mimetypes.guess_type(url)[0] or "image/jpeg")
     return f"data:{mime};base64,{base64.b64encode(r.content).decode('ascii')}"
 
