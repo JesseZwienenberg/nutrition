@@ -407,6 +407,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
 def _open_detail(db, row, refresh_all) -> None:
     is_meal = bool(row.get("is_meal"))
     food = db.get_food(row["food_id"]) or row
+    serving = float(food["serving_grams"] or 100)
     state = {"grams": float(row["grams"]), "customize": bool(row.get("customized")),
              "comps": [], "refs": []}
     if state["customize"]:
@@ -425,13 +426,21 @@ def _open_detail(db, row, refresh_all) -> None:
         def draw_simple() -> None:
             body.clear()
             with body:
-                amount = ui.label().classes(
-                    "ph-num text-3xl w-full text-center").style("margin-top:12px")
+                with ui.row().classes(
+                        "items-end justify-center gap-3 w-full no-wrap").style(
+                        "margin-top:12px"):
+                    grams_input = ui.number("Grams", value=state["grams"], min=0,
+                                            step=5).props(
+                        "outlined dense suffix=g").classes("w-28 ph-num")
+                    portions_input = ui.number(
+                        "Portions", value=round(state["grams"] / serving, 2),
+                        min=0, step=0.25).props("outlined dense").classes(
+                        "w-28 ph-num")
+
                 grid_holder = ui.grid(columns=2).classes(
                     "w-full gap-x-6 gap-y-1").style("margin-top:8px")
 
                 def redraw() -> None:
-                    amount.text = f'{state["grams"]:.0f} g'
                     grid_holder.clear()
                     with grid_holder:
                         for n in NUTRIENTS:
@@ -443,16 +452,35 @@ def _open_detail(db, row, refresh_all) -> None:
                                     "ph-num text-sm")
                 redraw()
 
+                def set_grams(v: float, *, sync_portions: bool = True) -> None:
+                    state["grams"] = max(0.0, round(v, 1))
+                    grams_input.value = state["grams"]
+                    if sync_portions:
+                        portions_input.value = round(state["grams"] / serving, 2)
+                    redraw()
+
+                # Synced live (on_value_change), not on "blur"/"change" — see
+                # portion_inputs() in ui.py for why.
+                grams_input.on_value_change(lambda e: set_grams(float(e.value or 0)))
+                portions_input.on_value_change(lambda e: set_grams(
+                    float(e.value or 0) * serving, sync_portions=False))
+
                 with ui.row().classes(
                         "items-center justify-center gap-4 w-full").style(
                         "margin-top:8px"):
-                    def bump(delta: float) -> None:
-                        state["grams"] = max(0.0, state["grams"] + delta)
-                        redraw()
-                    ui.button(icon="remove", on_click=lambda: bump(-10)).props(
-                        "round outline color=primary size=lg")
-                    ui.button(icon="add", on_click=lambda: bump(10)).props(
-                        "round outline color=primary size=lg")
+                    ui.button(icon="remove", on_click=lambda: set_grams(
+                        state["grams"] - 10)).props("round outline color=primary size=lg")
+                    ui.button(icon="add", on_click=lambda: set_grams(
+                        state["grams"] + 10)).props("round outline color=primary size=lg")
+
+                with ui.row().classes("justify-center gap-2 w-full").style(
+                        "margin-top:6px;flex-wrap:wrap"):
+                    for mult, lbl in [(1 / 3, "⅓"), (0.5, "½"), (1, "1×"),
+                                      (1.5, "1½"), (2, "2×"), (3, "3×")]:
+                        ui.button(lbl, on_click=lambda m=mult: set_grams(
+                            serving * m)).props("flat no-caps color=primary").style(
+                            f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
+                            "min-width:56px")
 
                 if is_meal:
                     ui.button("Customize ingredients", on_click=to_customize).props(
