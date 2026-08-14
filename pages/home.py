@@ -1,0 +1,216 @@
+"""Home: a diegetic bento — click the visuals to navigate. No menu."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+from nicegui import ui
+
+from core import theme
+
+from ..db import NutritionDB, price_per_100g, today_iso
+from ..nutrients import BY_KEY
+from ..ui import fmt, fmt_price, food_square, open_day_picker
+
+
+def _nice_date(iso: str) -> str:
+    d = datetime.fromisoformat(iso)
+    return f"{d:%A} {d.day} {d:%b}"
+
+
+def render(db: NutritionDB) -> None:
+    day = today_iso()
+    totals = db.totals_for_day(day)
+    goals = db.goals()
+    popular = db.popular_foods(limit=6) or db.foods()[:6]
+
+    with theme.page_shell(_nice_date(day), active="home"):
+        with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
+
+            # --- left: big Today ring -> today's log ---
+            with ui.column().classes("gap-6").style("flex:1.05 1 300px;min-width:290px"):
+                with theme.link_card("/today", pad=26, accent=theme.ACCENT, mark="link-today"):
+                    ui.label("Today").classes("ph-display text-2xl")
+                    ui.label("your log · tap to open").classes("ph-muted text-xs")
+                    _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
+                    with ui.row().classes("justify-around w-full").style(
+                            "margin-top:6px"):
+                        for k in ("protein_g", "carbs_g", "fat_g"):
+                            _macro_pill(k, totals[k], goals.get(k))
+
+            # --- right: week chart, then foods + goals ---
+            with ui.column().classes("gap-6").style("flex:1.5 1 380px;min-width:300px"):
+                with theme.link_card("/trends", pad=22, accent=theme.BLUE, mark="link-trends"):
+                    ui.label("Last 7 days").classes("ph-display text-xl")
+                    ui.label("trends · tap to explore").classes("ph-muted text-xs")
+                    _week_bar(db, goals.get("energy_kcal"))
+
+                with ui.row().classes("w-full gap-6 items-stretch").style(
+                        "flex-wrap:wrap"):
+                    with ui.element("div").style(
+                            "flex:1.4 1 220px;transform:translateY(10px)"):
+                        with theme.link_card("/library", pad=20, accent=theme.PRIMARY,
+                                             cls="h-full"):
+                            ui.label("Foods").classes("ph-display text-xl")
+                            ui.label("your library").classes("ph-muted text-xs")
+                            _food_mosaic(popular)
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/goals", pad=20, accent=theme.PURPLE,
+                                             cls="h-full"):
+                            ui.label("Goals").classes("ph-display text-xl")
+                            ui.label("what to aim for").classes("ph-muted text-xs")
+                            _goal_mini(totals, goals)
+
+                with ui.row().classes("w-full gap-6 items-stretch").style(
+                        "flex-wrap:wrap"):
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.click_card(lambda: open_day_picker(db, day), pad=20,
+                                              accent=theme.BERRY, icon="calendar_month",
+                                              cls="h-full", mark="link-calendar"):
+                            ui.label("Calendar").classes("ph-display text-xl")
+                            ui.label("log a different day").classes(
+                                "ph-muted text-xs")
+                            _calendar_preview(day)
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/leaderboards", pad=20,
+                                             accent=theme.ACCENT, cls="h-full",
+                                             mark="link-leaderboards"):
+                            ui.label("Leaderboards").classes("ph-display text-xl")
+                            ui.label("best per nutrient & value").classes(
+                                "ph-muted text-xs")
+                            _leaderboard_mini(db)
+
+
+def _calorie_ring(total: float, goal: dict | None) -> None:
+    target = goal["target"] if goal and goal["enabled"] else 0
+    if target:
+        remaining = max(target - total, 0)
+        over = max(total - target, 0)
+        subtext = f"of {target:.0f} kcal"
+        data = [{"value": min(total, target) + over,
+                 "itemStyle": {"color": theme.WARN if over else theme.ACCENT}},
+                {"value": remaining, "itemStyle": {"color": "#edf1ea"}}]
+    else:
+        subtext = "kcal today"
+        data = [{"value": max(total, 1), "itemStyle": {"color": theme.ACCENT}}]
+    ui.echart({
+        "series": [{"type": "pie", "radius": ["72%", "90%"], "silent": True,
+                    "label": {"show": False}, "data": data, "startAngle": 90}],
+        "title": {"text": f"{total:.0f}", "subtext": subtext, "left": "center",
+                  "top": "38%",
+                  "textStyle": {"fontSize": 42, "fontFamily": "IBM Plex Mono",
+                                "color": theme.INK},
+                  "subtextStyle": {"fontSize": 13, "color": theme.MUTED}},
+    }).classes("w-full ph-echart").style("height:250px")
+
+
+def _macro_pill(key: str, total: float, goal: dict | None) -> None:
+    n = BY_KEY[key]
+    with ui.column().classes("items-center gap-0"):
+        with ui.row().classes("items-center gap-1"):
+            ui.element("div").style(
+                f"width:9px;height:9px;border-radius:50%;background:{n.color}")
+            ui.label(n.label).classes("text-xs ph-muted")
+        gt = f'/{fmt(goal["target"], n.unit)}' if goal and goal["enabled"] else ""
+        ui.label(f'{fmt(total, n.unit)}{gt}').classes("ph-num text-lg").style(
+            f"color:{n.color}")
+
+
+def _week_bar(db: NutritionDB, goal: dict | None) -> None:
+    end = date.today()
+    start = end - timedelta(days=6)
+    rows = {r["day"]: r for r in
+            db.daily_totals_range(start.isoformat(), end.isoformat())}
+    days = [start + timedelta(days=i) for i in range(7)]
+    labels = [d.strftime("%a") for d in days]
+    values = [round(rows.get(d.isoformat(), {}).get("energy_kcal", 0) or 0)
+              for d in days]
+    mark = {}
+    if goal and goal["enabled"]:
+        mark = {"markLine": {"silent": True, "symbol": "none",
+                             "lineStyle": {"color": theme.MUTED, "type": "dashed"},
+                             "data": [{"yAxis": goal["target"]}]}}
+    ui.echart({
+        "grid": {"left": 6, "right": 6, "top": 14, "bottom": 22, "containLabel": True},
+        "xAxis": {"type": "category", "data": labels, "axisTick": {"show": False},
+                  "axisLine": {"show": False},
+                  "axisLabel": {"fontSize": 11, "color": theme.MUTED}},
+        "yAxis": {"type": "value", "show": False},
+        "series": [{"type": "bar", "data": values, "barWidth": "58%",
+                    "itemStyle": {"color": theme.PRIMARY,
+                                  "borderRadius": [8, 8, 0, 0]}, **mark}],
+    }).classes("w-full ph-echart").style("height:180px")
+
+
+def _food_mosaic(foods: list[dict]) -> None:
+    picks = foods[:6]
+    if not picks:
+        ui.label("No foods yet").classes("ph-muted text-sm").style("margin-top:10px")
+        return
+    with ui.element("div").classes("w-full").style(
+            "display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px"):
+        for f in picks:
+            food_square(f, radius=12)
+
+
+def _calendar_preview(day: str) -> None:
+    d = datetime.fromisoformat(day)
+    with ui.column().classes("items-center w-full gap-0").style("margin-top:10px"):
+        ui.label(f"{d:%A}").classes("ph-muted text-xs")
+        ui.label(f"{d.day}").classes("ph-display text-5xl leading-none").style(
+            f"color:{theme.BERRY}")
+        ui.label(f"{d:%B %Y}").classes("ph-muted text-xs")
+
+
+def _leaderboard_mini(db: NutritionDB) -> None:
+    foods = db.foods()
+    priced = [f for f in foods if price_per_100g(f) is not None]
+    protein_foods = [f for f in foods if (f["protein_g"] or 0) > 0]
+
+    entries = []
+    if protein_foods:
+        top = max(protein_foods, key=lambda f: f["protein_g"])
+        entries.append(("Most protein", top["name"],
+                        f'{fmt(top["protein_g"], "g")} g/100g', BY_KEY["protein_g"].color))
+    if priced:
+        cheap = min(priced, key=price_per_100g)
+        entries.append(("Cheapest", cheap["name"],
+                        f'{fmt_price(price_per_100g(cheap))}/100g', theme.PRIMARY))
+
+    if not entries:
+        ui.label("Add foods to see leaderboards").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+    with ui.column().classes("w-full gap-3").style("margin-top:14px"):
+        for label, name, value, color in entries:
+            with ui.column().classes("gap-1 w-full"):
+                ui.label(label).classes("text-xs ph-muted")
+                with ui.row().classes("items-baseline justify-between w-full no-wrap"):
+                    ui.label(name).classes("text-sm font-medium").style(
+                        "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
+                    ui.label(value).classes("ph-num text-xs").style(
+                        f"color:{color};white-space:nowrap")
+
+
+def _goal_mini(totals: dict, goals: dict) -> None:
+    active = [k for k in ("energy_kcal", "protein_g", "fiber_g", "sugar_g")
+              if goals.get(k, {}).get("enabled")]
+    active = active[:3]
+    if not active:
+        ui.label("No goals set").classes("ph-muted text-sm").style("margin-top:10px")
+        return
+    with ui.column().classes("w-full gap-3").style("margin-top:14px"):
+        for k in active:
+            n = BY_KEY[k]
+            g = goals[k]
+            pct = min((totals[k] / g["target"]) if g["target"] else 0, 1.0)
+            over = totals[k] > g["target"] and g["direction"] == "max"
+            with ui.column().classes("gap-1 w-full"):
+                with ui.row().classes("items-baseline justify-between w-full"):
+                    ui.label(n.label).classes("text-xs")
+                    ui.label(f'{fmt(totals[k], n.unit)}/{fmt(g["target"], n.unit)}'
+                             ).classes("ph-num text-xs ph-muted")
+                with ui.element("div").classes("w-full").style(
+                        "height:7px;border-radius:5px;background:#edf1ea;overflow:hidden"):
+                    ui.element("div").style(
+                        f"height:100%;width:{pct*100:.0f}%;border-radius:5px;"
+                        f"background:{theme.WARN if over else n.color}")

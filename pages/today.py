@@ -30,7 +30,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
     state = {"day": _valid_day(day)}
 
     with theme.page_shell("", active="today", show_title=False):
-        _day_header(state)
+        _day_header(db, state)
 
         def refresh_all():
             summary.refresh()
@@ -125,7 +125,7 @@ def _relative_label(d: date) -> str:
     return f"{-delta} days ago" if delta < 0 else f"In {delta} days"
 
 
-def _day_header(state: dict) -> None:
+def _day_header(db, state: dict) -> None:
     d = date.fromisoformat(state["day"])
     is_today = state["day"] == today_iso()
 
@@ -141,7 +141,7 @@ def _day_header(state: dict) -> None:
             ui.button(icon="chevron_right", on_click=lambda: go(1)).props(
                 "flat round color=dark size=xl")
             ui.button(icon="calendar_month",
-                      on_click=lambda: open_day_picker(state["day"])).props(
+                      on_click=lambda: open_day_picker(db, state["day"])).props(
                 "flat round dense color=dark").style("margin-left:4px")
         subtitle = _nice_date(state["day"]) if is_today else _relative_label(d)
         ui.label(subtitle).classes("ph-muted text-sm").style(

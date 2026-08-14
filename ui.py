@@ -1,6 +1,9 @@
 """Reusable UI pieces for the nutrition app (mobile, image-forward)."""
 from __future__ import annotations
 
+import calendar as _calendar
+from datetime import date
+
 from nicegui import ui
 
 from core import theme
@@ -124,17 +127,87 @@ def confirm_dialog(title: str, message: str, on_confirm, *,
     dialog.open()
 
 
-def open_day_picker(current_day: str) -> None:
-    """A calendar dialog; picking a date navigates to that day's log."""
+def _calorie_circle_size(kcal: float, ideal: float) -> int:
+    """Circle diameter (px) for a day's calorie total — bigger the more
+    eaten, scaled against the calorie goal's ideal value. 0 (no circle) for
+    an empty day, capped at 2x the ideal so one huge day can't dominate."""
+    if kcal <= 0:
+        return 0
+    ratio = kcal / ideal if ideal else 0.5
+    return round(6 + min(ratio, 2.0) * 15)
+
+
+def open_day_picker(db, current_day: str) -> None:
+    """A month calendar; each day shows a circle sized by that day's calorie
+    intake. Picking a date navigates to that day's log."""
+    sel_date = date.fromisoformat(current_day)
+    goal = db.goals().get("energy_kcal")
+    ideal = goal["ideal"] if goal and goal["enabled"] and goal["ideal"] else 2000.0
+    state = {"month": sel_date.replace(day=1)}
+
     with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
-            "padding:32px;width:820px;max-width:94vw;box-sizing:border-box"):
-        def pick(e) -> None:
-            if not e.value:
-                return
+            "padding:24px;width:480px;max-width:94vw;box-sizing:border-box"):
+        header = ui.row().classes("items-center justify-between w-full")
+        grid_holder = ui.column().classes("w-full")
+
+        def go_month(delta: int) -> None:
+            year, month = state["month"].year, state["month"].month + delta
+            while month > 12:
+                month -= 12
+                year += 1
+            while month < 1:
+                month += 12
+                year -= 1
+            state["month"] = date(year, month, 1)
+            draw()
+
+        def pick_day(d: date) -> None:
             dialog.close()
-            ui.navigate.to(f"/today/{e.value}")
-        ui.date(value=current_day, on_change=pick).props("flat").style(
-            "width:100%;font-size:2.2rem")
+            ui.navigate.to(f"/today/{d.isoformat()}")
+
+        def draw() -> None:
+            month = state["month"]
+            header.clear()
+            with header:
+                ui.button(icon="chevron_left", on_click=lambda: go_month(-1)).props(
+                    "flat round dense color=dark")
+                ui.label(f"{month:%B %Y}").classes("ph-display text-xl")
+                ui.button(icon="chevron_right", on_click=lambda: go_month(1)).props(
+                    "flat round dense color=dark")
+
+            grid_holder.clear()
+            days = list(_calendar.Calendar(firstweekday=0).itermonthdates(
+                month.year, month.month))
+            totals = {r["day"]: r["energy_kcal"] for r in db.daily_totals_range(
+                days[0].isoformat(), days[-1].isoformat())}
+            with grid_holder:
+                with ui.element("div").style(
+                        "display:grid;grid-template-columns:repeat(7,1fr);"
+                        "gap:2px;margin-top:12px"):
+                    for wd in ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"):
+                        ui.label(wd).classes("ph-muted text-xs text-center").style(
+                            "padding:4px 0")
+                    for d in days:
+                        in_month = d.month == month.month
+                        selected = d == sel_date
+                        size = _calorie_circle_size(totals.get(d.isoformat(), 0) or 0,
+                                                    ideal)
+                        with ui.element("div").style(
+                                "aspect-ratio:1;display:flex;align-items:center;"
+                                "justify-content:center;position:relative;"
+                                "cursor:pointer;border-radius:10px;"
+                                f'background:{theme.PRIMARY_SOFT if selected else "transparent"}'
+                                ).on("click", lambda dd=d: pick_day(dd)):
+                            if size:
+                                ui.element("div").style(
+                                    f"position:absolute;width:{size}px;height:{size}px;"
+                                    "border-radius:50%;"
+                                    f'background:{theme.ACCENT if in_month else theme.LINE}')
+                            ui.label(str(d.day)).classes("ph-num text-xs").style(
+                                "position:relative;"
+                                f'color:{theme.INK if in_month else theme.MUTED};'
+                                f'{"font-weight:700;" if selected else ""}')
+        draw()
     dialog.open()
 
 
