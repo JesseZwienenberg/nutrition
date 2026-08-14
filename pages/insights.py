@@ -1,0 +1,193 @@
+"""Insights: every nutrient against its thresholds, plus a per-nutrient
+breakdown of which products/meals it came from."""
+from __future__ import annotations
+
+import base64
+import mimetypes
+from datetime import date, datetime
+
+from nicegui import ui
+
+from core import config, theme
+
+from ..db import NutritionDB, today_iso
+from ..nutrients import BY_KEY, NUTRIENTS
+from ..ui import threshold_bar
+
+# Validated categorical palette (see the dataviz skill) — fixed order, never
+# cycled. A 7th+ contributor folds into "Other" (muted) rather than reusing
+# or generating a new hue.
+_PIE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+_OTHER_COLOR = "#898781"
+_MAX_SLICES = 6
+_MAX_ICON_BYTES = 2_000_000  # skip oversized photos rather than bloat the chart payload
+
+
+def _icon_data_uri(image_path: str) -> str | None:
+    """A base64 data: URI for a locally-stored food photo, or None.
+
+    ECharts paints a rich-text label's background image at draw time; if the
+    image isn't already loaded (a plain URL triggers an async fetch), it's
+    skipped and never repainted once the fetch finishes. A data URI has no
+    load gap. Remote (http) photos are skipped rather than fetched here to
+    keep the page fast — they fall back to a plain percentage label.
+    """
+    if not image_path or image_path.startswith(("http://", "https://")):
+        return None
+    path = config.IMAGES_DIR / image_path
+    try:
+        if not path.is_file() or path.stat().st_size > _MAX_ICON_BYTES:
+            return None
+        data = path.read_bytes()
+    except OSError:
+        return None
+    mime = mimetypes.guess_type(image_path)[0] or "image/jpeg"
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def _nice_date(iso: str) -> str:
+    d = datetime.fromisoformat(iso)
+    return f"{d:%A} {d.day} {d:%b}"
+
+
+def _valid_day(day: str | None) -> str:
+    if day:
+        try:
+            return date.fromisoformat(day).isoformat()
+        except ValueError:
+            pass
+    return today_iso()
+
+
+def _breakdown(db: NutritionDB, day: str, nutrient_key: str) -> list[dict]:
+    """[{name, value, image_path}, ...] for entries that day, grouped by food
+    and sorted descending, with everything past the top slots folded into
+    "Other" (which carries no image)."""
+    rows = db.entries_for_day(day)
+    by_food: dict[int, dict] = {}
+    for r in rows:
+        val = r.get(nutrient_key) or 0
+        if val <= 0:
+            continue
+        entry = by_food.setdefault(r["food_id"], {"name": r["name"], "value": 0.0,
+                                                   "image_path": r["image_path"]})
+        entry["value"] += val
+    items = sorted(by_food.values(), key=lambda x: x["value"], reverse=True)
+    if len(items) <= _MAX_SLICES:
+        return items
+    head, tail = items[:_MAX_SLICES], items[_MAX_SLICES:]
+    head.append({"name": "Other", "value": sum(t["value"] for t in tail),
+                 "image_path": ""})
+    return head
+
+
+def _slice_label(value: float, grand_total: float, image_path: str) -> dict:
+    """A tiny product photo inside the slice once it's big enough to hold one;
+    a plain percentage for mid-size slices; nothing for slivers (still in the
+    legend and tooltip)."""
+    share = value / grand_total if grand_total else 0.0
+    if image_path and share >= 0.08:
+        uri = _icon_data_uri(image_path)
+        if uri:
+            return {
+                "show": True, "position": "inside", "formatter": "{img|}",
+                "rich": {"img": {"height": 42, "width": 42, "borderRadius": 10,
+                                 "borderColor": theme.SURFACE, "borderWidth": 2,
+                                 "backgroundColor": {"image": uri}}},
+            }
+    if share >= 0.05:
+        return {"show": True, "formatter": "{d}%", "fontSize": 11,
+                "color": theme.MUTED}
+    return {"show": False}
+
+
+def render(db: NutritionDB, day: str | None = None) -> None:
+    day = _valid_day(day)
+    totals = db.totals_for_day(day)
+    goals = db.goals()
+
+    with theme.page_shell(_nice_date(day), subtitle="Insights", active="today"):
+        ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
+        with theme.card(pad=20, cls="w-full"):
+            with ui.column().classes("w-full gap-4"):
+                for n in NUTRIENTS:
+                    threshold_bar(n.key, totals[n.key], goals.get(n.key))
+
+        ui.label("Where it came from").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        with theme.card(pad=20, cls="w-full"):
+            state = {"nutrient": "energy_kcal"}
+            with ui.row().classes("w-full gap-6 items-start").style("flex-wrap:wrap"):
+                nutrient_list = ui.column().classes("gap-1").style(
+                    "flex:0 0 170px;min-width:150px")
+                chart_holder = ui.column().classes("items-center").style(
+                    "flex:1 1 600px;min-width:380px")
+
+                def select_nutrient(key: str) -> None:
+                    state["nutrient"] = key
+                    draw_list()
+                    draw_chart()
+
+                def draw_list() -> None:
+                    nutrient_list.clear()
+                    with nutrient_list:
+                        for n in NUTRIENTS:
+                            active = n.key == state["nutrient"]
+                            with ui.row().classes(
+                                    "items-center gap-2 w-full no-wrap").style(
+                                    "cursor:pointer;padding:7px 10px;"
+                                    "border-radius:10px;"
+                                    f"background:{theme.PRIMARY_SOFT if active else 'transparent'}"
+                                    ).on("click", lambda k=n.key: select_nutrient(k)):
+                                ui.element("div").style(
+                                    f"width:8px;height:8px;border-radius:50%;"
+                                    f"background:{n.color};flex:0 0 auto")
+                                ui.label(n.label).classes(
+                                    f'text-sm{" font-medium" if active else ""}'
+                                    ).style(
+                                    f"color:{theme.PRIMARY if active else theme.INK}")
+
+                def draw_chart() -> None:
+                    chart_holder.clear()
+                    n = BY_KEY[state["nutrient"]]
+                    data = _breakdown(db, day, n.key)
+                    with chart_holder:
+                        if not data:
+                            with ui.column().classes(
+                                    "items-center w-full gap-2").style(
+                                    "padding:60px 0"):
+                                ui.icon("pie_chart").classes("text-5xl").style(
+                                    f"color:{theme.LINE}")
+                                ui.label(f'Nothing logged with {n.label.lower()} '
+                                         "today").classes("ph-muted text-sm")
+                            return
+                        colors = _PIE_COLORS[:max(0, len(data) - (
+                            1 if data[-1]["name"] == "Other" else 0))]
+                        if data[-1]["name"] == "Other":
+                            colors = colors + [_OTHER_COLOR]
+                        grand_total = sum(d["value"] for d in data) or 1.0
+                        points = [{"name": d["name"], "value": round(d["value"], 1),
+                                  "label": _slice_label(d["value"], grand_total,
+                                                        d["image_path"])}
+                                 for d in data]
+                        ui.echart({
+                            "tooltip": {"trigger": "item",
+                                       "formatter": "{b}: " + "{c}" + f' {n.unit}'
+                                                     " ({d}%)"},
+                            "legend": {"orient": "vertical", "right": 8,
+                                      "top": "middle", "type": "scroll",
+                                      "textStyle": {"fontSize": 12}},
+                            "color": colors,
+                            "series": [{
+                                "type": "pie", "radius": ["28%", "58%"],
+                                "center": ["36%", "50%"],
+                                "avoidLabelOverlap": True,
+                                "itemStyle": {"borderColor": theme.SURFACE,
+                                             "borderWidth": 2},
+                                "labelLine": {"length": 10, "length2": 8},
+                                "data": points,
+                            }],
+                        }).classes("w-full").style(
+                            "height:900px;max-width:1200px")
+                draw_list()
+                draw_chart()

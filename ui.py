@@ -145,10 +145,10 @@ def macro_line(row: dict) -> str:
 
 
 def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
-    """A gauge showing where ``total`` sits across a nutrient's five goal
-    thresholds: unhealthy_low -> healthy_low -> ideal -> healthy_high ->
-    unhealthy_high, rendered as a red-amber-green-amber-red gradient with a
-    marker at the current value."""
+    """A gauge showing where ``total`` sits relative to a nutrient's five goal
+    thresholds — a calm, single-color track with small red/amber/green dots
+    marking unhealthy_low/healthy_low/ideal/healthy_high/unhealthy_high, and a
+    pin marking today's value."""
     n = BY_KEY[nutrient_key]
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
@@ -161,35 +161,26 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
 
         ul, hl = goal["unhealthy_low"], goal["healthy_low"]
         ideal, hh, uh = goal["ideal"], goal["healthy_high"], goal["unhealthy_high"]
-        dmax = max(uh, total, 1.0) * 1.15
-        span = dmax or 1.0
+        span = max(uh, total, 1.0) * 1.15 or 1.0
 
         def pct(v: float) -> float:
             return max(0.0, min(100.0, v / span * 100))
 
-        p_ul, p_hl, p_id, p_hh, p_uh = pct(ul), pct(hl), pct(ideal), pct(hh), pct(uh)
-        gradient = (
-            f"linear-gradient(to right, {theme.WARN} 0%, {theme.WARN} {p_ul:.2f}%, "
-            f"{theme.ACCENT} {p_hl:.2f}%, {theme.GOOD} {p_id:.2f}%, "
-            f"{theme.ACCENT} {p_hh:.2f}%, {theme.WARN} {p_uh:.2f}%, "
-            f"{theme.WARN} 100%)")
         with ui.element("div").classes("w-full").style(
-                f"height:14px;border-radius:8px;background:{gradient};"
-                "position:relative;margin-top:2px").tooltip(
-                f'Unhealthy < {fmt(hl, n.unit)} · Ideal {fmt(ideal, n.unit)} · '
-                f'Unhealthy > {fmt(hh, n.unit)}'):
-            ui.element("div").style(
-                f"position:absolute;top:-3px;left:{pct(total):.2f}%;"
-                "transform:translateX(-50%);width:4px;height:20px;"
-                f"background:{theme.INK};border-radius:2px;"
-                "box-shadow:0 0 0 2px white")
-        with ui.row().classes("items-center justify-between w-full"):
-            ui.label(fmt(hl, n.unit)).classes("ph-muted ph-num").style(
-                "font-size:10px")
-            ui.label(f'ideal {fmt(ideal, n.unit)}').classes(
-                "ph-muted ph-num").style("font-size:10px")
-            ui.label(fmt(hh, n.unit)).classes("ph-muted ph-num").style(
-                "font-size:10px")
+                "height:6px;border-radius:4px;background:#e4e9e0;"
+                "position:relative;margin:14px 0 4px"):
+            for v, color, label in (
+                    (ul, theme.WARN, "Unhealthy"), (hl, theme.ACCENT, "Healthy"),
+                    (ideal, theme.GOOD, "Ideal"), (hh, theme.ACCENT, "Healthy"),
+                    (uh, theme.WARN, "Unhealthy")):
+                ui.element("div").tooltip(f'{label}: {fmt(v, n.unit)} {n.unit}').style(
+                    f"position:absolute;top:50%;left:{pct(v):.2f}%;"
+                    f"width:8px;height:8px;border-radius:50%;background:{color};"
+                    "transform:translate(-50%,-50%);box-shadow:0 0 0 2px white")
+            ui.element("div").tooltip(f'Today: {fmt(total, n.unit)} {n.unit}').style(
+                f"position:absolute;top:50%;left:{pct(total):.2f}%;"
+                "transform:translate(-50%,-50%);width:3px;height:18px;"
+                f"background:{theme.INK};border-radius:2px")
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
