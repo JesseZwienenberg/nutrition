@@ -186,6 +186,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
     </style>""")
 
     with theme.page_shell(_nice_date(day), subtitle="Insights", active="today"):
+        ui.button("Back", icon="arrow_back", on_click=lambda: (
+            ui.navigate.to(f"/today/{day}"))).props(
+            "flat no-caps dense color=dark").style(
+            "margin-bottom:6px;padding-left:0")
+
         with ui.column().classes("w-full gap-3 insights-snap"):
             ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
