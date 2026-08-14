@@ -6,6 +6,7 @@ import base64
 import mimetypes
 from datetime import date, datetime
 
+import requests
 from nicegui import ui
 
 from core import config, theme
@@ -21,19 +22,30 @@ _PIE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
 _OTHER_COLOR = "#898781"
 _MAX_SLICES = 6
 _MAX_ICON_BYTES = 2_000_000  # skip oversized photos rather than bloat the chart payload
+_FETCH_TIMEOUT = 2.5
+
+# Imported products commonly carry a remote (store-hosted) photo URL rather
+# than a local upload, so those need fetching too. Cache by URL — process
+# lifetime is plenty since photos rarely change — so it only costs a real
+# network round trip once per photo, not once per page view.
+_remote_icon_cache: dict[str, str | None] = {}
 
 
 def _icon_data_uri(image_path: str) -> str | None:
-    """A base64 data: URI for a locally-stored food photo, or None.
+    """A base64 data: URI for a food photo (local upload or remote URL), or
+    None if it can't be loaded.
 
     ECharts paints a rich-text label's background image at draw time; if the
     image isn't already loaded (a plain URL triggers an async fetch), it's
     skipped and never repainted once the fetch finishes. A data URI has no
-    load gap. Remote (http) photos are skipped rather than fetched here to
-    keep the page fast — they fall back to a plain percentage label.
+    load gap.
     """
-    if not image_path or image_path.startswith(("http://", "https://")):
+    if not image_path:
         return None
+    if image_path.startswith(("http://", "https://")):
+        if image_path not in _remote_icon_cache:
+            _remote_icon_cache[image_path] = _fetch_remote_icon(image_path)
+        return _remote_icon_cache[image_path]
     path = config.IMAGES_DIR / image_path
     try:
         if not path.is_file() or path.stat().st_size > _MAX_ICON_BYTES:
@@ -43,6 +55,19 @@ def _icon_data_uri(image_path: str) -> str | None:
         return None
     mime = mimetypes.guess_type(image_path)[0] or "image/jpeg"
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+def _fetch_remote_icon(url: str) -> str | None:
+    try:
+        r = requests.get(url, timeout=_FETCH_TIMEOUT)
+        r.raise_for_status()
+    except requests.RequestException:
+        return None
+    if len(r.content) > _MAX_ICON_BYTES:
+        return None
+    mime = (r.headers.get("Content-Type", "").split(";")[0]
+            or mimetypes.guess_type(url)[0] or "image/jpeg")
+    return f"data:{mime};base64,{base64.b64encode(r.content).decode('ascii')}"
 
 
 def _nice_date(iso: str) -> str:
