@@ -121,7 +121,12 @@ def render(db: NutritionDB) -> None:
                         def draw_values() -> None:
                             values_holder.clear()
                             with values_holder:
-                                with ui.element("div").style(
+                                # ui.column() doesn't stretch children to its
+                                # full width by default, so without "w-full"
+                                # here this grid shrink-wraps to its (much
+                                # narrower) text content instead of matching
+                                # the header row's columns above.
+                                with ui.element("div").classes("w-full").style(
                                         "display:grid;gap:1px;"
                                         "background:var(--ph-line);"
                                         f"grid-template-columns:{grid_cols}"):
