@@ -61,6 +61,16 @@ def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
             f"color:{color};font-size:{size*0.42:.0f}px")
 
 
+def serving_text(food: dict) -> str:
+    """A short line spelling out what "1 portion" of this food means, e.g.
+    "1 portion = 100 g" or, when a serving label is set, "1 slice ≈ 30 g"."""
+    grams = food.get("serving_grams") or 100
+    label = food.get("serving_label")
+    if label:
+        return f'1 {label} ≈ {fmt(grams, "g")} g'
+    return f'1 portion = {fmt(grams, "g")} g'
+
+
 def food_square(food: dict, radius: int = 16) -> None:
     """A full-width square photo (or placeholder) for grid tiles."""
     src = image_src(food.get("image_path", ""))

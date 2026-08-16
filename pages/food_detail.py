@@ -11,7 +11,7 @@ from core import theme
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of)
 from ..nutrients import NUTRIENTS
-from ..ui import fmt, fmt_price, food_square, rank_color
+from ..ui import fmt, fmt_price, food_square, rank_color, serving_text
 from .library import _edit_dialog, _meal_dialog
 
 
@@ -94,6 +94,7 @@ def render(db: NutritionDB, food_id: int) -> None:
                     ui.label(f'{fmt_price(p100)} / 100 g').classes(
                         "ph-num text-sm font-medium").style(
                         f"color:{theme.PRIMARY}")
+                ui.label(serving_text(food)).classes("ph-muted text-sm")
 
                 with ui.row().classes("w-full gap-1").style(
                         "flex-wrap:wrap;margin-top:6px"):

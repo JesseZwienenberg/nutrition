@@ -8,7 +8,7 @@ from core import theme
 
 from ..db import NutritionDB, price_per_100g
 from ..nutrients import NUTRIENTS
-from ..ui import fmt, fmt_price, food_square, portion_inputs
+from ..ui import fmt, fmt_price, food_square, portion_inputs, serving_text
 
 
 def render(db: NutritionDB) -> None:
@@ -106,6 +106,8 @@ def render(db: NutritionDB) -> None:
                                         ui.label(f["name"]).classes(
                                             "text-xs font-medium text-center"
                                             ).style("line-height:1.2")
+                                        ui.label(serving_text(f)).classes(
+                                            "ph-muted text-xs text-center")
                                         ui.button(icon="close", on_click=(
                                             lambda fid=f["id"]: remove_food(fid))
                                             ).props(
