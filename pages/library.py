@@ -345,7 +345,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
 
 def _edit_dialog(db, food_id, on_saved) -> None:
     prefill = db.get_food(food_id) if food_id else {}
-    with ui.dialog() as dialog:
+    with ui.dialog().props("persistent") as dialog:
         _food_form(db, dialog, food_id, prefill or {}, on_saved,
                    "Edit product" if food_id else "New product")
     dialog.open()
@@ -365,7 +365,8 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
     prod_options = {p["id"]: p["name"] for p in products}
     prod_by_id = {p["id"]: p for p in products}
 
-    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style(
             "width:94vw;max-width:480px;max-height:90vh;overflow-y:auto;padding:20px"):
         with ui.row().classes("items-center justify-between w-full"):
             ui.label("Edit meal" if meal_id else "New meal").classes(
@@ -665,7 +666,7 @@ def _import_dialog(db, on_saved) -> None:
             prefill = {"name": res.name, "brand": res.brand, "source": res.source,
                        "product_id": res.product_id, "serving_grams": 100,
                        "serving_label": "", "image_path": res.image, **res.values}
-            with ui.dialog() as d2:
+            with ui.dialog().props("persistent") as d2:
                 _food_form(db, d2, None, prefill, on_saved, "Confirm imported food")
             d2.open()
     dialog.open()

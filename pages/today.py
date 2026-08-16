@@ -137,7 +137,8 @@ def _open_add_sheet(db, state, refresh_all) -> None:
     foods = db.foods()
     sheet_state = {"mode": "list", "food": None, "grams": 100.0}
 
-    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style(
             "width:92vw;max-width:560px;max-height:88vh;overflow-y:auto;padding:18px"):
 
         @ui.refreshable
@@ -389,13 +390,16 @@ def _open_detail(db, row, refresh_all) -> None:
     if state["customize"]:
         state["comps"] = [dict(c) for c in db.entry_components(row["entry_id"])]
 
-    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style(
             "width:92vw;max-width:440px;max-height:88vh;overflow-y:auto;padding:20px"):
         with ui.row().classes("items-center gap-3 w-full no-wrap"):
             food_thumb(row, size=80)
             with ui.column().classes("gap-0 grow"):
                 ui.label(row["name"]).classes("ph-display text-2xl")
                 ui.label(macro_line(row)).classes("ph-muted text-xs ph-num")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
 
         body = ui.column().classes("w-full gap-1")
 
