@@ -61,13 +61,20 @@ def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
             f"color:{color};font-size:{size*0.42:.0f}px")
 
 
+def portion_phrase(label: str) -> str:
+    """A serving label prefixed with "1 ", unless the label already starts
+    with a number (e.g. "3 plates") — in which case it's already a full
+    quantity and doesn't need a leading "1" tacked on."""
+    return label if label[:1].isdigit() else f'1 {label}'
+
+
 def serving_text(food: dict) -> str:
     """A short line spelling out what "1 portion" of this food means, e.g.
     "1 portion = 100 g" or, when a serving label is set, "1 slice ≈ 30 g"."""
     grams = food.get("serving_grams") or 100
     label = food.get("serving_label")
     if label:
-        return f'1 {label} ≈ {fmt(grams, "g")} g'
+        return f'{portion_phrase(label)} ≈ {fmt(grams, "g")} g'
     return f'1 portion = {fmt(grams, "g")} g'
 
 

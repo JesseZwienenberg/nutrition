@@ -10,7 +10,7 @@ from core import theme
 from ..db import NutritionDB, today_iso
 from ..nutrients import NUTRIENTS
 from ..ui import (NAV, fmt, food_square, food_thumb, macro_line,
-                  mini_intake_bar, open_day_picker)
+                  mini_intake_bar, open_day_picker, portion_phrase)
 
 
 def _nice_date(iso: str) -> str:
@@ -265,7 +265,8 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             if food["serving_label"]:
                 label_text = (f'One portion: {food["serving_label"]} '
                               f'(≈ {fmt(serving, "g")} g)' if is_meal else
-                              f'1 {food["serving_label"]} ≈ {fmt(serving, "g")} g')
+                              f'{portion_phrase(food["serving_label"])} '
+                              f'≈ {fmt(serving, "g")} g')
                 ui.label(label_text).classes("ph-muted text-sm")
 
     with ui.row().classes("items-end justify-center gap-3 w-full no-wrap").style(
