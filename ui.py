@@ -245,13 +245,16 @@ def macro_line(row: dict) -> str:
 
 
 def _zone_color(total: float, goal: dict) -> str:
-    """Red if beyond the unhealthy bound, amber if beyond the healthy bound
-    (but not unhealthy), green if within the healthy range."""
-    ul, hl = goal["unhealthy_low"], goal["healthy_low"]
-    hh, uh = goal["healthy_high"], goal["unhealthy_high"]
-    if total < ul or total > uh:
+    """Yellow if too little (either bound), red if beyond the unhealthy-high
+    bound, amber if beyond the healthy-high bound (but not unhealthy), green
+    if within the healthy range. Too little is collapsed to a single color
+    since severity there matters less than distinguishing it from too much."""
+    hl, hh, uh = goal["healthy_low"], goal["healthy_high"], goal["unhealthy_high"]
+    if total < hl:
+        return theme.CAUTION
+    if total > uh:
         return theme.WARN
-    if total < hl or total > hh:
+    if total > hh:
         return theme.ACCENT
     return theme.GOOD
 
@@ -316,7 +319,7 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
                 "transform:translateY(-50%);transition:width .3s ease;"
                 "box-shadow:0 1px 3px rgba(28,45,38,.25)")
             for v, color, label in (
-                    (ul, theme.WARN, "Unhealthy"), (hl, theme.ACCENT, "Healthy"),
+                    (ul, theme.CAUTION, "Unhealthy"), (hl, theme.CAUTION, "Healthy"),
                     (ideal, theme.GOOD, "Ideal"), (hh, theme.ACCENT, "Healthy"),
                     (uh, theme.WARN, "Unhealthy")):
                 # The visible tick is a thin 4px line, but that's a tiny target
