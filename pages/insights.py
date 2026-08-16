@@ -180,8 +180,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
 
     # Each figure below is a snap point: scrolling past the midpoint of one
     # smoothly settles on the next, and back up settles on the previous.
+    # "proximity" rather than "mandatory" — the page's header (title, Back
+    # button) sits above the first snap point, and mandatory snapping would
+    # yank the scroll straight back down to it, making the header unreachable.
     ui.add_head_html("""<style>
-        html { scroll-snap-type: y mandatory; }
+        html { scroll-snap-type: y proximity; }
         .insights-snap { scroll-snap-align: center; }
     </style>""")
 
