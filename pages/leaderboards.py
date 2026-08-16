@@ -15,14 +15,30 @@ _LIMIT = 10
 _EDGE = 2    # top/bottom rows always shown
 _RADIUS = 3  # rows shown above/below the highlighted food
 
+_SCOPES = [("all", "All"), ("product", "Products"), ("meal", "Meals")]
+
+
+def _chip(label: str, on: bool, color: str, on_click) -> None:
+    """A pill-shaped toggle button — used for both the scope and nutrient
+    selectors below. ``color=None`` drops Quasar's default bg-primary/
+    text-white classes, which are !important and would otherwise mask this
+    style, making the selected chip indistinguishable from the rest."""
+    ui.button(label, color=None, on_click=on_click).props(
+        "unelevated no-caps").style(
+        f"border-radius:14px;padding:8px 14px;"
+        f"background:{color if on else theme.SURFACE};"
+        f"color:{'white' if on else theme.MUTED};"
+        f"border:1px solid {theme.LINE if not on else color};"
+        f'{"font-weight:600;box-shadow:0 2px 6px rgba(28,45,38,.18);" if on else ""}')
+
 
 def render(db: NutritionDB) -> None:
-    foods = db.foods()
-    state = {"nutrient": "protein_g", "selected": None}
+    all_foods = db.foods()
+    state = {"nutrient": "protein_g", "selected": None, "scope": "all"}
 
     with theme.page_shell("Leaderboards", subtitle="Best foods, ranked",
                           active="leaderboards"):
-        if not foods:
+        if not all_foods:
             with theme.card(pad=40):
                 with ui.column().classes("items-center w-full gap-2"):
                     ui.icon("leaderboard").classes("text-5xl").style(
@@ -30,9 +46,16 @@ def render(db: NutritionDB) -> None:
                     ui.label("No foods yet").classes("ph-muted")
             return
 
-        priced = [f for f in foods if price_per_100g(f) is not None]
+        def scoped_foods() -> list[dict]:
+            if state["scope"] == "all":
+                return all_foods
+            want_meal = state["scope"] == "meal"
+            return [f for f in all_foods if bool(f["is_meal"]) == want_meal]
 
-        picker = ui.select({f["id"]: f["name"] for f in foods},
+        scope_chips = ui.row().classes("gap-2 w-full").style(
+            "flex-wrap:wrap;margin-bottom:12px")
+
+        picker = ui.select({f["id"]: f["name"] for f in all_foods},
                            label="Highlight a food", with_input=True,
                            clearable=True).props("outlined dense").classes(
             "w-full").style("max-width:420px;margin-bottom:12px")
@@ -51,7 +74,7 @@ def render(db: NutritionDB) -> None:
                 value_label = ui.label().classes("text-sm ph-muted")
                 value_holder = ui.column().classes("w-full")
 
-        def draw_cheapest() -> None:
+        def draw_cheapest(priced: list[dict]) -> None:
             cheapest_holder.clear()
             with cheapest_holder:
                 _board(cheapest_ordered(priced),
@@ -59,7 +82,7 @@ def render(db: NutritionDB) -> None:
                       state["selected"], "Add a price to a food to see it "
                       "ranked here.")
 
-        def draw_boards() -> None:
+        def draw_boards(foods: list[dict], priced: list[dict]) -> None:
             n = BY_KEY[state["nutrient"]]
             density_label.set_text(f"Most {n.label.lower()} per 100 g")
             density_holder.clear()
@@ -77,33 +100,46 @@ def render(db: NutritionDB) -> None:
                       "Add prices to foods with this nutrient to "
                       "compare value.")
 
+        def refresh_boards() -> None:
+            foods = scoped_foods()
+            priced = [f for f in foods if price_per_100g(f) is not None]
+            draw_cheapest(priced)
+            draw_boards(foods, priced)
+
         def draw_chips() -> None:
             chips.clear()
             with chips:
                 for n in NUTRIENTS:
-                    on = n.key == state["nutrient"]
-                    # color=None drops Quasar's default bg-primary/text-white
-                    # classes, which are !important and would otherwise mask
-                    # every chip's own background/text color below, making
-                    # the selected one indistinguishable from the rest.
-                    ui.button(n.label, color=None, on_click=lambda k=n.key: (
-                        state.update(nutrient=k), draw_chips(),
-                        draw_boards())).props("unelevated no-caps").style(
-                        f"border-radius:14px;padding:8px 14px;"
-                        f"background:{n.color if on else theme.SURFACE};"
-                        f"color:{'white' if on else theme.MUTED};"
-                        f"border:1px solid {theme.LINE if not on else n.color};"
-                        f'{"font-weight:600;box-shadow:0 2px 6px rgba(28,45,38,.18);" if on else ""}')
+                    _chip(n.label, n.key == state["nutrient"], n.color,
+                         lambda k=n.key: (state.update(nutrient=k),
+                                          draw_chips(), refresh_boards()))
+
+        def draw_scope() -> None:
+            scope_chips.clear()
+            with scope_chips:
+                for key, label in _SCOPES:
+                    _chip(label, state["scope"] == key, theme.PRIMARY,
+                         lambda k=key: on_scope(k))
+
+        def on_scope(key: str) -> None:
+            state["scope"] = key
+            foods = scoped_foods()
+            ids = {f["id"] for f in foods}
+            if state["selected"] not in ids:
+                state["selected"] = None
+            picker.set_options({f["id"]: f["name"] for f in foods},
+                               value=state["selected"])
+            draw_scope()
+            refresh_boards()
 
         def on_select(e) -> None:
             state["selected"] = e.value
-            draw_cheapest()
-            draw_boards()
+            refresh_boards()
         picker.on_value_change(on_select)
 
-        draw_cheapest()
+        draw_scope()
         draw_chips()
-        draw_boards()
+        refresh_boards()
 
 
 def _row(rank: int, food: dict, value_text: str, value_color: str, *,
