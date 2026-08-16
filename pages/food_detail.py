@@ -36,14 +36,19 @@ def _stat_tile(label: str, value: str) -> None:
         ui.label(label).classes("ph-muted text-xs text-center")
 
 
-def _table_row(label: str, value_text: str,
+def _table_row(label: str, value_text: str, per_euro_text: str | None,
                rank: tuple[int, int] | None) -> None:
-    """One row of the nutrition table: label, plain-colored value, and a
-    rank colored green->red by how good it is (only the rank is colored)."""
+    """One row of the nutrition table: label, plain-colored value, an
+    optional per-euro value (omitted entirely when the food has no price),
+    and a rank colored green->red by how good it is (only the rank is
+    colored)."""
     style = "border-top:1px solid var(--ph-line);padding:6px 0"
     ui.label(label).classes("text-sm").style(style)
     ui.label(value_text).classes("ph-num text-sm").style(
         f"{style};text-align:right")
+    if per_euro_text is not None:
+        ui.label(per_euro_text).classes("ph-num text-sm").style(
+            f"{style};text-align:right")
     if rank:
         r, total = rank
         ui.label(f"#{r} of {total}").classes(
@@ -114,19 +119,30 @@ def render(db: NutritionDB, food_id: int) -> None:
         ui.label("Nutrition & rankings").classes("ph-display text-xl").style(
             "margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
+            has_price = p100 is not None
+            cols = "1fr auto auto auto" if has_price else "1fr auto auto"
             with ui.element("div").style(
-                    "display:grid;grid-template-columns:1fr auto auto;"
+                    f"display:grid;grid-template-columns:{cols};"
                     "gap:2px 20px;align-items:baseline"):
                 ui.label("").classes("text-xs")
                 ui.label("Per 100 g").classes("ph-muted text-xs").style(
                     "text-align:right")
+                if has_price:
+                    ui.label("Per €").classes("ph-muted text-xs").style(
+                        "text-align:right")
                 ui.label("Rank").classes("ph-muted text-xs").style(
                     "text-align:right")
 
-                if p100 is not None:
-                    _table_row("Price", fmt_price(p100),
+                if has_price:
+                    _table_row("Price", fmt_price(p100), "—",
                               rank_of(cheapest_ordered(priced), food_id))
                 for n in NUTRIENTS:
+                    amount = food[n.key] or 0
                     rank = (rank_of(density_ordered(foods, n.key), food_id)
-                           if (food[n.key] or 0) > 0 else None)
-                    _table_row(n.label, f'{fmt(food[n.key], n.unit)} {n.unit}', rank)
+                           if amount > 0 else None)
+                    per_euro = None
+                    if has_price:
+                        per_euro = (f'{fmt(amount / p100, n.unit)} {n.unit}/€'
+                                   if amount > 0 else "—")
+                    _table_row(n.label, f'{fmt(amount, n.unit)} {n.unit}',
+                              per_euro, rank)
