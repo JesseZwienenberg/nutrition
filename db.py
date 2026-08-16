@@ -431,17 +431,35 @@ class NutritionDB:
 
     def food_log_stats(self, food_id: int) -> dict:
         """How often/recently a food has been logged: last day eaten, and
-        entry counts for the last week/month/year plus all-time."""
+        entry counts for the last week/month/year plus all-time.
+
+        Counts an entry not just when it directly logs this food, but also
+        when it logs a meal that actually contained it that day: either a
+        per-entry override (log_entry_components) that still includes it, or
+        — when that entry has no override at all — the meal's saved recipe
+        (meal_components). An override that drops the product means it
+        wasn't there that day, so it correctly doesn't count."""
         today = date.today()
+        match = (
+            "(e.food_id = ? "
+            "OR EXISTS (SELECT 1 FROM log_entry_components lec "
+            "WHERE lec.entry_id = e.id AND lec.food_id = ? AND lec.grams > 0) "
+            "OR (NOT EXISTS (SELECT 1 FROM log_entry_components lec2 "
+            "WHERE lec2.entry_id = e.id) "
+            "AND EXISTS (SELECT 1 FROM meal_components mc "
+            "WHERE mc.meal_id = e.food_id AND mc.food_id = ? AND mc.grams > 0)))"
+        )
+        params = (food_id, food_id, food_id)
+
         row = self.db.query_one(
-            "SELECT MAX(day) AS last_day, COUNT(*) AS total FROM log_entries "
-            "WHERE food_id = ?", (food_id,))
+            f"SELECT MAX(e.day) AS last_day, COUNT(*) AS total "
+            f"FROM log_entries e WHERE {match}", params)
 
         def count_since(days: int) -> int:
             since = (today - timedelta(days=days)).isoformat()
             r = self.db.query_one(
-                "SELECT COUNT(*) AS c FROM log_entries WHERE food_id = ? "
-                "AND day >= ?", (food_id, since))
+                f"SELECT COUNT(*) AS c FROM log_entries e WHERE {match} "
+                f"AND e.day >= ?", (*params, since))
             return r["c"] if r else 0
 
         return {
