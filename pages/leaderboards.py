@@ -82,13 +82,18 @@ def render(db: NutritionDB) -> None:
             with chips:
                 for n in NUTRIENTS:
                     on = n.key == state["nutrient"]
-                    ui.button(n.label, on_click=lambda k=n.key: (
+                    # color=None drops Quasar's default bg-primary/text-white
+                    # classes, which are !important and would otherwise mask
+                    # every chip's own background/text color below, making
+                    # the selected one indistinguishable from the rest.
+                    ui.button(n.label, color=None, on_click=lambda k=n.key: (
                         state.update(nutrient=k), draw_chips(),
                         draw_boards())).props("unelevated no-caps").style(
                         f"border-radius:14px;padding:8px 14px;"
                         f"background:{n.color if on else theme.SURFACE};"
                         f"color:{'white' if on else theme.MUTED};"
-                        f"border:1px solid {theme.LINE if not on else n.color}")
+                        f"border:1px solid {theme.LINE if not on else n.color};"
+                        f'{"font-weight:600;box-shadow:0 2px 6px rgba(28,45,38,.18);" if on else ""}')
 
         def on_select(e) -> None:
             state["selected"] = e.value
