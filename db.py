@@ -469,6 +469,104 @@ class NutritionDB:
             "year": count_since(365),
         }
 
+    def log_summary(self, start: str, end: str) -> dict:
+        """Entry count and number of distinct days with at least one entry,
+        for the log within a day range (inclusive)."""
+        row = self.db.query_one(
+            "SELECT COUNT(*) AS entries, COUNT(DISTINCT day) AS days "
+            "FROM log_entries WHERE day BETWEEN ? AND ?", (start, end))
+        return {"entries": row["entries"] if row else 0,
+                "days": row["days"] if row else 0}
+
+    def consumption_counts(self, start: str, end: str) -> list[dict]:
+        """[{id, name, image_path, is_meal, times, last_day}, ...] of every
+        food effectively eaten in a day range (inclusive), most-eaten first.
+
+        Mirrors ``food_log_stats``'s notion of "effectively eaten" but for
+        every food at once: a log entry always counts for its own food (a
+        product logged directly, or a meal logged as a whole), a meal entry
+        with no per-day override also counts for each ingredient in its
+        saved recipe (meal_components), and a meal entry WITH an override
+        counts for each ingredient still present that day instead."""
+        rows = self.db.query(
+            f"""WITH override_present AS (
+                    SELECT DISTINCT entry_id FROM log_entry_components
+                ),
+                effective AS (
+                    SELECT e.id AS entry_id, e.food_id AS product_id
+                    FROM log_entries e WHERE e.day BETWEEN ? AND ?
+
+                    UNION ALL
+
+                    SELECT e.id, mc.food_id
+                    FROM log_entries e
+                    JOIN foods f ON f.id = e.food_id AND f.is_meal = 1
+                    LEFT JOIN override_present op ON op.entry_id = e.id
+                    JOIN meal_components mc
+                         ON mc.meal_id = e.food_id AND mc.grams > 0
+                    WHERE op.entry_id IS NULL AND e.day BETWEEN ? AND ?
+
+                    UNION ALL
+
+                    SELECT e.id, lec.food_id
+                    FROM log_entries e
+                    JOIN log_entry_components lec ON lec.entry_id = e.id
+                    WHERE lec.grams > 0 AND e.day BETWEEN ? AND ?
+                )
+                SELECT f.id, f.name, f.image_path, f.is_meal,
+                       COUNT(*) AS times, MAX(e2.day) AS last_day
+                FROM effective eff
+                JOIN foods f ON f.id = eff.product_id
+                JOIN log_entries e2 ON e2.id = eff.entry_id
+                WHERE f.archived = 0
+                GROUP BY f.id
+                ORDER BY times DESC, f.name COLLATE NOCASE""",
+            (start, end, start, end, start, end))
+        return rows
+
+    def product_nutrient_breakdown(self, start: str, end: str,
+                                   nutrient_key: str) -> dict[int, float]:
+        """{food_id: amount} of ``nutrient_key`` contributed by each base
+        product across all log entries in a day range (inclusive), expanding
+        meals into their effective ingredients — a day's override if
+        present, else the saved recipe, scaled to the amount actually
+        logged. Meals never appear as a key themselves, only the products
+        that make them up, so a product's contribution counts whether it
+        was eaten on its own or folded into a meal."""
+        entries = self.db.query(
+            "SELECT id, food_id, grams FROM log_entries "
+            "WHERE day BETWEEN ? AND ?", (start, end))
+        totals: dict[int, float] = {}
+        cache: dict[int, dict | None] = {}
+
+        def food(fid: int) -> dict | None:
+            if fid not in cache:
+                cache[fid] = self.get_food(fid)
+            return cache[fid]
+
+        for e in entries:
+            f = food(e["food_id"])
+            if not f:
+                continue
+            if not f["is_meal"]:
+                totals[e["food_id"]] = (totals.get(e["food_id"], 0.0) +
+                                        (f[nutrient_key] or 0) * e["grams"] / 100.0)
+                continue
+            overrides = self.entry_components(e["id"])
+            if overrides:
+                comps = [(c["food_id"], c["grams"]) for c in overrides]
+            else:
+                recipe = self.meal_components(e["food_id"])
+                recipe_total = sum(c["grams"] for c in recipe) or 1.0
+                scale = e["grams"] / recipe_total
+                comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
+            for cid, grams in comps:
+                cf = food(cid)
+                if not cf:
+                    continue
+                totals[cid] = totals.get(cid, 0.0) + (cf[nutrient_key] or 0) * grams / 100.0
+        return totals
+
 
 def today_iso() -> str:
     return date.today().isoformat()

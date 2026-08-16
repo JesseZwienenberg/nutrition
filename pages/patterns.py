@@ -1,0 +1,262 @@
+"""Patterns: longer-range eating-habit insights — most-eaten foods, which
+products actually drive your nutrient intake (including as meal
+ingredients), and how your calories vary by day of week. Complements the
+per-day Insights page and the day-by-day Trends charts with a "zoomed out"
+view across a selectable window."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from nicegui import ui
+
+from core import theme
+
+from ..db import NutritionDB
+from ..nutrients import BY_KEY, NUTRIENTS
+from ..ui import fmt, food_thumb
+
+_RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
+          (None, "All time")]
+_LIMIT = 10  # rows shown in the most-eaten leaderboard
+
+# Same validated categorical palette as the per-day Insights breakdown —
+# fixed order, never cycled; a 7th+ contributor folds into "Other".
+_PIE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+_OTHER_COLOR = "#898781"
+_MAX_SLICES = 6
+
+_WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def _range_bounds(days: int | None) -> tuple[str, str]:
+    end = date.today()
+    start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
+    return start.isoformat(), end.isoformat()
+
+
+def _relative_day(day: str | None) -> str:
+    if not day:
+        return "Never"
+    d = date.fromisoformat(day)
+    delta = (date.today() - d).days
+    if delta == 0:
+        return "Today"
+    if delta == 1:
+        return "Yesterday"
+    if delta < 7:
+        return f"{delta} days ago"
+    return f"{d:%d %b %Y}"
+
+
+def _stat_tile(label: str, value: str) -> None:
+    with ui.column().classes("items-center gap-0").style(
+            "flex:1 1 120px;padding:8px 4px"):
+        ui.label(value).classes("ph-num text-2xl font-medium")
+        ui.label(label).classes("ph-muted text-xs text-center")
+
+
+def render(db: NutritionDB) -> None:
+    state = {"days": 30, "nutrient": "protein_g", "start": "", "end": ""}
+
+    with theme.page_shell("Patterns", subtitle="Your eating habits, zoomed out",
+                          active="patterns"):
+        range_chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
+        stats_holder = ui.row().classes("w-full gap-1").style(
+            "flex-wrap:wrap;margin-top:10px")
+
+        ui.label("Most eaten").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        with theme.card(pad=16, cls="w-full"):
+            leaderboard_holder = ui.column().classes("w-full gap-0")
+
+        ui.label("Where your nutrients come from").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        with theme.card(pad=20, cls="w-full"):
+            with ui.row().classes("w-full gap-6 items-start").style(
+                    "flex-wrap:wrap"):
+                nutrient_list = ui.column().classes("gap-1").style(
+                    "flex:0 0 170px;min-width:150px")
+                pie_holder = ui.column().classes("items-center").style(
+                    "flex:1 1 400px;min-width:320px")
+
+        ui.label("Calories by day of week").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        with theme.card(pad=16, cls="w-full"):
+            weekday_holder = ui.column().classes("w-full")
+
+        def draw_stats() -> None:
+            stats_holder.clear()
+            summary = db.log_summary(state["start"], state["end"])
+            counts = db.consumption_counts(state["start"], state["end"])
+            rows = db.daily_totals_range(state["start"], state["end"])
+            avg_kcal = (sum(r["energy_kcal"] for r in rows) / len(rows)
+                       if rows else 0)
+            with stats_holder:
+                _stat_tile("Entries logged", str(summary["entries"]))
+                _stat_tile("Days logged", str(summary["days"]))
+                _stat_tile("Distinct foods", str(len(counts)))
+                _stat_tile("Avg kcal / logged day", fmt(avg_kcal, "kcal"))
+
+        def draw_leaderboard() -> None:
+            leaderboard_holder.clear()
+            counts = db.consumption_counts(state["start"], state["end"])[:_LIMIT]
+            with leaderboard_holder:
+                if not counts:
+                    ui.label("Nothing logged in this range yet.").classes(
+                        "ph-muted text-sm")
+                    return
+                for i, f in enumerate(counts, 1):
+                    with ui.row().classes(
+                            "items-center gap-3 w-full no-wrap").style(
+                            "padding:8px 4px;"
+                            f'{"border-top:1px solid var(--ph-line);" if i > 1 else ""}'
+                            "cursor:pointer").on(
+                            "click", lambda fid=f["id"]: ui.navigate.to(
+                                f"/food/{fid}")):
+                        ui.label(f"{i}").classes("ph-num text-sm ph-muted").style(
+                            "width:20px")
+                        food_thumb(f, size=36)
+                        with ui.column().classes("gap-0 grow"):
+                            ui.label(f["name"]).classes(
+                                "text-sm font-medium").style(
+                                "overflow:hidden;text-overflow:ellipsis;"
+                                "white-space:nowrap")
+                            if f["is_meal"]:
+                                ui.label("Meal").classes("ph-muted text-xs")
+                        ui.label(f'{f["times"]}×').classes(
+                            "ph-num text-sm font-semibold").style(
+                            f"color:{theme.PRIMARY}")
+                        ui.label(_relative_day(f["last_day"])).classes(
+                            "ph-muted text-xs").style("width:90px;text-align:right")
+
+        def select_nutrient(key: str) -> None:
+            state["nutrient"] = key
+            draw_nutrient_list()
+            draw_pie()
+
+        def draw_nutrient_list() -> None:
+            nutrient_list.clear()
+            with nutrient_list:
+                for n in NUTRIENTS:
+                    active = n.key == state["nutrient"]
+                    with ui.row().classes(
+                            "items-center gap-2 w-full no-wrap").style(
+                            "cursor:pointer;padding:7px 10px;border-radius:10px;"
+                            f'background:{theme.PRIMARY_SOFT if active else "transparent"}'
+                            ).on("click", lambda k=n.key: select_nutrient(k)):
+                        ui.element("div").style(
+                            f"width:8px;height:8px;border-radius:50%;"
+                            f"background:{n.color};flex:0 0 auto")
+                        ui.label(n.label).classes(
+                            f'text-sm{" font-medium" if active else ""}').style(
+                            f"color:{theme.PRIMARY if active else theme.INK}")
+
+        def draw_pie() -> None:
+            pie_holder.clear()
+            n = BY_KEY[state["nutrient"]]
+            totals = db.product_nutrient_breakdown(
+                state["start"], state["end"], n.key)
+            items = sorted(
+                ({"name": db.get_food(fid)["name"], "value": v}
+                 for fid, v in totals.items() if v > 0),
+                key=lambda x: x["value"], reverse=True)
+            with pie_holder:
+                if not items:
+                    with ui.column().classes(
+                            "items-center w-full gap-2").style(
+                            "padding:60px 0"):
+                        ui.icon("pie_chart").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label(f'Nothing logged with {n.label.lower()} '
+                                 "in this range").classes("ph-muted text-sm")
+                    return
+                if len(items) > _MAX_SLICES:
+                    head, tail = items[:_MAX_SLICES], items[_MAX_SLICES:]
+                    head.append({"name": "Other",
+                                "value": sum(t["value"] for t in tail)})
+                    items = head
+                colors = _PIE_COLORS[:len(items) - (
+                    1 if items[-1]["name"] == "Other" else 0)]
+                if items[-1]["name"] == "Other":
+                    colors = colors + [_OTHER_COLOR]
+                points = [{"name": it["name"], "value": round(it["value"], 1)}
+                         for it in items]
+                ui.echart({
+                    "tooltip": {"trigger": "item",
+                               "formatter": "{b}: " + "{c}" + f' {n.unit}'
+                                             " ({d}%)"},
+                    "legend": {"orient": "vertical", "right": 8, "top": "middle",
+                              "type": "scroll", "textStyle": {"fontSize": 12}},
+                    "color": colors,
+                    "series": [{
+                        "type": "pie", "radius": ["30%", "68%"],
+                        "center": ["38%", "50%"],
+                        "avoidLabelOverlap": True,
+                        "itemStyle": {"borderColor": theme.SURFACE,
+                                     "borderWidth": 2},
+                        "label": {"formatter": "{d}%", "fontSize": 11,
+                                 "color": theme.MUTED},
+                        "labelLine": {"length": 10, "length2": 8},
+                        "data": points,
+                    }],
+                }).classes("grow").style("height:360px;min-width:320px")
+
+        def draw_weekday() -> None:
+            weekday_holder.clear()
+            rows = db.daily_totals_range(state["start"], state["end"])
+            buckets: list[list[float]] = [[] for _ in range(7)]
+            for r in rows:
+                if (r["energy_kcal"] or 0) <= 0:
+                    continue
+                buckets[date.fromisoformat(r["day"]).weekday()].append(
+                    r["energy_kcal"])
+            averages = [round(sum(b) / len(b), 0) if b else 0 for b in buckets]
+            with weekday_holder:
+                if not any(averages):
+                    with ui.column().classes(
+                            "items-center w-full gap-2").style(
+                            "padding:40px 0"):
+                        ui.icon("bar_chart").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No data in this range yet").classes(
+                            "ph-muted")
+                    return
+                ui.echart({
+                    "tooltip": {"trigger": "axis"},
+                    "grid": {"left": 6, "right": 10, "top": 16, "bottom": 24,
+                            "containLabel": True},
+                    "xAxis": {"type": "category", "data": _WEEKDAY_LABELS,
+                             "axisLabel": {"fontSize": 11, "color": theme.MUTED},
+                             "axisTick": {"show": False}},
+                    "yAxis": {"type": "value", "axisLabel": {"fontSize": 10}},
+                    "color": [theme.PRIMARY],
+                    "series": [{"type": "bar", "data": averages,
+                               "barMaxWidth": 40,
+                               "itemStyle": {"borderRadius": [4, 4, 0, 0]}}],
+                }).classes("w-full").style("height:280px")
+
+        def draw_all() -> None:
+            start, end = _range_bounds(state["days"])
+            state["start"], state["end"] = start, end
+            draw_stats()
+            draw_leaderboard()
+            draw_pie()
+            draw_weekday()
+
+        def draw_range_chips() -> None:
+            range_chips.clear()
+            with range_chips:
+                for days, label in _RANGES:
+                    on = days == state["days"]
+                    ui.button(label, color=None, on_click=lambda d=days: (
+                        state.update(days=d), draw_range_chips(),
+                        draw_all())).props("unelevated no-caps").style(
+                        "border-radius:14px;padding:8px 14px;"
+                        f'background:{theme.PRIMARY if on else theme.SURFACE};'
+                        f'color:{"white" if on else theme.MUTED};'
+                        f'border:1px solid {theme.LINE if not on else theme.PRIMARY};'
+                        f'{"font-weight:600;" if on else ""}')
+
+        draw_range_chips()
+        draw_nutrient_list()
+        draw_all()
