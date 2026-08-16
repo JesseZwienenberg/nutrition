@@ -37,14 +37,19 @@ def render(db: NutritionDB) -> None:
                            clearable=True).props("outlined dense").classes(
             "w-full").style("max-width:420px;margin-bottom:12px")
 
-        with theme.card(pad=16, cls="w-full"):
-            ui.label("Cheapest per 100 g").classes("ph-display text-lg")
-            cheapest_holder = ui.column().classes("w-full")
-
-        ui.label("By nutrient").classes("ph-display text-2xl").style(
-            "margin-top:8px")
+        ui.label("By nutrient").classes("ph-display text-2xl")
         chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
-        boards_holder = ui.row().classes("w-full")
+
+        with theme.auto_grid(300):
+            with theme.card(pad=16):
+                ui.label("Cheapest per 100 g").classes("ph-display text-lg")
+                cheapest_holder = ui.column().classes("w-full")
+            with theme.card(pad=16):
+                density_label = ui.label().classes("text-sm ph-muted")
+                density_holder = ui.column().classes("w-full")
+            with theme.card(pad=16):
+                value_label = ui.label().classes("text-sm ph-muted")
+                value_holder = ui.column().classes("w-full")
 
         def draw_cheapest() -> None:
             cheapest_holder.clear()
@@ -55,26 +60,22 @@ def render(db: NutritionDB) -> None:
                       "ranked here.")
 
         def draw_boards() -> None:
-            boards_holder.clear()
             n = BY_KEY[state["nutrient"]]
-            with boards_holder:
-                with ui.element("div").classes("ph-grid w-full").style(
-                        "grid-template-columns:repeat(auto-fit,minmax(320px,1fr))"):
-                    with theme.card(pad=16):
-                        ui.label(f"Most {n.label.lower()} per 100 g").classes(
-                            "text-sm ph-muted")
-                        _board(density_ordered(foods, n.key),
-                              lambda v: f"{fmt(v, n.unit)} {n.unit}", n.color,
-                              state["selected"],
-                              "No foods have this nutrient recorded yet.")
-                    with theme.card(pad=16):
-                        ui.label(f"Best value: {n.label.lower()} per €").classes(
-                            "text-sm ph-muted")
-                        _board(value_ordered(priced, n.key),
-                              lambda v: f"{fmt(v, n.unit)} {n.unit}/€", n.color,
-                              state["selected"],
-                              "Add prices to foods with this nutrient to "
-                              "compare value.")
+            density_label.set_text(f"Most {n.label.lower()} per 100 g")
+            density_holder.clear()
+            with density_holder:
+                _board(density_ordered(foods, n.key),
+                      lambda v: f"{fmt(v, n.unit)} {n.unit}", n.color,
+                      state["selected"],
+                      "No foods have this nutrient recorded yet.")
+            value_label.set_text(f"Best value: {n.label.lower()} per €")
+            value_holder.clear()
+            with value_holder:
+                _board(value_ordered(priced, n.key),
+                      lambda v: f"{fmt(v, n.unit)} {n.unit}/€", n.color,
+                      state["selected"],
+                      "Add prices to foods with this nutrient to "
+                      "compare value.")
 
         def draw_chips() -> None:
             chips.clear()
