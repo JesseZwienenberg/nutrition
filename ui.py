@@ -288,39 +288,66 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
                 "transition:width .3s ease")
 
 
-def threshold_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
+def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
+                  preview_total: float | None = None) -> None:
     """A gauge showing where ``total`` sits relative to a nutrient's five goal
     thresholds — a calm track with thin red/amber/green vertical lines marking
     unhealthy_low/healthy_low/ideal/healthy_high/unhealthy_high, and a thicker
-    fill from zero up to today's value, colored by which zone it falls in."""
+    fill from zero up to today's value, colored by which zone it falls in.
+
+    ``preview_total`` is the hypothetical total after adding a not-yet-logged
+    food. When given (and higher than ``total``), the fill is split: grey up
+    to ``total`` (today, without the food), then colored the rest of the way
+    to ``preview_total``, in whichever zone that new total lands in."""
     n = BY_KEY[nutrient_key]
+    previewing = preview_total is not None and preview_total > total
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm")
-            ui.label(f'{fmt(total, n.unit)} {n.unit}').classes(
-                "ph-num text-sm").style(f"color:{n.color}")
+            if previewing:
+                ui.label(f'{fmt(total, n.unit)} → {fmt(preview_total, n.unit)}'
+                         f' {n.unit}').classes("ph-num text-sm").style(
+                    f"color:{n.color}")
+            else:
+                ui.label(f'{fmt(total, n.unit)} {n.unit}').classes(
+                    "ph-num text-sm").style(f"color:{n.color}")
         if not goal or not goal["enabled"]:
             ui.label("No goal set").classes("ph-muted text-xs")
             return
 
         ul, hl = goal["unhealthy_low"], goal["healthy_low"]
         ideal, hh, uh = goal["ideal"], goal["healthy_high"], goal["unhealthy_high"]
-        span = max(uh, total, 1.0) * 1.15 or 1.0
+        span = max(uh, preview_total or total, 1.0) * 1.15 or 1.0
 
         def pct(v: float) -> float:
             return max(0.0, min(100.0, v / span * 100))
-
-        fill_color = _zone_color(total, goal)
 
         with ui.element("div").classes("w-full").style(
                 "height:12px;border-radius:6px;background:#d9e0d2;"
                 f"border:1px solid {theme.LINE};"
                 "position:relative;margin:22px 0 10px"):
-            ui.element("div").tooltip(f'Today: {fmt(total, n.unit)} {n.unit}').style(
-                f"position:absolute;top:50%;left:0;width:{pct(total):.2f}%;"
-                f"height:20px;border-radius:10px;background:{fill_color};"
-                "transform:translateY(-50%);transition:width .3s ease;"
-                "box-shadow:0 1px 3px rgba(28,45,38,.25)")
+            if previewing:
+                ui.element("div").tooltip(
+                    f'Without this food: {fmt(total, n.unit)} {n.unit}').style(
+                    f"position:absolute;top:50%;left:0;width:{pct(total):.2f}%;"
+                    f"height:20px;border-radius:10px 0 0 10px;background:{theme.MUTED};"
+                    "opacity:.5;transform:translateY(-50%)")
+                ui.element("div").tooltip(
+                    f'With this food: {fmt(preview_total, n.unit)} {n.unit}').style(
+                    f"position:absolute;top:50%;left:{pct(total):.2f}%;"
+                    f"width:{max(0.0, pct(preview_total) - pct(total)):.2f}%;"
+                    f"height:20px;border-radius:0 10px 10px 0;"
+                    f"background:{_zone_color(preview_total, goal)};"
+                    "transform:translateY(-50%);transition:width .3s ease;"
+                    "box-shadow:0 1px 3px rgba(28,45,38,.25)")
+            else:
+                ui.element("div").tooltip(
+                    f'Today: {fmt(total, n.unit)} {n.unit}').style(
+                    f"position:absolute;top:50%;left:0;width:{pct(total):.2f}%;"
+                    f"height:20px;border-radius:10px;"
+                    f"background:{_zone_color(total, goal)};"
+                    "transform:translateY(-50%);transition:width .3s ease;"
+                    "box-shadow:0 1px 3px rgba(28,45,38,.25)")
             for v, color, label in (
                     (ul, theme.CAUTION, "Unhealthy"), (hl, theme.GOOD_LIGHT, "Healthy"),
                     (ideal, theme.GOOD, "Ideal"), (hh, theme.ACCENT, "Healthy"),

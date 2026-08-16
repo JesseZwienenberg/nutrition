@@ -13,7 +13,7 @@ from core import config, theme
 
 from ..db import NutritionDB, today_iso
 from ..nutrients import BY_KEY, NUTRIENTS
-from ..ui import threshold_bar
+from ..ui import portion_inputs, threshold_bar
 
 # Validated categorical palette (see the dataviz skill) — fixed order, never
 # cycled. A 7th+ contributor folds into "Other" (muted) rather than reusing
@@ -194,9 +194,58 @@ def render(db: NutritionDB, day: str | None = None) -> None:
         with ui.column().classes("w-full gap-3 insights-snap"):
             ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
-                with ui.column().classes("w-full gap-4"):
-                    for n in NUTRIENTS:
-                        threshold_bar(n.key, totals[n.key], goals.get(n.key))
+                foods = db.foods()
+                by_id = {f["id"]: f for f in foods}
+                food_options = {f["id"]: f'{f["name"]}'
+                                f'{" (meal)" if f["is_meal"] else ""}'
+                               for f in foods}
+                preview = {"food_id": None, "grams": 100.0}
+
+                def preview_for(key: str) -> float | None:
+                    food = by_id.get(preview["food_id"])
+                    if not food:
+                        return None
+                    return totals[key] + food[key] * preview["grams"] / 100.0
+
+                def draw_bars() -> None:
+                    bars.clear()
+                    with bars:
+                        for n in NUTRIENTS:
+                            threshold_bar(n.key, totals[n.key], goals.get(n.key),
+                                         preview_total=preview_for(n.key))
+
+                def draw_amount() -> None:
+                    amount_holder.clear()
+                    food = by_id.get(preview["food_id"])
+                    if not food:
+                        return
+                    with amount_holder:
+                        def on_grams(v: float) -> None:
+                            preview["grams"] = v
+                            draw_bars()
+                        portion_inputs(food["serving_grams"], preview["grams"],
+                                       on_grams)
+
+                def on_pick(e) -> None:
+                    preview["food_id"] = e.value
+                    food = by_id.get(e.value)
+                    preview["grams"] = float(food["serving_grams"] or 100) \
+                        if food else 100.0
+                    draw_amount()
+                    draw_bars()
+
+                with ui.row().classes("items-end gap-2 w-full").style(
+                        "flex-wrap:wrap;margin-bottom:14px"):
+                    picker = ui.select(
+                        food_options, label="Preview adding a food",
+                        with_input=True, clearable=True).props(
+                        "outlined dense").classes("grow").style(
+                        "min-width:200px")
+                    picker.on_value_change(on_pick)
+                    amount_holder = ui.row().classes("items-end gap-2")
+
+                bars = ui.column().classes("w-full gap-4")
+                draw_bars()
 
         with ui.column().classes("w-full gap-3 insights-snap").style(
                 "margin-top:22px"):
