@@ -78,6 +78,14 @@ def render(db: NutritionDB) -> None:
                             ui.label("best per nutrient & value").classes(
                                 "ph-muted text-xs")
                             _leaderboard_mini(db)
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/patterns", pad=20,
+                                             accent=theme.GOOD, cls="h-full",
+                                             mark="link-patterns"):
+                            ui.label("Patterns").classes("ph-display text-xl")
+                            ui.label("your eating habits").classes(
+                                "ph-muted text-xs")
+                            _patterns_mini(db)
 
 
 def _calorie_ring(total: float, goal: dict | None) -> None:
@@ -212,6 +220,25 @@ def _leaderboard_mini(db: NutritionDB) -> None:
                         "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
                     ui.label(value).classes("ph-num text-xs").style(
                         f"color:{color};white-space:nowrap")
+
+
+def _patterns_mini(db: NutritionDB) -> None:
+    end = date.today()
+    start = end - timedelta(days=29)
+    counts = db.consumption_counts(start.isoformat(), end.isoformat())[:3]
+    if not counts:
+        ui.label("Log a few days to see patterns").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+    with ui.column().classes("w-full gap-1").style("margin-top:14px"):
+        ui.label("Most eaten · 30 days").classes("text-xs ph-muted")
+        for f in counts:
+            with ui.row().classes(
+                    "items-baseline justify-between w-full no-wrap"):
+                ui.label(f["name"]).classes("text-sm font-medium").style(
+                    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
+                ui.label(f'{f["times"]}×').classes("ph-num text-xs").style(
+                    f"color:{theme.GOOD};white-space:nowrap")
 
 
 def _goal_mini(totals: dict, goals: dict) -> None:
