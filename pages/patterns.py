@@ -13,7 +13,7 @@ from core import theme
 
 from ..db import NutritionDB
 from ..nutrients import BY_KEY, NUTRIENTS
-from ..ui import fmt, food_thumb
+from ..ui import fmt, food_thumb, pie_slice_label
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -156,10 +156,14 @@ def render(db: NutritionDB) -> None:
             n = BY_KEY[state["nutrient"]]
             totals = db.product_nutrient_breakdown(
                 state["start"], state["end"], n.key)
-            items = sorted(
-                ({"name": db.get_food(fid)["name"], "value": v}
-                 for fid, v in totals.items() if v > 0),
-                key=lambda x: x["value"], reverse=True)
+            items = []
+            for fid, v in totals.items():
+                if v <= 0:
+                    continue
+                f = db.get_food(fid)
+                items.append({"name": f["name"], "value": v,
+                             "image_path": f["image_path"]})
+            items.sort(key=lambda x: x["value"], reverse=True)
             with pie_holder:
                 if not items:
                     with ui.column().classes(
@@ -173,13 +177,17 @@ def render(db: NutritionDB) -> None:
                 if len(items) > _MAX_SLICES:
                     head, tail = items[:_MAX_SLICES], items[_MAX_SLICES:]
                     head.append({"name": "Other",
-                                "value": sum(t["value"] for t in tail)})
+                                "value": sum(t["value"] for t in tail),
+                                "image_path": ""})
                     items = head
                 colors = _PIE_COLORS[:len(items) - (
                     1 if items[-1]["name"] == "Other" else 0)]
                 if items[-1]["name"] == "Other":
                     colors = colors + [_OTHER_COLOR]
-                points = [{"name": it["name"], "value": round(it["value"], 1)}
+                grand_total = sum(it["value"] for it in items) or 1.0
+                points = [{"name": it["name"], "value": round(it["value"], 1),
+                          "label": pie_slice_label(it["value"], grand_total,
+                                                   it["image_path"])}
                          for it in items]
                 ui.echart({
                     "tooltip": {"trigger": "item",
@@ -194,8 +202,6 @@ def render(db: NutritionDB) -> None:
                         "avoidLabelOverlap": True,
                         "itemStyle": {"borderColor": theme.SURFACE,
                                      "borderWidth": 2},
-                        "label": {"formatter": "{d}%", "fontSize": 11,
-                                 "color": theme.MUTED},
                         "labelLine": {"length": 10, "length2": 8},
                         "data": points,
                     }],

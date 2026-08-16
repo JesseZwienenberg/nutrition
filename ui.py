@@ -1,12 +1,15 @@
 """Reusable UI pieces for the nutrition app (mobile, image-forward)."""
 from __future__ import annotations
 
+import base64
 import calendar as _calendar
+import mimetypes
 from datetime import date
 
+import requests
 from nicegui import ui
 
-from core import theme
+from core import config, theme
 
 from .nutrients import BY_KEY, CURRENCY
 
@@ -41,6 +44,124 @@ def image_src(image_path: str | None) -> str:
     if image_path.startswith("http"):
         return image_path
     return f"/food-images/{image_path}"
+
+
+# --- pie-slice photos (used by any per-nutrient breakdown donut) -------------
+_MAX_ICON_BYTES = 6_000_000  # a full-res phone photo is easily 2-5MB; don't skip those
+_FETCH_TIMEOUT = 2.5
+_ICON_UA = "PersonalHub-Nutrition/0.1 (personal project)"
+
+# Imported products commonly carry a remote (store-hosted) photo URL rather
+# than a local upload, so those need fetching too. Cache by URL — process
+# lifetime is plenty since photos rarely change — so it only costs a real
+# network round trip once per photo, not once per page view. Only successes
+# are cached: a transient fetch failure shouldn't poison the icon forever.
+_remote_icon_cache: dict[str, str] = {}
+
+_MAGIC_BYTES = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+    (b"BM", "image/bmp"),
+)
+
+
+def _sniff_mime(data: bytes) -> str | None:
+    """The real image format, read from its magic bytes rather than guessed
+    from a filename extension or a (possibly missing/generic) HTTP header —
+    a wrong *declared* MIME type on a data: URI makes the browser silently
+    refuse to decode otherwise-valid image bytes, unlike a plain <img src>
+    fetch, which just sniffs the real format itself."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    for magic, mime in _MAGIC_BYTES:
+        if data.startswith(magic):
+            return mime
+    return None
+
+
+def _fetch_remote_icon(url: str) -> str | None:
+    try:
+        r = requests.get(url, timeout=_FETCH_TIMEOUT,
+                         headers={"User-Agent": _ICON_UA})
+        r.raise_for_status()
+    except requests.RequestException as exc:
+        print(f"[nutrition] couldn't fetch remote icon {url}: {exc}")
+        return None
+    if len(r.content) > _MAX_ICON_BYTES:
+        print(f"[nutrition] remote icon {url} is {len(r.content)} bytes, "
+              "skipping")
+        return None
+    mime = (_sniff_mime(r.content)
+            or (r.headers.get("Content-Type", "").split(";")[0])
+            or mimetypes.guess_type(url)[0] or "image/jpeg")
+    return f"data:{mime};base64,{base64.b64encode(r.content).decode('ascii')}"
+
+
+def icon_data_uri(image_path: str) -> str | None:
+    """A base64 data: URI for a food photo (local upload or remote URL), or
+    None if it can't be loaded.
+
+    ECharts paints a rich-text label's background image at draw time; if the
+    image isn't already loaded (a plain URL triggers an async fetch), it's
+    skipped and never repainted once the fetch finishes. A data URI has no
+    load gap.
+    """
+    if not image_path:
+        return None
+    if image_path.startswith(("http://", "https://")):
+        if image_path in _remote_icon_cache:
+            return _remote_icon_cache[image_path]
+        uri = _fetch_remote_icon(image_path)
+        if uri:
+            _remote_icon_cache[image_path] = uri
+        return uri
+    path = config.IMAGES_DIR / image_path
+    try:
+        if not path.is_file() or path.stat().st_size > _MAX_ICON_BYTES:
+            return None
+        data = path.read_bytes()
+    except OSError as exc:
+        print(f"[nutrition] couldn't read local icon {image_path}: {exc}")
+        return None
+    mime = (_sniff_mime(data) or mimetypes.guess_type(image_path)[0]
+            or "image/jpeg")
+    return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+
+
+# A slice gets a photo once it's this big; the photo then grows linearly with
+# the slice's share, capped at 2x size once the slice reaches _ICON_MAX_SHARE.
+_ICON_MIN_SHARE = 0.05
+_ICON_MAX_SHARE = 0.10
+_ICON_BASE_SIZE = 28
+
+
+def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
+    """An ECharts pie-slice label: the percentage, always positioned outside
+    with a leader line — plus a tiny product photo (scaled to the slice's
+    share) above it when one loads. Nothing for slivers (still in the legend
+    and tooltip)."""
+    share = value / grand_total if grand_total else 0.0
+    if share < _ICON_MIN_SHARE:
+        return {"show": False}
+
+    uri = icon_data_uri(image_path) if image_path else None
+    if uri:
+        t = min(max((share - _ICON_MIN_SHARE) /
+                    (_ICON_MAX_SHARE - _ICON_MIN_SHARE), 0.0), 1.0)
+        size = round(_ICON_BASE_SIZE * (1 + t))
+        return {
+            "show": True, "position": "outside", "formatter": "{img|}\n{d}%",
+            "fontSize": 11, "color": theme.MUTED, "align": "center",
+            "rich": {"img": {"height": size, "width": size,
+                             "borderRadius": round(size * 0.24),
+                             "borderColor": theme.SURFACE, "borderWidth": 2,
+                             "backgroundColor": {"image": uri},
+                             "align": "center"}},
+        }
+    return {"show": True, "position": "outside", "formatter": "{d}%",
+            "fontSize": 11, "color": theme.MUTED}
 
 
 def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
