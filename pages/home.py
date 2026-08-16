@@ -86,6 +86,14 @@ def render(db: NutritionDB) -> None:
                             ui.label("your eating habits").classes(
                                 "ph-muted text-xs")
                             _patterns_mini(db)
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/plan", pad=20,
+                                             accent=theme.CAUTION, cls="h-full",
+                                             mark="link-plan"):
+                            ui.label("Plan a day").classes("ph-display text-xl")
+                            ui.label("build a day around your goals").classes(
+                                "ph-muted text-xs")
+                            _plan_teaser()
 
 
 def _calorie_ring(total: float, goal: dict | None) -> None:
@@ -239,6 +247,16 @@ def _patterns_mini(db: NutritionDB) -> None:
                     "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
                 ui.label(f'{f["times"]}×').classes("ph-num text-xs").style(
                     f"color:{theme.GOOD};white-space:nowrap")
+
+
+def _plan_teaser() -> None:
+    with ui.column().classes("items-center w-full gap-1").style(
+            "margin-top:16px;padding:6px 0"):
+        ui.icon("restaurant_menu").classes("text-4xl").style(
+            f"color:{theme.CAUTION}")
+        ui.label("Pick a few foods, get smart suggestions "
+                 "for the rest").classes(
+            "ph-muted text-xs text-center").style("margin-top:6px")
 
 
 def _goal_mini(totals: dict, goals: dict) -> None:
