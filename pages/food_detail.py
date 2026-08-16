@@ -70,8 +70,8 @@ def render(db: NutritionDB, food_id: int) -> None:
     if not food:
         with theme.page_shell("Not found", active="foods"):
             ui.label("This food no longer exists.").classes("ph-muted")
-            ui.button("Back to Foods", icon="arrow_back", on_click=lambda: (
-                ui.navigate.to("/library"))).props(
+            ui.button("Back", icon="arrow_back",
+                     on_click=ui.navigate.back).props(
                 "flat no-caps color=primary").style("margin-top:8px")
         return
 
@@ -83,8 +83,7 @@ def render(db: NutritionDB, food_id: int) -> None:
 
     with theme.page_shell(food["name"], subtitle=food.get("brand") or "",
                           active="foods"):
-        ui.button("Back to Foods", icon="arrow_back", on_click=lambda: (
-            ui.navigate.to("/library"))).props(
+        ui.button("Back", icon="arrow_back", on_click=ui.navigate.back).props(
             "flat no-caps dense color=dark").style(
             "margin-bottom:6px;padding-left:0")
 
