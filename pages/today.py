@@ -194,6 +194,13 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                                     "border-radius:9px;padding:1px 7px;font-size:10px;"
                                     "font-weight:600"):
                                 ui.label("MEAL")
+                        elif f["is_estimate"]:
+                            with ui.element("div").style(
+                                    "position:absolute;top:6px;left:6px;"
+                                    f"background:{theme.CAUTION};color:white;"
+                                    "border-radius:9px;padding:1px 7px;font-size:10px;"
+                                    "font-weight:600"):
+                                ui.label("ESTIMATE")
                         ui.label(f["name"]).classes("text-sm font-medium").style(
                             "margin-top:6px")
                         ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
