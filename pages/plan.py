@@ -10,8 +10,9 @@ from core import theme
 
 from .. import planner
 from ..db import NutritionDB, today_iso
-from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import fmt, food_thumb, portion_inputs, threshold_bar
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
+from ..ui import (fmt, food_thumb, nutrient_breakdown, nutrient_pie_chart,
+                  portion_inputs, threshold_bar)
 
 
 def render(db: NutritionDB) -> None:
@@ -20,8 +21,13 @@ def render(db: NutritionDB) -> None:
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
 
-    # picked: [{food_id, grams, source}], source is "picked" or "suggested"
-    state: dict = {"picked": [], "declined": set(), "suggestion": None}
+    # picked: [{food_id, grams, source}], source is "picked" or "suggested".
+    # checked: food_ids (from picked, or the current suggestion) whose
+    # contribution should be highlighted as the "added food" on the goal
+    # bars below — see draw_progress. nutrient: which one the breakdown pie
+    # is currently showing.
+    state: dict = {"picked": [], "declined": set(), "suggestion": None,
+                   "checked": set(), "nutrient": "energy_kcal"}
 
     with theme.page_shell("Plan a day", subtitle="Build a day around your goals",
                           active="foods"):
@@ -69,8 +75,20 @@ def render(db: NutritionDB) -> None:
 
         ui.label("Progress toward your goals").classes(
             "ph-display text-xl").style("margin-top:22px")
+        ui.label('Check foods below to highlight what they add — unchecked '
+                 "foods fall back to grey.").classes("ph-muted text-sm")
         with theme.card(pad=16, cls="w-full"):
             progress_holder = ui.column().classes("w-full gap-4")
+
+        ui.label("Where it came from").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        with theme.card(pad=20, cls="w-full"):
+            with ui.row().classes("w-full gap-6 items-start").style(
+                    "flex-wrap:wrap"):
+                nutrient_list = ui.column().classes("gap-1").style(
+                    "flex:0 0 170px;min-width:150px")
+                chart_holder = ui.column().classes("items-center").style(
+                    "flex:1 1 600px;min-width:380px")
 
         def current_totals() -> dict[str, float]:
             items = [(by_id[p["food_id"]], p["grams"]) for p in state["picked"]
@@ -92,6 +110,12 @@ def render(db: NutritionDB) -> None:
                             "items-center gap-3 w-full no-wrap").style(
                             "padding:8px 0;"
                             f'{"border-top:1px solid var(--ph-line);" if i else ""}'):
+                        ui.checkbox(value=p["food_id"] in state["checked"],
+                                   on_change=(lambda e, fid=p["food_id"]:
+                                             toggle_checked(fid, e.value))).props(
+                            "dense").tooltip(
+                            "Highlight this food's contribution on the "
+                            "goal bars below")
                         food_thumb(food, size=44)
                         with ui.column().classes("gap-0 grow"):
                             ui.label(food["name"]).classes(
@@ -118,10 +142,28 @@ def render(db: NutritionDB) -> None:
 
         def draw_progress() -> None:
             progress_holder.clear()
-            totals = current_totals()
+            checked_items, unchecked_items = [], []
+            for p in state["picked"]:
+                food = by_id.get(p["food_id"])
+                if not food:
+                    continue
+                target = (checked_items if p["food_id"] in state["checked"]
+                         else unchecked_items)
+                target.append((food, p["grams"]))
+            s = state["suggestion"]
+            if s and s.food["id"] in state["checked"]:
+                checked_items.append((s.food, s.grams))
+            any_checked = bool(checked_items)
+            checked_totals = planner.plan_totals(checked_items)
+            base_totals = planner.plan_totals(unchecked_items)
             with progress_holder:
                 for n in DISPLAY_NUTRIENTS:
-                    threshold_bar(n.key, totals[n.key], goals.get(n.key))
+                    if any_checked:
+                        threshold_bar(
+                            n.key, base_totals[n.key], goals.get(n.key),
+                            preview_total=base_totals[n.key] + checked_totals[n.key])
+                    else:
+                        threshold_bar(n.key, base_totals[n.key], goals.get(n.key))
 
         def draw_suggestion() -> None:
             suggestion_holder.clear()
@@ -153,6 +195,12 @@ def render(db: NutritionDB) -> None:
                 with ui.row().classes(
                         "items-center gap-4 w-full no-wrap").style(
                         "flex-wrap:wrap"):
+                    ui.checkbox(value=food["id"] in state["checked"],
+                               on_change=(lambda e, fid=food["id"]:
+                                         toggle_checked(fid, e.value))).props(
+                        "dense").tooltip(
+                        "Highlight this food's contribution on the goal "
+                        "bars below")
                     food_thumb(food, size=64)
                     with ui.column().classes("gap-0 grow").style(
                             "min-width:180px"):
@@ -186,10 +234,57 @@ def render(db: NutritionDB) -> None:
                                    if any_goals else None)
             draw_suggestion()
 
+        def _plan_rows() -> list[dict]:
+            rows = []
+            for p in state["picked"]:
+                food = by_id.get(p["food_id"])
+                if not food:
+                    continue
+                row = {"food_id": p["food_id"], "name": food["name"],
+                      "image_path": food["image_path"]}
+                for n in DISPLAY_NUTRIENTS:
+                    row[n.key] = (food[n.key] or 0) * p["grams"] / 100.0
+                rows.append(row)
+            return rows
+
+        def select_nutrient(key: str) -> None:
+            state["nutrient"] = key
+            draw_breakdown_list()
+            draw_breakdown_chart()
+
+        def draw_breakdown_list() -> None:
+            nutrient_list.clear()
+            with nutrient_list:
+                for n in DISPLAY_NUTRIENTS:
+                    active = n.key == state["nutrient"]
+                    with ui.row().classes(
+                            "items-center gap-2 w-full no-wrap").style(
+                            "cursor:pointer;padding:7px 10px;"
+                            "border-radius:10px;"
+                            f"background:{theme.PRIMARY_SOFT if active else 'transparent'}"
+                            ).on("click", lambda k=n.key: select_nutrient(k)):
+                        ui.element("div").style(
+                            f"width:8px;height:8px;border-radius:50%;"
+                            f"background:{n.color};flex:0 0 auto")
+                        ui.label(n.label).classes(
+                            f'text-sm{" font-medium" if active else ""}'
+                            ).style(
+                            f"color:{theme.PRIMARY if active else theme.INK}")
+
+        def draw_breakdown_chart() -> None:
+            chart_holder.clear()
+            n = BY_KEY[state["nutrient"]]
+            data = nutrient_breakdown(_plan_rows(), n.key)
+            with chart_holder:
+                nutrient_pie_chart(
+                    data, n,
+                    empty_message=f'Nothing in your plan with {n.label.lower()}')
+
         def refresh_all() -> None:
             draw_plan()
             draw_progress()
             refresh_suggestion()
+            draw_breakdown_chart()
 
         def add_food(food_id: int, *, grams: float | None = None,
                     source: str = "picked") -> None:
@@ -203,6 +298,7 @@ def render(db: NutritionDB) -> None:
         def remove_food(food_id: int) -> None:
             state["picked"] = [p for p in state["picked"]
                                if p["food_id"] != food_id]
+            state["checked"].discard(food_id)
             refresh_all()
 
         def set_grams(food_id: int, grams: float) -> None:
@@ -211,6 +307,14 @@ def render(db: NutritionDB) -> None:
                     p["grams"] = grams
             draw_progress()
             refresh_suggestion()
+            draw_breakdown_chart()
+
+        def toggle_checked(food_id: int, checked: bool) -> None:
+            if checked:
+                state["checked"].add(food_id)
+            else:
+                state["checked"].discard(food_id)
+            draw_progress()
 
         def accept_suggestion() -> None:
             s = state["suggestion"]
@@ -221,11 +325,14 @@ def render(db: NutritionDB) -> None:
             s = state["suggestion"]
             if s:
                 state["declined"].add(s.food["id"])
+                state["checked"].discard(s.food["id"])
+                draw_progress()
                 refresh_suggestion()
 
         def reset_plan() -> None:
             state["picked"] = []
             state["declined"] = set()
+            state["checked"] = set()
             refresh_all()
 
         def load_today() -> None:
@@ -257,4 +364,5 @@ def render(db: NutritionDB) -> None:
                      type="positive")
             ui.navigate.to("/today")
 
+        draw_breakdown_list()
         refresh_all()

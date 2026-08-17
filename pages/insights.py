@@ -10,14 +10,8 @@ from core import theme
 
 from ..db import NutritionDB, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
-from ..ui import pie_slice_label, portion_inputs, threshold_bar
-
-# Validated categorical palette (see the dataviz skill) — fixed order, never
-# cycled. A 7th+ contributor folds into "Other" (muted) rather than reusing
-# or generating a new hue.
-_PIE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
-_OTHER_COLOR = "#898781"
-_MAX_SLICES = 6
+from ..ui import (nutrient_breakdown, nutrient_pie_chart, portion_inputs,
+                  threshold_bar)
 
 
 def _nice_date(iso: str) -> str:
@@ -32,28 +26,6 @@ def _valid_day(day: str | None) -> str:
         except ValueError:
             pass
     return today_iso()
-
-
-def _breakdown(db: NutritionDB, day: str, nutrient_key: str) -> list[dict]:
-    """[{name, value, image_path}, ...] for entries that day, grouped by food
-    and sorted descending, with everything past the top slots folded into
-    "Other" (which carries no image)."""
-    rows = db.entries_for_day(day)
-    by_food: dict[int, dict] = {}
-    for r in rows:
-        val = r.get(nutrient_key) or 0
-        if val <= 0:
-            continue
-        entry = by_food.setdefault(r["food_id"], {"name": r["name"], "value": 0.0,
-                                                   "image_path": r["image_path"]})
-        entry["value"] += val
-    items = sorted(by_food.values(), key=lambda x: x["value"], reverse=True)
-    if len(items) <= _MAX_SLICES:
-        return items
-    head, tail = items[:_MAX_SLICES], items[_MAX_SLICES:]
-    head.append({"name": "Other", "value": sum(t["value"] for t in tail),
-                 "image_path": ""})
-    return head
 
 
 def render(db: NutritionDB, day: str | None = None) -> None:
@@ -172,44 +144,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 def draw_chart() -> None:
                     chart_holder.clear()
                     n = BY_KEY[state["nutrient"]]
-                    data = _breakdown(db, day, n.key)
+                    data = nutrient_breakdown(db.entries_for_day(day), n.key)
                     with chart_holder:
-                        if not data:
-                            with ui.column().classes(
-                                    "items-center w-full gap-2").style(
-                                    "padding:60px 0"):
-                                ui.icon("pie_chart").classes("text-5xl").style(
-                                    f"color:{theme.LINE}")
-                                ui.label(f'Nothing logged with {n.label.lower()} '
-                                         "today").classes("ph-muted text-sm")
-                            return
-                        colors = _PIE_COLORS[:max(0, len(data) - (
-                            1 if data[-1]["name"] == "Other" else 0))]
-                        if data[-1]["name"] == "Other":
-                            colors = colors + [_OTHER_COLOR]
-                        grand_total = sum(d["value"] for d in data) or 1.0
-                        points = [{"name": d["name"], "value": round(d["value"], 1),
-                                  "label": pie_slice_label(d["value"], grand_total,
-                                                           d["image_path"])}
-                                 for d in data]
-                        ui.echart({
-                            "tooltip": {"trigger": "item",
-                                       "formatter": "{b}: " + "{c}" + f' {n.unit}'
-                                                     " ({d}%)"},
-                            "legend": {"orient": "vertical", "right": 8,
-                                      "top": "middle", "type": "scroll",
-                                      "textStyle": {"fontSize": 12}},
-                            "color": colors,
-                            "series": [{
-                                "type": "pie", "radius": ["20%", "62%"],
-                                "center": ["42%", "50%"],
-                                "avoidLabelOverlap": True,
-                                "itemStyle": {"borderColor": theme.SURFACE,
-                                             "borderWidth": 2},
-                                "labelLine": {"length": 10, "length2": 8},
-                                "data": points,
-                            }],
-                        }).classes("w-full").style(
-                            "height:750px;max-width:1200px")
+                        nutrient_pie_chart(
+                            data, n,
+                            empty_message=f'Nothing logged with {n.label.lower()} '
+                                         "today")
                 draw_list()
                 draw_chart()

@@ -164,6 +164,74 @@ def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
             "fontSize": 11, "color": theme.MUTED}
 
 
+# --- per-nutrient "where it came from" breakdown pie ------------------------
+# Validated categorical palette (see the dataviz skill) — fixed order, never
+# cycled. A 7th+ contributor folds into "Other" (muted) rather than reusing
+# or generating a new hue.
+PIE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300"]
+OTHER_PIE_COLOR = "#898781"
+MAX_PIE_SLICES = 6
+
+
+def nutrient_breakdown(rows: list[dict], nutrient_key: str) -> list[dict]:
+    """[{name, value, image_path}, ...] for ``rows`` (each a dict with
+    food_id, name, image_path and a value for ``nutrient_key``), grouped by
+    food and sorted descending, with everything past the top slots folded
+    into "Other" (which carries no image)."""
+    by_food: dict[int, dict] = {}
+    for r in rows:
+        val = r.get(nutrient_key) or 0
+        if val <= 0:
+            continue
+        entry = by_food.setdefault(r["food_id"], {"name": r["name"], "value": 0.0,
+                                                   "image_path": r["image_path"]})
+        entry["value"] += val
+    items = sorted(by_food.values(), key=lambda x: x["value"], reverse=True)
+    if len(items) <= MAX_PIE_SLICES:
+        return items
+    head, tail = items[:MAX_PIE_SLICES], items[MAX_PIE_SLICES:]
+    head.append({"name": "Other", "value": sum(t["value"] for t in tail),
+                 "image_path": ""})
+    return head
+
+
+def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
+    """Renders into the current container a donut breakdown of ``data`` (as
+    returned by ``nutrient_breakdown``) for nutrient ``n`` — an empty-state
+    icon+message when there's nothing to show, otherwise an ECharts pie."""
+    if not data:
+        with ui.column().classes("items-center w-full gap-2").style(
+                "padding:60px 0"):
+            ui.icon("pie_chart").classes("text-5xl").style(f"color:{theme.LINE}")
+            ui.label(empty_message).classes("ph-muted text-sm")
+        return
+    colors = PIE_COLORS[:max(0, len(data) - (
+        1 if data[-1]["name"] == "Other" else 0))]
+    if data[-1]["name"] == "Other":
+        colors = colors + [OTHER_PIE_COLOR]
+    grand_total = sum(d["value"] for d in data) or 1.0
+    points = [{"name": d["name"], "value": round(d["value"], 1),
+              "label": pie_slice_label(d["value"], grand_total, d["image_path"])}
+             for d in data]
+    ui.echart({
+        "tooltip": {"trigger": "item",
+                   "formatter": "{b}: " + "{c}" + f' {n.unit}'
+                                 " ({d}%)"},
+        "legend": {"orient": "vertical", "right": 8,
+                  "top": "middle", "type": "scroll",
+                  "textStyle": {"fontSize": 12}},
+        "color": colors,
+        "series": [{
+            "type": "pie", "radius": ["20%", "62%"],
+            "center": ["42%", "50%"],
+            "avoidLabelOverlap": True,
+            "itemStyle": {"borderColor": theme.SURFACE, "borderWidth": 2},
+            "labelLine": {"length": 10, "length2": 8},
+            "data": points,
+        }],
+    }).classes("w-full").style("height:750px;max-width:1200px")
+
+
 def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
     """A food photo, or a coloured placeholder with the first letter."""
     src = image_src(food.get("image_path", ""))
@@ -443,7 +511,7 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
     to ``total`` (today, without the food), then colored the rest of the way
     to ``preview_total``, in whichever zone that new total lands in."""
     n = BY_KEY[nutrient_key]
-    previewing = preview_total is not None and preview_total > total
+    previewing = preview_total is not None
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm")
