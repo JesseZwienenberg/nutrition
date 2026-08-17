@@ -51,6 +51,7 @@ def render(db: NutritionDB) -> None:
                 for e in entries:
                     by_day.setdefault(e["day"], []).append(e)
                 for day, rows in by_day.items():
+                    rows.sort(key=lambda r: r["energy_kcal"] or 0, reverse=True)
                     day_kcal = sum(r["energy_kcal"] or 0 for r in rows)
                     with ui.column().classes("w-full gap-2"):
                         with ui.row().classes(
