@@ -11,6 +11,7 @@ from nicegui import ui
 
 from core import theme
 
+from .. import highlights
 from ..db import NutritionDB
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import fmt, food_thumb, pie_slice_label, threshold_bar
@@ -73,6 +74,10 @@ def render(db: NutritionDB) -> None:
         stats_holder = ui.row().classes("w-full gap-1").style(
             "flex-wrap:wrap;margin-top:10px")
 
+        ui.label("Did you know?").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        highlights_holder = ui.column().classes("w-full")
+
         ui.label("Most eaten").classes("ph-display text-xl").style(
             "margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
@@ -110,6 +115,29 @@ def render(db: NutritionDB) -> None:
                 _stat_tile("Days logged", str(summary["days"]))
                 _stat_tile("Distinct foods", str(len(counts)))
                 _stat_tile("Avg kcal / logged day", fmt(avg_kcal, "kcal"))
+
+        def draw_highlights() -> None:
+            highlights_holder.clear()
+            cards = highlights.generate(db, state["start"], state["end"])
+            with highlights_holder:
+                if not cards:
+                    with theme.card(pad=24, cls="w-full"):
+                        with ui.column().classes("items-center w-full gap-2"):
+                            ui.icon("auto_awesome").classes("text-4xl").style(
+                                f"color:{theme.LINE}")
+                            ui.label("Log a bit more and personalized "
+                                     "insights will show up here").classes(
+                                "ph-muted text-sm")
+                    return
+                with theme.auto_grid(240, gap=12):
+                    for h in cards:
+                        with theme.card(pad=16):
+                            with ui.row().classes(
+                                    "items-start gap-3 w-full no-wrap"):
+                                ui.icon(h.icon).classes("text-2xl").style(
+                                    f"color:{h.color};flex:0 0 auto")
+                                ui.label(h.text).classes("text-sm").style(
+                                    "line-height:1.4")
 
         def draw_leaderboard() -> None:
             leaderboard_holder.clear()
@@ -285,6 +313,7 @@ def render(db: NutritionDB) -> None:
             start, end = _range_bounds(state["days"])
             state["start"], state["end"] = start, end
             draw_stats()
+            draw_highlights()
             draw_leaderboard()
             draw_avg_thresholds()
             draw_pie()

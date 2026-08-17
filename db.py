@@ -484,6 +484,22 @@ class NutritionDB:
                 d["cost"] += p100 * r["grams"] / 100.0
         return sorted(by_day.values(), key=lambda d: d["day"])
 
+    def product_cost_breakdown(self, start: str, end: str) -> dict[int, float]:
+        """{food_id: cost} for each top-level logged food (not decomposed
+        into meal ingredients — same per-entry-food simplification as
+        ``daily_cost_range``) with a known price, across a day range."""
+        rows = self.db.query(
+            """SELECT e.food_id, e.grams, f.price, f.price_grams
+               FROM log_entries e JOIN foods f ON f.id = e.food_id
+               WHERE e.day BETWEEN ? AND ?""", (start, end))
+        totals: dict[int, float] = {}
+        for r in rows:
+            p100 = price_per_100g(r)
+            if p100 is None:
+                continue
+            totals[r["food_id"]] = totals.get(r["food_id"], 0.0) + p100 * r["grams"] / 100.0
+        return totals
+
     def popular_foods(self, limit: int = 6, days: int = 30) -> list[dict]:
         """Foods logged most often in the last ``days`` days."""
         since = (date.today() - timedelta(days=days)).isoformat()
