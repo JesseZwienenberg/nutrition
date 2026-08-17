@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS foods (
     serving_label TEXT DEFAULT '',       -- e.g. "1 slice", "1 cup"
     image_path TEXT DEFAULT '',          -- local filename or remote URL
     is_meal INTEGER DEFAULT 0,           -- 1 = a meal (combination of products)
+    is_estimate INTEGER DEFAULT 0,       -- 1 = a rough guess at something eaten
+                                          -- elsewhere (exact recipe unknown) —
+                                          -- excluded from leaderboards & rankings
+                                          -- and never suggested in Plan a day
     verified INTEGER DEFAULT 0,          -- 1 = you've manually checked its data
     standalone INTEGER DEFAULT 1,        -- products only: 0 = never eaten on its
                                           -- own, only as a meal ingredient — so
@@ -153,6 +157,9 @@ class NutritionDB:
         if "recipe_portions" not in cols:
             self.db.execute(
                 "ALTER TABLE foods ADD COLUMN recipe_portions REAL DEFAULT 1")
+        if "is_estimate" not in cols:
+            self.db.execute(
+                "ALTER TABLE foods ADD COLUMN is_estimate INTEGER DEFAULT 0")
         if "price" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN price REAL DEFAULT 0")
         if "price_grams" not in cols:
@@ -227,12 +234,15 @@ class NutritionDB:
 
     # --- foods ---------------------------------------------------------------
     def foods(self, include_archived: bool = False, only=None) -> list[dict]:
-        """All library items. ``only`` can be 'product' or 'meal' to filter."""
+        """All library items. ``only`` can be 'product' (a real, precisely
+        tracked ingredient — excludes estimates), 'meal', or 'estimate'."""
         clauses = [] if include_archived else ["archived = 0"]
         if only == "product":
-            clauses.append("is_meal = 0")
+            clauses.append("is_meal = 0 AND is_estimate = 0")
         elif only == "meal":
             clauses.append("is_meal = 1")
+        elif only == "estimate":
+            clauses.append("is_estimate = 1")
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         return self.db.query(
             f"SELECT * FROM foods {where} ORDER BY is_meal DESC, name COLLATE NOCASE")
@@ -247,9 +257,9 @@ class NutritionDB:
         # saves that don't go through save_meal) don't set them explicitly.
         defaults = {"standalone": 1, "recipe_portions": 1}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
-                "serving_label", "image_path", "is_meal", "verified",
-                "standalone", "recipe_portions", "price", "price_grams",
-                "stale", *NUTRIENT_KEYS]
+                "serving_label", "image_path", "is_meal", "is_estimate",
+                "verified", "standalone", "recipe_portions", "price",
+                "price_grams", "stale", *NUTRIENT_KEYS]
         values = [data.get(c, "" if c in text_cols else defaults.get(c, 0))
                  for c in cols]
         if food_id:

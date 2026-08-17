@@ -201,7 +201,7 @@ def _calendar_preview(day: str) -> None:
 
 
 def _leaderboard_mini(db: NutritionDB) -> None:
-    foods = db.foods()
+    foods = [f for f in db.foods() if not f["is_estimate"]]
     priced = [f for f in foods if price_per_100g(f) is not None]
     protein_foods = [f for f in foods if (f["protein_g"] or 0) > 0]
 

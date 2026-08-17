@@ -176,8 +176,12 @@ def render(db: NutritionDB) -> None:
             # Products marked "not eaten on its own" (e.g. cooking butter,
             # pesto) are fine as meal ingredients but should never be
             # suggested by themselves — only meals are exempt from this.
+            # Estimates (rough guesses at food eaten elsewhere) are never
+            # suggested at all — they're not something you can reliably add
+            # more of on demand.
             candidates = [f for f in all_foods if f["id"] not in exclude
-                         and (f["is_meal"] or f["standalone"])]
+                         and (f["is_meal"] or f["standalone"])
+                         and not f["is_estimate"]]
             state["suggestion"] = (planner.suggest(totals, goals, candidates)
                                    if any_goals else None)
             draw_suggestion()

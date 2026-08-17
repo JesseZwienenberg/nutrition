@@ -102,7 +102,11 @@ def render(db: NutritionDB, food_id: int) -> None:
         return
 
     is_meal = bool(food["is_meal"])
-    foods = db.foods()
+    is_estimate = bool(food["is_estimate"])
+    # Estimates are rough guesses, so they're excluded from the ranking pool
+    # entirely — both so they never appear in another food's rank, and so
+    # this food (if it's the estimate) correctly shows no rank of its own.
+    foods = [f for f in db.foods() if not f["is_estimate"]]
     priced = [f for f in foods if price_per_100g(f) is not None]
     p100 = price_per_100g(food)
     stats = db.food_log_stats(food_id)
@@ -123,6 +127,11 @@ def render(db: NutritionDB, food_id: int) -> None:
                         ui.label("MEAL").classes(
                             "text-xs font-semibold").style(
                             f"background:{theme.PURPLE};color:white;"
+                            "border-radius:8px;padding:2px 8px")
+                    if is_estimate:
+                        ui.label("ESTIMATE").classes(
+                            "text-xs font-semibold").style(
+                            f"background:{theme.CAUTION};color:white;"
                             "border-radius:8px;padding:2px 8px")
                     ui.label(f'{fmt(food["energy_kcal"], "kcal")} kcal / 100 g'
                              ).classes("ph-num text-sm ph-muted")
@@ -153,6 +162,10 @@ def render(db: NutritionDB, food_id: int) -> None:
 
         ui.label("Nutrition & rankings").classes("ph-display text-xl").style(
             "margin-top:22px")
+        if is_estimate:
+            ui.label("A rough guess, so it's excluded from rankings — the "
+                     "figures below are just what you entered.").classes(
+                "ph-muted text-xs").style("margin-top:-8px")
         with theme.card(pad=16, cls="w-full"):
             has_price = p100 is not None
             cols = "1fr auto auto auto auto" if has_price else "1fr auto auto"

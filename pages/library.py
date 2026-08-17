@@ -20,7 +20,7 @@ _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
 
 def render(db: NutritionDB) -> None:
-    state = {"only": None}  # None | "product" | "meal"
+    state = {"only": None}  # None | "product" | "meal" | "estimate"
 
     with theme.page_shell("Foods", subtitle="Products & meals", active="foods"):
 
@@ -43,6 +43,7 @@ def render(db: NutritionDB) -> None:
                     "grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"):
                 for f in foods:
                     is_meal = bool(f["is_meal"])
+                    is_estimate = bool(f["is_estimate"])
                     with ui.element("div").classes("ph-lift").style(
                             "cursor:pointer;position:relative").on(
                             "click",
@@ -74,6 +75,15 @@ def render(db: NutritionDB) -> None:
                                         "font-size:14px")
                                     ui.icon("refresh", color="amber-9").style(
                                         "font-size:14px")
+                        elif is_estimate:
+                            with ui.element("div").style(
+                                    "position:absolute;top:8px;left:8px;"
+                                    f"background:{theme.CAUTION};color:white;"
+                                    "border-radius:10px;padding:2px 8px;"
+                                    "font-size:11px;font-weight:600").tooltip(
+                                    "A rough guess — excluded from leaderboards "
+                                    "and Plan a day suggestions"):
+                                ui.label("ESTIMATE")
                         else:
                             verified = bool(f["verified"])
                             standalone = bool(f["standalone"]
@@ -137,6 +147,11 @@ def render(db: NutritionDB) -> None:
                        lambda: ui.navigate.to("/compare"),
                        sub="Side by side", bg=theme.BERRY).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-compare")
+            theme.tile("Add estimate", "help_outline",
+                       lambda: _edit_dialog(db, None, grid.refresh, kind="estimate"),
+                       sub="Rough guess, eaten elsewhere",
+                       bg=theme.CAUTION).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-estimate")
 
         chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
 
@@ -144,15 +159,19 @@ def render(db: NutritionDB) -> None:
             chips.clear()
             with chips:
                 for value, label in [(None, "All"), ("product", "Products"),
-                                     ("meal", "Meals")]:
+                                     ("meal", "Meals"), ("estimate", "Estimates")]:
                     on = state["only"] == value
-                    ui.button(label, on_click=lambda v=value: (
+                    # color=None drops Quasar's default bg-primary/text-white
+                    # classes (!important, would otherwise mask the custom
+                    # background/color below regardless of selected state).
+                    ui.button(label, color=None, on_click=lambda v=value: (
                         state.update(only=v), draw_chips(), grid.refresh())).props(
                         "unelevated no-caps").style(
                         f"border-radius:14px;padding:8px 16px;"
                         f"background:{theme.PRIMARY if on else theme.SURFACE};"
                         f"color:{'white' if on else theme.MUTED};"
-                        f"border:1px solid {theme.LINE}")
+                        f"border:1px solid {theme.LINE};"
+                        f'{"font-weight:600;" if on else ""}')
         draw_chips()
         grid()
 
@@ -254,13 +273,20 @@ def _nutrient_inputs(prefill: dict) -> dict:
 
 
 # --- product form ------------------------------------------------------------
-def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
+def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
+               kind: str = "product") -> None:
+    is_estimate = kind == "estimate"
     with ui.element("div").classes("ph-card").style(
             "width:94vw;max-width:460px;max-height:88vh;overflow-y:auto;padding:20px"):
         with ui.row().classes("items-center justify-between w-full"):
             ui.label(title).classes("ph-display text-2xl")
             ui.button(icon="close", on_click=dialog.close).props(
                 "flat round dense color=dark")
+        if is_estimate:
+            ui.label("A rough guess at something you ate elsewhere — won't "
+                     "appear in leaderboards or be suggested in Plan a "
+                     "day.").classes("ph-muted text-xs").style(
+                "margin-top:-4px")
 
         current = {"image_path": prefill.get("image_path", ""),
                    "name": prefill.get("name", "")}
@@ -332,12 +358,14 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                 inp.on("blur", lambda _e: refresh_warnings())
         refresh_warnings()
 
-        verified_cb = ui.checkbox("I've checked this product's data",
-                                  value=bool(prefill.get("verified", 0))).style(
-            "margin-top:6px")
-        standalone_cb = ui.checkbox(
-            "I eat this on its own (not just as part of a meal)",
-            value=bool(prefill.get("standalone", 1)))
+        verified_cb = standalone_cb = None
+        if not is_estimate:
+            verified_cb = ui.checkbox("I've checked this product's data",
+                                      value=bool(prefill.get("verified", 0))).style(
+                "margin-top:6px")
+            standalone_cb = ui.checkbox(
+                "I eat this on its own (not just as part of a meal)",
+                value=bool(prefill.get("standalone", 1)))
 
         def save():
             if not (name.value or "").strip():
@@ -349,8 +377,9 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                     "serving_grams": serving.value or 100,
                     "serving_label": serving_label.value or "",
                     "image_path": current["image_path"], "is_meal": 0,
-                    "verified": int(verified_cb.value),
-                    "standalone": int(standalone_cb.value),
+                    "is_estimate": int(is_estimate),
+                    "verified": int(verified_cb.value) if verified_cb else 0,
+                    "standalone": int(standalone_cb.value) if standalone_cb else 1,
                     "price": price.value or 0, "price_grams": price_grams.value or 0,
                     **{k: value(k) for k in inputs}}
             db.upsert_food(data, food_id)
@@ -361,17 +390,21 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
         theme.big_button("Save", "check", save,
                          bg=theme.PRIMARY, fg="white", icon_color="white")
         if food_id:
-            ui.button("Delete product", icon="delete",
+            ui.button(f'Delete {"estimate" if is_estimate else "product"}',
+                      icon="delete",
                       on_click=lambda: (db.archive_food(food_id), dialog.close(),
                                         on_saved(), ui.notify("Removed"))).props(
                 "flat no-caps color=negative").classes("w-full")
 
 
-def _edit_dialog(db, food_id, on_saved) -> None:
+def _edit_dialog(db, food_id, on_saved, kind: str | None = None) -> None:
     prefill = db.get_food(food_id) if food_id else {}
+    if kind is None:
+        kind = "estimate" if (prefill or {}).get("is_estimate") else "product"
+    word = "estimate" if kind == "estimate" else "product"
     with ui.dialog().props("persistent") as dialog:
         _food_form(db, dialog, food_id, prefill or {}, on_saved,
-                   "Edit product" if food_id else "New product")
+                   f'{"Edit" if food_id else "New"} {word}', kind=kind)
     dialog.open()
 
 

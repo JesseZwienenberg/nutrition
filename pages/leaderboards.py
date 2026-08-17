@@ -33,7 +33,9 @@ def _chip(label: str, on: bool, color: str, on_click) -> None:
 
 
 def render(db: NutritionDB) -> None:
-    all_foods = db.foods()
+    # Estimates are rough guesses (e.g. "spaghetti I had at a friend's") —
+    # never precise enough to belong in a ranking of any kind.
+    all_foods = [f for f in db.foods() if not f["is_estimate"]]
     state = {"nutrient": "protein_g", "selected": None, "scope": "all"}
 
     with theme.page_shell("Leaderboards", subtitle="Best foods, ranked",
