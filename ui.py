@@ -355,8 +355,14 @@ def open_day_picker(db, current_day: str) -> None:
                     for d in days:
                         in_month = d.month == month.month
                         selected = d == sel_date
-                        size = _calorie_circle_size(totals.get(d.isoformat(), 0) or 0,
-                                                    ideal)
+                        kcal = totals.get(d.isoformat(), 0) or 0
+                        size = _calorie_circle_size(kcal, ideal)
+                        if not in_month:
+                            circle_color = theme.LINE
+                        elif goal and goal["enabled"] and kcal > 0:
+                            circle_color = _zone_color(kcal, goal)
+                        else:
+                            circle_color = theme.ACCENT
                         with ui.element("div").style(
                                 "aspect-ratio:1;min-height:96px;display:flex;"
                                 "align-items:center;justify-content:center;"
@@ -366,8 +372,7 @@ def open_day_picker(db, current_day: str) -> None:
                             if size:
                                 ui.element("div").style(
                                     f"position:absolute;width:{size}px;height:{size}px;"
-                                    "border-radius:50%;"
-                                    f'background:{theme.ACCENT if in_month else theme.LINE}')
+                                    f"border-radius:50%;background:{circle_color}")
                             ui.label(str(d.day)).classes("ph-num text-lg").style(
                                 "position:relative;"
                                 f'color:{theme.INK if in_month else theme.MUTED};'
