@@ -8,10 +8,9 @@ classification). Summing the penalty across every *enabled* goal gives a
 single score for "how far this day is from your goals" — lower is better.
 
 Picking the next food is then a greedy search: for every candidate food,
-find the amount that minimizes the resulting total penalty (a 1D search,
-since a food's contribution to each nutrient is linear in grams and each
-nutrient's penalty is a convex function of its value — so the summed
-penalty is convex in grams, meaning a single minimum exists), then suggest
+try adding 1, 2, ... up to a few whole portions of it (never an arbitrary
+gram amount — "eat one portion" is a realistic ask, "eat 83g" isn't) and
+keep whichever amount minimizes the resulting total penalty, then suggest
 whichever food's best amount improves the score the most. Nothing is
 suggested once no candidate would meaningfully help, or the plan is already
 good enough.
@@ -22,9 +21,8 @@ from dataclasses import dataclass
 
 from .nutrients import NUTRIENTS
 
-_MIN_GRAMS = 5.0          # ignore suggestions that round down to "basically none"
+_MAX_PORTIONS = 3         # never suggest more than this many portions at once
 _STOP_IMPROVEMENT = 0.02  # stop once the best candidate barely moves the needle
-_GRID_STEPS = 24          # coarse search resolution before refining
 
 
 def _penalty(value: float, goal: dict) -> float:
@@ -73,27 +71,17 @@ def _totals_with(totals: dict[str, float], food: dict, grams: float) -> dict[str
            for n in NUTRIENTS}
 
 
-def _best_grams(totals: dict, goals: dict, food: dict, cap: float) -> float:
-    """The amount (0..cap g) of ``food`` that minimizes total_penalty when
-    added to ``totals`` — a coarse grid pass to find the neighbourhood, then
-    a golden-section-style refine within it."""
-    best_g, best_p = 0.0, total_penalty(totals, goals)
-    for i in range(1, _GRID_STEPS + 1):
-        g = cap * i / _GRID_STEPS
-        p = total_penalty(_totals_with(totals, food, g), goals)
+def _best_portions(totals: dict, goals: dict, food: dict,
+                   serving_grams: float) -> tuple[int, float]:
+    """The whole number of portions (0.._MAX_PORTIONS) of ``food`` that
+    minimizes total_penalty when added to ``totals``, and the penalty at
+    that amount. 0 means no amount of this food would help at all."""
+    best_k, best_p = 0, total_penalty(totals, goals)
+    for k in range(1, _MAX_PORTIONS + 1):
+        p = total_penalty(_totals_with(totals, food, serving_grams * k), goals)
         if p < best_p:
-            best_p, best_g = p, g
-    step = cap / _GRID_STEPS
-    lo, hi = max(0.0, best_g - step), min(cap, best_g + step)
-    for _ in range(20):
-        m1 = lo + (hi - lo) / 3
-        m2 = hi - (hi - lo) / 3
-        if total_penalty(_totals_with(totals, food, m1), goals) < \
-                total_penalty(_totals_with(totals, food, m2), goals):
-            hi = m2
-        else:
-            lo = m1
-    return (lo + hi) / 2
+            best_p, best_k = p, k
+    return best_k, best_p
 
 
 @dataclass
@@ -144,15 +132,13 @@ def suggest(totals: dict[str, float], goals: dict[str, dict],
     base_penalty = total_penalty(totals, goals)
     best: Suggestion | None = None
     for food in candidates:
-        # Cap at roughly one normal portion — otherwise the pure-optimizer
-        # happily piles a kilogram of one dish onto the plan rather than
-        # suggesting a realistic, varied set of foods across rounds.
-        cap = min(max(float(food.get("serving_grams") or 100), 50.0), 400.0)
-        grams = _best_grams(totals, goals, food, cap)
-        if grams < _MIN_GRAMS:
+        serving = float(food.get("serving_grams") or 100)
+        if serving <= 0:
             continue
-        grams = round(grams / 5) * 5
-        penalty = total_penalty(_totals_with(totals, food, grams), goals)
+        k, penalty = _best_portions(totals, goals, food, serving)
+        if k < 1:
+            continue
+        grams = serving * k
         improvement = base_penalty - penalty
         if best is None or improvement > best.improvement:
             best = Suggestion(food=food, grams=grams, improvement=improvement,
