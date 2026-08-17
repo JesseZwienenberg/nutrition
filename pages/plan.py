@@ -55,6 +55,9 @@ def render(db: NutritionDB) -> None:
                 picker.value = None
             ui.button(icon="add", on_click=on_add).props(
                 "round unelevated color=primary")
+            ui.button("Load today's log", icon="download",
+                     on_click=lambda: load_today()).props(
+                "flat no-caps dense color=primary")
 
         with theme.card(pad=16, cls="w-full"):
             plan_holder = ui.column().classes("w-full gap-0")
@@ -220,6 +223,27 @@ def render(db: NutritionDB) -> None:
             state["picked"] = []
             state["declined"] = set()
             refresh_all()
+
+        def load_today() -> None:
+            entries = db.entries_for_day(today_iso())
+            if not entries:
+                ui.notify("Nothing logged for today yet", type="warning")
+                return
+            merged: dict[int, float] = {}
+            for e in entries:
+                merged[e["food_id"]] = merged.get(e["food_id"], 0.0) + e["grams"]
+            picked_ids = {p["food_id"] for p in state["picked"]}
+            added = 0
+            for fid, grams in merged.items():
+                if fid in picked_ids or fid not in by_id:
+                    continue
+                state["picked"].append(
+                    {"food_id": fid, "grams": grams, "source": "picked"})
+                added += 1
+            if added:
+                refresh_all()
+            ui.notify(f'Added {added} food(s) already logged today'
+                     if added else "Already in your plan", type="positive")
 
         def log_plan() -> None:
             day = today_iso()
