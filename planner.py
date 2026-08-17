@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from .nutrients import NUTRIENTS
 
-_MAX_PORTIONS = 3         # never suggest more than this many portions at once
+_MAX_PORTIONS = 6         # never suggest more than this many portions at once
 _STOP_IMPROVEMENT = 0.02  # stop once the best candidate barely moves the needle
 
 
