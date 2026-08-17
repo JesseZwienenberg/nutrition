@@ -44,6 +44,14 @@ def render(db: NutritionDB) -> None:
                     ui.label("trends · tap to explore").classes("ph-muted text-xs")
                     _week_bar(db, goals.get("energy_kcal"))
 
+                with theme.link_card("/trends", pad=20, accent=theme.PRIMARY,
+                                     mark="link-week-delta"):
+                    ui.label("This week vs last week").classes(
+                        "ph-display text-lg")
+                    ui.label("7-day averages · today not included").classes(
+                        "ph-muted text-xs")
+                    _week_delta(db)
+
                 with ui.row().classes("w-full gap-6 items-stretch").style(
                         "flex-wrap:wrap"):
                     with ui.element("div").style(
@@ -186,6 +194,53 @@ def _week_bar(db: NutritionDB, goal: dict | None) -> None:
                     "itemStyle": {"color": theme.PRIMARY,
                                   "borderRadius": [8, 8, 0, 0]}, **mark}],
     }).classes("w-full ph-echart").style("height:180px")
+
+
+_DELTA_KEYS = ["energy_kcal", "protein_g"]
+_DELTA_FLAT = 1.0  # a change smaller than this % reads as "about the same"
+
+
+def _week_delta(db: NutritionDB) -> None:
+    """This week's vs last week's daily average for a couple of key
+    nutrients — both windows end yesterday (today's still-incomplete log
+    would skew an average) and only count days that actually have food
+    logged, same convention as Patterns' "Average vs. thresholds"."""
+    end = date.today() - timedelta(days=1)
+    this_start = end - timedelta(days=6)
+    last_end = this_start - timedelta(days=1)
+    last_start = last_end - timedelta(days=6)
+    this_rows = db.daily_totals_range(this_start.isoformat(), end.isoformat())
+    last_rows = db.daily_totals_range(last_start.isoformat(), last_end.isoformat())
+    if not this_rows or not last_rows:
+        ui.label("Not enough history yet for a comparison").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+    with ui.column().classes("w-full gap-3").style("margin-top:14px"):
+        for key in _DELTA_KEYS:
+            n = BY_KEY[key]
+            this_avg = sum(r[key] or 0 for r in this_rows) / len(this_rows)
+            last_avg = sum(r[key] or 0 for r in last_rows) / len(last_rows)
+            delta = ((this_avg - last_avg) / last_avg * 100) if last_avg else 0.0
+            up = delta > 0
+            if abs(delta) < _DELTA_FLAT:
+                color, icon = theme.MUTED, "remove"
+            elif n.goal_dir == "target":
+                color = theme.MUTED
+                icon = "arrow_upward" if up else "arrow_downward"
+            else:
+                better = up if n.goal_dir == "min" else not up
+                color = theme.GOOD if better else theme.WARN
+                icon = "arrow_upward" if up else "arrow_downward"
+            with ui.row().classes(
+                    "items-center justify-between w-full no-wrap"):
+                with ui.column().classes("gap-0"):
+                    ui.label(n.label).classes("text-xs ph-muted")
+                    ui.label(f'{fmt(this_avg, n.unit)} {n.unit}').classes(
+                        "ph-num text-lg")
+                with ui.row().classes("items-center gap-1"):
+                    ui.icon(icon).classes("text-base").style(f"color:{color}")
+                    ui.label(f'{abs(delta):.0f}%').classes(
+                        "ph-num text-sm font-medium").style(f"color:{color}")
 
 
 def _food_mosaic(foods: list[dict]) -> None:
