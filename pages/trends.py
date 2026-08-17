@@ -8,8 +8,8 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB
-from ..nutrients import BY_KEY
-from ..ui import NAV
+from ..nutrients import BY_KEY, NUTRIENT_KEYS, NUTRIENTS
+from ..ui import NAV, threshold_bar
 
 
 def render(db: NutritionDB) -> None:
@@ -83,18 +83,53 @@ def render(db: NutritionDB) -> None:
                                     "smooth": True, "data": s(k)} for k in keys],
                     }).classes("w-full").style("height:300px")
 
+            # --- average vs. thresholds ---------------------------------------
+            # Today is excluded — it may still be added to — and so is any day
+            # with nothing logged at all, which daily_totals_range already
+            # never returns (it only has rows for days with a log entry).
+            avg_end = end - timedelta(days=1)
+            avg_start = avg_end - timedelta(days=state["days"] - 1)
+            avg_rows = db.daily_totals_range(avg_start.isoformat(),
+                                             avg_end.isoformat())
+
+            ui.label("Average vs. thresholds").classes(
+                "ph-display text-xl").style("margin-top:22px")
+            if not avg_rows:
+                with theme.card(pad=40):
+                    with ui.column().classes("items-center w-full gap-2"):
+                        ui.icon("flag").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No complete days in this range yet").classes(
+                            "ph-muted")
+                return
+            n_days = len(avg_rows)
+            avg = {k: sum(r[k] or 0 for r in avg_rows) / n_days
+                  for k in NUTRIENT_KEYS}
+            with theme.card(pad=16, cls="w-full"):
+                ui.label(f'Averaged over {n_days} day{"s" if n_days != 1 else ""} '
+                         f'with food logged in the last {state["days"]} days '
+                         "(today not included).").classes(
+                    "ph-muted text-xs").style("margin-bottom:6px")
+                with ui.column().classes("w-full gap-4"):
+                    for n in NUTRIENTS:
+                        threshold_bar(n.key, avg[n.key], goals.get(n.key))
+
         def draw_chips():
             chips.clear()
             with chips:
                 for d, lbl in [(7, "7 days"), (14, "14 days"), (30, "30 days"),
                                (90, "90 days")]:
                     on = d == state["days"]
-                    ui.button(lbl, on_click=lambda dd=d: (
+                    # color=None drops Quasar's default bg-primary/text-white
+                    # classes (!important, would otherwise mask the custom
+                    # background/color below regardless of selected state).
+                    ui.button(lbl, color=None, on_click=lambda dd=d: (
                         state.update(days=dd), draw_chips(), charts.refresh())).props(
                         "unelevated no-caps").style(
                         f"border-radius:14px;min-width:76px;padding:8px 4px;"
                         f"background:{theme.PRIMARY if on else theme.SURFACE};"
                         f"color:{'white' if on else theme.MUTED};"
-                        f"border:1px solid {theme.LINE}")
+                        f"border:1px solid {theme.LINE};"
+                        f'{"font-weight:600;" if on else ""}')
         draw_chips()
         charts()
