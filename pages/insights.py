@@ -9,7 +9,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, today_iso
-from ..nutrients import BY_KEY, NUTRIENTS
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import pie_slice_label, portion_inputs, threshold_bar
 
 # Validated categorical palette (see the dataviz skill) — fixed order, never
@@ -96,7 +96,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 def draw_bars() -> None:
                     bars.clear()
                     with bars:
-                        for n in NUTRIENTS:
+                        for n in DISPLAY_NUTRIENTS:
                             threshold_bar(n.key, totals[n.key], goals.get(n.key),
                                          preview_total=preview_for(n.key))
 
@@ -153,7 +153,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 def draw_list() -> None:
                     nutrient_list.clear()
                     with nutrient_list:
-                        for n in NUTRIENTS:
+                        for n in DISPLAY_NUTRIENTS:
                             active = n.key == state["nutrient"]
                             with ui.row().classes(
                                     "items-center gap-2 w-full no-wrap").style(

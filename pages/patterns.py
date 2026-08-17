@@ -12,8 +12,8 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB
-from ..nutrients import BY_KEY, NUTRIENTS
-from ..ui import fmt, food_thumb, pie_slice_label
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
+from ..ui import fmt, food_thumb, pie_slice_label, threshold_bar
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -30,6 +30,14 @@ _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 def _range_bounds(days: int | None) -> tuple[str, str]:
     end = date.today()
+    start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
+    return start.isoformat(), end.isoformat()
+
+
+def _avg_range_bounds(days: int | None) -> tuple[str, str]:
+    """Like _range_bounds, but ending yesterday — today is excluded since it
+    may still get more entries."""
+    end = date.today() - timedelta(days=1)
     start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
     return start.isoformat(), end.isoformat()
 
@@ -57,6 +65,7 @@ def _stat_tile(label: str, value: str) -> None:
 
 def render(db: NutritionDB) -> None:
     state = {"days": 30, "nutrient": "protein_g", "start": "", "end": ""}
+    goals = db.goals()
 
     with theme.page_shell("Patterns", subtitle="Your eating habits, zoomed out",
                           active="patterns"):
@@ -68,6 +77,11 @@ def render(db: NutritionDB) -> None:
             "margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
             leaderboard_holder = ui.column().classes("w-full gap-0")
+
+        ui.label("Average vs. thresholds").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        with theme.card(pad=16, cls="w-full"):
+            avg_holder = ui.column().classes("w-full gap-4")
 
         ui.label("Where your nutrients come from").classes(
             "ph-display text-xl").style("margin-top:22px")
@@ -129,6 +143,32 @@ def render(db: NutritionDB) -> None:
                         ui.label(_relative_day(f["last_day"])).classes(
                             "ph-muted text-xs").style("width:90px;text-align:right")
 
+        def draw_avg_thresholds() -> None:
+            avg_holder.clear()
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            avg_rows = db.daily_totals_range(avg_start, avg_end)
+            with avg_holder:
+                if not avg_rows:
+                    with ui.column().classes(
+                            "items-center w-full gap-2").style(
+                            "padding:40px 0"):
+                        ui.icon("flag").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No complete days in this range yet").classes(
+                            "ph-muted")
+                    return
+                n_days = len(avg_rows)
+                avg = {k: sum(r[k] or 0 for r in avg_rows) / n_days
+                      for k in NUTRIENT_KEYS}
+                range_word = ("all time" if state["days"] is None
+                             else f'the last {state["days"]} days')
+                ui.label(f'Averaged over {n_days} day{"s" if n_days != 1 else ""} '
+                         f'with food logged in {range_word} (today not '
+                         "included).").classes("ph-muted text-xs").style(
+                    "margin-bottom:6px")
+                for n in DISPLAY_NUTRIENTS:
+                    threshold_bar(n.key, avg[n.key], goals.get(n.key))
+
         def select_nutrient(key: str) -> None:
             state["nutrient"] = key
             draw_nutrient_list()
@@ -137,7 +177,7 @@ def render(db: NutritionDB) -> None:
         def draw_nutrient_list() -> None:
             nutrient_list.clear()
             with nutrient_list:
-                for n in NUTRIENTS:
+                for n in DISPLAY_NUTRIENTS:
                     active = n.key == state["nutrient"]
                     with ui.row().classes(
                             "items-center gap-2 w-full no-wrap").style(
@@ -246,6 +286,7 @@ def render(db: NutritionDB) -> None:
             state["start"], state["end"] = start, end
             draw_stats()
             draw_leaderboard()
+            draw_avg_thresholds()
             draw_pie()
             draw_weekday()
 

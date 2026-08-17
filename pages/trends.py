@@ -8,8 +8,8 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB
-from ..nutrients import BY_KEY, NUTRIENT_KEYS, NUTRIENTS
-from ..ui import NAV, threshold_bar
+from ..nutrients import BY_KEY
+from ..ui import NAV
 
 
 def render(db: NutritionDB) -> None:
@@ -82,37 +82,6 @@ def render(db: NutritionDB) -> None:
                         "series": [{"name": BY_KEY[k].label, "type": "line",
                                     "smooth": True, "data": s(k)} for k in keys],
                     }).classes("w-full").style("height:300px")
-
-            # --- average vs. thresholds ---------------------------------------
-            # Today is excluded — it may still be added to — and so is any day
-            # with nothing logged at all, which daily_totals_range already
-            # never returns (it only has rows for days with a log entry).
-            avg_end = end - timedelta(days=1)
-            avg_start = avg_end - timedelta(days=state["days"] - 1)
-            avg_rows = db.daily_totals_range(avg_start.isoformat(),
-                                             avg_end.isoformat())
-
-            ui.label("Average vs. thresholds").classes(
-                "ph-display text-xl").style("margin-top:22px")
-            if not avg_rows:
-                with theme.card(pad=40):
-                    with ui.column().classes("items-center w-full gap-2"):
-                        ui.icon("flag").classes("text-5xl").style(
-                            f"color:{theme.LINE}")
-                        ui.label("No complete days in this range yet").classes(
-                            "ph-muted")
-                return
-            n_days = len(avg_rows)
-            avg = {k: sum(r[k] or 0 for r in avg_rows) / n_days
-                  for k in NUTRIENT_KEYS}
-            with theme.card(pad=16, cls="w-full"):
-                ui.label(f'Averaged over {n_days} day{"s" if n_days != 1 else ""} '
-                         f'with food logged in the last {state["days"]} days '
-                         "(today not included).").classes(
-                    "ph-muted text-xs").style("margin-bottom:6px")
-                with ui.column().classes("w-full gap-4"):
-                    for n in NUTRIENTS:
-                        threshold_bar(n.key, avg[n.key], goals.get(n.key))
 
         def draw_chips():
             chips.clear()

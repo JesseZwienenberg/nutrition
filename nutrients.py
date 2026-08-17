@@ -50,6 +50,13 @@ NUTRIENTS: list[Nutrient] = [
 NUTRIENT_KEYS = [n.key for n in NUTRIENTS]
 BY_KEY = {n.key: n for n in NUTRIENTS}
 
+# Sodium duplicates salt_g (same underlying value, different unit — the food
+# form keeps them in sync) so showing both everywhere is redundant. Charts,
+# tables, goals, and the planner all use this instead of NUTRIENTS; only a
+# food's own detail/edit page (and CSV import, part of that same data entry)
+# show sodium directly, since that's where the raw label value matters.
+DISPLAY_NUTRIENTS = [n for n in NUTRIENTS if n.key != "sodium_mg"]
+
 CURRENCY = "€"
 
 # The three macros used for the energy-breakdown donut (kcal per gram).

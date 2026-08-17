@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .nutrients import NUTRIENTS
+from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS
 
 _MAX_PORTIONS = 6         # never suggest more than this many portions at once
 _STOP_IMPROVEMENT = 0.02  # stop once the best candidate barely moves the needle
@@ -46,10 +46,13 @@ def _penalty(value: float, goal: dict) -> float:
 
 
 def total_penalty(totals: dict[str, float], goals: dict[str, dict]) -> float:
-    """Summed penalty across every enabled goal — lower is better, 0 means
-    every tracked nutrient is on the healthy side of its ideal."""
+    """Summed penalty across every enabled, displayed goal — lower is
+    better, 0 means every tracked nutrient is on the healthy side of its
+    ideal. Sodium is excluded (see DISPLAY_NUTRIENTS) so it never factors
+    into scoring or suggestion reasons even if an old goal for it is still
+    enabled."""
     score = 0.0
-    for n in NUTRIENTS:
+    for n in DISPLAY_NUTRIENTS:
         g = goals.get(n.key)
         if not g or not g["enabled"]:
             continue
@@ -96,7 +99,7 @@ def _reason(totals: dict, food: dict, grams: float, goals: dict) -> str:
     """A short, human explanation naming the 1-2 goals this amount helps
     with the most."""
     gains = []
-    for n in NUTRIENTS:
+    for n in DISPLAY_NUTRIENTS:
         g = goals.get(n.key)
         if not g or not g["enabled"]:
             continue

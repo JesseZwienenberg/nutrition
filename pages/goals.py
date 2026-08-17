@@ -7,7 +7,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB
-from ..nutrients import NUTRIENTS
+from ..nutrients import DISPLAY_NUTRIENTS
 
 _THRESHOLDS = [
     ("unhealthy_low", "Unhealthy low"),
@@ -27,7 +27,7 @@ def render(db: NutritionDB) -> None:
         goals = db.goals()
         grid = ui.element("div").classes("ph-grid w-full").style(
             "grid-template-columns:repeat(auto-fit,minmax(360px,1fr))")
-        for n in NUTRIENTS:
+        for n in DISPLAY_NUTRIENTS:
             default = dict(zip((k for k, _ in _THRESHOLDS),
                                n.default_thresholds or (0, 0, 0, 0, 0)))
             g = goals.get(n.key, {"enabled": 0, **default})

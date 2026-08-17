@@ -7,7 +7,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, price_per_100g
-from ..nutrients import NUTRIENTS
+from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import fmt, fmt_price, food_square, portion_inputs, serving_text
 
 
@@ -164,7 +164,7 @@ def render(db: NutritionDB) -> None:
                                     # better"/"less is better" direction;
                                     # skipped when every food ties or the
                                     # direction is neutral ("target")
-                                    for n in NUTRIENTS:
+                                    for n in DISPLAY_NUTRIENTS:
                                         values = {
                                             f["id"]: (f[n.key] or 0) *
                                             state["amounts"][f["id"]] / 100

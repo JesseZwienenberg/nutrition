@@ -8,7 +8,7 @@ from core import theme
 
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, value_ordered)
-from ..nutrients import NUTRIENTS, BY_KEY
+from ..nutrients import DISPLAY_NUTRIENTS, BY_KEY
 from ..ui import fmt, fmt_price, food_thumb
 
 _LIMIT = 10
@@ -116,7 +116,7 @@ def render(db: NutritionDB) -> None:
         def draw_chips() -> None:
             chips.clear()
             with chips:
-                for n in NUTRIENTS:
+                for n in DISPLAY_NUTRIENTS:
                     _chip(n.label, n.key == state["nutrient"], n.color,
                          lambda k=n.key: (state.update(nutrient=k),
                                           draw_chips(), refresh_boards()))

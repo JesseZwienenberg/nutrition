@@ -10,7 +10,7 @@ from core import theme
 
 from .. import planner
 from ..db import NutritionDB, today_iso
-from ..nutrients import NUTRIENTS
+from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import fmt, food_thumb, portion_inputs, threshold_bar
 
 
@@ -120,7 +120,7 @@ def render(db: NutritionDB) -> None:
             progress_holder.clear()
             totals = current_totals()
             with progress_holder:
-                for n in NUTRIENTS:
+                for n in DISPLAY_NUTRIENTS:
                     threshold_bar(n.key, totals[n.key], goals.get(n.key))
 
         def draw_suggestion() -> None:

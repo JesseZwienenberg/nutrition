@@ -8,7 +8,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, today_iso
-from ..nutrients import NUTRIENTS
+from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import (NAV, fmt, food_square, food_thumb, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase)
 
@@ -424,7 +424,7 @@ def _open_detail(db, row, refresh_all) -> None:
                 def redraw() -> None:
                     grid_holder.clear()
                     with grid_holder:
-                        for n in NUTRIENTS:
+                        for n in DISPLAY_NUTRIENTS:
                             val = food[n.key] * state["grams"] / 100.0
                             with ui.row().classes(
                                     "items-baseline justify-between w-full"):
