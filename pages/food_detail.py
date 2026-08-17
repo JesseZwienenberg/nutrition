@@ -10,7 +10,7 @@ from core import theme
 
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered)
-from ..nutrients import NUTRIENTS
+from ..nutrients import BY_KEY, MACRO_KCAL_PER_G, NUTRIENTS
 from ..ui import fmt, fmt_price, food_square, rank_color, serving_text
 from .library import _edit_dialog, _meal_dialog
 
@@ -34,6 +34,32 @@ def _stat_tile(label: str, value: str) -> None:
             "flex:1 1 90px;padding:8px 4px"):
         ui.label(value).classes("ph-num text-lg font-medium")
         ui.label(label).classes("ph-muted text-xs text-center")
+
+
+def _macro_pie(food: dict) -> None:
+    """A donut of protein/carbs/fat by their share of calories (grams alone
+    would overweight fat, which packs more than double the energy per gram
+    of protein or carbs)."""
+    kcal = {k: (food[k] or 0) * per_g for k, per_g in MACRO_KCAL_PER_G.items()}
+    total = sum(kcal.values())
+    if total <= 0:
+        ui.label("No macro data yet").classes("ph-muted text-sm")
+        return
+    points = [{"name": BY_KEY[k].label, "value": round(v, 1)}
+             for k, v in kcal.items()]
+    ui.echart({
+        "tooltip": {"trigger": "item", "formatter": "{b}: {d}%"},
+        "legend": {"bottom": 0, "textStyle": {"fontSize": 12}},
+        "color": [BY_KEY[k].color for k in MACRO_KCAL_PER_G],
+        "series": [{
+            "type": "pie", "radius": ["42%", "72%"],
+            "avoidLabelOverlap": True,
+            "itemStyle": {"borderColor": theme.SURFACE, "borderWidth": 2},
+            "label": {"formatter": "{d}%", "fontSize": 11, "color": theme.MUTED},
+            "labelLine": {"length": 6, "length2": 6},
+            "data": points,
+        }],
+    }).classes("w-full").style("height:230px")
 
 
 def _rank_cell(rank: tuple[int, int] | None, style: str) -> None:
@@ -120,6 +146,10 @@ def render(db: NutritionDB, food_id: int) -> None:
                 ui.button("Edit", icon="edit", on_click=open_edit).props(
                     "unelevated no-caps color=primary").style(
                     "margin-top:4px;align-self:flex-start")
+
+            with ui.column().classes("gap-1").style("flex:1 1 220px;min-width:200px"):
+                ui.label("Macros").classes("ph-muted text-xs")
+                _macro_pie(food)
 
         ui.label("Nutrition & rankings").classes("ph-display text-xl").style(
             "margin-top:22px")
