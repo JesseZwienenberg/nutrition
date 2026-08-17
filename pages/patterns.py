@@ -107,9 +107,10 @@ def render(db: NutritionDB) -> None:
             stats_holder.clear()
             summary = db.log_summary(state["start"], state["end"])
             counts = db.consumption_counts(state["start"], state["end"])
-            rows = db.daily_totals_range(state["start"], state["end"])
-            avg_kcal = (sum(r["energy_kcal"] for r in rows) / len(rows)
-                       if rows else 0)
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            avg_rows = db.daily_totals_range(avg_start, avg_end)
+            avg_kcal = (sum(r["energy_kcal"] for r in avg_rows) / len(avg_rows)
+                       if avg_rows else 0)
             with stats_holder:
                 _stat_tile("Entries logged", str(summary["entries"]))
                 _stat_tile("Days logged", str(summary["days"]))
