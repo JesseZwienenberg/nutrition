@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS foods (
     image_path TEXT DEFAULT '',          -- local filename or remote URL
     is_meal INTEGER DEFAULT 0,           -- 1 = a meal (combination of products)
     verified INTEGER DEFAULT 0,          -- 1 = you've manually checked its data
+    standalone INTEGER DEFAULT 1,        -- products only: 0 = never eaten on its
+                                          -- own, only as a meal ingredient — so
+                                          -- Plan a day won't suggest it by itself
     archived INTEGER DEFAULT 0,
     price REAL DEFAULT 0,                -- what you paid, for `price_grams` grams
     price_grams REAL DEFAULT 0,          -- grams the price applies to; 0 = unknown
@@ -141,6 +144,9 @@ class NutritionDB:
             self.db.execute("ALTER TABLE foods ADD COLUMN is_meal INTEGER DEFAULT 0")
         if "verified" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN verified INTEGER DEFAULT 0")
+        if "standalone" not in cols:
+            self.db.execute(
+                "ALTER TABLE foods ADD COLUMN standalone INTEGER DEFAULT 1")
         if "price" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN price REAL DEFAULT 0")
         if "price_grams" not in cols:
@@ -231,10 +237,14 @@ class NutritionDB:
     def upsert_food(self, data: dict, food_id: int | None = None) -> int:
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
                      "image_path"}
+        # standalone defaults to "yes" when callers (import, CSV, meal saves)
+        # don't set it explicitly — only the product form ever unchecks it.
+        defaults = {"standalone": 1}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
                 "serving_label", "image_path", "is_meal", "verified",
-                "price", "price_grams", "stale", *NUTRIENT_KEYS]
-        values = [data.get(c, "" if c in text_cols else 0) for c in cols]
+                "standalone", "price", "price_grams", "stale", *NUTRIENT_KEYS]
+        values = [data.get(c, "" if c in text_cols else defaults.get(c, 0))
+                 for c in cols]
         if food_id:
             # A product's nutrition changing invalidates any meal that uses it
             # as an ingredient — figure that out from the pre-edit values
@@ -321,6 +331,10 @@ class NutritionDB:
 
     def archive_food(self, food_id: int) -> None:
         self.db.execute("UPDATE foods SET archived = 1 WHERE id = ?", (food_id,))
+
+    def set_standalone(self, food_id: int, standalone: bool) -> None:
+        self.db.execute("UPDATE foods SET standalone = ? WHERE id = ?",
+                        (int(standalone), food_id))
 
     # --- log -----------------------------------------------------------------
     def add_entry(self, day: str, food_id: int, grams: float) -> int:

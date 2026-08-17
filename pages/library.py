@@ -76,6 +76,26 @@ def render(db: NutritionDB) -> None:
                                         "font-size:14px")
                         else:
                             verified = bool(f["verified"])
+                            standalone = bool(f["standalone"]
+                                             if f["standalone"] is not None else 1)
+
+                            def _toggle_standalone(fid=f["id"], cur=standalone):
+                                db.set_standalone(fid, not cur)
+                                grid.refresh()
+                            with ui.element("div").style(
+                                    "position:absolute;top:8px;left:8px;"
+                                    "background:white;border-radius:50%;width:24px;"
+                                    "height:24px;display:flex;align-items:center;"
+                                    "justify-content:center;cursor:pointer;"
+                                    "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
+                                    "click.stop", _toggle_standalone).tooltip(
+                                    "Eaten on its own — tap to mark meal-only"
+                                    if standalone else
+                                    "Meal-only — tap to mark as eaten on its own"):
+                                ui.icon("restaurant" if standalone else
+                                       "no_meals").style(
+                                    f"color:{theme.PRIMARY if standalone else theme.MUTED};"
+                                    "font-size:16px")
                             with ui.element("div").style(
                                     "position:absolute;top:8px;right:8px;"
                                     "background:white;border-radius:50%;width:24px;"
@@ -315,6 +335,9 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
         verified_cb = ui.checkbox("I've checked this product's data",
                                   value=bool(prefill.get("verified", 0))).style(
             "margin-top:6px")
+        standalone_cb = ui.checkbox(
+            "I eat this on its own (not just as part of a meal)",
+            value=bool(prefill.get("standalone", 1)))
 
         def save():
             if not (name.value or "").strip():
@@ -327,6 +350,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title) -> None:
                     "serving_label": serving_label.value or "",
                     "image_path": current["image_path"], "is_meal": 0,
                     "verified": int(verified_cb.value),
+                    "standalone": int(standalone_cb.value),
                     "price": price.value or 0, "price_grams": price_grams.value or 0,
                     **{k: value(k) for k in inputs}}
             db.upsert_food(data, food_id)
