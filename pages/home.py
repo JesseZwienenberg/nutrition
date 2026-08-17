@@ -94,6 +94,14 @@ def render(db: NutritionDB) -> None:
                             ui.label("build a day around your goals").classes(
                                 "ph-muted text-xs")
                             _plan_teaser()
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/diary", pad=20,
+                                             accent=theme.BLUE, cls="h-full",
+                                             mark="link-diary"):
+                            ui.label("Diary").classes("ph-display text-xl")
+                            ui.label("your eating history").classes(
+                                "ph-muted text-xs")
+                            _diary_teaser(db)
 
 
 def _calorie_ring(total: float, goal: dict | None) -> None:
@@ -247,6 +255,20 @@ def _patterns_mini(db: NutritionDB) -> None:
                     "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
                 ui.label(f'{f["times"]}×').classes("ph-num text-xs").style(
                     f"color:{theme.GOOD};white-space:nowrap")
+
+
+def _diary_teaser(db: NutritionDB) -> None:
+    end = date.today()
+    start = end - timedelta(days=6)
+    entries = db.entries_for_range(start.isoformat(), end.isoformat())[:6]
+    if not entries:
+        ui.label("Log a few meals to build your diary").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+    with ui.element("div").classes("w-full").style(
+            "display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px"):
+        for e in entries:
+            food_square(e, radius=12)
 
 
 def _plan_teaser() -> None:

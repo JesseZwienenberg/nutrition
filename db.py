@@ -438,6 +438,24 @@ class NutritionDB:
                 WHERE e.day = ? ORDER BY e.created_at""",
             (day,))
 
+    def entries_for_range(self, start: str, end: str) -> list[dict]:
+        """Like entries_for_day, but across a day range: every entry's day,
+        food, and per-entry nutrient totals, newest day first (chronological
+        within a day) — the raw material for a scrollable diary view."""
+        coalesced = ",".join(
+            f"COALESCE(ct.{k}, f.{k} * e.grams / 100.0) AS {k}" for k in NUTRIENT_KEYS)
+        return self.db.query(
+            f"""{self._components_cte()}
+                SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
+                       f.is_estimate, (ct.entry_id IS NOT NULL) AS customized,
+                       f.name, f.brand, f.serving_grams, f.serving_label,
+                       f.image_path, {coalesced}
+                FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                WHERE e.day BETWEEN ? AND ?
+                ORDER BY e.day DESC, e.created_at ASC""",
+            (start, end))
+
     def totals_for_day(self, day: str) -> dict[str, float]:
         sums = ",".join(
             f"COALESCE(SUM(COALESCE(ct.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
