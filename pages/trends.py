@@ -9,7 +9,7 @@ from core import theme
 
 from ..db import NutritionDB
 from ..nutrients import BY_KEY
-from ..ui import NAV
+from ..ui import NAV, fmt_price
 
 
 def render(db: NutritionDB) -> None:
@@ -50,6 +50,14 @@ def render(db: NutritionDB) -> None:
                                                    "type": "dashed"},
                                      "data": [{"yAxis": cg["target"]}]}}
             keys = ["protein_g", "carbs_g", "fat_g", "fiber_g"]
+
+            cost_rows = db.daily_cost_range(start.isoformat(), end.isoformat())
+            cost_by_day = {r["day"]: r for r in cost_rows}
+            cost_series = [round(cost_by_day.get(d, {}).get("cost", 0) or 0, 2)
+                          for d in axis]
+            total_cost = sum(r["cost"] for r in cost_rows)
+            total_unknown = sum(r["unknown"] for r in cost_rows)
+
             with ui.element("div").classes("ph-grid w-full").style(
                     "grid-template-columns:repeat(auto-fit,minmax(340px,1fr))"):
                 with theme.card(pad=16):
@@ -82,6 +90,44 @@ def render(db: NutritionDB) -> None:
                         "series": [{"name": BY_KEY[k].label, "type": "line",
                                     "smooth": True, "data": s(k)} for k in keys],
                     }).classes("w-full").style("height:300px")
+                with theme.card(pad=16):
+                    with ui.row().classes(
+                            "items-baseline justify-between w-full no-wrap"):
+                        ui.label("Cost per day").classes("text-sm ph-muted")
+                        if total_cost > 0:
+                            ui.label(f'{fmt_price(total_cost)} total').classes(
+                                "ph-num text-xs").style(f"color:{theme.GOOD}")
+                    if total_cost <= 0:
+                        with ui.column().classes(
+                                "items-center w-full gap-1").style(
+                                "padding:50px 0"):
+                            ui.icon("payments").classes("text-4xl").style(
+                                f"color:{theme.LINE}")
+                            ui.label("No priced foods logged in this "
+                                     "range yet").classes("ph-muted text-sm")
+                    else:
+                        ui.echart({
+                            "tooltip": {"trigger": "axis",
+                                       "formatter": "{b}<br/>€{c}"},
+                            "grid": {"left": 6, "right": 10, "top": 16,
+                                    "bottom": 24, "containLabel": True},
+                            "xAxis": {"type": "category", "data": labels,
+                                     "axisLabel": {"fontSize": 10,
+                                                  "color": theme.MUTED},
+                                     "axisTick": {"show": False}},
+                            "yAxis": {"type": "value",
+                                     "axisLabel": {"fontSize": 10}},
+                            "color": [theme.GOOD],
+                            "series": [{"type": "line", "smooth": True,
+                                       "areaStyle": {"opacity": .12},
+                                       "data": cost_series}],
+                        }).classes("w-full").style("height:300px")
+                        if total_unknown:
+                            ui.label(f'{total_unknown} item'
+                                     f'{"s" if total_unknown != 1 else ""} in '
+                                     "this range have no price on file, so "
+                                     "aren't included above.").classes(
+                                "ph-muted text-xs").style("margin-top:4px")
 
         def draw_chips():
             chips.clear()

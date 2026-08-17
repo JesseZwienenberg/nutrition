@@ -460,6 +460,30 @@ class NutritionDB:
                 WHERE e.day BETWEEN ? AND ? GROUP BY e.day ORDER BY e.day""",
             (start, end))
 
+    def daily_cost_range(self, start: str, end: str) -> list[dict]:
+        """[{day, cost, unknown}, ...] for days with at least one log entry.
+        ``cost`` sums only entries whose food has a known price;
+        ``unknown`` counts entries that day with no price on file, so the
+        caller can note that the total may understate the real spend.
+        Per-day customizations (log_entry_components) aren't priced
+        individually — cost uses each entry's own food price, same
+        simplification Plan a day already makes for its totals."""
+        rows = self.db.query(
+            """SELECT e.day, e.grams, f.price, f.price_grams
+               FROM log_entries e JOIN foods f ON f.id = e.food_id
+               WHERE e.day BETWEEN ? AND ? ORDER BY e.day""",
+            (start, end))
+        by_day: dict[str, dict] = {}
+        for r in rows:
+            d = by_day.setdefault(r["day"], {"day": r["day"], "cost": 0.0,
+                                            "unknown": 0})
+            p100 = price_per_100g(r)
+            if p100 is None:
+                d["unknown"] += 1
+            else:
+                d["cost"] += p100 * r["grams"] / 100.0
+        return sorted(by_day.values(), key=lambda d: d["day"])
+
     def popular_foods(self, limit: int = 6, days: int = 30) -> list[dict]:
         """Foods logged most often in the last ``days`` days."""
         since = (date.today() - timedelta(days=days)).isoformat()
