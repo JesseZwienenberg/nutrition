@@ -15,7 +15,8 @@ _LIMIT = 10
 _EDGE = 2    # top/bottom rows always shown
 _RADIUS = 3  # rows shown above/below the highlighted food
 
-_SCOPES = [("all", "All"), ("product", "Products"), ("meal", "Meals")]
+_SCOPES = [("all", "All"), ("product", "Products"), ("meal", "Meals"),
+          ("estimate", "Estimates")]
 
 
 def _chip(label: str, on: bool, color: str, on_click) -> None:
@@ -33,9 +34,7 @@ def _chip(label: str, on: bool, color: str, on_click) -> None:
 
 
 def render(db: NutritionDB) -> None:
-    # Estimates are rough guesses (e.g. "spaghetti I had at a friend's") —
-    # never precise enough to belong in a ranking of any kind.
-    all_foods = [f for f in db.foods() if not f["is_estimate"]]
+    all_foods = db.foods()
     state = {"nutrient": "protein_g", "selected": None, "scope": "all"}
 
     with theme.page_shell("Leaderboards", subtitle="Best foods, ranked",
@@ -51,8 +50,14 @@ def render(db: NutritionDB) -> None:
         def scoped_foods() -> list[dict]:
             if state["scope"] == "all":
                 return all_foods
-            want_meal = state["scope"] == "meal"
-            return [f for f in all_foods if bool(f["is_meal"]) == want_meal]
+            if state["scope"] == "meal":
+                return [f for f in all_foods if f["is_meal"]]
+            if state["scope"] == "estimate":
+                return [f for f in all_foods if f["is_estimate"]]
+            # "product": a real, precisely tracked ingredient — not a meal,
+            # not a rough guess.
+            return [f for f in all_foods
+                   if not f["is_meal"] and not f["is_estimate"]]
 
         scope_chips = ui.row().classes("gap-2 w-full").style(
             "flex-wrap:wrap;margin-bottom:12px")

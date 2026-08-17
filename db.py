@@ -244,8 +244,13 @@ class NutritionDB:
         elif only == "estimate":
             clauses.append("is_estimate = 1")
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        # Meals first, then estimates, then products — each group A-Z.
         return self.db.query(
-            f"SELECT * FROM foods {where} ORDER BY is_meal DESC, name COLLATE NOCASE")
+            f"""SELECT * FROM foods {where}
+                ORDER BY CASE WHEN is_meal = 1 THEN 0
+                             WHEN is_estimate = 1 THEN 1
+                             ELSE 2 END,
+                        name COLLATE NOCASE""")
 
     def get_food(self, food_id: int) -> dict | None:
         return self.db.query_one("SELECT * FROM foods WHERE id = ?", (food_id,))
