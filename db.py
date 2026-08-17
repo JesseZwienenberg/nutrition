@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS foods (
     price_grams REAL DEFAULT 0,          -- grams the price applies to; 0 = unknown
     stale INTEGER DEFAULT 0,             -- meals only: 1 = an ingredient changed
                                           -- since nutrition was last calculated
+    recipe_portions REAL DEFAULT 1,      -- meals only: how many servings the
+                                          -- listed ingredient amounts make —
+                                          -- serving_grams = total grams / this
     {_nutrient_cols}
 );
 
@@ -147,6 +150,9 @@ class NutritionDB:
         if "standalone" not in cols:
             self.db.execute(
                 "ALTER TABLE foods ADD COLUMN standalone INTEGER DEFAULT 1")
+        if "recipe_portions" not in cols:
+            self.db.execute(
+                "ALTER TABLE foods ADD COLUMN recipe_portions REAL DEFAULT 1")
         if "price" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN price REAL DEFAULT 0")
         if "price_grams" not in cols:
@@ -237,12 +243,13 @@ class NutritionDB:
     def upsert_food(self, data: dict, food_id: int | None = None) -> int:
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
                      "image_path"}
-        # standalone defaults to "yes" when callers (import, CSV, meal saves)
-        # don't set it explicitly — only the product form ever unchecks it.
-        defaults = {"standalone": 1}
+        # standalone/recipe_portions default when callers (import, CSV, meal
+        # saves that don't go through save_meal) don't set them explicitly.
+        defaults = {"standalone": 1, "recipe_portions": 1}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
                 "serving_label", "image_path", "is_meal", "verified",
-                "standalone", "price", "price_grams", "stale", *NUTRIENT_KEYS]
+                "standalone", "recipe_portions", "price", "price_grams",
+                "stale", *NUTRIENT_KEYS]
         values = [data.get(c, "" if c in text_cols else defaults.get(c, 0))
                  for c in cols]
         if food_id:
@@ -276,13 +283,17 @@ class NutritionDB:
                WHERE mc.meal_id = ? ORDER BY mc.id""", (meal_id,))
 
     def save_meal(self, name: str, image_path: str, components: list[dict],
-                  meal_id: int | None = None, serving_label: str = "portion") -> int:
+                  meal_id: int | None = None, serving_label: str = "portion",
+                  portions: float = 1.0) -> int:
         """Create/update a meal from components [{food_id, grams}, ...].
 
         The meal's per-100g values are computed from its parts and cached on the
-        foods row, so logging and totals work exactly like any other food. A
-        default serving = the whole meal (sum of component grams).
+        foods row, so logging and totals work exactly like any other food.
+        ``portions`` is how many servings the listed ingredient amounts make
+        (e.g. a recipe written for 3 plates) — one serving is then the total
+        divided by that, not the whole batch.
         """
+        portions = portions or 1.0
         total_grams = sum(float(c["grams"]) for c in components)
         totals = {k: 0.0 for k in NUTRIENT_KEYS}
         cost = 0.0
@@ -307,8 +318,9 @@ class NutritionDB:
         price = cost if cost_known else 0
         price_grams = total_grams if cost_known else 0
         data = {"name": name, "brand": "", "source": "meal", "product_id": "",
-                "serving_grams": total_grams or 100,
+                "serving_grams": (total_grams / portions) if total_grams else 100,
                 "serving_label": serving_label or "portion",
+                "recipe_portions": portions,
                 "image_path": image_path, "is_meal": 1,
                 "price": price, "price_grams": price_grams, **per100}
         mid = self.upsert_food(data, meal_id)
@@ -327,7 +339,8 @@ class NutritionDB:
             return
         components = self.meal_components(meal_id)
         self.save_meal(meal["name"], meal["image_path"], components, meal_id,
-                       meal["serving_label"] or "portion")
+                       meal["serving_label"] or "portion",
+                       portions=meal["recipe_portions"] or 1)
 
     def archive_food(self, food_id: int) -> None:
         self.db.execute("UPDATE foods SET archived = 1 WHERE id = ?", (food_id,))

@@ -425,11 +425,20 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
         _label_val = meal.get("serving_label") or ""
         if _label_val == "portion":
             _label_val = ""
-        serving_label = ui.input(
-            "What's one portion?", value=_label_val,
-            placeholder='e.g. "3 plates" — however much this recipe makes, '
-                        "split into portions").props("outlined dense").classes(
-            "w-full")
+        with ui.row().classes("items-end gap-2 w-full no-wrap"):
+            serving_label = ui.input(
+                "What's one portion called?", value=_label_val,
+                placeholder='e.g. "plate", "bowl", "wrap"').props(
+                "outlined dense").classes("grow")
+            portions_count = ui.number(
+                "Portions this makes", value=float(meal.get("recipe_portions")
+                                                   or 1),
+                min=1, step=1).props("outlined dense").classes("w-36")
+            portions_count.on_value_change(lambda e: preview.refresh())
+        ui.label('However much this recipe makes — e.g. if the ingredients '
+                 'below are for 3 plates, set this to 3 so "1 portion" means '
+                 "one plate, not the whole batch.").classes(
+            "ph-muted text-xs")
 
         ui.label("Ingredients").classes("ph-muted text-xs").style("margin-top:8px")
 
@@ -559,6 +568,12 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 if cost_known:
                     ui.label(f'≈ {fmt_price(cost)} total').classes(
                         "ph-muted text-xs ph-num")
+                portions_val = portions_count.value or 1
+                if portions_val > 1:
+                    ui.label(f'= {tot["energy_kcal"] / portions_val:.0f} kcal · '
+                             f'{total_g / portions_val:.0f} g per portion '
+                             f'({portions_val:g} portions)').classes(
+                        "ph-num text-xs").style(f"color:{theme.PRIMARY}")
                 elif comps:
                     ui.label("Add prices to ingredients to see a meal cost"
                              ).classes("ph-muted text-xs")
@@ -579,7 +594,8 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
             db.save_meal(name.value.strip(), current["image_path"], comps, meal_id,
-                        (serving_label.value or "").strip())
+                        (serving_label.value or "").strip(),
+                        portions=portions_count.value or 1)
             ui.notify("Meal saved", type="positive")
             dialog.close()
             on_saved()
