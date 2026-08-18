@@ -56,6 +56,12 @@ def render(db: NutritionDB) -> None:
                                 "ph-muted text-xs")
                             _diary_teaser(db)
 
+                with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
+                                     mark="link-patterns"):
+                    ui.label("Patterns").classes("ph-display text-xl")
+                    ui.label("your eating habits").classes("ph-muted text-xs")
+                    _patterns_mini(db)
+
             # --- right: week chart + delta, then foods + goals ---
             with ui.column().classes("gap-6").style("flex:1.5 1 380px;min-width:300px"):
                 with ui.row().classes("w-full gap-6 items-stretch").style(
@@ -110,14 +116,6 @@ def render(db: NutritionDB) -> None:
                             ui.label("best per nutrient & value").classes(
                                 "ph-muted text-xs")
                             _leaderboard_mini(db)
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/patterns", pad=20,
-                                             accent=theme.GOOD, cls="h-full",
-                                             mark="link-patterns"):
-                            ui.label("Patterns").classes("ph-display text-xl")
-                            ui.label("your eating habits").classes(
-                                "ph-muted text-xs")
-                            _patterns_mini(db)
 
 
 def _calorie_ring(total: float, goal: dict | None) -> None:
