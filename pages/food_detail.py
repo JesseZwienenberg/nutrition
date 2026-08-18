@@ -75,13 +75,23 @@ def _rank_cell(rank: tuple[int, int] | None, style: str) -> None:
 
 
 def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
-               per_euro_text: str | None,
-               rank_euro: tuple[int, int] | None) -> None:
-    """One row of the nutrition table: label, per-100g value + rank, and an
-    optional per-euro value + rank (both omitted entirely when the food has
-    no price)."""
+               per_euro_text: str | None, rank_euro: tuple[int, int] | None,
+               *, bar_pct: float = 0, bar_color: str = "") -> None:
+    """One row of the nutrition table: label, the displayed value + rank,
+    and an optional per-euro value + rank (both omitted entirely when the
+    food has no price). When ``bar_pct`` > 0, the label cell gets a light
+    background fill from the left edge up to that percent — a quick visual
+    of this amount as a share of the highest amount any food in the
+    library has for this nutrient (independent of whether the value shown
+    is per 100 g or per portion, so it stays comparable across foods with
+    different portion sizes)."""
     style = "border-top:1px solid var(--ph-line);padding:6px 0"
-    ui.label(label).classes("text-sm").style(style)
+    label_style = f"{style};padding-right:10px"
+    if bar_pct > 0:
+        label_style += (f";background:linear-gradient(to right,"
+                        f"{bar_color} 0%,{bar_color} {bar_pct:.1f}%,"
+                        f"transparent {bar_pct:.1f}%,transparent 100%)")
+    ui.label(label).classes("text-sm").style(label_style)
     ui.label(value_text).classes("ph-num text-sm").style(
         f"{style};text-align:right")
     _rank_cell(rank100, style)
@@ -160,45 +170,85 @@ def render(db: NutritionDB, food_id: int) -> None:
                 ui.label("Macros").classes("ph-muted text-xs")
                 _macro_pie(food)
 
-        ui.label("Nutrition & rankings").classes("ph-display text-xl").style(
-            "margin-top:22px")
+        state = {"unit": "100g"}
+        serving_grams = float(food["serving_grams"] or 100)
+        factor = serving_grams / 100.0
+
+        with ui.row().classes("items-baseline justify-between w-full").style(
+                "margin-top:22px;flex-wrap:wrap;gap:8px"):
+            ui.label("Nutrition & rankings").classes("ph-display text-xl")
+            unit_chips = ui.row().classes("gap-2")
         if is_estimate:
             ui.label("A rough guess, so it's excluded from rankings — the "
                      "figures below are just what you entered.").classes(
                 "ph-muted text-xs").style("margin-top:-8px")
         with theme.card(pad=16, cls="w-full"):
-            has_price = p100 is not None
-            cols = "1fr auto auto auto auto" if has_price else "1fr auto auto"
-            with ui.element("div").style(
-                    f"display:grid;grid-template-columns:{cols};"
-                    "gap:2px 20px;align-items:baseline"):
-                ui.label("").classes("text-xs")
-                ui.label("Per 100 g").classes("ph-muted text-xs").style(
-                    "text-align:right")
-                ui.label("Rank").classes("ph-muted text-xs").style(
-                    "text-align:right")
-                if has_price:
-                    ui.label("Per €").classes("ph-muted text-xs").style(
-                        "text-align:right")
+            table_holder = ui.column().classes("w-full")
+
+        def draw_unit_chips() -> None:
+            unit_chips.clear()
+            options = [("100g", "Per 100 g"),
+                      ("portion", f'Per portion ({fmt(serving_grams, "g")} g)')]
+            with unit_chips:
+                for key, label in options:
+                    on = state["unit"] == key
+                    ui.button(label, color=None, on_click=lambda k=key: (
+                        state.update(unit=k), draw_unit_chips(),
+                        draw_table())).props("unelevated no-caps dense").style(
+                        "border-radius:14px;padding:6px 12px;font-size:12px;"
+                        f'background:{theme.PRIMARY if on else theme.SURFACE};'
+                        f'color:{"white" if on else theme.MUTED};'
+                        f'border:1px solid {theme.LINE if not on else theme.PRIMARY};'
+                        f'{"font-weight:600;" if on else ""}')
+
+        def draw_table() -> None:
+            table_holder.clear()
+            portion = state["unit"] == "portion"
+            with table_holder:
+                has_price = p100 is not None
+                cols = "1fr auto auto auto auto" if has_price else "1fr auto auto"
+                with ui.element("div").style(
+                        f"display:grid;grid-template-columns:{cols};"
+                        "gap:2px 20px;align-items:baseline"):
+                    ui.label("").classes("text-xs")
+                    ui.label(f'Per {fmt(serving_grams, "g")} g' if portion
+                             else "Per 100 g").classes(
+                        "ph-muted text-xs").style("text-align:right")
                     ui.label("Rank").classes("ph-muted text-xs").style(
                         "text-align:right")
-
-                if has_price:
-                    _table_row("Price", fmt_price(p100),
-                              rank_of(cheapest_ordered(priced), food_id),
-                              "—", None)
-                for n in NUTRIENTS:
-                    amount = food[n.key] or 0
-                    rank100 = (rank_of(density_ordered(foods, n.key), food_id)
-                              if amount > 0 else None)
-                    per_euro = None
-                    rank_euro = None
                     if has_price:
-                        if amount > 0:
-                            per_euro = f'{fmt(amount / p100, n.unit)} {n.unit}/€'
-                            rank_euro = rank_of(
-                                value_ordered(priced, n.key), food_id)
-                        else:
-                            per_euro = "—"
-                    _table_row(n.label, f'{fmt(amount, n.unit)} {n.unit}',
-                              rank100, per_euro, rank_euro)
+                        ui.label("Per €").classes("ph-muted text-xs").style(
+                            "text-align:right")
+                        ui.label("Rank").classes("ph-muted text-xs").style(
+                            "text-align:right")
+
+                    if has_price:
+                        price_shown = p100 * factor if portion else p100
+                        _table_row("Price", fmt_price(price_shown),
+                                  rank_of(cheapest_ordered(priced), food_id),
+                                  "—", None)
+                    for n in NUTRIENTS:
+                        amount = food[n.key] or 0
+                        ordered = density_ordered(foods, n.key)
+                        rank100 = rank_of(ordered, food_id) if amount > 0 else None
+                        max_amount = ordered[0][1] if ordered else 0
+                        bar_pct = (min(amount / max_amount * 100, 100)
+                                  if max_amount > 0 else 0)
+                        bar_color = (f"color-mix(in srgb,{n.color} 22%,white)"
+                                    if bar_pct > 0 else "")
+                        shown = amount * factor if portion else amount
+                        per_euro = None
+                        rank_euro = None
+                        if has_price:
+                            if amount > 0:
+                                per_euro = f'{fmt(amount / p100, n.unit)} {n.unit}/€'
+                                rank_euro = rank_of(
+                                    value_ordered(priced, n.key), food_id)
+                            else:
+                                per_euro = "—"
+                        _table_row(n.label, f'{fmt(shown, n.unit)} {n.unit}',
+                                  rank100, per_euro, rank_euro,
+                                  bar_pct=bar_pct, bar_color=bar_color)
+
+        draw_unit_chips()
+        draw_table()
