@@ -1,5 +1,7 @@
-"""Leaderboards: rank foods by nutrient density, nutrient-per-euro value, and
-price. Pure reads over the library — nothing here is stored."""
+"""Leaderboards: rank foods by nutrient density, nutrient-per-euro value,
+price, or (in "Nutrient mix" mode) a custom weighted combination of
+nutrients. Pure reads over the library — nothing here is stored, including
+the mix weights, which reset each time the page loads."""
 from __future__ import annotations
 
 from nicegui import ui
@@ -7,9 +9,9 @@ from nicegui import ui
 from core import theme
 
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
-                  price_per_100g, value_ordered)
+                  mix_ordered, price_per_100g, value_ordered)
 from ..nutrients import DISPLAY_NUTRIENTS, BY_KEY
-from ..ui import fmt, fmt_price, food_thumb
+from ..ui import fmt, fmt_price, food_thumb, rank_color
 
 _LIMIT = 10
 _EDGE = 2    # top/bottom rows always shown
@@ -17,6 +19,12 @@ _RADIUS = 3  # rows shown above/below the highlighted food
 
 _SCOPES = [("all", "All"), ("product", "Products"), ("meal", "Meals"),
           ("estimate", "Estimates")]
+
+_MODES = [("nutrient", "By nutrient"), ("mix", "Nutrient mix")]
+_WEIGHT_MIN, _WEIGHT_MAX = -3, 3
+_MIX_TARGET = 100.0  # the mix board scales each food so its positively-
+                     # weighted nutrients sum to this, then ranks by what's
+                     # left after the negatively-weighted ones bite in
 
 
 def _chip(label: str, on: bool, color: str, on_click) -> None:
@@ -35,7 +43,8 @@ def _chip(label: str, on: bool, color: str, on_click) -> None:
 
 def render(db: NutritionDB) -> None:
     all_foods = db.foods()
-    state = {"nutrient": "protein_g", "selected": None, "scope": "all"}
+    state = {"nutrient": "protein_g", "selected": None, "scope": "all",
+            "mode": "nutrient", "weights": {n.key: 0 for n in DISPLAY_NUTRIENTS}}
 
     with theme.page_shell("Leaderboards", subtitle="Best foods, ranked",
                           active="leaderboards"):
@@ -67,19 +76,46 @@ def render(db: NutritionDB) -> None:
                            clearable=True).props("outlined dense").classes(
             "w-full").style("max-width:420px;margin-bottom:12px")
 
-        ui.label("By nutrient").classes("ph-display text-2xl")
-        chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
+        mode_chips = ui.row().classes("gap-2 w-full").style(
+            "flex-wrap:wrap;margin-bottom:12px")
 
-        with theme.auto_grid(300):
-            with theme.card(pad=16):
-                ui.label("Cheapest per 100 g").classes("ph-display text-lg")
-                cheapest_holder = ui.column().classes("w-full")
-            with theme.card(pad=16):
-                density_label = ui.label().classes("text-sm ph-muted")
-                density_holder = ui.column().classes("w-full")
-            with theme.card(pad=16):
-                value_label = ui.label().classes("text-sm ph-muted")
-                value_holder = ui.column().classes("w-full")
+        nutrient_section = ui.column().classes("w-full gap-4")
+        with nutrient_section:
+            ui.label("By nutrient").classes("ph-display text-2xl")
+            chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
+
+            with theme.auto_grid(300):
+                with theme.card(pad=16):
+                    ui.label("Cheapest per 100 g").classes("ph-display text-lg")
+                    cheapest_holder = ui.column().classes("w-full")
+                with theme.card(pad=16):
+                    density_label = ui.label().classes("text-sm ph-muted")
+                    density_holder = ui.column().classes("w-full")
+                with theme.card(pad=16):
+                    value_label = ui.label().classes("text-sm ph-muted")
+                    value_holder = ui.column().classes("w-full")
+
+        mix_section = ui.column().classes("w-full gap-4")
+        with mix_section:
+            with ui.row().classes("items-baseline justify-between w-full"):
+                ui.label("Nutrient mix").classes("ph-display text-2xl")
+                ui.button("Reset weights", icon="refresh",
+                         on_click=lambda: reset_weights()).props(
+                    "flat no-caps dense color=grey-7")
+            ui.label("Weight each nutrient — positive for what you want "
+                     "more of, negative for what you want less of. Each "
+                     f"food is scaled to the portion where its positive "
+                     f"nutrients add up to {_MIX_TARGET:.0f}, so you can "
+                     "see exactly what that portion also brings.").classes(
+                "ph-muted text-sm")
+            with theme.card(pad=16, cls="w-full"):
+                weights_holder = ui.element("div").classes("w-full").style(
+                    "display:grid;grid-template-columns:"
+                    "repeat(auto-fit,minmax(190px,1fr));gap:12px 32px")
+            with theme.card(pad=16, cls="w-full"):
+                mix_label = ui.label("Best match for your mix").classes(
+                    "ph-display text-lg")
+                mix_holder = ui.column().classes("w-full")
 
         def draw_cheapest(priced: list[dict]) -> None:
             cheapest_holder.clear()
@@ -107,11 +143,39 @@ def render(db: NutritionDB) -> None:
                       "Add prices to foods with this nutrient to "
                       "compare value.")
 
-        def refresh_boards() -> None:
+        def refresh_nutrient_boards() -> None:
             foods = scoped_foods()
             priced = [f for f in foods if price_per_100g(f) is not None]
             draw_cheapest(priced)
             draw_boards(foods, priced)
+
+        def draw_mix_board() -> None:
+            mix_holder.clear()
+            with mix_holder:
+                if not any(w > 0 for w in state["weights"].values()):
+                    ui.label("Set at least one positive weight below — "
+                             "that's what the portion size below gets "
+                             "scaled to.").classes(
+                        "ph-muted text-sm").style("margin-top:6px")
+                    return
+                ranked = mix_ordered(scoped_foods(), state["weights"],
+                                     _MIX_TARGET)
+                _mix_board(ranked, state["selected"],
+                          "No foods have any of your positively-weighted "
+                          "nutrients.")
+
+        def refresh_mix() -> None:
+            has_positive = any(w > 0 for w in state["weights"].values())
+            mix_label.set_text(
+                "Best match for your mix" if has_positive
+                else "Best match for your mix (set a positive weight)")
+            draw_mix_board()
+
+        def refresh_active() -> None:
+            if state["mode"] == "mix":
+                refresh_mix()
+            else:
+                refresh_nutrient_boards()
 
         def draw_chips() -> None:
             chips.clear()
@@ -119,7 +183,8 @@ def render(db: NutritionDB) -> None:
                 for n in DISPLAY_NUTRIENTS:
                     _chip(n.label, n.key == state["nutrient"], n.color,
                          lambda k=n.key: (state.update(nutrient=k),
-                                          draw_chips(), refresh_boards()))
+                                          draw_chips(),
+                                          refresh_nutrient_boards()))
 
         def draw_scope() -> None:
             scope_chips.clear()
@@ -127,6 +192,20 @@ def render(db: NutritionDB) -> None:
                 for key, label in _SCOPES:
                     _chip(label, state["scope"] == key, theme.PRIMARY,
                          lambda k=key: on_scope(k))
+
+        def draw_modes() -> None:
+            mode_chips.clear()
+            with mode_chips:
+                for key, label in _MODES:
+                    _chip(label, state["mode"] == key, theme.PRIMARY,
+                         lambda k=key: on_mode(k))
+
+        def on_mode(key: str) -> None:
+            state["mode"] = key
+            nutrient_section.set_visibility(key == "nutrient")
+            mix_section.set_visibility(key == "mix")
+            draw_modes()
+            refresh_active()
 
         def on_scope(key: str) -> None:
             state["scope"] = key
@@ -137,16 +216,50 @@ def render(db: NutritionDB) -> None:
             picker.set_options({f["id"]: f["name"] for f in foods},
                                value=state["selected"])
             draw_scope()
-            refresh_boards()
+            refresh_active()
 
         def on_select(e) -> None:
             state["selected"] = e.value
-            refresh_boards()
+            refresh_active()
         picker.on_value_change(on_select)
 
+        def set_weight(key: str, value: float) -> None:
+            state["weights"][key] = value
+            refresh_mix()
+
+        def draw_weights() -> None:
+            weights_holder.clear()
+            with weights_holder:
+                for n in DISPLAY_NUTRIENTS:
+                    with ui.row().classes(
+                            "items-center gap-2 w-full no-wrap"):
+                        ui.element("div").style(
+                            f"width:9px;height:9px;border-radius:50%;"
+                            f"background:{n.color};flex:0 0 auto")
+                        ui.label(n.label).classes("text-sm grow").style(
+                            "overflow:hidden;text-overflow:ellipsis;"
+                            "white-space:nowrap;text-align:right")
+                        ui.number(value=state["weights"][n.key],
+                                 min=_WEIGHT_MIN, max=_WEIGHT_MAX,
+                                 step=1, on_change=(
+                                     lambda e, k=n.key: set_weight(
+                                         k, e.value or 0))).props(
+                            "outlined dense").classes("ph-num").style(
+                            "width:76px;flex:0 0 auto;margin-left:4px")
+
+        def reset_weights() -> None:
+            state["weights"] = {n.key: 0 for n in DISPLAY_NUTRIENTS}
+            draw_weights()
+            refresh_mix()
+
         draw_scope()
+        draw_modes()
         draw_chips()
-        refresh_boards()
+        draw_weights()
+        nutrient_section.set_visibility(state["mode"] == "nutrient")
+        mix_section.set_visibility(state["mode"] == "mix")
+        refresh_nutrient_boards()
+        refresh_mix()
 
 
 def _row(rank: int, food: dict, value_text: str, value_color: str, *,
@@ -221,3 +334,71 @@ def _board(entries: list[tuple[dict, float]], value_fmt, color: str,
         for idx in seg:
             f, v = entries[idx]
             _row(idx + 1, f, value_fmt(v), color, highlight=idx == pos)
+
+
+def _nutrient_chip(key: str, amount: float, color: str) -> None:
+    n = BY_KEY[key]
+    with ui.row().classes("items-center gap-1 no-wrap"):
+        ui.element("div").style(
+            f"width:6px;height:6px;border-radius:50%;background:{n.color};"
+            "flex:0 0 auto")
+        ui.label(f"{n.label} {fmt(amount, n.unit)} {n.unit}").classes(
+            "text-xs font-medium").style(f"color:{color}")
+
+
+def _mix_row(rank: int, entry: dict, total: int, *,
+            highlight: bool = False) -> None:
+    food = entry["food"]
+    style = "padding:9px 8px;border-radius:10px;"
+    style += (f"background:{theme.PRIMARY_SOFT}" if highlight
+             else "border-top:1px solid var(--ph-line);border-radius:0")
+    with ui.column().classes("w-full gap-2").style(style):
+        with ui.row().classes("items-center gap-3 w-full no-wrap"):
+            ui.label(f"{rank}").classes(
+                f'ph-num text-sm{"" if highlight else " ph-muted"}').style(
+                f"width:22px;{'font-weight:700;' if highlight else ''}")
+            food_thumb(food, size=36)
+            with ui.column().classes("gap-0 grow").style("min-width:0"):
+                ui.label(food["name"]).classes(
+                    f'text-sm{" font-semibold" if highlight else ""}').style(
+                    "overflow:hidden;text-overflow:ellipsis;"
+                    "white-space:nowrap")
+                serving = food.get("serving_grams") or 0
+                portion = f'{fmt(entry["grams"], "g")} g'
+                if serving > 0:
+                    portion += f' (~{entry["grams"] / serving:.1f}×)'
+                ui.label(portion).classes("text-xs ph-muted")
+            ui.label(f'{entry["net"]:+.1f}').classes(
+                f'ph-num text-sm{" font-semibold" if highlight else " font-medium"}'
+                ).style(f"color:{rank_color(rank, total)};white-space:nowrap")
+        with ui.row().classes("gap-x-3 gap-y-1 items-center w-full").style(
+                "flex-wrap:wrap;padding-left:47px"):
+            for key, amount in entry["positive"]:
+                _nutrient_chip(key, amount, theme.GOOD)
+            for key, amount in entry["negative"]:
+                _nutrient_chip(key, amount, theme.WARN)
+
+
+def _mix_board(ranked: list[dict], selected_id: int | None,
+               empty_msg: str) -> None:
+    """``ranked``: as returned by ``db.mix_ordered``, already sorted
+    best-first."""
+    if not ranked:
+        ui.label(empty_msg).classes("ph-muted text-sm").style("margin-top:6px")
+        return
+
+    total = len(ranked)
+    ids = [r["food"]["id"] for r in ranked]
+    pos = ids.index(selected_id) if selected_id in ids else None
+
+    if pos is None:
+        for i, r in enumerate(ranked[:_LIMIT], 1):
+            _mix_row(i, r, total)
+        return
+
+    for seg in _windowed_segments(total, pos):
+        if seg is None:
+            _gap_row()
+            continue
+        for idx in seg:
+            _mix_row(idx + 1, ranked[idx], total, highlight=idx == pos)

@@ -127,6 +127,50 @@ def value_ordered(priced: list[dict], nutrient_key: str) -> list[tuple[dict, flo
     return scored
 
 
+def mix_ordered(foods: list[dict], weights: dict[str, float],
+                target: float = 100.0) -> list[dict]:
+    """Rank foods by a weighted nutrient mix, normalized to a fixed portion
+    rather than a flat per-100g comparison: each food is scaled to the
+    amount at which its positively-weighted nutrients add up to ``target``
+    (e.g. 100), then ranked by its net score at that same amount — the
+    ``target`` minus whatever the negatively-weighted nutrients add up to
+    at that portion. This answers "how much of what I don't want do I have
+    to accept to get a fixed amount of what I do want", instead of just
+    rewarding a food for having a big per-100g number even if you'd only
+    ever eat a sliver of it.
+
+    Returns [{food, grams, net, positive: [(nutrient_key, amount), ...],
+    negative: [(nutrient_key, amount), ...]}, ...], best (highest net,
+    ties broken by the smaller portion) first. ``positive``/``negative``
+    give each nonzero-weighted nutrient's actual amount (not the weighted
+    contribution) at the scaled portion, split by the sign of its weight.
+
+    A food whose positively-weighted nutrients sum to 0 or less per 100g
+    can never reach ``target`` (no finite portion works) and is excluded.
+    Returns [] if no weight is positive — the scaling has nothing to
+    anchor to."""
+    positives = {k: w for k, w in weights.items() if w > 0}
+    negatives = {k: w for k, w in weights.items() if w < 0}
+    if not positives:
+        return []
+    ranked = []
+    for f in foods:
+        pos_per_100g = sum(w * (f[k] or 0) for k, w in positives.items())
+        if pos_per_100g <= 0:
+            continue
+        factor = target / pos_per_100g  # multiple of 100 g
+        grams = factor * 100
+        neg_per_100g = sum(w * (f[k] or 0) for k, w in negatives.items())
+        net = target + neg_per_100g * factor
+        ranked.append({
+            "food": f, "grams": grams, "net": net,
+            "positive": [(k, (f[k] or 0) * factor) for k in positives],
+            "negative": [(k, (f[k] or 0) * factor) for k in negatives],
+        })
+    ranked.sort(key=lambda r: (-r["net"], r["grams"]))
+    return ranked
+
+
 def rank_of(ordered: list[tuple[dict, float]], food_id: int) -> tuple[int, int] | None:
     """1-based (rank, total) of ``food_id`` within a best-first ordered list
     (as returned by the *_ordered functions above), or None if absent."""
