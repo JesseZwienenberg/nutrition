@@ -44,7 +44,8 @@ def _chip(label: str, on: bool, color: str, on_click) -> None:
 def render(db: NutritionDB) -> None:
     all_foods = db.foods()
     state = {"nutrient": "protein_g", "selected": None, "scope": "all",
-            "mode": "nutrient", "weights": {n.key: 0 for n in DISPLAY_NUTRIENTS}}
+            "mode": "nutrient", "weights": {n.key: 0 for n in DISPLAY_NUTRIENTS},
+            "mix_page": 0}
 
     with theme.page_shell("Leaderboards", subtitle="Best foods, ranked",
                           active="leaderboards"):
@@ -149,6 +150,10 @@ def render(db: NutritionDB) -> None:
             draw_cheapest(priced)
             draw_boards(foods, priced)
 
+        def set_mix_page(page: int) -> None:
+            state["mix_page"] = page
+            draw_mix_board()
+
         def draw_mix_board() -> None:
             mix_holder.clear()
             with mix_holder:
@@ -160,9 +165,19 @@ def render(db: NutritionDB) -> None:
                     return
                 ranked = mix_ordered(scoped_foods(), state["weights"],
                                      _MIX_TARGET)
-                _mix_board(ranked, state["selected"],
-                          "No foods have any of your positively-weighted "
-                          "nutrients.")
+                if not ranked:
+                    ui.label("No foods have any of your positively-weighted "
+                             "nutrients.").classes(
+                        "ph-muted text-sm").style("margin-top:6px")
+                    return
+                total_pages = max(1, -(-len(ranked) // _LIMIT))
+                state["mix_page"] = max(0, min(state["mix_page"],
+                                               total_pages - 1))
+                highlighted = _mix_board(ranked, state["selected"],
+                                         state["mix_page"])
+                if not highlighted and total_pages > 1:
+                    _mix_pagination(state["mix_page"], total_pages,
+                                    set_mix_page)
 
         def refresh_mix() -> None:
             has_positive = any(w > 0 for w in state["weights"].values())
@@ -213,6 +228,7 @@ def render(db: NutritionDB) -> None:
             ids = {f["id"] for f in foods}
             if state["selected"] not in ids:
                 state["selected"] = None
+            state["mix_page"] = 0
             picker.set_options({f["id"]: f["name"] for f in foods},
                                value=state["selected"])
             draw_scope()
@@ -220,11 +236,13 @@ def render(db: NutritionDB) -> None:
 
         def on_select(e) -> None:
             state["selected"] = e.value
+            state["mix_page"] = 0
             refresh_active()
         picker.on_value_change(on_select)
 
         def set_weight(key: str, value: float) -> None:
             state["weights"][key] = value
+            state["mix_page"] = 0
             refresh_mix()
 
         def draw_weights() -> None:
@@ -249,6 +267,7 @@ def render(db: NutritionDB) -> None:
 
         def reset_weights() -> None:
             state["weights"] = {n.key: 0 for n in DISPLAY_NUTRIENTS}
+            state["mix_page"] = 0
             draw_weights()
             refresh_mix()
 
@@ -379,26 +398,41 @@ def _mix_row(rank: int, entry: dict, total: int, *,
                 _nutrient_chip(key, amount, theme.WARN)
 
 
-def _mix_board(ranked: list[dict], selected_id: int | None,
-               empty_msg: str) -> None:
+def _mix_board(ranked: list[dict], selected_id: int | None, page: int) -> bool:
     """``ranked``: as returned by ``db.mix_ordered``, already sorted
-    best-first."""
-    if not ranked:
-        ui.label(empty_msg).classes("ph-muted text-sm").style("margin-top:6px")
-        return
-
+    best-first (non-empty — the caller handles the empty case). Renders a
+    windowed view around ``selected_id`` if it's in the list — pagination
+    doesn't apply then, a highlighted food is always visible — otherwise a
+    single ``page`` of ``_LIMIT`` rows. Returns whether the windowed view
+    was used, so the caller knows whether to show pagination controls."""
     total = len(ranked)
     ids = [r["food"]["id"] for r in ranked]
     pos = ids.index(selected_id) if selected_id in ids else None
 
-    if pos is None:
-        for i, r in enumerate(ranked[:_LIMIT], 1):
-            _mix_row(i, r, total)
-        return
+    if pos is not None:
+        for seg in _windowed_segments(total, pos):
+            if seg is None:
+                _gap_row()
+                continue
+            for idx in seg:
+                _mix_row(idx + 1, ranked[idx], total, highlight=idx == pos)
+        return True
 
-    for seg in _windowed_segments(total, pos):
-        if seg is None:
-            _gap_row()
-            continue
-        for idx in seg:
-            _mix_row(idx + 1, ranked[idx], total, highlight=idx == pos)
+    start = page * _LIMIT
+    for i, r in enumerate(ranked[start:start + _LIMIT], start + 1):
+        _mix_row(i, r, total)
+    return False
+
+
+def _mix_pagination(page: int, total_pages: int, on_change) -> None:
+    with ui.row().classes("items-center justify-center gap-3 w-full").style(
+            "padding-top:8px"):
+        ui.button(icon="chevron_left",
+                 on_click=lambda: on_change(page - 1)).props(
+            "flat round dense size=sm color=grey-7").set_enabled(page > 0)
+        ui.label(f"Page {page + 1} of {total_pages}").classes(
+            "text-xs ph-muted ph-num")
+        ui.button(icon="chevron_right",
+                 on_click=lambda: on_change(page + 1)).props(
+            "flat round dense size=sm color=grey-7").set_enabled(
+            page < total_pages - 1)
