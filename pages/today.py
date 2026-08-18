@@ -7,10 +7,62 @@ from nicegui import ui
 
 from core import theme
 
+from .. import planner
 from ..db import NutritionDB, today_iso
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import (NAV, fmt, food_square, food_thumb, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase)
+
+_GRADE_BANDS = [
+    (8.5, "Excellent", theme.GOOD),
+    (7.0, "Good", theme.GOOD),
+    (5.5, "Fair", theme.CAUTION),
+    (3.5, "Rough day", theme.WARN),
+    (0.0, "Tough day", theme.WARN),
+]
+
+
+def _grade_band(score: float) -> tuple[str, str]:
+    for threshold, label, color in _GRADE_BANDS:
+        if score >= threshold:
+            return label, color
+    return _GRADE_BANDS[-1][1], _GRADE_BANDS[-1][2]
+
+
+def _grade_card(totals: dict, goals: dict, has_entries: bool,
+                is_today: bool) -> None:
+    with theme.card(pad=22, cls="w-full"):
+        with ui.row().classes("items-center justify-between w-full no-wrap"):
+            ui.label("Day grade").classes("ph-muted text-sm")
+            if is_today:
+                ui.label("PRELIMINARY").classes(
+                    "text-xs font-semibold").style(
+                    f"background:{theme.CAUTION};color:white;"
+                    "border-radius:8px;padding:2px 8px").tooltip(
+                    "Today isn't over yet — this will keep changing as "
+                    "you log more")
+        if not has_entries:
+            ui.label("Log some food to see your grade").classes(
+                "ph-muted text-sm").style("margin-top:8px")
+            return
+        grade = planner.day_grade(totals, goals)
+        if grade is None:
+            ui.label("Set some goals to grade your day").classes(
+                "ph-muted text-sm").style("margin-top:8px")
+            ui.button("Go to Goals", on_click=lambda: (
+                ui.navigate.to("/goals"))).props(
+                "flat no-caps dense color=primary").style("margin-top:2px")
+            return
+        label, color = _grade_band(grade.score)
+        with ui.row().classes("items-baseline gap-2").style("margin-top:6px"):
+            ui.label(f"{grade.score:.1f}").classes(
+                "ph-display text-4xl leading-none").style(f"color:{color}")
+            ui.label("/ 10").classes("ph-muted text-sm")
+            ui.label(label).classes("text-sm font-medium").style(
+                f"color:{color};margin-left:4px")
+        if grade.reasons:
+            ui.label(f'Mainly held back by {", ".join(grade.reasons).lower()}.'
+                     ).classes("ph-muted text-xs").style("margin-top:6px")
 
 
 def _nice_date(iso: str) -> str:
@@ -89,14 +141,19 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     totals = db.totals_for_day(state["day"])
                     goals = db.goals()
                     is_today = state["day"] == today_iso()
-                    with theme.link_card(f'/today/{state["day"]}/insights', pad=22,
-                                         accent=theme.PRIMARY, mark="link-insights"):
-                        ui.label("Today's totals" if is_today else "Totals").classes(
-                            "ph-muted text-sm")
-                        with ui.column().classes("gap-3 w-full").style(
-                                "margin-top:10px"):
-                            for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g"):
-                                mini_intake_bar(k, totals[k], goals.get(k))
+                    has_entries = bool(db.entries_for_day(state["day"]))
+                    with ui.column().classes("w-full gap-5"):
+                        _grade_card(totals, goals, has_entries, is_today)
+                        with theme.link_card(
+                                f'/today/{state["day"]}/insights', pad=22,
+                                accent=theme.PRIMARY, mark="link-insights"):
+                            ui.label("Today's totals" if is_today else "Totals"
+                                     ).classes("ph-muted text-sm")
+                            with ui.column().classes("gap-3 w-full").style(
+                                    "margin-top:10px"):
+                                for k in ("energy_kcal", "protein_g", "carbs_g",
+                                         "fat_g"):
+                                    mini_intake_bar(k, totals[k], goals.get(k))
                 summary()
 
 

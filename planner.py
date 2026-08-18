@@ -66,6 +66,45 @@ def total_penalty(totals: dict[str, float], goals: dict[str, dict]) -> float:
     return sum(p for _, p in nutrient_penalties(totals, goals))
 
 
+_GRADE_SCALE = 1.2  # score points lost per unit of weight-adjusted penalty —
+                    # tuned so one nutrient sitting right at its unhealthy
+                    # edge costs roughly 2-3 points depending on how heavily
+                    # it's weighted (Nutrient.grade_weight), and a day where
+                    # everything enabled is simultaneously at its edge floors
+                    # out near 1
+_GRADE_OFFENDER_MIN = 0.15  # a nutrient penalty below this is too small to
+                            # single out as a reason
+
+
+@dataclass
+class DayGrade:
+    score: float          # 1.0-10.0
+    reasons: list[str]    # nutrient labels driving the grade down, worst
+                          # first — empty if nothing stood out
+
+
+def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | None:
+    """A single 1-10 grade for a day's totals, weighted by how much each
+    nutrient actually matters for health rather than treating every goal
+    miss the same — exceeding the saturated/trans fat threshold costs far
+    more than falling short on fiber (see Nutrient.grade_weight). None if no
+    goal is enabled, since there'd be nothing to grade against."""
+    enabled = [n for n in DISPLAY_NUTRIENTS
+              if goals.get(n.key) and goals[n.key]["enabled"]]
+    if not enabled:
+        return None
+    weighted = 0.0
+    offenders = []
+    for n in enabled:
+        p = _penalty(totals.get(n.key, 0.0), goals[n.key])
+        weighted += p * n.grade_weight
+        if p > _GRADE_OFFENDER_MIN:
+            offenders.append((p * n.grade_weight, n.label))
+    score = max(1.0, min(10.0, 10.0 - weighted * _GRADE_SCALE))
+    offenders.sort(key=lambda t: t[0], reverse=True)
+    return DayGrade(round(score, 1), [label for _, label in offenders[:3]])
+
+
 def plan_totals(items: list[tuple[dict, float]]) -> dict[str, float]:
     """Summed nutrients for a list of (food, grams) pairs."""
     totals = {n.key: 0.0 for n in NUTRIENTS}
