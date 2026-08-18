@@ -45,19 +45,25 @@ def _penalty(value: float, goal: dict) -> float:
     return abs(value - ideal) / span
 
 
+def nutrient_penalties(totals: dict[str, float],
+                       goals: dict[str, dict]) -> list[tuple[str, float]]:
+    """[(nutrient_key, penalty), ...] for every enabled, displayed goal,
+    worst first — which nutrients are driving ``total_penalty``. Sodium is
+    excluded (see DISPLAY_NUTRIENTS) for the same reason as below."""
+    scored = [(n.key, _penalty(totals.get(n.key, 0.0), goals[n.key]))
+             for n in DISPLAY_NUTRIENTS
+             if goals.get(n.key) and goals[n.key]["enabled"]]
+    scored.sort(key=lambda t: t[1], reverse=True)
+    return scored
+
+
 def total_penalty(totals: dict[str, float], goals: dict[str, dict]) -> float:
     """Summed penalty across every enabled, displayed goal — lower is
     better, 0 means every tracked nutrient is on the healthy side of its
     ideal. Sodium is excluded (see DISPLAY_NUTRIENTS) so it never factors
     into scoring or suggestion reasons even if an old goal for it is still
     enabled."""
-    score = 0.0
-    for n in DISPLAY_NUTRIENTS:
-        g = goals.get(n.key)
-        if not g or not g["enabled"]:
-            continue
-        score += _penalty(totals.get(n.key, 0.0), g)
-    return score
+    return sum(p for _, p in nutrient_penalties(totals, goals))
 
 
 def plan_totals(items: list[tuple[dict, float]]) -> dict[str, float]:

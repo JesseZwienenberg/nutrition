@@ -11,7 +11,7 @@ from nicegui import ui
 
 from core import theme
 
-from .. import highlights
+from .. import highlights, planner
 from ..db import NutritionDB
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import fmt, food_thumb, pie_slice_label, threshold_bar
@@ -43,6 +43,10 @@ def _avg_range_bounds(days: int | None) -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
+def _range_word(days: int | None) -> str:
+    return "all time" if days is None else f'the last {days} days'
+
+
 def _relative_day(day: str | None) -> str:
     if not day:
         return "Never"
@@ -67,6 +71,7 @@ def _stat_tile(label: str, value: str) -> None:
 def render(db: NutritionDB) -> None:
     state = {"days": 30, "nutrient": "protein_g", "start": "", "end": ""}
     goals = db.goals()
+    any_goals = any(g["enabled"] for g in goals.values())
 
     with theme.page_shell("Patterns", subtitle="Your eating habits, zoomed out",
                           active="patterns"):
@@ -87,6 +92,14 @@ def render(db: NutritionDB) -> None:
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
             avg_holder = ui.column().classes("w-full gap-4")
+
+        ui.label("Day records").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        records_holder = ui.column().classes("w-full gap-2")
+
+        ui.label("Closest & furthest from your goals").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        ideal_holder = ui.column().classes("w-full gap-2")
 
         ui.label("Where your nutrients come from").classes(
             "ph-display text-xl").style("margin-top:22px")
@@ -189,14 +202,119 @@ def render(db: NutritionDB) -> None:
                 n_days = len(avg_rows)
                 avg = {k: sum(r[k] or 0 for r in avg_rows) / n_days
                       for k in NUTRIENT_KEYS}
-                range_word = ("all time" if state["days"] is None
-                             else f'the last {state["days"]} days')
                 ui.label(f'Averaged over {n_days} day{"s" if n_days != 1 else ""} '
-                         f'with food logged in {range_word} (today not '
-                         "included).").classes("ph-muted text-xs").style(
-                    "margin-bottom:6px")
+                         f'with food logged in {_range_word(state["days"])} '
+                         "(today not included).").classes(
+                    "ph-muted text-xs").style("margin-bottom:6px")
                 for n in DISPLAY_NUTRIENTS:
                     threshold_bar(n.key, avg[n.key], goals.get(n.key))
+
+        def draw_records() -> None:
+            records_holder.clear()
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            rows = db.daily_totals_range(avg_start, avg_end)
+            with records_holder:
+                if not rows:
+                    with theme.card(pad=24, cls="w-full"):
+                        with ui.column().classes("items-center w-full gap-2"):
+                            ui.icon("emoji_events").classes("text-4xl").style(
+                                f"color:{theme.LINE}")
+                            ui.label("No complete days in this range yet").classes(
+                                "ph-muted text-sm")
+                    return
+                ui.label(f'Best/worst day for each nutrient, over '
+                         f'{len(rows)} complete day{"s" if len(rows) != 1 else ""} '
+                         f'in {_range_word(state["days"])}.').classes(
+                    "ph-muted text-xs").style("margin-bottom:4px")
+                with theme.auto_grid(230, gap=12):
+                    for n in DISPLAY_NUTRIENTS:
+                        valued = [(r["day"], r[n.key] or 0) for r in rows]
+                        most = max(valued, key=lambda t: t[1])
+                        least = min(valued, key=lambda t: t[1])
+                        with theme.card(pad=14):
+                            with ui.row().classes(
+                                    "items-center gap-2 w-full no-wrap"):
+                                ui.element("div").style(
+                                    f"width:8px;height:8px;border-radius:50%;"
+                                    f"background:{n.color};flex:0 0 auto")
+                                ui.label(n.label).classes(
+                                    "text-sm font-medium grow")
+                            for label, (day, value) in (
+                                    ("Most", most), ("Least", least)):
+                                with ui.row().classes(
+                                        "items-baseline justify-between "
+                                        "w-full no-wrap").style(
+                                        "margin-top:6px;cursor:pointer").on(
+                                        "click", lambda d=day: (
+                                            ui.navigate.to(f"/today/{d}"))):
+                                    ui.label(label).classes(
+                                        "text-xs ph-muted")
+                                    with ui.row().classes(
+                                            "items-baseline gap-2 no-wrap"):
+                                        ui.label(
+                                            f'{fmt(value, n.unit)} {n.unit}'
+                                            ).classes(
+                                            "ph-num text-sm font-medium")
+                                        ui.label(_relative_day(day)).classes(
+                                            "ph-muted text-xs")
+
+        def _off_track_text(totals: dict) -> str:
+            offenders = [BY_KEY[k].label for k, p in
+                        planner.nutrient_penalties(totals, goals)
+                        if p > 0.01][:2]
+            if not offenders:
+                return "Every tracked goal was on the healthy side."
+            return f'Mainly {" and ".join(offenders).lower()}.'
+
+        def _ideal_card(title: str, row: dict, color: str, icon: str) -> None:
+            with theme.card(pad=16):
+                with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                    ui.icon(icon).classes("text-xl").style(f"color:{color}")
+                    ui.label(title).classes("text-sm font-medium")
+                with ui.row().classes(
+                        "items-baseline justify-between w-full no-wrap"
+                        ).style("margin-top:8px;cursor:pointer").on(
+                        "click", lambda d=row["day"]: (
+                            ui.navigate.to(f"/today/{d}"))):
+                    ui.label(_relative_day(row["day"])).classes(
+                        "ph-display text-xl")
+                    ui.icon("chevron_right").classes("text-base").style(
+                        f"color:{theme.MUTED}")
+                ui.label(_off_track_text(row)).classes(
+                    "ph-muted text-xs").style("margin-top:4px")
+
+        def draw_ideal_days() -> None:
+            ideal_holder.clear()
+            with ideal_holder:
+                if not any_goals:
+                    with theme.card(pad=24, cls="w-full"):
+                        with ui.column().classes("items-center w-full gap-2"):
+                            ui.icon("flag").classes("text-4xl").style(
+                                f"color:{theme.LINE}")
+                            ui.label("Set some goals to see this").classes(
+                                "ph-muted text-sm")
+                            ui.button("Go to Goals", on_click=lambda: (
+                                ui.navigate.to("/goals"))).props(
+                                "flat no-caps color=primary")
+                    return
+                avg_start, avg_end = _avg_range_bounds(state["days"])
+                rows = db.daily_totals_range(avg_start, avg_end)
+                if not rows:
+                    with theme.card(pad=24, cls="w-full"):
+                        with ui.column().classes("items-center w-full gap-2"):
+                            ui.icon("flag").classes("text-4xl").style(
+                                f"color:{theme.LINE}")
+                            ui.label("No complete days in this range "
+                                     "yet").classes("ph-muted text-sm")
+                    return
+                scored = [(r, planner.total_penalty(r, goals)) for r in rows]
+                closest, _ = min(scored, key=lambda t: t[1])
+                furthest, _ = max(scored, key=lambda t: t[1])
+                with theme.auto_grid(260, gap=12):
+                    _ideal_card("Closest to your goals", closest, theme.GOOD,
+                               "check_circle")
+                    _ideal_card("Furthest from your goals", furthest,
+                               theme.WARN, "warning")
 
         def select_nutrient(key: str) -> None:
             state["nutrient"] = key
@@ -317,6 +435,8 @@ def render(db: NutritionDB) -> None:
             draw_highlights()
             draw_leaderboard()
             draw_avg_thresholds()
+            draw_records()
+            draw_ideal_days()
             draw_pie()
             draw_weekday()
 
