@@ -1,11 +1,12 @@
 """Day-planning engine: given the foods you already intend to eat today and
 your nutrition goals, suggests one more food at a time to close the gap.
 
-The core idea is a per-nutrient "penalty" — 0 while you're on the healthy
-side of ``ideal``, growing toward 1 at the unhealthy edge and beyond,
-direction-aware (``min``/``max``/``target``, from each nutrient's own goal
-classification). Summing the penalty across every *enabled* goal gives a
-single score for "how far this day is from your goals" — lower is better.
+The core idea is a per-nutrient "penalty" — 0 anywhere inside the healthy
+band (``healthy_low``..``healthy_high``, not just at the single ``ideal``
+point), growing toward 1 at the unhealthy edge and beyond, direction-aware
+(``min``/``max``/``target``, from each nutrient's own goal classification).
+Summing the penalty across every *enabled* goal gives a single score for
+"how far this day is from your goals" — lower is better.
 
 Picking the next food is then a greedy search: for every candidate food,
 try adding 1, 2, ... up to a few whole portions of it (never an arbitrary
@@ -23,26 +24,35 @@ from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS
 
 _MAX_PORTIONS = 6         # never suggest more than this many portions at once
 _STOP_IMPROVEMENT = 0.02  # stop once the best candidate barely moves the needle
+_MIN_EXCESS_WEIGHT = 0.3  # how harshly exceeding a "min" goal's healthy band
+                          # (e.g. protein, fiber) counts, relative to falling
+                          # short of it — too much just isn't as risky as too
+                          # little, so it costs less rather than nothing
 
 
 def _penalty(value: float, goal: dict) -> float:
-    """0 on the healthy side of ``ideal``, 1 at the unhealthy edge, growing
-    unbounded past it so a wildly bad value still ranks worse than a mildly
-    bad one."""
-    ideal = goal["ideal"]
+    """0 anywhere inside the healthy band (``healthy_low``..``healthy_high``
+    — being close to ``ideal`` isn't required, just healthy), then 1 at the
+    unhealthy edge on that side, growing unbounded past it so a wildly bad
+    value still ranks worse than a mildly bad one.
+
+    Direction-aware: a "max" goal (e.g. saturated fat, sugar) never
+    penalizes going under — less of something harmful is always fine. A
+    "min" goal (e.g. protein, fiber) penalizes falling short in full, but
+    going over only at ``_MIN_EXCESS_WEIGHT`` — too much just isn't as
+    risky as too little. A "target" goal penalizes either side in full."""
+    hl, hh = goal["healthy_low"], goal["healthy_high"]
+    ul, uh = goal["unhealthy_low"], goal["unhealthy_high"]
     direction = goal["direction"]
-    if direction == "min":
-        span = max(ideal - goal["unhealthy_low"], 1e-6)
-        return max(0.0, (ideal - value) / span)
-    if direction == "max":
-        span = max(goal["unhealthy_high"] - ideal, 1e-6)
-        return max(0.0, (value - ideal) / span)
-    # "target": either side can be bad, each scaled by its own span
-    if value < ideal:
-        span = max(ideal - goal["unhealthy_low"], 1e-6)
-    else:
-        span = max(goal["unhealthy_high"] - ideal, 1e-6)
-    return abs(value - ideal) / span
+
+    if value < hl and direction != "max":
+        return max(0.0, (hl - value) / max(hl - ul, 1e-6))
+    if value > hh and direction != "min":
+        return max(0.0, (value - hh) / max(uh - hh, 1e-6))
+    if value > hh and direction == "min":
+        over = max(0.0, (value - hh) / max(uh - hh, 1e-6))
+        return over * _MIN_EXCESS_WEIGHT
+    return 0.0
 
 
 def nutrient_penalties(totals: dict[str, float],
