@@ -18,6 +18,7 @@ good enough.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS
@@ -84,6 +85,25 @@ _GRADE_SCALE = 1.2  # score points lost per unit of weight-adjusted penalty —
                     # out near 1
 _GRADE_OFFENDER_MIN = 0.15  # a nutrient penalty below this is too small to
                             # single out as a reason
+_GRADE_SOFT_FLOOR = 4.0  # at/above this, the raw score is used as-is; below
+                         # it, the score is rescaled (see _soften_low_grade)
+                         # so 1 becomes progressively harder to reach instead
+                         # of a flat floor a bad-enough day just hits
+_GRADE_TAIL_K = 0.2  # decay rate of that rescaling — higher flattens the
+                     # tail (i.e. approaches 1) faster
+
+
+def _soften_low_grade(raw: float) -> float:
+    """Identity at/above ``_GRADE_SOFT_FLOOR``. Below it, an exponential
+    decay from ``_GRADE_SOFT_FLOOR`` down toward (never quite reaching) 1,
+    continuous with the identity branch at the boundary — so a moderately
+    rough day still reads close to its old score, while only a genuinely
+    extreme one approaches the floor, rather than any sufficiently bad day
+    flatly hitting 1."""
+    if raw >= _GRADE_SOFT_FLOOR:
+        return raw
+    span = _GRADE_SOFT_FLOOR - 1.0
+    return 1.0 + span * math.exp(-_GRADE_TAIL_K * (_GRADE_SOFT_FLOOR - raw))
 
 
 @dataclass
@@ -110,7 +130,8 @@ def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | No
         weighted += p * n.grade_weight
         if p > _GRADE_OFFENDER_MIN:
             offenders.append((p * n.grade_weight, n.label))
-    score = max(1.0, min(10.0, 10.0 - weighted * _GRADE_SCALE))
+    raw = min(10.0, 10.0 - weighted * _GRADE_SCALE)
+    score = _soften_low_grade(raw)
     offenders.sort(key=lambda t: t[0], reverse=True)
     return DayGrade(round(score, 1), [label for _, label in offenders[:3]])
 
