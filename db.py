@@ -86,6 +86,24 @@ CREATE TABLE IF NOT EXISTS goals (
     healthy_high REAL DEFAULT 0,
     unhealthy_high REAL DEFAULT 0
 );
+
+-- A Plan a day draft, saved for later so it can be revisited without
+-- rebuilding it. ``grade`` is the day grade (1-10) at save time, or NULL
+-- if no goal was enabled to grade it against — used to sort the saved list.
+CREATE TABLE IF NOT EXISTS saved_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    grade REAL,
+    created_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS saved_plan_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL REFERENCES saved_plans(id) ON DELETE CASCADE,
+    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+    grams REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_spi_plan ON saved_plan_items(plan_id);
 """
 
 
@@ -733,6 +751,40 @@ class NutritionDB:
                     continue
                 totals[cid] = totals.get(cid, 0.0) + (cf[nutrient_key] or 0) * grams / 100.0
         return totals
+
+    # --- saved plans -----------------------------------------------------
+    def save_plan(self, name: str, items: list[dict],
+                 grade: float | None) -> int:
+        """Save a Plan a day draft ([{food_id, grams}, ...]) under ``name``
+        with its day grade at save time, so it can be revisited later."""
+        cur = self.db.execute(
+            "INSERT INTO saved_plans(name, grade) VALUES(?,?)", (name, grade))
+        plan_id = cur.lastrowid
+        for it in items:
+            self.db.execute(
+                "INSERT INTO saved_plan_items(plan_id, food_id, grams) "
+                "VALUES(?,?,?)", (plan_id, it["food_id"], float(it["grams"])))
+        return plan_id
+
+    def saved_plans(self) -> list[dict]:
+        """Every saved plan, best grade first — ungraded plans (no goal was
+        enabled at save time) sort last, newest first within a tie."""
+        return self.db.query(
+            """SELECT * FROM saved_plans
+               ORDER BY grade IS NULL, grade DESC, created_at DESC""")
+
+    def get_saved_plan(self, plan_id: int) -> dict | None:
+        return self.db.query_one(
+            "SELECT * FROM saved_plans WHERE id = ?", (plan_id,))
+
+    def saved_plan_items(self, plan_id: int) -> list[dict]:
+        return self.db.query(
+            """SELECT spi.food_id, spi.grams, f.name, f.image_path
+               FROM saved_plan_items spi JOIN foods f ON f.id = spi.food_id
+               WHERE spi.plan_id = ? ORDER BY spi.id""", (plan_id,))
+
+    def delete_saved_plan(self, plan_id: int) -> None:
+        self.db.execute("DELETE FROM saved_plans WHERE id = ?", (plan_id,))
 
 
 def today_iso() -> str:
