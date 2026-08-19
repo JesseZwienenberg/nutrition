@@ -13,8 +13,9 @@ from core import theme
 from .. import planner
 from ..db import NutritionDB, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
-from ..ui import (fmt, food_thumb, grade_band, nutrient_breakdown,
-                  nutrient_pie_chart, portion_inputs, threshold_bar)
+from ..ui import (confirm_dialog, fmt, food_thumb, grade_band,
+                  nutrient_breakdown, nutrient_pie_chart, portion_inputs,
+                  threshold_bar)
 
 
 def _saved_plan_date(created_at: str) -> str:
@@ -477,6 +478,12 @@ def render(db: NutritionDB) -> None:
             db.delete_saved_plan(plan_id)
             draw_saved_plans()
 
+        def confirm_delete_saved_plan(plan_id: int, name: str) -> None:
+            confirm_dialog(
+                "Delete this saved plan?",
+                f'"{name}" will be removed from your saved plans.',
+                lambda: delete_saved_plan(plan_id))
+
         def draw_saved_plans() -> None:
             saved_plans_holder.clear()
             plans = db.saved_plans()
@@ -525,7 +532,8 @@ def render(db: NutritionDB) -> None:
                                 lambda pid=sp["id"]: load_saved_plan(pid))).props(
                                 "flat no-caps dense color=primary")
                             ui.button(icon="delete", on_click=(
-                                lambda pid=sp["id"]: delete_saved_plan(pid))).props(
+                                lambda pid=sp["id"], name=sp["name"]:
+                                confirm_delete_saved_plan(pid, name))).props(
                                 "flat round dense size=sm color=grey-6")
 
         draw_breakdown_list()
