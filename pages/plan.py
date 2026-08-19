@@ -39,10 +39,22 @@ def render(db: NutritionDB) -> None:
     # checked: food_ids (from picked, or the current suggestion) whose
     # contribution should be highlighted as the "added food" on the goal
     # bars below — see draw_progress. nutrient: which one the breakdown pie
-    # is currently showing.
+    # is currently showing. compute: last-used "Compute best planning"
+    # dialog settings, kept so reopening it remembers your choices.
     state: dict = {"picked": [], "declined": set(), "suggestion": None,
                    "checked": set(), "nutrient": "energy_kcal",
-                   "by_product": False}
+                   "by_product": False,
+                   "compute": {
+                       "limit_portions": True, "min": 1.0, "max": 3.0,
+                       "step": 0.5, "limit_kcal": False, "kcal": 800.0,
+                       "weight_preset": "risk",
+                       # Starting point if "Custom…" is opened before ever
+                       # saving custom weights — the risk-preset values, so
+                       # there's something sensible to tweak from rather
+                       # than every nutrient starting flat at 1.0.
+                       "custom_weights": {n.key: n.grade_weight
+                                         for n in DISPLAY_NUTRIENTS},
+                   }}
 
     with theme.page_shell("Plan a day", subtitle="Build a day around your goals",
                           active="foods"):
@@ -394,11 +406,13 @@ def render(db: NutritionDB) -> None:
                 {"food_id": food_id, "grams": grams, "source": source})
             refresh_all()
 
-        def run_compute(min_portions: float, max_portions: float,
-                        step: float) -> None:
+        def run_compute(min_portions: float | None, max_portions: float | None,
+                        step: float | None, max_kcal: float | None,
+                        weights: dict[str, float] | None) -> None:
             items = planner.compute_best_plan(
                 current_totals(), goals, candidate_foods(),
-                min_portions, max_portions, step)
+                min_portions, max_portions, step,
+                max_kcal=max_kcal, weights=weights)
             if not items:
                 ui.notify("Nothing found that would improve your plan",
                          type="warning")
@@ -411,37 +425,150 @@ def render(db: NutritionDB) -> None:
             ui.notify(f'Added {len(items)} food(s) to get as close as '
                      "possible to your goals", type="positive")
 
+        def compute_weights() -> dict[str, float] | None:
+            preset = state["compute"]["weight_preset"]
+            if preset == "equal":
+                return None
+            if preset == "risk":
+                return {n.key: n.grade_weight for n in DISPLAY_NUTRIENTS}
+            return dict(state["compute"]["custom_weights"])
+
+        def open_weights_dialog() -> None:
+            weights = state["compute"]["custom_weights"]
+            with ui.dialog() as wdialog, ui.card().style(
+                    "padding:20px;min-width:320px;max-width:90vw;"
+                    "max-height:85vh;overflow-y:auto"):
+                ui.label("Custom nutrient weights").classes(
+                    "ph-display text-xl")
+                ui.label("How much a deviation from the healthy range for "
+                         "each nutrient counts toward the total — 1.0 is "
+                         "normal, higher punishes that nutrient's deviations "
+                         "(too much or too little) more.").classes(
+                    "ph-muted text-sm").style(
+                    "margin-top:4px;margin-bottom:12px")
+                inputs: dict[str, ui.number] = {}
+                for n in DISPLAY_NUTRIENTS:
+                    with ui.row().classes(
+                            "items-center justify-between w-full gap-2"):
+                        ui.label(n.label).classes("text-sm")
+                        inputs[n.key] = ui.number(
+                            value=weights.get(n.key, 1.0), min=0,
+                            step=0.1).props("outlined dense").classes(
+                            "w-24 ph-num")
+
+                def do_save() -> None:
+                    state["compute"]["custom_weights"] = {
+                        k: float(inp.value or 0) for k, inp in inputs.items()}
+                    state["compute"]["weight_preset"] = "custom"
+                    wdialog.close()
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:16px"):
+                    ui.button("Cancel", on_click=wdialog.close).props(
+                        "flat no-caps color=grey-7")
+                    ui.button("Save", icon="check", on_click=do_save).props(
+                        "unelevated no-caps color=primary")
+            wdialog.open()
+
+        weight_presets = {"equal": "Equal weight",
+                         "risk": "Prioritize risk (default)",
+                         "custom": "Custom…"}
+
         def open_compute_dialog() -> None:
             if not any_goals:
                 ui.notify("Set some goals first", type="warning")
                 return
+            cs = state["compute"]
             with ui.dialog() as dialog, ui.card().style(
-                    "padding:20px;min-width:320px;max-width:90vw"):
+                    "padding:20px;min-width:400px;max-width:90vw"):
                 ui.label("Compute best planning").classes("ph-display text-xl")
                 ui.label("Adds foods to your plan, choosing whichever amount "
-                         "(in portions, within the range below) gets you as "
-                         "close as possible to every goal.").classes(
+                         "gets you as close as possible to every goal.").classes(
                     "ph-muted text-sm").style("margin-top:4px;margin-bottom:12px")
-                with ui.row().classes("gap-3 w-full no-wrap"):
+
+                portion_cb = ui.checkbox(
+                    "Limit portion size", value=cs["limit_portions"]).props(
+                    "dense")
+                with ui.element("div").style(
+                        "display:grid;grid-template-columns:1fr 1fr 1fr;"
+                        "gap:12px;margin:2px 0 12px 28px"):
                     min_input = ui.number(
-                        "Min portion", value=1, min=0.1, step=0.1).props(
-                        "outlined dense").classes("grow")
+                        "Min portion", value=cs["min"], min=0.1, step=0.1
+                        ).props("outlined dense")
                     max_input = ui.number(
-                        "Max portion", value=3, min=0.1, step=0.1).props(
-                        "outlined dense").classes("grow")
+                        "Max portion", value=cs["max"], min=0.1, step=0.1
+                        ).props("outlined dense")
                     step_input = ui.number(
-                        "Step", value=0.5, min=0.05, step=0.05).props(
+                        "Step", value=cs["step"], min=0.05, step=0.05
+                        ).props("outlined dense")
+                min_input.bind_enabled_from(portion_cb, "value")
+                max_input.bind_enabled_from(portion_cb, "value")
+                step_input.bind_enabled_from(portion_cb, "value")
+
+                kcal_cb = ui.checkbox(
+                    "Limit total calories added", value=cs["limit_kcal"]
+                    ).props("dense")
+                with ui.row().classes("w-full").style(
+                        "margin:2px 0 12px 28px"):
+                    kcal_input = ui.number(
+                        "Max kcal", value=cs["kcal"], min=1, step=50).props(
                         "outlined dense").classes("grow")
+                kcal_input.bind_enabled_from(kcal_cb, "value")
+
+                ui.label("Nutrient weighting").classes(
+                    "text-sm font-medium").style("margin-top:4px")
+                ui.label('How much an excess or shortfall of a nutrient '
+                         'counts toward "closest to your goals" — e.g. '
+                         "punish too much saturated fat more than too "
+                         "little protein.").classes(
+                    "ph-muted text-xs").style("margin-bottom:4px")
+                with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                    preset_select = ui.select(
+                        weight_presets, value=cs["weight_preset"]).props(
+                        "outlined dense").classes("grow")
+                    edit_weights_btn = ui.button(
+                        "Edit weights", icon="tune",
+                        on_click=open_weights_dialog).props(
+                        "flat no-caps dense color=primary")
+                edit_weights_btn.bind_visibility_from(
+                    preset_select, "value", backward=lambda v: v == "custom")
+                preset_select.on_value_change(
+                    lambda e: cs.update(weight_preset=e.value))
 
                 def do_compute() -> None:
-                    mn, mx, st = min_input.value, max_input.value, step_input.value
-                    if not mn or not mx or not st or mn <= 0 or st <= 0 \
-                            or mx < mn:
-                        ui.notify("Enter a valid min ≤ max and a positive "
-                                 "step", type="warning")
-                        return
+                    cs.update(limit_portions=portion_cb.value,
+                             limit_kcal=kcal_cb.value)
+                    if min_input.value is not None:
+                        cs["min"] = min_input.value
+                    if max_input.value is not None:
+                        cs["max"] = max_input.value
+                    if step_input.value is not None:
+                        cs["step"] = step_input.value
+                    if kcal_input.value is not None:
+                        cs["kcal"] = kcal_input.value
+
+                    if portion_cb.value:
+                        mn, mx, st = cs["min"], cs["max"], cs["step"]
+                        if not mn or not mx or not st or mn <= 0 or st <= 0 \
+                                or mx < mn:
+                            ui.notify("Enter a valid min ≤ max and a "
+                                     "positive step", type="warning")
+                            return
+                        mn, mx, st = float(mn), float(mx), float(st)
+                    else:
+                        mn = mx = st = None
+
+                    if kcal_cb.value:
+                        if not cs["kcal"] or cs["kcal"] <= 0:
+                            ui.notify("Enter a positive calorie limit",
+                                     type="warning")
+                            return
+                        max_kcal = float(cs["kcal"])
+                    else:
+                        max_kcal = None
+
+                    weights = compute_weights()
                     dialog.close()
-                    run_compute(float(mn), float(mx), float(st))
+                    run_compute(mn, mx, st, max_kcal, weights)
                 with ui.row().classes("w-full justify-end gap-2").style(
                         "margin-top:16px"):
                     ui.button("Cancel", on_click=dialog.close).props(

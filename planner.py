@@ -73,13 +73,21 @@ def nutrient_penalties(totals: dict[str, float],
     return scored
 
 
-def total_penalty(totals: dict[str, float], goals: dict[str, dict]) -> float:
+def total_penalty(totals: dict[str, float], goals: dict[str, dict],
+                  weights: dict[str, float] | None = None) -> float:
     """Summed penalty across every enabled, displayed goal — lower is
     better, 0 means every tracked nutrient is on the healthy side of its
     ideal. Sodium is excluded (see DISPLAY_NUTRIENTS) so it never factors
     into scoring or suggestion reasons even if an old goal for it is still
-    enabled."""
-    return sum(p for _, p in nutrient_penalties(totals, goals))
+    enabled.
+
+    ``weights``, if given, scales each nutrient's own penalty before summing
+    — e.g. a saturated-fat weight of 2.0 makes a given deviation there cost
+    twice as much toward the total as the same deviation elsewhere. A
+    nutrient missing from ``weights`` defaults to 1.0 (unweighted)."""
+    if weights is None:
+        return sum(p for _, p in nutrient_penalties(totals, goals))
+    return sum(p * weights.get(k, 1.0) for k, p in nutrient_penalties(totals, goals))
 
 
 _GRADE_SCALE = 1.2  # score points lost per unit of weight-adjusted penalty —
@@ -239,12 +247,17 @@ class PlannedItem:
     portions: float
 
 
-def _portion_range(min_portions: float, max_portions: float,
-                   step: float) -> list[float]:
-    """Portion multiples from ``min_portions`` to ``max_portions``
-    (inclusive) in increments of ``step`` — e.g. (1, 3, 0.5) -> [1, 1.5, 2,
-    2.5, 3]. Empty if the range or step is invalid, capped at
+def _portion_range(min_portions: float | None, max_portions: float | None,
+                   step: float | None) -> list[float]:
+    """Portion multiples to try for one food: ``min_portions`` to
+    ``max_portions`` (inclusive) in increments of ``step`` when all three are
+    given — e.g. (1, 3, 0.5) -> [1, 1.5, 2, 2.5, 3] — or every whole portion
+    from 1 to ``_MAX_PORTIONS`` when the range is left unset (portion size is
+    optional — a food's amount can be bounded only by a calorie limit
+    instead). Empty if an explicit range/step is invalid, capped at
     ``_MAX_PORTION_STEPS`` values so a tiny step can't blow up the search."""
+    if min_portions is None or max_portions is None or step is None:
+        return list(range(1, _MAX_PORTIONS + 1))
     if step <= 0 or min_portions <= 0 or max_portions < min_portions:
         return []
     n_steps = min(int((max_portions - min_portions) / step + 1e-9),
@@ -253,32 +266,50 @@ def _portion_range(min_portions: float, max_portions: float,
 
 
 def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
-                      candidates: list[dict], min_portions: float,
-                      max_portions: float, step: float) -> list[PlannedItem]:
-    """Greedily add foods from ``candidates`` (each some multiple of
-    ``step`` portions between ``min_portions`` and ``max_portions``, picked
-    at most once) to ``totals`` — at every step, whichever (food, portion
-    amount) reduces ``total_penalty`` the most is added, until nothing left
-    would meaningfully help, the calorie budget is spent, or
-    ``_MAX_COMPUTE_ITEMS`` foods have been added."""
+                      candidates: list[dict],
+                      min_portions: float | None, max_portions: float | None,
+                      step: float | None, max_kcal: float | None = None,
+                      weights: dict[str, float] | None = None
+                      ) -> list[PlannedItem]:
+    """Greedily add foods from ``candidates`` (picked at most once) to
+    ``totals`` — at every step, whichever (food, portion amount) reduces
+    ``total_penalty`` (scaled by ``weights``, if given — see its own
+    docstring) the most is added, until nothing left would meaningfully
+    help, the calorie budget is spent, or ``_MAX_COMPUTE_ITEMS`` foods have
+    been added.
+
+    Each food's portion amount is drawn from ``min_portions``/
+    ``max_portions``/``step`` (see ``_portion_range`` — all three are
+    optional, and independent of ``max_kcal``). ``max_kcal``, if given, is a
+    running budget for the *added* calories across the whole call — a
+    portion is only considered if it fits what's left of that budget, so a
+    food that's individually within ``max_portions`` can still be
+    capped below it once calories run out (e.g. max_kcal=1000 with 400 kcal/
+    portion allows at most 2.5 portions of it, never 3, whatever
+    max_portions says)."""
     portion_values = _portion_range(min_portions, max_portions, step)
     if not portion_values:
         return []
     remaining = list(candidates)
     result: list[PlannedItem] = []
     cur_totals = dict(totals)
+    kcal_left = math.inf if max_kcal is None else max_kcal
     for _ in range(_MAX_COMPUTE_ITEMS):
-        if not _calorie_budget_left(cur_totals, goals):
+        if not _calorie_budget_left(cur_totals, goals) or kcal_left <= 0:
             break
-        base_penalty = total_penalty(cur_totals, goals)
+        base_penalty = total_penalty(cur_totals, goals, weights)
         best: tuple[dict, float, float, float] | None = None
         for food in remaining:
             serving = float(food.get("serving_grams") or 100)
             if serving <= 0:
                 continue
+            kcal_per_gram = (food.get("energy_kcal") or 0) / 100.0
             for portions in portion_values:
                 grams = serving * portions
-                p = total_penalty(_totals_with(cur_totals, food, grams), goals)
+                if kcal_per_gram * grams > kcal_left + 1e-6:
+                    continue
+                p = total_penalty(_totals_with(cur_totals, food, grams), goals,
+                                  weights)
                 if best is None or p < best[3]:
                     best = (food, portions, grams, p)
         if best is None:
@@ -288,5 +319,6 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
             break
         result.append(PlannedItem(food=food, grams=grams, portions=portions))
         cur_totals = _totals_with(cur_totals, food, grams)
+        kcal_left -= (food.get("energy_kcal") or 0) * grams / 100.0
         remaining = [f for f in remaining if f["id"] != food["id"]]
     return result
