@@ -810,6 +810,43 @@ class NutritionDB:
                 totals[cid] = totals.get(cid, 0.0) + (cf[nutrient_key] or 0) * grams / 100.0
         return totals
 
+    def expand_to_products(self, items: list[dict]) -> list[dict]:
+        """[{food_id, name, image_path, <nutrient_key>: value, ...}, ...] for
+        the underlying base products behind ``items`` (each a dict with
+        food_id, grams, and optionally entry_id) — a meal expands into its
+        effective ingredients (a day's per-instance override if entry_id is
+        given and has one, else its saved recipe, scaled to the amount
+        logged), a product passes through unchanged. Rows aren't merged
+        across items — feed the result to ``nutrient_breakdown`` (ui.py) to
+        group and sum per product."""
+        rows = []
+        for it in items:
+            f = self.get_food(it["food_id"])
+            if not f:
+                continue
+            if f["is_meal"]:
+                overrides = (self.entry_components(it["entry_id"])
+                            if it.get("entry_id") is not None else [])
+                if overrides:
+                    comps = [(c["food_id"], c["grams"]) for c in overrides]
+                else:
+                    recipe = self.meal_components(it["food_id"])
+                    recipe_total = sum(c["grams"] for c in recipe) or 1.0
+                    scale = it["grams"] / recipe_total
+                    comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
+            else:
+                comps = [(it["food_id"], it["grams"])]
+            for cid, cgrams in comps:
+                cf = self.get_food(cid)
+                if not cf:
+                    continue
+                row = {"food_id": cid, "name": cf["name"],
+                      "image_path": cf["image_path"]}
+                for k in NUTRIENT_KEYS:
+                    row[k] = (cf[k] or 0) * cgrams / 100.0
+                rows.append(row)
+        return rows
+
     # --- saved plans -----------------------------------------------------
     def save_plan(self, name: str, items: list[dict],
                  grade: float | None) -> int:

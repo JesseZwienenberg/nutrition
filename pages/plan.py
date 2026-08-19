@@ -38,7 +38,8 @@ def render(db: NutritionDB) -> None:
     # bars below — see draw_progress. nutrient: which one the breakdown pie
     # is currently showing.
     state: dict = {"picked": [], "declined": set(), "suggestion": None,
-                   "checked": set(), "nutrient": "energy_kcal"}
+                   "checked": set(), "nutrient": "energy_kcal",
+                   "by_product": False}
 
     with theme.page_shell("Plan a day", subtitle="Build a day around your goals",
                           active="foods"):
@@ -118,6 +119,9 @@ def render(db: NutritionDB) -> None:
                 ui.label("Where it came from").classes(
                     "ph-display text-xl").style("margin-top:22px")
                 with theme.card(pad=20, cls="w-full"):
+                    with ui.row().classes("w-full justify-end"):
+                        split_checkbox = ui.checkbox(
+                            "Split meals into ingredients").props("dense")
                     with ui.row().classes("w-full gap-6 items-start").style(
                             "flex-wrap:wrap"):
                         nutrient_list = ui.column().classes("gap-1").style(
@@ -345,11 +349,21 @@ def render(db: NutritionDB) -> None:
         def draw_breakdown_chart() -> None:
             chart_holder.clear()
             n = BY_KEY[state["nutrient"]]
-            data = nutrient_breakdown(_plan_rows(), n.key)
+            if state["by_product"]:
+                items = [{"food_id": p["food_id"], "grams": p["grams"]}
+                        for p in state["picked"]]
+                rows = db.expand_to_products(items)
+            else:
+                rows = _plan_rows()
+            data = nutrient_breakdown(rows, n.key)
             with chart_holder:
                 nutrient_pie_chart(
                     data, n,
                     empty_message=f'Nothing in your plan with {n.label.lower()}')
+
+        def toggle_by_product(e) -> None:
+            state["by_product"] = e.value
+            draw_breakdown_chart()
 
         def refresh_all() -> None:
             draw_plan()
@@ -535,6 +549,8 @@ def render(db: NutritionDB) -> None:
                                 lambda pid=sp["id"], name=sp["name"]:
                                 confirm_delete_saved_plan(pid, name))).props(
                                 "flat round dense size=sm color=grey-6")
+
+        split_checkbox.on_value_change(toggle_by_product)
 
         draw_breakdown_list()
         draw_saved_plans()

@@ -109,7 +109,10 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 "margin-top:22px"):
             ui.label("Where it came from").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
-                state = {"nutrient": "energy_kcal"}
+                state = {"nutrient": "energy_kcal", "by_product": False}
+                with ui.row().classes("w-full justify-end"):
+                    split_checkbox = ui.checkbox(
+                        "Split meals into ingredients").props("dense")
                 with ui.row().classes("w-full gap-6 items-start").style(
                         "flex-wrap:wrap"):
                     nutrient_list = ui.column().classes("gap-1").style(
@@ -144,11 +147,20 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 def draw_chart() -> None:
                     chart_holder.clear()
                     n = BY_KEY[state["nutrient"]]
-                    data = nutrient_breakdown(db.entries_for_day(day), n.key)
+                    entries = db.entries_for_day(day)
+                    rows = (db.expand_to_products(entries)
+                           if state["by_product"] else entries)
+                    data = nutrient_breakdown(rows, n.key)
                     with chart_holder:
                         nutrient_pie_chart(
                             data, n,
                             empty_message=f'Nothing logged with {n.label.lower()} '
                                          "today")
+
+                def toggle_by_product(e) -> None:
+                    state["by_product"] = e.value
+                    draw_chart()
+                split_checkbox.on_value_change(toggle_by_product)
+
                 draw_list()
                 draw_chart()

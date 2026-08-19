@@ -69,7 +69,8 @@ def _stat_tile(label: str, value: str) -> None:
 
 
 def render(db: NutritionDB) -> None:
-    state = {"days": 30, "nutrient": "protein_g", "start": "", "end": ""}
+    state = {"days": 30, "nutrient": "protein_g", "start": "", "end": "",
+             "by_product": True}
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
 
@@ -104,6 +105,10 @@ def render(db: NutritionDB) -> None:
         ui.label("Where your nutrients come from").classes(
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=20, cls="w-full"):
+            with ui.row().classes("w-full justify-end"):
+                split_checkbox = ui.checkbox(
+                    "Split meals into ingredients", value=state["by_product"]
+                    ).props("dense")
             with ui.row().classes("w-full gap-6 items-start").style(
                     "flex-wrap:wrap"):
                 nutrient_list = ui.column().classes("gap-1").style(
@@ -351,15 +356,27 @@ def render(db: NutritionDB) -> None:
         def draw_pie() -> None:
             pie_holder.clear()
             n = BY_KEY[state["nutrient"]]
-            totals = db.product_nutrient_breakdown(
-                state["start"], state["end"], n.key)
-            items = []
-            for fid, v in totals.items():
-                if v <= 0:
-                    continue
-                f = db.get_food(fid)
-                items.append({"name": f["name"], "value": v,
-                             "image_path": f["image_path"]})
+            if state["by_product"]:
+                totals = db.product_nutrient_breakdown(
+                    state["start"], state["end"], n.key)
+                items = []
+                for fid, v in totals.items():
+                    if v <= 0:
+                        continue
+                    f = db.get_food(fid)
+                    items.append({"name": f["name"], "value": v,
+                                 "image_path": f["image_path"]})
+            else:
+                by_food: dict[int, dict] = {}
+                for r in db.entries_for_range(state["start"], state["end"]):
+                    v = r[n.key] or 0
+                    if v <= 0:
+                        continue
+                    entry = by_food.setdefault(
+                        r["food_id"], {"name": r["name"], "value": 0.0,
+                                      "image_path": r["image_path"]})
+                    entry["value"] += v
+                items = list(by_food.values())
             items.sort(key=lambda x: x["value"], reverse=True)
             with pie_holder:
                 if not items:
@@ -463,6 +480,11 @@ def render(db: NutritionDB) -> None:
                         f'color:{"white" if on else theme.MUTED};'
                         f'border:1px solid {theme.LINE if not on else theme.PRIMARY};'
                         f'{"font-weight:600;" if on else ""}')
+
+        def toggle_by_product(e) -> None:
+            state["by_product"] = e.value
+            draw_pie()
+        split_checkbox.on_value_change(toggle_by_product)
 
         draw_range_chips()
         draw_nutrient_list()
