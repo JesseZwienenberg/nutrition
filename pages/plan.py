@@ -32,7 +32,10 @@ def render(db: NutritionDB) -> None:
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
 
-    # picked: [{food_id, grams, source}], source is "picked" or "suggested".
+    # picked: [{food_id, grams, source}], source is "picked", "suggested", or
+    # "computed" (added by "Compute best planning"). declined: food_ids the
+    # single-suggestion "Not today" button skipped, plus any "computed" food
+    # removed from the plan — both keep it from being offered again.
     # checked: food_ids (from picked, or the current suggestion) whose
     # contribution should be highlighted as the "added food" on the goal
     # bars below — see draw_progress. nutrient: which one the breakdown pie
@@ -93,6 +96,9 @@ def render(db: NutritionDB) -> None:
                         "round unelevated color=primary")
                     ui.button("Load today's log", icon="download",
                              on_click=lambda: load_today()).props(
+                        "flat no-caps dense color=primary")
+                    ui.button("Compute best planning", icon="auto_fix_high",
+                             on_click=lambda: open_compute_dialog()).props(
                         "flat no-caps dense color=primary")
 
                 with theme.card(pad=16, cls="w-full"):
@@ -165,6 +171,9 @@ def render(db: NutritionDB) -> None:
                             if p["source"] == "suggested":
                                 ui.label("Suggested").classes(
                                     "text-xs").style(f"color:{theme.CAUTION}")
+                            elif p["source"] == "computed":
+                                ui.label("Computed").classes(
+                                    "text-xs").style(f"color:{theme.PRIMARY}")
                         portion_inputs(
                             food["serving_grams"], p["grams"],
                             lambda gv, fid=p["food_id"]: set_grams(fid, gv))
@@ -293,18 +302,22 @@ def render(db: NutritionDB) -> None:
                                  on_click=accept_suggestion).props(
                             "unelevated no-caps color=primary")
 
-        def refresh_suggestion() -> None:
-            totals = current_totals()
-            exclude = {p["food_id"] for p in state["picked"]} | state["declined"]
+        def candidate_foods() -> list[dict]:
             # Products marked "not eaten on its own" (e.g. cooking butter,
             # pesto) are fine as meal ingredients but should never be
             # suggested by themselves — only meals are exempt from this.
             # Estimates (rough guesses at food eaten elsewhere) are never
             # suggested at all — they're not something you can reliably add
-            # more of on demand.
-            candidates = [f for f in all_foods if f["id"] not in exclude
-                         and (f["is_meal"] or f["standalone"])
-                         and not f["is_estimate"]]
+            # more of on demand. Anything already picked, or previously
+            # declined/removed, is excluded too.
+            exclude = {p["food_id"] for p in state["picked"]} | state["declined"]
+            return [f for f in all_foods if f["id"] not in exclude
+                   and (f["is_meal"] or f["standalone"])
+                   and not f["is_estimate"]]
+
+        def refresh_suggestion() -> None:
+            totals = current_totals()
+            candidates = candidate_foods()
             state["suggestion"] = (planner.suggest(totals, goals, candidates)
                                    if any_goals else None)
             draw_suggestion()
@@ -381,10 +394,72 @@ def render(db: NutritionDB) -> None:
                 {"food_id": food_id, "grams": grams, "source": source})
             refresh_all()
 
+        def run_compute(min_portions: float, max_portions: float,
+                        step: float) -> None:
+            items = planner.compute_best_plan(
+                current_totals(), goals, candidate_foods(),
+                min_portions, max_portions, step)
+            if not items:
+                ui.notify("Nothing found that would improve your plan",
+                         type="warning")
+                return
+            for it in items:
+                state["picked"].append(
+                    {"food_id": it.food["id"], "grams": it.grams,
+                     "source": "computed"})
+            refresh_all()
+            ui.notify(f'Added {len(items)} food(s) to get as close as '
+                     "possible to your goals", type="positive")
+
+        def open_compute_dialog() -> None:
+            if not any_goals:
+                ui.notify("Set some goals first", type="warning")
+                return
+            with ui.dialog() as dialog, ui.card().style(
+                    "padding:20px;min-width:320px;max-width:90vw"):
+                ui.label("Compute best planning").classes("ph-display text-xl")
+                ui.label("Adds foods to your plan, choosing whichever amount "
+                         "(in portions, within the range below) gets you as "
+                         "close as possible to every goal.").classes(
+                    "ph-muted text-sm").style("margin-top:4px;margin-bottom:12px")
+                with ui.row().classes("gap-3 w-full no-wrap"):
+                    min_input = ui.number(
+                        "Min portion", value=1, min=0.1, step=0.1).props(
+                        "outlined dense").classes("grow")
+                    max_input = ui.number(
+                        "Max portion", value=3, min=0.1, step=0.1).props(
+                        "outlined dense").classes("grow")
+                    step_input = ui.number(
+                        "Step", value=0.5, min=0.05, step=0.05).props(
+                        "outlined dense").classes("grow")
+
+                def do_compute() -> None:
+                    mn, mx, st = min_input.value, max_input.value, step_input.value
+                    if not mn or not mx or not st or mn <= 0 or st <= 0 \
+                            or mx < mn:
+                        ui.notify("Enter a valid min ≤ max and a positive "
+                                 "step", type="warning")
+                        return
+                    dialog.close()
+                    run_compute(float(mn), float(mx), float(st))
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:16px"):
+                    ui.button("Cancel", on_click=dialog.close).props(
+                        "flat no-caps color=grey-7")
+                    ui.button("Compute", icon="auto_fix_high",
+                             on_click=do_compute).props(
+                        "unelevated no-caps color=primary")
+            dialog.open()
+
         def remove_food(food_id: int) -> None:
+            removed = next((p for p in state["picked"]
+                           if p["food_id"] == food_id), None)
             state["picked"] = [p for p in state["picked"]
                                if p["food_id"] != food_id]
             state["checked"].discard(food_id)
+            if removed and removed["source"] == "computed":
+                # Don't offer it back next time "Compute best planning" runs.
+                state["declined"].add(food_id)
             refresh_all()
 
         def set_grams(food_id: int, grams: float) -> None:

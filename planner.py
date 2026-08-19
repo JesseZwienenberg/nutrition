@@ -29,6 +29,11 @@ _MIN_EXCESS_WEIGHT = 0.3  # how harshly exceeding a "min" goal's healthy band
                           # (e.g. protein, fiber) counts, relative to falling
                           # short of it — too much just isn't as risky as too
                           # little, so it costs less rather than nothing
+_MAX_COMPUTE_ITEMS = 12   # never add more than this many foods in one
+                          # "compute best planning" run
+_MAX_PORTION_STEPS = 200  # safety cap on how many portion amounts get tried
+                          # per food, so a tiny step size can't blow up the
+                          # search
 
 
 def _penalty(value: float, goal: dict) -> float:
@@ -225,3 +230,63 @@ def suggest(totals: dict[str, float], goals: dict[str, dict],
     if best and best.improvement > _STOP_IMPROVEMENT:
         return best
     return None
+
+
+@dataclass
+class PlannedItem:
+    food: dict
+    grams: float
+    portions: float
+
+
+def _portion_range(min_portions: float, max_portions: float,
+                   step: float) -> list[float]:
+    """Portion multiples from ``min_portions`` to ``max_portions``
+    (inclusive) in increments of ``step`` — e.g. (1, 3, 0.5) -> [1, 1.5, 2,
+    2.5, 3]. Empty if the range or step is invalid, capped at
+    ``_MAX_PORTION_STEPS`` values so a tiny step can't blow up the search."""
+    if step <= 0 or min_portions <= 0 or max_portions < min_portions:
+        return []
+    n_steps = min(int((max_portions - min_portions) / step + 1e-9),
+                  _MAX_PORTION_STEPS)
+    return [round(min_portions + i * step, 4) for i in range(n_steps + 1)]
+
+
+def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
+                      candidates: list[dict], min_portions: float,
+                      max_portions: float, step: float) -> list[PlannedItem]:
+    """Greedily add foods from ``candidates`` (each some multiple of
+    ``step`` portions between ``min_portions`` and ``max_portions``, picked
+    at most once) to ``totals`` — at every step, whichever (food, portion
+    amount) reduces ``total_penalty`` the most is added, until nothing left
+    would meaningfully help, the calorie budget is spent, or
+    ``_MAX_COMPUTE_ITEMS`` foods have been added."""
+    portion_values = _portion_range(min_portions, max_portions, step)
+    if not portion_values:
+        return []
+    remaining = list(candidates)
+    result: list[PlannedItem] = []
+    cur_totals = dict(totals)
+    for _ in range(_MAX_COMPUTE_ITEMS):
+        if not _calorie_budget_left(cur_totals, goals):
+            break
+        base_penalty = total_penalty(cur_totals, goals)
+        best: tuple[dict, float, float, float] | None = None
+        for food in remaining:
+            serving = float(food.get("serving_grams") or 100)
+            if serving <= 0:
+                continue
+            for portions in portion_values:
+                grams = serving * portions
+                p = total_penalty(_totals_with(cur_totals, food, grams), goals)
+                if best is None or p < best[3]:
+                    best = (food, portions, grams, p)
+        if best is None:
+            break
+        food, portions, grams, penalty = best
+        if base_penalty - penalty <= _STOP_IMPROVEMENT:
+            break
+        result.append(PlannedItem(food=food, grams=grams, portions=portions))
+        cur_totals = _totals_with(cur_totals, food, grams)
+        remaining = [f for f in remaining if f["id"] != food["id"]]
+    return result
