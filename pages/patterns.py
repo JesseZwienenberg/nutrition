@@ -14,7 +14,7 @@ from core import theme
 from .. import highlights, planner
 from ..db import NutritionDB
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import fmt, food_thumb, pie_slice_label, threshold_bar
+from ..ui import fmt, food_thumb, grade_band, pie_slice_label, threshold_bar
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -280,6 +280,16 @@ def render(db: NutritionDB) -> None:
                         "ph-display text-xl")
                     ui.icon("chevron_right").classes("text-base").style(
                         f"color:{theme.MUTED}")
+                grade = planner.day_grade(row, goals)
+                if grade is not None:
+                    grade_label, grade_color = grade_band(grade.score)
+                    with ui.row().classes(
+                            "items-baseline gap-1").style("margin-top:2px"):
+                        ui.label(f"{grade.score:.1f}").classes(
+                            "ph-num text-sm font-semibold").style(
+                            f"color:{grade_color}")
+                        ui.label(f"/ 10 · {grade_label}").classes(
+                            "ph-muted text-xs")
                 ui.label(_off_track_text(row)).classes(
                     "ph-muted text-xs").style("margin-top:4px")
 

@@ -10,23 +10,8 @@ from core import theme
 from .. import planner
 from ..db import NutritionDB, today_iso
 from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import (NAV, fmt, food_square, food_thumb, macro_line,
+from ..ui import (NAV, fmt, food_square, food_thumb, grade_band, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase)
-
-_GRADE_BANDS = [
-    (8.5, "Excellent", theme.GOOD),
-    (7.0, "Good", theme.GOOD),
-    (5.5, "Fair", theme.CAUTION),
-    (3.5, "Rough day", theme.WARN),
-    (0.0, "Tough day", theme.WARN),
-]
-
-
-def _grade_band(score: float) -> tuple[str, str]:
-    for threshold, label, color in _GRADE_BANDS:
-        if score >= threshold:
-            return label, color
-    return _GRADE_BANDS[-1][1], _GRADE_BANDS[-1][2]
 
 
 def _grade_card(totals: dict, goals: dict, has_entries: bool,
@@ -53,7 +38,7 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
                 ui.navigate.to("/goals"))).props(
                 "flat no-caps dense color=primary").style("margin-top:2px")
             return
-        label, color = _grade_band(grade.score)
+        label, color = grade_band(grade.score)
         with ui.row().classes("items-baseline gap-2").style("margin-top:6px"):
             ui.label(f"{grade.score:.1f}").classes(
                 "ph-display text-4xl leading-none").style(f"color:{color}")

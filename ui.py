@@ -331,6 +331,24 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     return g, p
 
 
+_GRADE_BANDS = [
+    (8.5, "Excellent", theme.GOOD),
+    (7.0, "Good", theme.GOOD),
+    (5.5, "Fair", theme.CAUTION),
+    (3.5, "Rough day", theme.WARN),
+    (0.0, "Tough day", theme.WARN),
+]
+
+
+def grade_band(score: float) -> tuple[str, str]:
+    """(label, color) for a 1-10 day grade — shared between the Today page's
+    own-day card and the Patterns page's closest/furthest-from-goals cards."""
+    for threshold, label, color in _GRADE_BANDS:
+        if score >= threshold:
+            return label, color
+    return _GRADE_BANDS[-1][1], _GRADE_BANDS[-1][2]
+
+
 def rank_color(rank: int, total: int) -> str:
     """A hex color interpolated from GOOD (rank 1) to WARN (last rank), so a
     "#2 of 69" reads green and a "#68 of 69" reads red at a glance."""
