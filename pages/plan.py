@@ -52,65 +52,78 @@ def render(db: NutritionDB) -> None:
                         "flat no-caps color=primary")
             return
 
-        ui.label("What do you want to eat today?").classes(
-            "ph-display text-xl")
-        with ui.row().classes("items-end gap-2 w-full no-wrap").style(
-                "flex-wrap:wrap;margin-bottom:6px"):
-            picker = ui.select(
-                {f["id"]: f'{f["name"]}{" (meal)" if f["is_meal"] else ""}'
-                 for f in all_foods},
-                label="Add a food", with_input=True).props(
-                "outlined dense").classes("grow").style("min-width:220px")
+        with ui.row().classes("w-full gap-5 items-start").style(
+                "flex-wrap:wrap"):
+            # left: saved plans, a persistent sidebar rather than a section
+            # you have to scroll all the way down to reach
+            with ui.column().classes("gap-2").style(
+                    "flex:1 1 280px;min-width:260px"):
+                ui.label("Saved plans").classes("ph-display text-xl")
+                ui.label("Best-graded first, so your best-planned days are "
+                         "easy to find again.").classes("ph-muted text-sm")
+                with theme.card(pad=16, cls="w-full"):
+                    saved_plans_holder = ui.column().classes("w-full gap-0")
 
-            def on_add() -> None:
-                fid = picker.value
-                if not fid or any(p["food_id"] == fid for p in state["picked"]):
-                    picker.value = None
-                    return
-                add_food(fid, source="picked")
-                picker.value = None
-            ui.button(icon="add", on_click=on_add).props(
-                "round unelevated color=primary")
-            ui.button("Load today's log", icon="download",
-                     on_click=lambda: load_today()).props(
-                "flat no-caps dense color=primary")
+            # right: everything about the plan you're currently building
+            with ui.column().classes("gap-5").style(
+                    "flex:2 1 600px;min-width:380px"):
+                ui.label("What do you want to eat today?").classes(
+                    "ph-display text-xl")
+                with ui.row().classes(
+                        "items-end gap-2 w-full no-wrap").style(
+                        "flex-wrap:wrap;margin-bottom:6px"):
+                    picker = ui.select(
+                        {f["id"]: f'{f["name"]}{" (meal)" if f["is_meal"] else ""}'
+                         for f in all_foods},
+                        label="Add a food", with_input=True).props(
+                        "outlined dense").classes("grow").style(
+                        "min-width:220px")
 
-        with theme.card(pad=16, cls="w-full"):
-            plan_holder = ui.column().classes("w-full gap-0")
+                    def on_add() -> None:
+                        fid = picker.value
+                        if not fid or any(p["food_id"] == fid
+                                          for p in state["picked"]):
+                            picker.value = None
+                            return
+                        add_food(fid, source="picked")
+                        picker.value = None
+                    ui.button(icon="add", on_click=on_add).props(
+                        "round unelevated color=primary")
+                    ui.button("Load today's log", icon="download",
+                             on_click=lambda: load_today()).props(
+                        "flat no-caps dense color=primary")
 
-        ui.label("Plan grade").classes("ph-display text-xl").style(
-            "margin-top:22px")
-        with theme.card(pad=20, cls="w-full"):
-            grade_holder = ui.column().classes("w-full")
+                with theme.card(pad=16, cls="w-full"):
+                    plan_holder = ui.column().classes("w-full gap-0")
 
-        ui.label("Suggested for you").classes("ph-display text-xl").style(
-            "margin-top:22px")
-        with theme.card(pad=20, cls="w-full"):
-            suggestion_holder = ui.column().classes("w-full")
+                ui.label("Plan grade").classes("ph-display text-xl").style(
+                    "margin-top:22px")
+                with theme.card(pad=20, cls="w-full"):
+                    grade_holder = ui.column().classes("w-full")
 
-        ui.label("Progress toward your goals").classes(
-            "ph-display text-xl").style("margin-top:22px")
-        ui.label('Check foods below to highlight what they add — unchecked '
-                 "foods fall back to grey.").classes("ph-muted text-sm")
-        with theme.card(pad=16, cls="w-full"):
-            progress_holder = ui.column().classes("w-full gap-4")
+                ui.label("Suggested for you").classes(
+                    "ph-display text-xl").style("margin-top:22px")
+                with theme.card(pad=20, cls="w-full"):
+                    suggestion_holder = ui.column().classes("w-full")
 
-        ui.label("Where it came from").classes(
-            "ph-display text-xl").style("margin-top:22px")
-        with theme.card(pad=20, cls="w-full"):
-            with ui.row().classes("w-full gap-6 items-start").style(
-                    "flex-wrap:wrap"):
-                nutrient_list = ui.column().classes("gap-1").style(
-                    "flex:0 0 170px;min-width:150px")
-                chart_holder = ui.column().classes("items-center").style(
-                    "flex:1 1 600px;min-width:380px")
+                ui.label("Progress toward your goals").classes(
+                    "ph-display text-xl").style("margin-top:22px")
+                ui.label('Check foods below to highlight what they add — '
+                         "unchecked foods fall back to grey.").classes(
+                    "ph-muted text-sm")
+                with theme.card(pad=16, cls="w-full"):
+                    progress_holder = ui.column().classes("w-full gap-4")
 
-        ui.label("Saved plans").classes("ph-display text-xl").style(
-            "margin-top:22px")
-        ui.label("Best-graded first, so your best-planned days are easy to "
-                 "find again.").classes("ph-muted text-sm")
-        with theme.card(pad=16, cls="w-full"):
-            saved_plans_holder = ui.column().classes("w-full gap-0")
+                ui.label("Where it came from").classes(
+                    "ph-display text-xl").style("margin-top:22px")
+                with theme.card(pad=20, cls="w-full"):
+                    with ui.row().classes("w-full gap-6 items-start").style(
+                            "flex-wrap:wrap"):
+                        nutrient_list = ui.column().classes("gap-1").style(
+                            "flex:0 0 170px;min-width:150px")
+                        chart_holder = ui.column().classes(
+                            "items-center").style(
+                            "flex:1 1 600px;min-width:380px")
 
         def current_totals() -> dict[str, float]:
             items = [(by_id[p["food_id"]], p["grams"]) for p in state["picked"]
@@ -473,30 +486,47 @@ def render(db: NutritionDB) -> None:
                              "at it later.").classes("ph-muted text-sm")
                     return
                 for i, sp in enumerate(plans):
-                    with ui.row().classes(
-                            "items-center gap-3 w-full no-wrap").style(
-                            "padding:10px 0;"
+                    with ui.column().classes("w-full gap-2").style(
+                            "padding:12px 0;"
                             f'{"border-top:1px solid var(--ph-line);" if i else ""}'):
-                        with ui.column().classes("gap-0 grow"):
-                            ui.label(sp["name"]).classes(
-                                "text-sm font-medium")
-                            ui.label(_saved_plan_date(sp["created_at"])).classes(
-                                "ph-muted text-xs")
-                        if sp["grade"] is not None:
-                            label, color = grade_band(sp["grade"])
-                            with ui.column().classes("items-end gap-0"):
-                                ui.label(f'{sp["grade"]:.1f}').classes(
-                                    "ph-num text-lg font-semibold").style(
-                                    f"color:{color}")
-                                ui.label(label).classes("ph-muted text-xs")
-                        else:
-                            ui.label("Ungraded").classes("ph-muted text-xs")
-                        ui.button("Load", on_click=(
-                            lambda pid=sp["id"]: load_saved_plan(pid))).props(
-                            "flat no-caps dense color=primary")
-                        ui.button(icon="delete", on_click=(
-                            lambda pid=sp["id"]: delete_saved_plan(pid))).props(
-                            "flat round dense size=sm color=grey-6")
+                        with ui.row().classes(
+                                "items-start justify-between w-full no-wrap"):
+                            with ui.column().classes("gap-0"):
+                                ui.label(sp["name"]).classes(
+                                    "text-sm font-medium")
+                                ui.label(
+                                    _saved_plan_date(sp["created_at"])).classes(
+                                    "ph-muted text-xs")
+                            if sp["grade"] is not None:
+                                label, color = grade_band(sp["grade"])
+                                with ui.column().classes(
+                                        "items-end gap-0").style(
+                                        "flex:0 0 auto"):
+                                    ui.label(f'{sp["grade"]:.1f}').classes(
+                                        "ph-num text-lg font-semibold").style(
+                                        f"color:{color}")
+                                    ui.label(label).classes(
+                                        "ph-muted text-xs")
+                            else:
+                                ui.label("Ungraded").classes(
+                                    "ph-muted text-xs")
+                        top_foods = db.saved_plan_top_kcal(sp["id"], 5)
+                        if top_foods:
+                            with ui.row().classes("gap-1").style(
+                                    "flex-wrap:wrap"):
+                                for tf in top_foods:
+                                    with ui.element("div").tooltip(
+                                            f'{tf["name"]} · '
+                                            f'{fmt(tf["kcal"], "kcal")} kcal'):
+                                        food_thumb(tf, size=30, radius=8)
+                        with ui.row().classes(
+                                "w-full justify-end gap-1 no-wrap"):
+                            ui.button("Load", on_click=(
+                                lambda pid=sp["id"]: load_saved_plan(pid))).props(
+                                "flat no-caps dense color=primary")
+                            ui.button(icon="delete", on_click=(
+                                lambda pid=sp["id"]: delete_saved_plan(pid))).props(
+                                "flat round dense size=sm color=grey-6")
 
         draw_breakdown_list()
         draw_saved_plans()

@@ -783,6 +783,17 @@ class NutritionDB:
                FROM saved_plan_items spi JOIN foods f ON f.id = spi.food_id
                WHERE spi.plan_id = ? ORDER BY spi.id""", (plan_id,))
 
+    def saved_plan_top_kcal(self, plan_id: int, limit: int = 5) -> list[dict]:
+        """The plan's foods with the highest total kcal contribution
+        (per-100g energy_kcal * grams), highest first — a quick visual
+        summary of what a saved plan is mostly made of."""
+        return self.db.query(
+            """SELECT spi.food_id, f.name, f.image_path,
+                      (f.energy_kcal * spi.grams / 100.0) AS kcal
+               FROM saved_plan_items spi JOIN foods f ON f.id = spi.food_id
+               WHERE spi.plan_id = ?
+               ORDER BY kcal DESC LIMIT ?""", (plan_id, limit))
+
     def delete_saved_plan(self, plan_id: int) -> None:
         self.db.execute("DELETE FROM saved_plans WHERE id = ?", (plan_id,))
 
