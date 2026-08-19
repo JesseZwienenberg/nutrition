@@ -10,8 +10,9 @@ from core import theme
 
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered)
-from ..nutrients import BY_KEY, MACRO_KCAL_PER_G, NUTRIENTS
-from ..ui import fmt, fmt_price, food_square, rank_color, serving_text
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
+from ..ui import (fmt, fmt_price, food_square, nutrient_breakdown,
+                  nutrient_pie_chart, rank_color, serving_text)
 from .library import _edit_dialog, _meal_dialog
 
 
@@ -60,6 +61,53 @@ def _macro_pie(food: dict) -> None:
             "data": points,
         }],
     }).classes("w-full").style("height:230px")
+
+
+def _ingredient_pie(db: NutritionDB, meal_id: int) -> None:
+    """For a meal: a donut of one portion's ingredients, showing which
+    product is responsible for how much of a selectable nutrient. Reuses the
+    same breakdown pie as the Insights/Plan pages, just scaled to this
+    meal's own recipe instead of a day's log."""
+    rows = db.meal_portion_breakdown(meal_id)
+    state = {"nutrient": "energy_kcal"}
+    with ui.row().classes("w-full gap-6 items-start").style("flex-wrap:wrap"):
+        nutrient_list = ui.column().classes("gap-1").style(
+            "flex:0 0 170px;min-width:150px")
+        chart_holder = ui.column().classes("items-center").style(
+            "flex:1 1 400px;min-width:320px")
+
+    def select_nutrient(key: str) -> None:
+        state["nutrient"] = key
+        draw_list()
+        draw_chart()
+
+    def draw_list() -> None:
+        nutrient_list.clear()
+        with nutrient_list:
+            for n in DISPLAY_NUTRIENTS:
+                active = n.key == state["nutrient"]
+                with ui.row().classes(
+                        "items-center gap-2 w-full no-wrap").style(
+                        "cursor:pointer;padding:7px 10px;border-radius:10px;"
+                        f"background:{theme.PRIMARY_SOFT if active else 'transparent'}"
+                        ).on("click", lambda k=n.key: select_nutrient(k)):
+                    ui.element("div").style(
+                        f"width:8px;height:8px;border-radius:50%;"
+                        f"background:{n.color};flex:0 0 auto")
+                    ui.label(n.label).classes(
+                        f'text-sm{" font-medium" if active else ""}').style(
+                        f"color:{theme.PRIMARY if active else theme.INK}")
+
+    def draw_chart() -> None:
+        chart_holder.clear()
+        n = BY_KEY[state["nutrient"]]
+        data = nutrient_breakdown(rows, n.key)
+        with chart_holder:
+            nutrient_pie_chart(
+                data, n, empty_message=f"No {n.label.lower()} in this recipe")
+
+    draw_list()
+    draw_chart()
 
 
 def _rank_cell(rank: tuple[int, int] | None, style: str) -> None:
@@ -252,3 +300,9 @@ def render(db: NutritionDB, food_id: int) -> None:
 
         draw_unit_chips()
         draw_table()
+
+        if is_meal:
+            ui.label("Where this portion comes from").classes(
+                "ph-display text-xl").style("margin-top:22px")
+            with theme.card(pad=20, cls="w-full"):
+                _ingredient_pie(db, food_id)

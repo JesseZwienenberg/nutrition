@@ -341,6 +341,29 @@ class NutritionDB:
                FROM meal_components mc JOIN foods f ON f.id = mc.food_id
                WHERE mc.meal_id = ? ORDER BY mc.id""", (meal_id,))
 
+    def meal_portion_breakdown(self, meal_id: int) -> list[dict]:
+        """[{food_id, name, image_path, <nutrient_key>: value, ...}, ...] —
+        each ingredient's contribution to a single portion of this meal,
+        scaled down from the saved recipe (meal_components, which is written
+        for the whole batch) by its portion count. Feeds the meal detail
+        page's "which product contributes what" breakdown pie."""
+        meal = self.get_food(meal_id)
+        if not meal or not meal["is_meal"]:
+            return []
+        portions = meal["recipe_portions"] or 1
+        rows = []
+        for c in self.meal_components(meal_id):
+            cf = self.get_food(c["food_id"])
+            if not cf:
+                continue
+            grams = c["grams"] / portions
+            row = {"food_id": c["food_id"], "name": c["name"],
+                   "image_path": c["image_path"]}
+            for k in NUTRIENT_KEYS:
+                row[k] = (cf[k] or 0) * grams / 100.0
+            rows.append(row)
+        return rows
+
     def save_meal(self, name: str, image_path: str, components: list[dict],
                   meal_id: int | None = None, serving_label: str = "portion",
                   portions: float = 1.0) -> int:
