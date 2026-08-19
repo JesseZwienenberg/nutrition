@@ -6,7 +6,11 @@ changing the grams — no need to duplicate the food.
 """
 from __future__ import annotations
 
+import mimetypes
 from datetime import date, timedelta
+from uuid import uuid4
+
+import requests
 
 from core import config
 from core.db import Database
@@ -14,6 +18,31 @@ from core.db import Database
 from .nutrients import BY_KEY, NUTRIENT_KEYS, NUTRIENTS
 
 _nutrient_cols = ",\n    ".join(f"{k} REAL NOT NULL DEFAULT 0" for k in NUTRIENT_KEYS)
+
+_IMAGE_FETCH_TIMEOUT = 8.0
+_IMAGE_UA = "PersonalHub-Nutrition/0.1 (personal project)"
+
+
+def _download_image(url: str) -> str | None:
+    """Fetch a remote food photo into IMAGES_DIR and return its local
+    filename, or None if the fetch failed — the caller should keep the
+    original URL in that case rather than lose the image entirely."""
+    try:
+        r = requests.get(url, timeout=_IMAGE_FETCH_TIMEOUT,
+                         headers={"User-Agent": _IMAGE_UA})
+        r.raise_for_status()
+    except requests.RequestException as exc:
+        print(f"[nutrition] couldn't download image {url}: {exc}")
+        return None
+    content_type = (r.headers.get("content-type") or "").split(";")[0].strip()
+    ext = (mimetypes.guess_extension(content_type)
+           or mimetypes.guess_extension(mimetypes.guess_type(url)[0] or "")
+           or ".jpg")
+    if ext == ".jpe":
+        ext = ".jpg"
+    fname = f"{uuid4().hex}{ext}"
+    (config.IMAGES_DIR / fname).write_bytes(r.content)
+    return fname
 
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS foods (
@@ -238,6 +267,23 @@ class NutritionDB:
             self.db.execute("DROP TABLE goals")
             self.db.executescript(SCHEMA)
 
+        self._localize_remote_images()
+
+    def _localize_remote_images(self) -> None:
+        """One-time (well, retried-until-successful) backfill: foods saved
+        before images were downloaded automatically still point at a
+        remote URL. Pull each into IMAGES_DIR so the library keeps working
+        offline and doesn't break when the URL eventually goes stale. Rows
+        that fail (e.g. no network right now) are left as-is and retried
+        on the next startup."""
+        remote = self.db.query(
+            "SELECT id, image_path FROM foods WHERE image_path LIKE 'http%'")
+        for row in remote:
+            local_name = _download_image(row["image_path"])
+            if local_name:
+                self.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
+                                (local_name, row["id"]))
+
     def _seed_foods(self) -> None:
         """A few example foods on first run so the app isn't empty. Delete them
         anytime — they're normal library entries."""
@@ -318,6 +364,18 @@ class NutritionDB:
         return self.db.query_one("SELECT * FROM foods WHERE id = ?", (food_id,))
 
     def upsert_food(self, data: dict, food_id: int | None = None) -> int:
+        # A remote image URL (search-import, CSV, or a pasted link) would
+        # otherwise be fetched live on every page load — dead once the URL
+        # goes stale or there's no network. Pull it into IMAGES_DIR now and
+        # store the local filename instead; if the fetch fails (e.g.
+        # offline right now), keep the URL so the food still saves, and
+        # _migrate() will retry it on a later startup.
+        image_path = (data.get("image_path") or "").strip()
+        if image_path.startswith(("http://", "https://")):
+            local_name = _download_image(image_path)
+            if local_name:
+                data = {**data, "image_path": local_name}
+
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
                      "image_path"}
         # standalone/recipe_portions default when callers (import, CSV, meal
