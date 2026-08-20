@@ -419,12 +419,21 @@ def _edit_dialog(db, food_id, on_saved, kind: str | None = None,
 
 
 # --- meal builder ------------------------------------------------------------
-def _meal_dialog(db, meal_id, on_saved) -> None:
+def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
+                 copy_components_from: int | None = None) -> None:
+    """``group_id`` tags a brand-new meal (``meal_id`` is None) as another
+    variation of an existing meal-product. ``copy_components_from``
+    prefills the ingredient list from another meal's current recipe —
+    used when starting that new variation, so a recipe that only swaps
+    one ingredient ("beef instead of turkey") doesn't mean rebuilding the
+    whole thing from scratch; you just edit or replace the one row."""
     meal = db.get_food(meal_id) if meal_id else {}
     # working list of components: {food_id, grams, name, image_path}
     comps = []
     if meal_id:
         comps = [dict(c) for c in db.meal_components(meal_id)]
+    elif copy_components_from:
+        comps = [dict(c) for c in db.meal_components(copy_components_from)]
     current = {"image_path": meal.get("image_path", ""),
                "name": meal.get("name", "")}
 
@@ -446,9 +455,12 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
             "width:94vw;max-width:480px;max-height:90vh;overflow-y:auto;padding:20px"):
+        if meal_id is None and group_id is not None:
+            title = f'New variation of {db.get_product(group_id)["name"]}'
+        else:
+            title = "Edit meal" if meal_id else "New meal"
         with ui.row().classes("items-center justify-between w-full"):
-            ui.label("Edit meal" if meal_id else "New meal").classes(
-                "ph-display text-2xl")
+            ui.label(title).classes("ph-display text-2xl")
             ui.button(icon="close", on_click=dialog.close).props(
                 "flat round dense color=dark")
         ui.label("A meal is a combination of products. Its nutrition is the sum "
@@ -676,7 +688,7 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 return
             db.save_meal(name.value.strip(), current["image_path"], comps, meal_id,
                         (serving_label.value or "").strip(),
-                        portions=portions_count.value or 1)
+                        portions=portions_count.value or 1, group_id=group_id)
             ui.notify("Meal saved", type="positive")
             dialog.close()
             on_saved()
@@ -685,7 +697,7 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                          bg=theme.PURPLE, fg="white", icon_color="white")
         if meal_id:
             def do_delete() -> None:
-                db.archive_food(meal_id)
+                db.archive_variation(meal_id)
                 dialog.close()
                 on_saved()
                 ui.notify("Removed")

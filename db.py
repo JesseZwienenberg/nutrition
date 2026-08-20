@@ -523,16 +523,22 @@ class NutritionDB:
 
     def save_meal(self, name: str, image_path: str, components: list[dict],
                   meal_id: int | None = None, serving_label: str = "portion",
-                  portions: float = 1.0) -> int:
+                  portions: float = 1.0, group_id: int | None = None) -> int:
         """Create/update a meal from components [{food_id, grams}, ...].
 
         The meal's per-100g values are computed from its parts and cached on the
         foods row, so logging and totals work exactly like any other food.
         ``portions`` is how many servings the listed ingredient amounts make
         (e.g. a recipe written for 3 plates) — one serving is then the total
-        divided by that, not the whole batch.
+        divided by that, not the whole batch. ``group_id`` tags a brand-new
+        meal as another variation of an existing meal-product; it's ignored
+        when ``meal_id`` is given — editing a meal never changes its
+        grouping, which is instead carried forward from the existing row.
         """
         portions = portions or 1.0
+        if meal_id:
+            existing = self.get_food(meal_id)
+            group_id = existing["group_id"] if existing else None
         total_grams = sum(float(c["grams"]) for c in components)
         totals = {k: 0.0 for k in NUTRIENT_KEYS}
         cost = 0.0
@@ -560,7 +566,7 @@ class NutritionDB:
                 "serving_grams": (total_grams / portions) if total_grams else 100,
                 "serving_label": serving_label or "portion",
                 "recipe_portions": portions,
-                "image_path": image_path, "is_meal": 1,
+                "image_path": image_path, "is_meal": 1, "group_id": group_id,
                 "price": price, "price_grams": price_grams, **per100}
         mid = self.upsert_food(data, meal_id)
         self.db.execute("DELETE FROM meal_components WHERE meal_id = ?", (mid,))

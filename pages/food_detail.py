@@ -150,8 +150,23 @@ def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
         _rank_cell(rank_euro, style)
 
 
-def _start_product(db, food_id: int, food_name: str) -> None:
-    """First step of turning a standalone food into a product: name the
+def _open_variation_form(db, group_id: int, is_meal: bool,
+                         copy_components_from: int | None = None) -> None:
+    """The form for a brand-new variation of an existing product — the
+    plain-food nutrient form, or (for a meal-product) the recipe builder,
+    prefilled with a copy of ``copy_components_from``'s current ingredient
+    list so a variation that only swaps one ingredient ("beef instead of
+    turkey") doesn't mean rebuilding the whole recipe from scratch."""
+    on_saved = lambda: ui.navigate.reload()
+    if is_meal:
+        _meal_dialog(db, None, on_saved, group_id=group_id,
+                    copy_components_from=copy_components_from)
+    else:
+        _edit_dialog(db, None, on_saved, group_id=group_id)
+
+
+def _start_product(db, food_id: int, food_name: str, is_meal: bool) -> None:
+    """First step of turning a standalone food/meal into a product: name the
     overall product, then immediately open the form for its second
     variation (the current food becomes the first/default one, keeping its
     own name unchanged).
@@ -181,7 +196,8 @@ def _start_product(db, food_id: int, food_name: str) -> None:
                 return
             group_id = db.create_product(name, food_id)
             dialog.close()
-            _edit_dialog(db, None, lambda: ui.navigate.reload(), group_id=group_id)
+            _open_variation_form(db, group_id, is_meal,
+                                 copy_components_from=food_id)
         with ui.row().classes("w-full justify-end gap-2").style("margin-top:14px"):
             ui.button("Cancel", on_click=dialog.close).props(
                 "flat no-caps color=grey-7")
@@ -217,12 +233,14 @@ def _rename_product_dialog(db, group_id: int, current_name: str,
 def _variations_section(db, food: dict, food_id: int) -> None:
     ui.label("Variations").classes("ph-display text-xl").style("margin-top:22px")
     ui.label("Other versions of this product you sometimes eat instead — "
-             "different brand, different toppings — each with its own "
-             "nutrients, price and photo.").classes("ph-muted text-xs")
+             "different brand, different meat, different toppings — each "
+             "with its own nutrients, price and photo (or, for a meal, its "
+             "own recipe).").classes("ph-muted text-xs")
     with theme.card(pad=16, cls="w-full"):
         if not food["group_id"]:
             ui.button("Add a variation", icon="add", on_click=lambda: (
-                _start_product(db, food_id, food["name"]))).props(
+                _start_product(db, food_id, food["name"],
+                               bool(food["is_meal"])))).props(
                 "unelevated no-caps color=primary")
             return
 
@@ -272,8 +290,8 @@ def _variations_section(db, food: dict, food_id: int) -> None:
                                          ui.navigate.reload())))).props(
                     "flat round dense color=grey-6")
         ui.button("Add another variation", icon="add", on_click=lambda: (
-            _edit_dialog(db, None, lambda: ui.navigate.reload(),
-                        group_id=food["group_id"]))).props(
+            _open_variation_form(db, food["group_id"], bool(food["is_meal"]),
+                                 copy_components_from=food_id))).props(
             "flat no-caps color=primary").style("margin-top:8px")
 
 
@@ -436,7 +454,7 @@ def render(db: NutritionDB, food_id: int) -> None:
         draw_unit_chips()
         draw_table()
 
-        if not is_meal and not is_estimate:
+        if not is_estimate:
             _variations_section(db, food, food_id)
 
         if is_meal:
