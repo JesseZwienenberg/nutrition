@@ -153,15 +153,26 @@ def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
 def _start_product(db, food_id: int, food_name: str) -> None:
     """First step of turning a standalone food into a product: name the
     overall product, then immediately open the form for its second
-    variation (the current food becomes the first/default one)."""
+    variation (the current food becomes the first/default one, keeping its
+    own name unchanged).
+
+    The product-name field is left blank on purpose rather than prefilled
+    with ``food_name`` — prefilling it with this food's own (often quite
+    specific) name invited typing the *new variation's* name here instead
+    of a general product name, since it already looked like a real answer
+    worth tweaking rather than a placeholder to replace outright."""
     with ui.dialog() as dialog, ui.card().style(
             "padding:20px;min-width:320px;max-width:90vw"):
         ui.label("Add a variation").classes("ph-display text-xl")
-        ui.label('Give the overall product a name (e.g. "Pizza") — each '
-                 "variation, including this food, keeps its own name.").classes(
+        ui.label(f'"{food_name}" will become one variation of a new '
+                 "product — its own name won't change.").classes(
             "ph-muted text-xs").style("margin-top:2px")
-        name_input = ui.input("Product name", value=food_name).props(
+        name_input = ui.input(
+            "Product name", placeholder='General, e.g. "Pizza" — not this '
+            "specific variation").props(
             "outlined dense autofocus").classes("w-full").style("margin-top:10px")
+        ui.label("You'll name this new variation itself on the next "
+                 "screen.").classes("ph-muted text-xs").style("margin-top:4px")
 
         def confirm() -> None:
             name = (name_input.value or "").strip()
@@ -179,6 +190,30 @@ def _start_product(db, food_id: int, food_name: str) -> None:
     dialog.open()
 
 
+def _rename_product_dialog(db, group_id: int, current_name: str,
+                           on_saved) -> None:
+    with ui.dialog() as dialog, ui.card().style(
+            "padding:20px;min-width:320px;max-width:90vw"):
+        ui.label("Rename product").classes("ph-display text-xl")
+        name_input = ui.input("Product name", value=current_name).props(
+            "outlined dense autofocus").classes("w-full").style("margin-top:10px")
+
+        def confirm() -> None:
+            name = (name_input.value or "").strip()
+            if not name:
+                ui.notify("Give the product a name", type="warning")
+                return
+            db.rename_product(group_id, name)
+            dialog.close()
+            on_saved()
+        with ui.row().classes("w-full justify-end gap-2").style("margin-top:14px"):
+            ui.button("Cancel", on_click=dialog.close).props(
+                "flat no-caps color=grey-7")
+            ui.button("Save", icon="check", on_click=confirm).props(
+                "unelevated no-caps color=primary")
+    dialog.open()
+
+
 def _variations_section(db, food: dict, food_id: int) -> None:
     ui.label("Variations").classes("ph-display text-xl").style("margin-top:22px")
     ui.label("Other versions of this product you sometimes eat instead — "
@@ -192,6 +227,16 @@ def _variations_section(db, food: dict, food_id: int) -> None:
             return
 
         product = db.get_product(food["group_id"])
+        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                "padding-bottom:8px;border-bottom:1px solid var(--ph-line)"):
+            ui.label(f'Product name: {product["name"]}').classes(
+                "text-sm grow").style("overflow:hidden;text-overflow:ellipsis;"
+                                      "white-space:nowrap")
+            ui.button("Rename", icon="edit", on_click=lambda: (
+                _rename_product_dialog(
+                    db, food["group_id"], product["name"],
+                    lambda: ui.navigate.reload()))).props(
+                "flat no-caps dense color=primary")
         variations = db.product_variations(food["group_id"])
         for i, v in enumerate(variations):
             is_default = v["id"] == product["default_food_id"]
