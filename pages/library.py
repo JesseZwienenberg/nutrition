@@ -403,8 +403,18 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
 
 
 def _edit_dialog(db, food_id, on_saved, kind: str | None = None,
-                 group_id: int | None = None) -> None:
+                 group_id: int | None = None,
+                 copy_image_from: int | None = None) -> None:
+    """``copy_image_from`` defaults a brand-new variation's photo to
+    another food's current one (typically the food it's a new variation
+    of) — nutrients/name/etc. still start blank, only the photo carries
+    over, on the assumption a new variation more often than not looks the
+    same until you've got a real photo of it."""
     prefill = db.get_food(food_id) if food_id else {}
+    if food_id is None and copy_image_from is not None:
+        source = db.get_food(copy_image_from)
+        if source:
+            prefill = {**prefill, "image_path": source["image_path"]}
     if kind is None:
         kind = "estimate" if (prefill or {}).get("is_estimate") else "product"
     word = "estimate" if kind == "estimate" else "product"
@@ -430,11 +440,17 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
     meal = db.get_food(meal_id) if meal_id else {}
     # working list of components: {food_id, grams, name, image_path}
     comps = []
+    copy_source = None
     if meal_id:
         comps = [dict(c) for c in db.meal_components(meal_id)]
     elif copy_components_from:
         comps = [dict(c) for c in db.meal_components(copy_components_from)]
-    current = {"image_path": meal.get("image_path", ""),
+        copy_source = db.get_food(copy_components_from)
+    # A brand-new variation defaults to the source meal's current photo
+    # (until you set your own) — same reasoning as _edit_dialog's
+    # copy_image_from.
+    current = {"image_path": meal.get("image_path")
+                            or (copy_source or {}).get("image_path", ""),
                "name": meal.get("name", "")}
 
     products = db.foods(only="product")

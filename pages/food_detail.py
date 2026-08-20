@@ -156,13 +156,16 @@ def _open_variation_form(db, group_id: int, is_meal: bool,
     plain-food nutrient form, or (for a meal-product) the recipe builder,
     prefilled with a copy of ``copy_components_from``'s current ingredient
     list so a variation that only swaps one ingredient ("beef instead of
-    turkey") doesn't mean rebuilding the whole recipe from scratch."""
+    turkey") doesn't mean rebuilding the whole recipe from scratch.
+    Either way, the new variation's photo also defaults to
+    ``copy_components_from``'s current one."""
     on_saved = lambda: ui.navigate.reload()
     if is_meal:
         _meal_dialog(db, None, on_saved, group_id=group_id,
                     copy_components_from=copy_components_from)
     else:
-        _edit_dialog(db, None, on_saved, group_id=group_id)
+        _edit_dialog(db, None, on_saved, group_id=group_id,
+                     copy_image_from=copy_components_from)
 
 
 def _start_product(db, food_id: int, food_name: str, is_meal: bool) -> None:
