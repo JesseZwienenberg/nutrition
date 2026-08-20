@@ -65,8 +65,8 @@ def nutrient_penalties(totals: dict[str, float], goals: dict[str, dict],
     """[(nutrient_key, penalty), ...] for every enabled, displayed goal,
     worst first — which nutrients are driving ``total_penalty``. Each
     nutrient is scaled by its own (low_weight, high_weight) by default (see
-    Nutrient), so e.g. a given excess of trans fat already costs more than
-    the same excess of carbs with no extra configuration needed.
+    Nutrient), so e.g. a given excess of saturated fat already costs more
+    than the same excess of carbs with no extra configuration needed.
     ``weights``, if given, overrides specific nutrients' (low, high) pairs —
     used by the planner's "Custom nutrient weights" UI, including its "equal
     weight" preset, which passes (1.0, 1.0) for every nutrient to flatten
@@ -135,8 +135,8 @@ class DayGrade:
 def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | None:
     """A single 1-10 grade for a day's totals, weighted by how much each
     nutrient actually matters for health rather than treating every goal
-    miss the same — exceeding the saturated/trans fat threshold costs far
-    more than falling short on fiber (see Nutrient.low_weight/high_weight).
+    miss the same — exceeding the saturated fat threshold costs far more
+    than falling short on fiber (see Nutrient.low_weight/high_weight).
     None if no goal is enabled, since there'd be nothing to grade against."""
     enabled = [n for n in DISPLAY_NUTRIENTS
               if goals.get(n.key) and goals[n.key]["enabled"]]

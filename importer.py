@@ -38,7 +38,6 @@ _LABEL_MAP: list[tuple[str, str]] = [
     ("eiwit", "protein_g"), ("protein", "protein_g"),
     ("waarvan verzadigd", "saturated_g"), ("verzadigd", "saturated_g"),
     ("saturate", "saturated_g"),
-    ("waarvan transvet", "trans_g"), ("transvet", "trans_g"), ("trans", "trans_g"),
     ("vet", "fat_g"), ("fat", "fat_g"),
     ("waarvan suiker", "sugar_g"), ("suiker", "sugar_g"), ("sugar", "sugar_g"),
     ("koolhydra", "carbs_g"), ("carbohydra", "carbs_g"),
@@ -337,7 +336,6 @@ def _map_off_nutriments(n: dict) -> dict:
         "sugar_g": _f(n, "sugars_100g"),
         "fat_g": _f(n, "fat_100g"),
         "saturated_g": _f(n, "saturated-fat_100g"),
-        "trans_g": _f(n, "trans-fat_100g"),
         "fiber_g": _f(n, "fiber_100g"),
         "sodium_mg": _f(n, "sodium_100g", 1000.0),  # OFF sodium is in grams
         "salt_g": _f(n, "salt_100g"),

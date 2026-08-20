@@ -248,8 +248,8 @@ def _sanity_warnings(v: dict[str, float]) -> list[str]:
     msgs = []
     if v["sugar_g"] > v["carbs_g"] + 0.5:
         msgs.append("Sugar is more than total carbs")
-    if v["saturated_g"] + v["trans_g"] > v["fat_g"] + 0.5:
-        msgs.append("Saturated + trans fat is more than total fat")
+    if v["saturated_g"] > v["fat_g"] + 0.5:
+        msgs.append("Saturated fat is more than total fat")
     if v["salt_g"] > 0 and v["sodium_mg"] > 0:
         expected = v["salt_g"] * _SODIUM_MG_PER_SALT_G
         if abs(v["sodium_mg"] - expected) > max(50.0, expected * 0.25):
@@ -769,7 +769,6 @@ _CSV_NUTRIENT_SYNONYMS = {
     "sugar_g": ["sugar", "sugars"],
     "fat_g": ["fat"],
     "saturated_g": ["saturated fat", "saturated", "sat fat"],
-    "trans_g": ["trans fat", "trans"],
     "fiber_g": ["fiber", "fibre"],
     "sodium_mg": ["sodium"],
     "salt_g": ["salt"],

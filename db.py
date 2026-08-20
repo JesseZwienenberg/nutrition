@@ -257,6 +257,11 @@ class NutritionDB:
             self.db.execute("ALTER TABLE foods ADD COLUMN price_grams REAL DEFAULT 0")
         if "stale" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN stale INTEGER DEFAULT 0")
+        if "trans_g" in cols:
+            # Trans fat was dropped as a tracked nutrient (everyone's food data
+            # had it at 0 anyway) — drop the column and any goal set for it.
+            self.db.execute("ALTER TABLE foods DROP COLUMN trans_g")
+            self.db.execute("DELETE FROM goals WHERE nutrient = 'trans_g'")
 
         # goals moved from a single target+direction to five threshold columns;
         # there's no sensible way to derive one from the other, so old goals
@@ -290,12 +295,12 @@ class NutritionDB:
         if self.db.query_one("SELECT 1 FROM foods LIMIT 1"):
             return
         examples = [
-            # name, serving_g, label, kcal, protein, carbs, sugar, fat, sat, trans, fiber, sodium, salt
-            ("Chicken breast", 150, "fillet", 165, 31, 0, 0, 3.6, 1.0, 0, 0, 74, 0.19),
-            ("Oats", 40, "portion", 379, 13, 67, 1, 7, 1.2, 0, 10, 6, 0.02),
-            ("Whole milk", 250, "glass", 61, 3.4, 4.8, 4.8, 3.3, 1.9, 0, 0, 43, 0.11),
-            ("Banana", 120, "medium", 89, 1.1, 23, 12, 0.3, 0.1, 0, 2.6, 1, 0.0),
-            ("Greek yoghurt", 150, "cup", 59, 10, 3.6, 3.2, 0.4, 0.1, 0, 0, 36, 0.09),
+            # name, serving_g, label, kcal, protein, carbs, sugar, fat, sat, fiber, sodium, salt
+            ("Chicken breast", 150, "fillet", 165, 31, 0, 0, 3.6, 1.0, 0, 74, 0.19),
+            ("Oats", 40, "portion", 379, 13, 67, 1, 7, 1.2, 10, 6, 0.02),
+            ("Whole milk", 250, "glass", 61, 3.4, 4.8, 4.8, 3.3, 1.9, 0, 43, 0.11),
+            ("Banana", 120, "medium", 89, 1.1, 23, 12, 0.3, 0.1, 2.6, 1, 0.0),
+            ("Greek yoghurt", 150, "cup", 59, 10, 3.6, 3.2, 0.4, 0.1, 0, 36, 0.09),
         ]
         for row in examples:
             name, sg, sl, *vals = row

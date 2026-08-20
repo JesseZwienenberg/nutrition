@@ -50,8 +50,6 @@ NUTRIENTS: list[Nutrient] = [
              (30, 50, 70, 90, 110), low_weight=0.6, high_weight=0.6),
     Nutrient("saturated_g", "Saturated fat", "g", "#9a86c4", "max",
              (0, 0, 15, 20, 30), low_weight=0.0, high_weight=2.0),
-    Nutrient("trans_g", "Trans fat", "g", "#c1272d", "max",
-             (0, 0, 0, 2, 4), low_weight=0.0, high_weight=2.5),
     Nutrient("fiber_g", "Fiber", "g", "#4c9f70", "min",
              (10, 20, 30, 40, 60), low_weight=0.4, high_weight=0.1),
     Nutrient("sodium_mg", "Sodium", "mg", "#5a7d7c", "max",
