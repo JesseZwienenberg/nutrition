@@ -361,9 +361,9 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     with simple_controls:
         with ui.row().classes("items-center justify-center gap-4 w-full"):
             ui.button(icon="remove", on_click=lambda: set_grams(
-                sheet_state["grams"] - 10)).props("round outline color=primary size=lg")
+                sheet_state["grams"] - serving)).props("round outline color=primary size=lg")
             ui.button(icon="add", on_click=lambda: set_grams(
-                sheet_state["grams"] + 10)).props("round outline color=primary size=lg")
+                sheet_state["grams"] + serving)).props("round outline color=primary size=lg")
 
         with ui.row().classes("justify-center gap-2 w-full").style(
                 "margin-top:6px;flex-wrap:wrap"):
@@ -508,9 +508,9 @@ def _open_detail(db, row, refresh_all) -> None:
                         "items-center justify-center gap-4 w-full").style(
                         "margin-top:8px"):
                     ui.button(icon="remove", on_click=lambda: set_grams(
-                        state["grams"] - 10)).props("round outline color=primary size=lg")
+                        state["grams"] - serving)).props("round outline color=primary size=lg")
                     ui.button(icon="add", on_click=lambda: set_grams(
-                        state["grams"] + 10)).props("round outline color=primary size=lg")
+                        state["grams"] + serving)).props("round outline color=primary size=lg")
 
                 with ui.row().classes("justify-center gap-2 w-full").style(
                         "margin-top:6px;flex-wrap:wrap"):
