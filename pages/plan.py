@@ -407,12 +407,12 @@ def render(db: NutritionDB) -> None:
             refresh_all()
 
         def run_compute(min_portions: float | None, max_portions: float | None,
-                        step: float | None, max_kcal: float | None,
+                        step: float | None, max_kcal_per_food: float | None,
                         weights: dict[str, float] | None) -> None:
             items = planner.compute_best_plan(
                 current_totals(), goals, candidate_foods(),
                 min_portions, max_portions, step,
-                max_kcal=max_kcal, weights=weights)
+                max_kcal_per_food=max_kcal_per_food, weights=weights)
             if not items:
                 ui.notify("Nothing found that would improve your plan",
                          type="warning")
@@ -505,14 +505,18 @@ def render(db: NutritionDB) -> None:
                 step_input.bind_enabled_from(portion_cb, "value")
 
                 kcal_cb = ui.checkbox(
-                    "Limit total calories added", value=cs["limit_kcal"]
+                    "Limit calories per food", value=cs["limit_kcal"]
                     ).props("dense")
                 with ui.row().classes("w-full").style(
                         "margin:2px 0 12px 28px"):
                     kcal_input = ui.number(
-                        "Max kcal", value=cs["kcal"], min=1, step=50).props(
-                        "outlined dense").classes("grow")
+                        "Max kcal per food", value=cs["kcal"], min=1, step=50
+                        ).props("outlined dense").classes("grow")
                 kcal_input.bind_enabled_from(kcal_cb, "value")
+                ui.label("Caps what any single added food may contribute — "
+                         "each food gets its own budget, it isn't shared "
+                         "across everything added.").classes(
+                    "ph-muted text-xs").style("margin:-8px 0 12px 28px")
 
                 ui.label("Nutrient weighting").classes(
                     "text-sm font-medium").style("margin-top:4px")
@@ -562,13 +566,13 @@ def render(db: NutritionDB) -> None:
                             ui.notify("Enter a positive calorie limit",
                                      type="warning")
                             return
-                        max_kcal = float(cs["kcal"])
+                        max_kcal_per_food = float(cs["kcal"])
                     else:
-                        max_kcal = None
+                        max_kcal_per_food = None
 
                     weights = compute_weights()
                     dialog.close()
-                    run_compute(mn, mx, st, max_kcal, weights)
+                    run_compute(mn, mx, st, max_kcal_per_food, weights)
                 with ui.row().classes("w-full justify-end gap-2").style(
                         "margin-top:16px"):
                     ui.button("Cancel", on_click=dialog.close).props(

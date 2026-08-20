@@ -274,14 +274,14 @@ class _BeamState:
     totals: dict[str, float]
     items: list[PlannedItem]
     used_ids: frozenset
-    kcal_left: float
     penalty: float
 
 
 def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
                       candidates: list[dict],
                       min_portions: float | None, max_portions: float | None,
-                      step: float | None, max_kcal: float | None = None,
+                      step: float | None,
+                      max_kcal_per_food: float | None = None,
                       weights: dict[str, float] | None = None
                       ) -> list[PlannedItem]:
     """Beam search over combinations of foods from ``candidates`` (each
@@ -294,30 +294,30 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
     dozen candidates there's room for that to matter. This keeps the
     ``_BEAM_WIDTH`` best partial plans after each round instead of just one:
     every survivor is extended by every still-allowed (food, portion)
-    addition (not already in that plan, and — with ``max_kcal`` set — still
-    within what's left of the calorie budget), *and* kept unchanged as one
-    of its own candidates, so a plan with nothing left worth adding just
-    carries forward rather than being forced to add something anyway. Once
-    two plans reach the exact same foods at the exact same amounts (however
+    addition (not already in that plan), *and* kept unchanged as one of its
+    own candidates, so a plan with nothing left worth adding just carries
+    forward rather than being forced to add something anyway. Once two
+    plans reach the exact same foods at the exact same amounts (however
     they got there), only the best copy is kept. The single best-scoring
     survivor across every round (not just the last) is returned.
 
     Each food's portion amount is drawn from ``min_portions``/
     ``max_portions``/``step`` (see ``_portion_range`` — all three are
-    optional, and independent of ``max_kcal``). ``max_kcal``, if given, is a
-    running budget for the *added* calories across the whole call — a
-    portion is only considered if it fits what's left of that budget, so a
-    food that's individually within ``max_portions`` can still be
-    capped below it once calories run out (e.g. max_kcal=1000 with 400 kcal/
-    portion allows at most 2.5 portions of it, never 3, whatever
-    max_portions says). Stops after ``_MAX_COMPUTE_ITEMS`` rounds regardless
-    (each round adds at most one food per surviving plan)."""
+    optional, and independent of ``max_kcal_per_food``). ``max_kcal_per_food``,
+    if given, caps how many calories any *single* food's chosen amount may
+    contribute — each food is checked against this limit on its own, not
+    against a shared running total, so several different foods can each
+    contribute up to that much (e.g. max_kcal_per_food=1000 with 400 kcal/
+    portion allows at most 2.5 portions of that one food, never 3, whatever
+    max_portions says — but doesn't stop a second, different food from also
+    contributing up to 1000 kcal). Stops after ``_MAX_COMPUTE_ITEMS`` rounds
+    regardless (each round adds at most one food per surviving plan)."""
     portion_values = _portion_range(min_portions, max_portions, step)
     if not portion_values:
         return []
+    kcal_cap = math.inf if max_kcal_per_food is None else max_kcal_per_food
 
     start = _BeamState(dict(totals), [], frozenset(),
-                       math.inf if max_kcal is None else max_kcal,
                        total_penalty(totals, goals, weights))
     beam = [start]
     best = start
@@ -326,8 +326,7 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
         expanded = list(beam)  # a plan with nothing worth adding survives as-is
         changed = False
         for state in beam:
-            if (not _calorie_budget_left(state.totals, goals)
-                    or state.kcal_left <= 0):
+            if not _calorie_budget_left(state.totals, goals):
                 continue
             for food in candidates:
                 fid = food["id"]
@@ -339,8 +338,7 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
                 kcal_per_gram = (food.get("energy_kcal") or 0) / 100.0
                 for portions in portion_values:
                     grams = serving * portions
-                    kcal = kcal_per_gram * grams
-                    if kcal > state.kcal_left + 1e-6:
+                    if kcal_per_gram * grams > kcal_cap + 1e-6:
                         continue
                     new_totals = _totals_with(state.totals, food, grams)
                     new_penalty = total_penalty(new_totals, goals, weights)
@@ -350,8 +348,7 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
                         new_totals,
                         state.items + [PlannedItem(food=food, grams=grams,
                                                    portions=portions)],
-                        state.used_ids | {fid}, state.kcal_left - kcal,
-                        new_penalty))
+                        state.used_ids | {fid}, new_penalty))
                     changed = True
 
         # The same foods-and-amounts reached via a different addition order
