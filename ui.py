@@ -11,7 +11,7 @@ from nicegui import ui
 
 from core import config, theme
 
-from .db import variation_label
+from .db import display_name, variation_label
 from .nutrients import BY_KEY, CURRENCY
 
 # Bottom tab bar for the whole app.
@@ -275,6 +275,107 @@ def variation_picker(variations: list[dict], default_id: int | None, on_pick) ->
                 if v["id"] == default_id:
                     ui.label("Default").classes("text-xs font-semibold").style(
                         f"color:{theme.PRIMARY}")
+
+
+def food_picker_dialog(db, foods: list[dict], on_pick, *,
+                       title: str = "Add food") -> None:
+    """A search box + image grid of ``foods`` to pick from — the same visual
+    picker Today's add-food sheet uses, reused wherever else a food needs
+    picking (Plan a day, Compare) instead of a plain text dropdown. Tapping a
+    food belonging to a multi-variation product asks which variation first;
+    either way ``on_pick(food)`` fires exactly once, with the concrete food
+    row (never a bare id), once a specific food is resolved — the dialog is
+    already closed by then."""
+    state: dict = {"mode": "list", "food": None}
+
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style(
+            "width:92vw;max-width:560px;max-height:88vh;overflow-y:auto;padding:18px"):
+
+        @ui.refreshable
+        def body() -> None:
+            if state["mode"] == "list":
+                _picker_list(foods, state, body, dialog, title, on_pick)
+            else:
+                _picker_variant(db, state, body, dialog, on_pick)
+        body()
+    dialog.open()
+
+
+def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
+    with ui.row().classes("items-center justify-between w-full"):
+        ui.label(title).classes("ph-display text-2xl")
+        ui.button(icon="close", on_click=dialog.close).props(
+            "flat round dense color=dark")
+    if not foods:
+        with ui.column().classes("items-center w-full gap-2").style("padding:24px 0"):
+            ui.label("No foods yet").classes("ph-muted")
+        return
+
+    search = ui.input(placeholder="Search…").props(
+        "outlined dense rounded clearable").classes("w-full")
+    grid_holder = ui.element("div").classes("w-full")
+
+    def draw(term: str = "") -> None:
+        grid_holder.clear()
+        term = (term or "").lower()
+        shown = [f for f in foods if term in display_name(f).lower()]
+        with grid_holder:
+            with ui.element("div").classes("ph-grid w-full").style(
+                    "grid-template-columns:repeat(auto-fit,minmax(130px,1fr));"
+                    "padding-top:10px"):
+                for f in shown:
+                    def pick(food=f):
+                        if food["group_id"] and (food.get("variant_count") or 0) > 1:
+                            state["food"] = food
+                            state["mode"] = "variant"
+                            body.refresh()
+                        else:
+                            dialog.close()
+                            on_pick(food)
+                    with ui.element("div").classes("ph-lift").style(
+                            "cursor:pointer;position:relative").on("click", pick).mark(
+                            f'pickertile-{f["id"]}'):
+                        food_square(f)
+                        if f["is_meal"]:
+                            with ui.element("div").style(
+                                    "position:absolute;top:6px;left:6px;"
+                                    f"background:{theme.PURPLE};color:white;"
+                                    "border-radius:9px;padding:1px 7px;font-size:10px;"
+                                    "font-weight:600"):
+                                ui.label("MEAL")
+                        elif f["is_estimate"]:
+                            with ui.element("div").style(
+                                    "position:absolute;top:6px;left:6px;"
+                                    f"background:{theme.CAUTION};color:white;"
+                                    "border-radius:9px;padding:1px 7px;font-size:10px;"
+                                    "font-weight:600"):
+                                ui.label("ESTIMATE")
+                        ui.label(display_name(f)).classes(
+                            "text-sm font-medium").style("margin-top:6px")
+                        ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
+                            "ph-muted text-xs")
+    draw()
+    search.on_value_change(lambda e: draw(e.value))
+
+
+def _picker_variant(db, state, body, dialog, on_pick) -> None:
+    """Which variation of a product ("Salami" vs. "BBQ Chicken") to pick —
+    slots in between the search list and resolving on_pick, only for
+    products with more than one variation (see _picker_list.pick)."""
+    product = db.get_product(state["food"]["group_id"])
+    with ui.row().classes("items-center gap-2 w-full"):
+        ui.button(icon="arrow_back_ios_new",
+                  on_click=lambda: (state.update(mode="list"),
+                                    body.refresh())).props("flat round dense color=dark")
+        ui.label(f'Which {product["name"]}?').classes("ph-display text-2xl")
+
+    def pick(food_id: int) -> None:
+        dialog.close()
+        on_pick(db.get_food(food_id))
+
+    variations = db.product_variations(state["food"]["group_id"])
+    variation_picker(variations, product["default_food_id"], pick)
 
 
 def portion_phrase(label: str) -> str:

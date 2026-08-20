@@ -6,17 +6,16 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import NutritionDB, display_name, price_per_100g, variation_label
+from ..db import NutritionDB, price_per_100g, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import fmt, fmt_price, food_square, portion_inputs, serving_text
+from ..ui import (fmt, fmt_price, food_picker_dialog, food_square,
+                  portion_inputs, serving_text)
 
 
 def render(db: NutritionDB) -> None:
     with theme.page_shell("Compare", subtitle="Foods, side by side", active="foods"):
         foods = db.foods()
         by_id = {f["id"]: f for f in foods}
-        options = {f["id"]: f'{display_name(f)}{" (meal)" if f["is_meal"] else ""}'
-                  for f in foods}
         state: dict = {"ids": [], "amounts": {}}
         # The currently-mounted "refresh just the numbers" closure — amount
         # edits call this instead of a full re-render, so the grams/portions
@@ -26,21 +25,18 @@ def render(db: NutritionDB) -> None:
 
         with ui.row().classes("items-end gap-2 w-full no-wrap").style(
                 "flex-wrap:wrap"):
-            picker = ui.select(options, label="Add a food to compare",
-                               with_input=True).props("outlined dense").classes(
-                "grow").style("min-width:220px")
-
-            def add_food() -> None:
-                if not picker.value or picker.value in state["ids"]:
-                    picker.value = None
+            def add_food(food: dict) -> None:
+                if food["id"] in state["ids"]:
+                    ui.notify("Already comparing this food", type="warning")
                     return
-                food = by_id[picker.value]
-                state["ids"].append(picker.value)
-                state["amounts"][picker.value] = float(food["serving_grams"] or 100)
-                picker.value = None
+                by_id[food["id"]] = food
+                state["ids"].append(food["id"])
+                state["amounts"][food["id"]] = float(food["serving_grams"] or 100)
                 draw()
-            ui.button(icon="add", on_click=add_food).props(
-                "round unelevated color=primary")
+            ui.button("Add a food to compare", icon="add", on_click=lambda: (
+                food_picker_dialog(db, foods, add_food,
+                                  title="Add a food to compare"))).props(
+                "unelevated no-caps color=primary")
 
         table_area = ui.column().classes("w-full").style("margin-top:16px")
 

@@ -11,11 +11,11 @@ from nicegui import ui
 from core import theme
 
 from .. import planner
-from ..db import NutritionDB, display_name, today_iso, variation_label
+from ..db import NutritionDB, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
-from ..ui import (confirm_dialog, fmt, food_thumb, grade_band,
-                  nutrient_breakdown, nutrient_pie_chart, portion_inputs,
-                  threshold_bar, variation_picker)
+from ..ui import (confirm_dialog, fmt, food_picker_dialog, food_thumb,
+                  grade_band, nutrient_breakdown, nutrient_pie_chart,
+                  portion_inputs, threshold_bar)
 
 
 def _saved_plan_date(created_at: str) -> str:
@@ -102,43 +102,16 @@ def render(db: NutritionDB) -> None:
                 with ui.row().classes(
                         "items-end gap-2 w-full no-wrap").style(
                         "flex-wrap:wrap;margin-bottom:6px"):
-                    picker = ui.select(
-                        {f["id"]: f'{display_name(f)}'
-                         f'{" (meal)" if f["is_meal"] else ""}'
-                         for f in all_foods},
-                        label="Add a food", with_input=True).props(
-                        "outlined dense").classes("grow").style(
-                        "min-width:220px")
-
-                    def open_variant_dialog(food: dict) -> None:
-                        product = db.get_product(food["group_id"])
-                        variations = db.product_variations(food["group_id"])
-                        with ui.dialog() as vdialog, ui.card().style(
-                                "padding:20px;min-width:320px;max-width:90vw"):
-                            ui.label(f'Which {product["name"]}?').classes(
-                                "ph-display text-xl")
-
-                            def pick(food_id: int) -> None:
-                                vdialog.close()
-                                add_food(food_id, source="picked")
-                            variation_picker(
-                                variations, product["default_food_id"], pick)
-                        vdialog.open()
-
-                    def on_add() -> None:
-                        fid = picker.value
-                        if not fid or any(p["food_id"] == fid
-                                          for p in state["picked"]):
-                            picker.value = None
+                    def on_pick(food: dict) -> None:
+                        if any(p["food_id"] == food["id"]
+                              for p in state["picked"]):
+                            ui.notify("Already in your plan", type="warning")
                             return
-                        food = by_id[fid]
-                        picker.value = None
-                        if food["group_id"] and (food.get("variant_count") or 0) > 1:
-                            open_variant_dialog(food)
-                        else:
-                            add_food(fid, source="picked")
-                    ui.button(icon="add", on_click=on_add).props(
-                        "round unelevated color=primary")
+                        add_food(food["id"], source="picked")
+                    ui.button("Add a food", icon="add", on_click=lambda: (
+                        food_picker_dialog(db, all_foods, on_pick,
+                                          title="Add a food"))).props(
+                        "unelevated no-caps color=primary")
                     ui.button("Load today's log", icon="download",
                              on_click=lambda: load_today()).props(
                         "flat no-caps dense color=primary")
