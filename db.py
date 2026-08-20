@@ -409,7 +409,7 @@ class NutritionDB:
                 ORDER BY CASE WHEN f.is_meal = 1 THEN 0
                              WHEN f.is_estimate = 1 THEN 1
                              ELSE 2 END,
-                        f.name COLLATE NOCASE""")
+                        COALESCE(p.name, f.name) COLLATE NOCASE""")
 
     def get_food(self, food_id: int) -> dict | None:
         return self.db.query_one("SELECT * FROM foods WHERE id = ?", (food_id,))
