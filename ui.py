@@ -544,8 +544,10 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm")
             if previewing:
-                pct = _pct_of_ideal(preview_total, goal)
-                pct_text = f' · {pct}' if pct else ""
+                pct_before, pct_after = _pct_of_ideal(total, goal), _pct_of_ideal(
+                    preview_total, goal)
+                pct_text = (f' · {pct_before} → {pct_after}'
+                           if pct_before and pct_after else "")
                 ui.label(f'{fmt(total, n.unit)} → {fmt(preview_total, n.unit)}'
                          f' {n.unit}{pct_text}').classes("ph-num text-sm").style(
                     f"color:{n.color}")
