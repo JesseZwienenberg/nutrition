@@ -162,19 +162,39 @@ def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
             f"{style};text-align:right;color:{color}")
 
 
-def _variation_averages(variations: list[dict]) -> dict[str, float | None]:
-    """The reference the "vs. avg" columns compare against: this product's
-    (or meal's) own average per-100g amount of each nutrient, and average
-    price per 100 g, across all its own active variations (this one
+def _variation_averages(
+        variations: list[dict]) -> dict[str, dict[str, float | None]]:
+    """The reference the "vs. avg" columns compare against — this product's
+    (or meal's) own average across all its active variations (this one
     included — "the average of all variations" means literally that, not
-    "the other ones")."""
-    avgs: dict[str, float | None] = {
-        n.key: sum((v[n.key] or 0) for v in variations) / len(variations)
-        for n in NUTRIENTS}
-    prices = [p for p in (price_per_100g(v) for v in variations)
-             if p is not None]
-    avgs["price"] = sum(prices) / len(prices) if prices else None
-    return avgs
+    "the other ones"), computed two ways since variations can have very
+    different portion sizes (this library has one "pizza" ranging from
+    320 g to 565 g depending which variation): ``"100g"`` averages each
+    variation's per-100g amount; ``"portion"`` averages each variation's own
+    actual per-*portion* amount — its own amount scaled by its own serving
+    size, not by whichever variation you're currently viewing. Comparing
+    per-100g always reduces to the same ratio regardless of portion size,
+    but comparing per-portion should reflect that "eating one" of a 320 g
+    variation and one of a 565 g variation are genuinely different amounts."""
+    def portion_amount(v: dict, key: str) -> float:
+        return (v[key] or 0) * float(v["serving_grams"] or 100) / 100
+
+    per100 = {n.key: sum((v[n.key] or 0) for v in variations) / len(variations)
+             for n in NUTRIENTS}
+    portion = {n.key: sum(portion_amount(v, n.key) for v in variations)
+                     / len(variations)
+              for n in NUTRIENTS}
+
+    prices100 = [p for p in (price_per_100g(v) for v in variations)
+                if p is not None]
+    per100["price"] = sum(prices100) / len(prices100) if prices100 else None
+
+    prices_portion = [price_per_100g(v) * float(v["serving_grams"] or 100) / 100
+                      for v in variations if price_per_100g(v) is not None]
+    portion["price"] = (sum(prices_portion) / len(prices_portion)
+                        if prices_portion else None)
+
+    return {"100g": per100, "portion": portion}
 
 
 def _signed_fmt(diff: float, unit: str) -> str:
@@ -479,7 +499,17 @@ def render(db: NutritionDB, food_id: int) -> None:
         def draw_table() -> None:
             table_holder.clear()
             portion = state["unit"] == "portion"
-            comparing = averages is not None
+            # Per-100g and per-portion each need their own average (see
+            # _variation_averages) — averaging per-100g amounts and then
+            # scaling by *this* variation's serving size would silently
+            # compare against "the average nutrient profile, in the amount
+            # you'd get from your own portion size" instead of "the average
+            # of what everyone's own portion actually contains", which
+            # collapses to the exact same ratio as per-100g and hides real
+            # portion-size differences between variations.
+            avg_set = averages[
+                "portion" if portion else "100g"] if averages is not None else None
+            comparing = avg_set is not None
             with table_holder:
                 has_price = p100 is not None
                 col_list = ["1fr", "auto", "auto"]
@@ -511,11 +541,10 @@ def render(db: NutritionDB, food_id: int) -> None:
                     if has_price:
                         price_shown = p100 * factor if portion else p100
                         avg_diff = avg_delta = None
-                        if comparing and averages["price"] is not None:
-                            avg_price_shown = (averages["price"] * factor
-                                              if portion else averages["price"])
-                            avg_diff = _signed_price(price_shown - avg_price_shown)
-                            avg_delta = _avg_delta(p100, averages["price"], "max")
+                        if comparing and avg_set["price"] is not None:
+                            avg_diff = _signed_price(price_shown - avg_set["price"])
+                            avg_delta = _avg_delta(price_shown, avg_set["price"],
+                                                   "max")
                         elif comparing:
                             avg_diff = "—"
                             avg_delta = ("—", theme.MUTED)
@@ -543,10 +572,8 @@ def render(db: NutritionDB, food_id: int) -> None:
                                 per_euro = "—"
                         avg_diff = avg_delta = None
                         if comparing:
-                            avg_shown = (averages[n.key] * factor if portion
-                                        else averages[n.key])
-                            avg_diff = _signed_fmt(shown - avg_shown, n.unit)
-                            avg_delta = _avg_delta(amount, averages[n.key],
+                            avg_diff = _signed_fmt(shown - avg_set[n.key], n.unit)
+                            avg_delta = _avg_delta(shown, avg_set[n.key],
                                                    n.goal_dir)
                         _table_row(n.label, f'{fmt(shown, n.unit)} {n.unit}',
                                   rank100, per_euro, rank_euro,
