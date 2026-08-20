@@ -126,16 +126,19 @@ def _rank_cell(rank: tuple[int, int] | None, style: str) -> None:
 def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
                per_euro_text: str | None, rank_euro: tuple[int, int] | None,
                *, bar_pct: float = 0, bar_color: str = "",
-               avg_delta: tuple[str, str] | None = None) -> None:
+               avg_delta: tuple[str, str] | None = None,
+               avg_diff: str | None = None) -> None:
     """One row of the nutrition table: label, the displayed value + rank,
     an optional per-euro value + rank (both omitted entirely when the food
-    has no price), and an optional "vs. avg" delta (see ``_avg_delta``,
-    omitted unless the comparison toggle is on). When ``bar_pct`` > 0, the
-    label cell gets a light background fill from the left edge up to that
-    percent — a quick visual of this amount as a share of the highest
-    amount any food in the library has for this nutrient (independent of
-    whether the value shown is per 100 g or per portion, so it stays
-    comparable across foods with different portion sizes)."""
+    has no price), and — for a product/meal with more than one variation —
+    an absolute difference from the variation average (``avg_diff``, see
+    ``_signed_fmt``) and a "vs. avg" percentage (``avg_delta``, see
+    ``_avg_delta``). When ``bar_pct`` > 0, the label cell gets a light
+    background fill from the left edge up to that percent — a quick visual
+    of this amount as a share of the highest amount any food in the
+    library has for this nutrient (independent of whether the value shown
+    is per 100 g or per portion, so it stays comparable across foods with
+    different portion sizes)."""
     style = "border-top:1px solid var(--ph-line);padding:6px 0"
     label_style = f"{style};padding-right:10px"
     if bar_pct > 0:
@@ -150,6 +153,9 @@ def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
         ui.label(per_euro_text).classes("ph-num text-sm").style(
             f"{style};text-align:right")
         _rank_cell(rank_euro, style)
+    if avg_diff is not None:
+        ui.label(avg_diff).classes("ph-num text-sm").style(
+            f"{style};text-align:right")
     if avg_delta is not None:
         text, color = avg_delta
         ui.label(text).classes("ph-num text-sm").style(
@@ -157,7 +163,7 @@ def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
 
 
 def _variation_averages(variations: list[dict]) -> dict[str, float | None]:
-    """The reference the "vs. avg" column compares against: this product's
+    """The reference the "vs. avg" columns compare against: this product's
     (or meal's) own average per-100g amount of each nutrient, and average
     price per 100 g, across all its own active variations (this one
     included — "the average of all variations" means literally that, not
@@ -169,6 +175,25 @@ def _variation_averages(variations: list[dict]) -> dict[str, float | None]:
              if p is not None]
     avgs["price"] = sum(prices) / len(prices) if prices else None
     return avgs
+
+
+def _signed_fmt(diff: float, unit: str) -> str:
+    """The raw amount by which a value differs from the group average, e.g.
+    "+4 mg" or "-0.3 g" — formatted on the magnitude (not the signed value)
+    so ``fmt``'s >=100 rounding rule reads the actual size of the
+    difference, not a sign-skewed one. A diff that's merely too small to
+    show at this precision (e.g. 0.04 g) formats as plain "0", not the
+    confusing "-0"/"+0" a naive sign prefix would give it."""
+    magnitude = fmt(abs(diff), unit)
+    if magnitude in ("0", "0.0"):
+        return magnitude
+    return f'{"+" if diff > 0 else "-"}{magnitude}'
+
+
+def _signed_price(diff: float) -> str:
+    if round(abs(diff), 2) == 0:
+        return fmt_price(0)
+    return f'{"+" if diff > 0 else "-"}{fmt_price(abs(diff))}'
 
 
 def _avg_delta(amount: float, avg: float | None, goal_dir: str
@@ -420,7 +445,7 @@ def render(db: NutritionDB, food_id: int) -> None:
                 ui.label("Macros").classes("ph-muted text-xs")
                 _macro_pie(food)
 
-        state = {"unit": "100g", "compare": False}
+        state = {"unit": "100g"}
         serving_grams = float(food["serving_grams"] or 100)
         factor = serving_grams / 100.0
 
@@ -428,10 +453,6 @@ def render(db: NutritionDB, food_id: int) -> None:
                 "margin-top:22px;flex-wrap:wrap;gap:8px"):
             ui.label("Nutrition & rankings").classes("ph-display text-xl")
             unit_chips = ui.row().classes("gap-2")
-        if averages is not None:
-            compare_cb = ui.checkbox(
-                "Compare to variation average", value=False).props(
-                "dense").style("margin-top:-6px")
         if is_estimate:
             ui.label("A rough guess, so it's excluded from rankings — the "
                      "figures below are just what you entered.").classes(
@@ -458,14 +479,14 @@ def render(db: NutritionDB, food_id: int) -> None:
         def draw_table() -> None:
             table_holder.clear()
             portion = state["unit"] == "portion"
-            comparing = state["compare"] and averages is not None
+            comparing = averages is not None
             with table_holder:
                 has_price = p100 is not None
                 col_list = ["1fr", "auto", "auto"]
                 if has_price:
                     col_list += ["auto", "auto"]
                 if comparing:
-                    col_list.append("auto")
+                    col_list += ["auto", "auto"]
                 cols = " ".join(col_list)
                 with ui.element("div").style(
                         f"display:grid;grid-template-columns:{cols};"
@@ -482,16 +503,25 @@ def render(db: NutritionDB, food_id: int) -> None:
                         ui.label("Rank").classes("ph-muted text-xs").style(
                             "text-align:right")
                     if comparing:
+                        ui.label("Δ avg").classes("ph-muted text-xs").style(
+                            "text-align:right")
                         ui.label("vs avg").classes("ph-muted text-xs").style(
                             "text-align:right")
 
                     if has_price:
                         price_shown = p100 * factor if portion else p100
-                        avg_delta = (_avg_delta(p100, averages["price"], "max")
-                                    if comparing else None)
+                        avg_diff = avg_delta = None
+                        if comparing and averages["price"] is not None:
+                            avg_price_shown = (averages["price"] * factor
+                                              if portion else averages["price"])
+                            avg_diff = _signed_price(price_shown - avg_price_shown)
+                            avg_delta = _avg_delta(p100, averages["price"], "max")
+                        elif comparing:
+                            avg_diff = "—"
+                            avg_delta = ("—", theme.MUTED)
                         _table_row("Price", fmt_price(price_shown),
                                   rank_of(cheapest_ordered(priced), food_id),
-                                  "—", None, avg_delta=avg_delta)
+                                  "—", None, avg_diff=avg_diff, avg_delta=avg_delta)
                     for n in NUTRIENTS:
                         amount = food[n.key] or 0
                         ordered = density_ordered(foods, n.key)
@@ -511,18 +541,20 @@ def render(db: NutritionDB, food_id: int) -> None:
                                     value_ordered(priced, n.key), food_id)
                             else:
                                 per_euro = "—"
-                        avg_delta = (_avg_delta(amount, averages[n.key], n.goal_dir)
-                                    if comparing else None)
+                        avg_diff = avg_delta = None
+                        if comparing:
+                            avg_shown = (averages[n.key] * factor if portion
+                                        else averages[n.key])
+                            avg_diff = _signed_fmt(shown - avg_shown, n.unit)
+                            avg_delta = _avg_delta(amount, averages[n.key],
+                                                   n.goal_dir)
                         _table_row(n.label, f'{fmt(shown, n.unit)} {n.unit}',
                                   rank100, per_euro, rank_euro,
                                   bar_pct=bar_pct, bar_color=bar_color,
-                                  avg_delta=avg_delta)
+                                  avg_diff=avg_diff, avg_delta=avg_delta)
 
         draw_unit_chips()
         draw_table()
-        if averages is not None:
-            compare_cb.on_value_change(lambda e: (
-                state.update(compare=e.value), draw_table()))
 
         if not is_estimate:
             _variations_section(db, food, food_id, variations)
