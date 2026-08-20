@@ -25,10 +25,6 @@ from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS
 
 _MAX_PORTIONS = 6         # never suggest more than this many portions at once
 _STOP_IMPROVEMENT = 0.02  # stop once the best candidate barely moves the needle
-_MIN_EXCESS_WEIGHT = 0.3  # how harshly exceeding a "min" goal's healthy band
-                          # (e.g. protein, fiber) counts, relative to falling
-                          # short of it — too much just isn't as risky as too
-                          # little, so it costs less rather than nothing
 _MAX_COMPUTE_ITEMS = 12   # never add more than this many foods in one
                           # "compute best planning" run
 _MAX_PORTION_STEPS = 30   # safety cap on how many portion amounts get tried
@@ -40,66 +36,72 @@ _BEAM_WIDTH = 20          # partial plans "compute best planning" keeps
                           # narrow enough to stay fast (see compute_best_plan)
 
 
-def _penalty(value: float, goal: dict) -> float:
+def _penalty(value: float, goal: dict, low_weight: float = 1.0,
+            high_weight: float = 1.0) -> float:
     """0 anywhere inside the healthy band (``healthy_low``..``healthy_high``
     — being close to ``ideal`` isn't required, just healthy), then 1 at the
     unhealthy edge on that side, growing unbounded past it so a wildly bad
-    value still ranks worse than a mildly bad one.
+    value still ranks worse than a mildly bad one — then scaled by
+    ``low_weight`` (below ``healthy_low``) or ``high_weight`` (above
+    ``healthy_high``), whichever side was missed.
 
-    Direction-aware: a "max" goal (e.g. saturated fat, sugar) never
-    penalizes going under — less of something harmful is always fine. A
-    "min" goal (e.g. protein, fiber) penalizes falling short in full, but
-    going over only at ``_MIN_EXCESS_WEIGHT`` — too much just isn't as
-    risky as too little. A "target" goal penalizes either side in full."""
+    A goal with no meaningful "too little" side (e.g. saturated fat) is
+    simply given low_weight=0 so that side never costs anything; one with
+    no meaningful "too much" side works the same way in reverse. See
+    Nutrient.low_weight/high_weight for the per-nutrient defaults."""
     hl, hh = goal["healthy_low"], goal["healthy_high"]
     ul, uh = goal["unhealthy_low"], goal["unhealthy_high"]
-    direction = goal["direction"]
 
-    if value < hl and direction != "max":
-        return max(0.0, (hl - value) / max(hl - ul, 1e-6))
-    if value > hh and direction != "min":
-        return max(0.0, (value - hh) / max(uh - hh, 1e-6))
-    if value > hh and direction == "min":
-        over = max(0.0, (value - hh) / max(uh - hh, 1e-6))
-        return over * _MIN_EXCESS_WEIGHT
+    if value < hl:
+        return max(0.0, (hl - value) / max(hl - ul, 1e-6)) * low_weight
+    if value > hh:
+        return max(0.0, (value - hh) / max(uh - hh, 1e-6)) * high_weight
     return 0.0
 
 
-def nutrient_penalties(totals: dict[str, float],
-                       goals: dict[str, dict]) -> list[tuple[str, float]]:
+def nutrient_penalties(totals: dict[str, float], goals: dict[str, dict],
+                       weights: dict[str, tuple[float, float]] | None = None
+                       ) -> list[tuple[str, float]]:
     """[(nutrient_key, penalty), ...] for every enabled, displayed goal,
-    worst first — which nutrients are driving ``total_penalty``. Sodium is
-    excluded (see DISPLAY_NUTRIENTS) for the same reason as below."""
-    scored = [(n.key, _penalty(totals.get(n.key, 0.0), goals[n.key]))
-             for n in DISPLAY_NUTRIENTS
-             if goals.get(n.key) and goals[n.key]["enabled"]]
+    worst first — which nutrients are driving ``total_penalty``. Each
+    nutrient is scaled by its own (low_weight, high_weight) by default (see
+    Nutrient), so e.g. a given excess of trans fat already costs more than
+    the same excess of carbs with no extra configuration needed.
+    ``weights``, if given, overrides specific nutrients' (low, high) pairs —
+    used by the planner's "Custom nutrient weights" UI, including its "equal
+    weight" preset, which passes (1.0, 1.0) for every nutrient to flatten
+    this default risk-weighting entirely. Sodium is excluded (see
+    DISPLAY_NUTRIENTS) for the same reason as below."""
+    scored = []
+    for n in DISPLAY_NUTRIENTS:
+        g = goals.get(n.key)
+        if not g or not g["enabled"]:
+            continue
+        low_w, high_w = ((weights or {}).get(n.key)
+                         or (n.low_weight, n.high_weight))
+        scored.append((n.key, _penalty(totals.get(n.key, 0.0), g, low_w, high_w)))
     scored.sort(key=lambda t: t[1], reverse=True)
     return scored
 
 
 def total_penalty(totals: dict[str, float], goals: dict[str, dict],
-                  weights: dict[str, float] | None = None) -> float:
+                  weights: dict[str, tuple[float, float]] | None = None
+                  ) -> float:
     """Summed penalty across every enabled, displayed goal — lower is
     better, 0 means every tracked nutrient is on the healthy side of its
-    ideal. Sodium is excluded (see DISPLAY_NUTRIENTS) so it never factors
+    band. Sodium is excluded (see DISPLAY_NUTRIENTS) so it never factors
     into scoring or suggestion reasons even if an old goal for it is still
-    enabled.
-
-    ``weights``, if given, scales each nutrient's own penalty before summing
-    — e.g. a saturated-fat weight of 2.0 makes a given deviation there cost
-    twice as much toward the total as the same deviation elsewhere. A
-    nutrient missing from ``weights`` defaults to 1.0 (unweighted)."""
-    if weights is None:
-        return sum(p for _, p in nutrient_penalties(totals, goals))
-    return sum(p * weights.get(k, 1.0) for k, p in nutrient_penalties(totals, goals))
+    enabled. ``weights`` is passed straight through to
+    ``nutrient_penalties`` — see its own docstring."""
+    return sum(p for _, p in nutrient_penalties(totals, goals, weights))
 
 
 _GRADE_SCALE = 1.2  # score points lost per unit of weight-adjusted penalty —
                     # tuned so one nutrient sitting right at its unhealthy
                     # edge costs roughly 2-3 points depending on how heavily
-                    # it's weighted (Nutrient.grade_weight), and a day where
-                    # everything enabled is simultaneously at its edge floors
-                    # out near 1
+                    # it's weighted (Nutrient.low_weight/high_weight), and a
+                    # day where everything enabled is simultaneously at its
+                    # edge floors out near 1
 _GRADE_OFFENDER_MIN = 0.15  # a nutrient penalty below this is too small to
                             # single out as a reason
 _GRADE_SOFT_FLOOR = 4.0  # at/above this, the raw score is used as-is; below
@@ -134,8 +136,8 @@ def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | No
     """A single 1-10 grade for a day's totals, weighted by how much each
     nutrient actually matters for health rather than treating every goal
     miss the same — exceeding the saturated/trans fat threshold costs far
-    more than falling short on fiber (see Nutrient.grade_weight). None if no
-    goal is enabled, since there'd be nothing to grade against."""
+    more than falling short on fiber (see Nutrient.low_weight/high_weight).
+    None if no goal is enabled, since there'd be nothing to grade against."""
     enabled = [n for n in DISPLAY_NUTRIENTS
               if goals.get(n.key) and goals[n.key]["enabled"]]
     if not enabled:
@@ -143,10 +145,11 @@ def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | No
     weighted = 0.0
     offenders = []
     for n in enabled:
-        p = _penalty(totals.get(n.key, 0.0), goals[n.key])
-        weighted += p * n.grade_weight
+        p = _penalty(totals.get(n.key, 0.0), goals[n.key],
+                    n.low_weight, n.high_weight)
+        weighted += p
         if p > _GRADE_OFFENDER_MIN:
-            offenders.append((p * n.grade_weight, n.label))
+            offenders.append((p, n.label))
     raw = min(10.0, 10.0 - weighted * _GRADE_SCALE)
     score = _soften_low_grade(raw)
     offenders.sort(key=lambda t: t[0], reverse=True)
@@ -196,9 +199,9 @@ def _reason(totals: dict, food: dict, grams: float, goals: dict) -> str:
         g = goals.get(n.key)
         if not g or not g["enabled"]:
             continue
-        before = _penalty(totals.get(n.key, 0.0), g)
+        before = _penalty(totals.get(n.key, 0.0), g, n.low_weight, n.high_weight)
         after_value = totals.get(n.key, 0.0) + (food[n.key] or 0) * grams / 100.0
-        after = _penalty(after_value, g)
+        after = _penalty(after_value, g, n.low_weight, n.high_weight)
         if before - after > 0.01:
             gains.append((before - after, n.label))
     gains.sort(key=lambda t: t[0], reverse=True)
@@ -282,7 +285,7 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
                       min_portions: float | None, max_portions: float | None,
                       step: float | None,
                       max_kcal_per_food: float | None = None,
-                      weights: dict[str, float] | None = None
+                      weights: dict[str, tuple[float, float]] | None = None
                       ) -> list[PlannedItem]:
     """Beam search over combinations of foods from ``candidates`` (each
     picked at most once) added to ``totals``, scored by ``total_penalty``

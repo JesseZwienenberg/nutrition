@@ -49,10 +49,10 @@ def render(db: NutritionDB) -> None:
                        "step": 0.5, "limit_kcal": False, "kcal": 800.0,
                        "weight_preset": "risk",
                        # Starting point if "Custom…" is opened before ever
-                       # saving custom weights — the risk-preset values, so
-                       # there's something sensible to tweak from rather
-                       # than every nutrient starting flat at 1.0.
-                       "custom_weights": {n.key: n.grade_weight
+                       # saving custom weights — the risk-preset (low, high)
+                       # pairs, so there's something sensible to tweak from
+                       # rather than every nutrient starting flat at 1.0/1.0.
+                       "custom_weights": {n.key: (n.low_weight, n.high_weight)
                                          for n in DISPLAY_NUTRIENTS},
                    }}
 
@@ -425,40 +425,54 @@ def render(db: NutritionDB) -> None:
             ui.notify(f'Added {len(items)} food(s) to get as close as '
                      "possible to your goals", type="positive")
 
-        def compute_weights() -> dict[str, float] | None:
+        def compute_weights() -> dict[str, tuple[float, float]] | None:
             preset = state["compute"]["weight_preset"]
             if preset == "equal":
-                return None
+                return {n.key: (1.0, 1.0) for n in DISPLAY_NUTRIENTS}
             if preset == "risk":
-                return {n.key: n.grade_weight for n in DISPLAY_NUTRIENTS}
+                return None  # each nutrient's own (low_weight, high_weight)
             return dict(state["compute"]["custom_weights"])
 
         def open_weights_dialog() -> None:
             weights = state["compute"]["custom_weights"]
             with ui.dialog() as wdialog, ui.card().style(
-                    "padding:20px;min-width:320px;max-width:90vw;"
+                    "padding:20px;min-width:360px;max-width:90vw;"
                     "max-height:85vh;overflow-y:auto"):
                 ui.label("Custom nutrient weights").classes(
                     "ph-display text-xl")
                 ui.label("How much a deviation from the healthy range for "
                          "each nutrient counts toward the total — 1.0 is "
-                         "normal, higher punishes that nutrient's deviations "
-                         "(too much or too little) more.").classes(
+                         "normal. Set the two sides separately, e.g. punish "
+                         "too much saturated fat heavily while leaving too "
+                         "little at 0 since it isn't a problem.").classes(
                     "ph-muted text-sm").style(
                     "margin-top:4px;margin-bottom:12px")
-                inputs: dict[str, ui.number] = {}
+                with ui.row().classes("items-center justify-end gap-2 w-full"):
+                    ui.label("").classes("grow")
+                    ui.label("Too low").classes("ph-muted text-xs").style(
+                        "width:72px;text-align:center")
+                    ui.label("Too high").classes("ph-muted text-xs").style(
+                        "width:72px;text-align:center")
+                low_inputs: dict[str, ui.number] = {}
+                high_inputs: dict[str, ui.number] = {}
                 for n in DISPLAY_NUTRIENTS:
+                    low_w, high_w = weights.get(
+                        n.key, (n.low_weight, n.high_weight))
                     with ui.row().classes(
                             "items-center justify-between w-full gap-2"):
-                        ui.label(n.label).classes("text-sm")
-                        inputs[n.key] = ui.number(
-                            value=weights.get(n.key, 1.0), min=0,
-                            step=0.1).props("outlined dense").classes(
-                            "w-24 ph-num")
+                        ui.label(n.label).classes("text-sm grow")
+                        low_inputs[n.key] = ui.number(
+                            value=low_w, min=0, step=0.1).props(
+                            "outlined dense").style("width:72px")
+                        high_inputs[n.key] = ui.number(
+                            value=high_w, min=0, step=0.1).props(
+                            "outlined dense").style("width:72px")
 
                 def do_save() -> None:
                     state["compute"]["custom_weights"] = {
-                        k: float(inp.value or 0) for k, inp in inputs.items()}
+                        k: (float(low_inputs[k].value or 0),
+                            float(high_inputs[k].value or 0))
+                        for k in low_inputs}
                     state["compute"]["weight_preset"] = "custom"
                     wdialog.close()
                 with ui.row().classes("w-full justify-end gap-2").style(
