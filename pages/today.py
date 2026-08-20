@@ -8,10 +8,11 @@ from nicegui import ui
 from core import theme
 
 from .. import planner
-from ..db import NutritionDB, today_iso
+from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import (NAV, fmt, food_square, food_thumb, grade_band, macro_line,
-                  mini_intake_bar, open_day_picker, portion_phrase)
+                  mini_intake_bar, open_day_picker, portion_phrase,
+                  variation_picker)
 
 
 def _grade_card(totals: dict, goals: dict, has_entries: bool,
@@ -187,6 +188,8 @@ def _open_add_sheet(db, state, refresh_all) -> None:
         def body() -> None:
             if sheet_state["mode"] == "list":
                 _sheet_list(db, foods, sheet_state, body, dialog)
+            elif sheet_state["mode"] == "variant":
+                _sheet_variant(db, sheet_state, body, dialog)
             else:
                 _sheet_amount(db, state, sheet_state, body, dialog, refresh_all)
         body()
@@ -214,16 +217,19 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
     def draw(term: str = ""):
         grid_holder.clear()
         term = (term or "").lower()
-        shown = [f for f in foods if term in f["name"].lower()]
+        shown = [f for f in foods if term in display_name(f).lower()]
         with grid_holder:
             with ui.element("div").classes("ph-grid w-full").style(
                     "grid-template-columns:repeat(auto-fit,minmax(130px,1fr));"
                     "padding-top:10px"):
                 for f in shown:
                     def pick(food=f):
-                        sheet_state["mode"] = "amount"
                         sheet_state["food"] = food
                         sheet_state["grams"] = float(food["serving_grams"] or 100)
+                        if food["group_id"] and (food.get("variant_count") or 0) > 1:
+                            sheet_state["mode"] = "variant"
+                        else:
+                            sheet_state["mode"] = "amount"
                         body.refresh()
                     with ui.element("div").classes("ph-lift").style(
                             "cursor:pointer;position:relative").on("click", pick).mark(
@@ -243,12 +249,34 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                                     "border-radius:9px;padding:1px 7px;font-size:10px;"
                                     "font-weight:600"):
                                 ui.label("ESTIMATE")
-                        ui.label(f["name"]).classes("text-sm font-medium").style(
-                            "margin-top:6px")
+                        ui.label(display_name(f)).classes(
+                            "text-sm font-medium").style("margin-top:6px")
                         ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
                             "ph-muted text-xs")
     draw()
     search.on_value_change(lambda e: draw(e.value))
+
+
+def _sheet_variant(db, sheet_state, body, dialog) -> None:
+    """Which variation of a product ("Salami" vs. "BBQ Chicken") to log —
+    slots in between the search list and the amount step, only for
+    products with more than one variation (see _sheet_list.pick)."""
+    product = db.get_product(sheet_state["food"]["group_id"])
+    with ui.row().classes("items-center gap-2 w-full"):
+        ui.button(icon="arrow_back_ios_new",
+                  on_click=lambda: (sheet_state.update(mode="list"),
+                                    body.refresh())).props("flat round dense color=dark")
+        ui.label(f'Which {product["name"]}?').classes("ph-display text-2xl")
+
+    def pick(food_id: int) -> None:
+        food = db.get_food(food_id)
+        sheet_state["food"] = food
+        sheet_state["grams"] = float(food["serving_grams"] or 100)
+        sheet_state["mode"] = "amount"
+        body.refresh()
+
+    variations = db.product_variations(sheet_state["food"]["group_id"])
+    variation_picker(variations, product["default_food_id"], pick)
 
 
 def _base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
@@ -301,9 +329,20 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     is_meal = bool(food["is_meal"])
     custom = {"on": False, "comps": [], "refs": []}
 
+    # ``food`` may come straight from db.foods() (already carries
+    # variant_count) or from db.get_food() via _sheet_variant's picker
+    # (a plain row, no variant_count) — fall back to counting when absent
+    # so "back" reliably returns to the variant step it came from.
+    back_mode = "list"
+    if food["group_id"]:
+        variant_count = food.get("variant_count")
+        if variant_count is None:
+            variant_count = len(db.product_variations(food["group_id"]))
+        if variant_count > 1:
+            back_mode = "variant"
     with ui.row().classes("items-center gap-2 w-full"):
         ui.button(icon="arrow_back_ios_new",
-                  on_click=lambda: (sheet_state.update(mode="list"),
+                  on_click=lambda: (sheet_state.update(mode=back_mode),
                                     body.refresh())).props("flat round dense color=dark")
         ui.label("How much?").classes("ph-display text-2xl")
 

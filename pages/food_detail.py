@@ -11,8 +11,9 @@ from core import theme
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered)
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
-from ..ui import (fmt, fmt_price, food_square, nutrient_breakdown,
-                  nutrient_pie_chart, rank_color, serving_text)
+from ..ui import (confirm_dialog, fmt, fmt_price, food_square, food_thumb,
+                  nutrient_breakdown, nutrient_pie_chart, rank_color,
+                  serving_text)
 from .library import _edit_dialog, _meal_dialog
 
 
@@ -149,6 +150,88 @@ def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
         _rank_cell(rank_euro, style)
 
 
+def _start_product(db, food_id: int, food_name: str) -> None:
+    """First step of turning a standalone food into a product: name the
+    overall product, then immediately open the form for its second
+    variation (the current food becomes the first/default one)."""
+    with ui.dialog() as dialog, ui.card().style(
+            "padding:20px;min-width:320px;max-width:90vw"):
+        ui.label("Add a variation").classes("ph-display text-xl")
+        ui.label('Give the overall product a name (e.g. "Pizza") — each '
+                 "variation, including this food, keeps its own name.").classes(
+            "ph-muted text-xs").style("margin-top:2px")
+        name_input = ui.input("Product name", value=food_name).props(
+            "outlined dense autofocus").classes("w-full").style("margin-top:10px")
+
+        def confirm() -> None:
+            name = (name_input.value or "").strip()
+            if not name:
+                ui.notify("Give the product a name", type="warning")
+                return
+            group_id = db.create_product(name, food_id)
+            dialog.close()
+            _edit_dialog(db, None, lambda: ui.navigate.reload(), group_id=group_id)
+        with ui.row().classes("w-full justify-end gap-2").style("margin-top:14px"):
+            ui.button("Cancel", on_click=dialog.close).props(
+                "flat no-caps color=grey-7")
+            ui.button("Continue", icon="arrow_forward", on_click=confirm).props(
+                "unelevated no-caps color=primary")
+    dialog.open()
+
+
+def _variations_section(db, food: dict, food_id: int) -> None:
+    ui.label("Variations").classes("ph-display text-xl").style("margin-top:22px")
+    ui.label("Other versions of this product you sometimes eat instead — "
+             "different brand, different toppings — each with its own "
+             "nutrients, price and photo.").classes("ph-muted text-xs")
+    with theme.card(pad=16, cls="w-full"):
+        if not food["group_id"]:
+            ui.button("Add a variation", icon="add", on_click=lambda: (
+                _start_product(db, food_id, food["name"]))).props(
+                "unelevated no-caps color=primary")
+            return
+
+        product = db.get_product(food["group_id"])
+        variations = db.product_variations(food["group_id"])
+        for i, v in enumerate(variations):
+            is_default = v["id"] == product["default_food_id"]
+            message = (f'"{v["name"]}" will be removed'
+                      + (" — it's the last one, so the product goes with it."
+                         if len(variations) == 1 else
+                         " and another variation will become the default."
+                         if is_default else "."))
+            with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                    "padding:8px 0"
+                    + ("" if i == 0 else ";border-top:1px solid var(--ph-line)")):
+                with ui.row().classes(
+                        "items-center gap-3 grow no-wrap").style(
+                        "cursor:pointer").on(
+                        "click", lambda fid=v["id"]: ui.navigate.to(f"/food/{fid}")):
+                    food_thumb(v, size=44)
+                    with ui.column().classes("gap-0"):
+                        ui.label(v["name"]).classes("text-sm font-medium")
+                        if v.get("brand"):
+                            ui.label(v["brand"]).classes("ph-muted text-xs")
+                if is_default:
+                    ui.label("Default").classes("text-xs font-semibold").style(
+                        f"color:{theme.PRIMARY}")
+                else:
+                    ui.button("Set as default", on_click=lambda fid=v["id"]: (
+                        db.set_default_variant(food["group_id"], fid),
+                        ui.navigate.reload())).props(
+                        "flat no-caps dense color=primary")
+                ui.button(icon="delete", on_click=lambda msg=message, fid=v["id"]: (
+                    confirm_dialog(
+                        "Remove this variation?", msg,
+                        lambda fid=fid: (db.archive_variation(fid),
+                                         ui.navigate.reload())))).props(
+                    "flat round dense color=grey-6")
+        ui.button("Add another variation", icon="add", on_click=lambda: (
+            _edit_dialog(db, None, lambda: ui.navigate.reload(),
+                        group_id=food["group_id"]))).props(
+            "flat no-caps color=primary").style("margin-top:8px")
+
+
 def render(db: NutritionDB, food_id: int) -> None:
     food = db.get_food(food_id)
     if not food:
@@ -168,8 +251,10 @@ def render(db: NutritionDB, food_id: int) -> None:
     priced = [f for f in foods if price_per_100g(f) is not None]
     p100 = price_per_100g(food)
     stats = db.food_log_stats(food_id)
+    product = db.get_product(food["group_id"]) if food["group_id"] else None
+    page_title = product["name"] if product else food["name"]
 
-    with theme.page_shell(food["name"], subtitle=food.get("brand") or "",
+    with theme.page_shell(page_title, subtitle=food.get("brand") or "",
                           active="foods"):
         ui.button("Back", icon="arrow_back", on_click=ui.navigate.back).props(
             "flat no-caps dense color=dark").style(
@@ -181,6 +266,11 @@ def render(db: NutritionDB, food_id: int) -> None:
 
             with ui.column().classes("gap-2").style("flex:1 1 280px"):
                 with ui.row().classes("items-center gap-2"):
+                    if product:
+                        ui.label(food["name"]).classes(
+                            "text-xs font-semibold").style(
+                            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};"
+                            "border-radius:8px;padding:2px 8px")
                     if is_meal:
                         ui.label("MEAL").classes(
                             "text-xs font-semibold").style(
@@ -300,6 +390,9 @@ def render(db: NutritionDB, food_id: int) -> None:
 
         draw_unit_chips()
         draw_table()
+
+        if not is_meal and not is_estimate:
+            _variations_section(db, food, food_id)
 
         if is_meal:
             ui.label("Where this portion comes from").classes(

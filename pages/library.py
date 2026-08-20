@@ -12,7 +12,7 @@ from nicegui import run, ui
 from core import config, theme
 
 from .. import importer
-from ..db import NutritionDB, price_per_100g
+from ..db import NutritionDB, display_name, price_per_100g
 from ..nutrients import CURRENCY, NUTRIENT_KEYS, NUTRIENTS
 from ..ui import confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs
 
@@ -117,8 +117,8 @@ def render(db: NutritionDB) -> None:
                                        "radio_button_unchecked").style(
                                     f"color:{theme.GOOD if verified else theme.MUTED};"
                                     "font-size:18px")
-                        ui.label(f["name"]).classes("text-sm font-medium").style(
-                            "margin-top:6px")
+                        ui.label(display_name(f)).classes(
+                            "text-sm font-medium").style("margin-top:6px")
                         ui.label(f'{fmt(f["energy_kcal"], "kcal")} kcal / 100 g'
                                  ).classes("ph-muted text-xs ph-num")
                         p100 = price_per_100g(f)
@@ -274,7 +274,7 @@ def _nutrient_inputs(prefill: dict) -> dict:
 
 # --- product form ------------------------------------------------------------
 def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
-               kind: str = "product") -> None:
+               kind: str = "product", group_id: int | None = None) -> None:
     is_estimate = kind == "estimate"
     with ui.element("div").classes("ph-card").style(
             "width:94vw;max-width:460px;max-height:88vh;overflow-y:auto;padding:20px"):
@@ -381,6 +381,11 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     "verified": int(verified_cb.value) if verified_cb else 0,
                     "standalone": int(standalone_cb.value) if standalone_cb else 1,
                     "price": price.value or 0, "price_grams": price_grams.value or 0,
+                    # A grouped food's group_id stays whatever it already
+                    # was (editing a variation's nutrients never un-groups
+                    # it); a brand-new food joins ``group_id`` if that was
+                    # passed in (adding a variation to a product), else None.
+                    "group_id": prefill.get("group_id") if food_id else group_id,
                     **{k: value(k) for k in inputs}}
             db.upsert_food(data, food_id)
             ui.notify("Saved", type="positive")
@@ -392,19 +397,24 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
         if food_id:
             ui.button(f'Delete {"estimate" if is_estimate else "product"}',
                       icon="delete",
-                      on_click=lambda: (db.archive_food(food_id), dialog.close(),
+                      on_click=lambda: (db.archive_variation(food_id), dialog.close(),
                                         on_saved(), ui.notify("Removed"))).props(
                 "flat no-caps color=negative").classes("w-full")
 
 
-def _edit_dialog(db, food_id, on_saved, kind: str | None = None) -> None:
+def _edit_dialog(db, food_id, on_saved, kind: str | None = None,
+                 group_id: int | None = None) -> None:
     prefill = db.get_food(food_id) if food_id else {}
     if kind is None:
         kind = "estimate" if (prefill or {}).get("is_estimate") else "product"
     word = "estimate" if kind == "estimate" else "product"
+    if food_id is None and group_id is not None:
+        title = f'New variation of {db.get_product(group_id)["name"]}'
+    else:
+        title = f'{"Edit" if food_id else "New"} {word}'
     with ui.dialog().props("persistent") as dialog:
-        _food_form(db, dialog, food_id, prefill or {}, on_saved,
-                   f'{"Edit" if food_id else "New"} {word}', kind=kind)
+        _food_form(db, dialog, food_id, prefill or {}, on_saved, title,
+                   kind=kind, group_id=group_id)
     dialog.open()
 
 
@@ -419,8 +429,19 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                "name": meal.get("name", "")}
 
     products = db.foods(only="product")
-    prod_options = {p["id"]: p["name"] for p in products}
+    prod_options = {p["id"]: display_name(p) for p in products}
     prod_by_id = {p["id"]: p for p in products}
+    _variant_cache: dict[int, dict | None] = {}
+
+    def food_for(fid: int) -> dict | None:
+        """A food by id — ``prod_by_id`` only knows about products' default
+        variants; a specific non-default variation already added as an
+        ingredient falls back to a direct lookup here."""
+        if fid in prod_by_id:
+            return prod_by_id[fid]
+        if fid not in _variant_cache:
+            _variant_cache[fid] = db.get_food(fid)
+        return _variant_cache[fid]
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -492,7 +513,7 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                     def _on_grams(gv: float, idx=i) -> None:
                         comps[idx].update(grams=gv)
                         preview.refresh()
-                    serving = (prod_by_id.get(c["food_id"]) or {}).get(
+                    serving = (food_for(c["food_id"]) or {}).get(
                         "serving_grams", 100)
                     portion_inputs(serving, c["grams"], _on_grams)
 
@@ -504,9 +525,20 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
         with ui.column().classes("w-full gap-2").style("margin-top:6px"):
             sel = ui.select(prod_options, label="Product", with_input=True).props(
                 "outlined dense").classes("w-full")
+            variant_sel = ui.select({}, label="Variation").props(
+                "outlined dense").classes("w-full")
+            variant_sel.style("display:none")
+
+            def chosen_food_id() -> int | None:
+                """The specific variation to use as the ingredient — the
+                variation picker's choice when it's showing, else whichever
+                product is picked in ``sel`` (its default variant)."""
+                if variant_sel.value is not None:
+                    return variant_sel.value
+                return sel.value
 
             def cur_serving() -> float:
-                p = prod_by_id.get(sel.value)
+                p = food_for(chosen_food_id())
                 return float((p or {}).get("serving_grams") or 100)
 
             with ui.row().classes("items-end gap-2 w-full no-wrap"):
@@ -532,9 +564,10 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 portions.on_value_change(lambda e: set_amount(p=float(e.value or 0)))
 
                 def pending_comp() -> dict | None:
-                    """The product picked in ``sel`` (with whatever amount is
-                    currently set), if it hasn't been added to ``comps`` yet."""
-                    p = prod_by_id.get(sel.value)
+                    """The chosen ingredient — the picked product, or the
+                    picked variation of it — with whatever amount is
+                    currently set, if it hasn't been added to ``comps`` yet."""
+                    p = food_for(chosen_food_id())
                     if not p:
                         return None
                     return {"food_id": p["id"], "grams": float(grams.value or 0),
@@ -547,6 +580,8 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                         return
                     comps.append(comp)
                     sel.value = None
+                    variant_sel.set_options({}, value=None)
+                    variant_sel.style("display:none")
                     comp_list.refresh()
                     preview.refresh()
                 ui.button(icon="add", on_click=add_comp).props(
@@ -563,12 +598,24 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                         "min-width:48px")
 
             def on_sel_change(e):
-                if prod_by_id.get(e.value):
+                p = prod_by_id.get(e.value)
+                if p:
+                    variants = db.product_variations(p["group_id"]) if p["group_id"] else []
+                    if len(variants) > 1:
+                        variant_sel.set_options(
+                            {v["id"]: v["name"] for v in variants}, value=p["id"])
+                        variant_sel.style("display:block")
+                    else:
+                        variant_sel.set_options({}, value=None)
+                        variant_sel.style("display:none")
                     set_amount(p=1)
                     quick_row.style("display:flex")
                 else:
+                    variant_sel.set_options({}, value=None)
+                    variant_sel.style("display:none")
                     quick_row.style("display:none")
             sel.on_value_change(on_sel_change)
+            variant_sel.on_value_change(lambda e: set_amount(p=1))
 
         @ui.refreshable
         def preview() -> None:
@@ -577,7 +624,7 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
             cost = 0.0
             cost_known = bool(comps)
             for c in comps:
-                p = prod_by_id.get(c["food_id"])
+                p = food_for(c["food_id"])
                 if not p:
                     cost_known = False
                     continue

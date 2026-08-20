@@ -8,7 +8,7 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import NutritionDB, today_iso
+from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import (nutrient_breakdown, nutrient_pie_chart, portion_inputs,
                   threshold_bar)
@@ -54,7 +54,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
             with theme.card(pad=20, cls="w-full"):
                 foods = db.foods()
                 by_id = {f["id"]: f for f in foods}
-                food_options = {f["id"]: f'{f["name"]}'
+                food_options = {f["id"]: f'{display_name(f)}'
                                 f'{" (meal)" if f["is_meal"] else ""}'
                                for f in foods}
                 preview = {"food_id": None, "grams": 100.0}

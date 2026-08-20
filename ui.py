@@ -250,6 +250,29 @@ def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
             f"color:{color};font-size:{size*0.42:.0f}px")
 
 
+def variation_picker(variations: list[dict], default_id: int | None, on_pick) -> None:
+    """A tappable vertical list of a product's variations — photo, name,
+    brand, and a "Default" badge on whichever one is the product's current
+    default. Tapping a row calls ``on_pick(food_id)``. Renders into
+    whatever container/dialog/step is already open — callers (today.py's
+    add-food sheet, plan.py's add-food flow, library.py's meal builder)
+    each own their own surrounding structure."""
+    with ui.column().classes("w-full gap-1"):
+        for v in variations:
+            with ui.row().classes(
+                    "ph-lift items-center gap-3 w-full no-wrap").style(
+                    "cursor:pointer;padding:8px 10px;border-radius:12px"
+            ).on("click", lambda e, fid=v["id"]: on_pick(fid)):
+                food_thumb(v, size=44)
+                with ui.column().classes("gap-0 grow"):
+                    ui.label(v["name"]).classes("text-sm font-medium")
+                    if v.get("brand"):
+                        ui.label(v["brand"]).classes("ph-muted text-xs")
+                if v["id"] == default_id:
+                    ui.label("Default").classes("text-xs font-semibold").style(
+                        f"color:{theme.PRIMARY}")
+
+
 def portion_phrase(label: str) -> str:
     """A serving label prefixed with "1 ", unless the label already starts
     with a number (e.g. "3 plates") — in which case it's already a full

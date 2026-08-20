@@ -11,11 +11,11 @@ from nicegui import ui
 from core import theme
 
 from .. import planner
-from ..db import NutritionDB, today_iso
+from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import (confirm_dialog, fmt, food_thumb, grade_band,
                   nutrient_breakdown, nutrient_pie_chart, portion_inputs,
-                  threshold_bar)
+                  threshold_bar, variation_picker)
 
 
 def _saved_plan_date(created_at: str) -> str:
@@ -29,6 +29,19 @@ def _saved_plan_date(created_at: str) -> str:
 def render(db: NutritionDB) -> None:
     all_foods = db.foods()
     by_id = {f["id"]: f for f in all_foods}
+    _variant_cache: dict[int, dict | None] = {}
+
+    def food_for(fid: int) -> dict | None:
+        """A food by id — ``by_id`` only knows about products' default
+        variants (all ``db.foods()`` returns), so a specific non-default
+        variation someone picked, or that a saved plan/today's log
+        references directly, falls back to a direct lookup here."""
+        if fid in by_id:
+            return by_id[fid]
+        if fid not in _variant_cache:
+            _variant_cache[fid] = db.get_food(fid)
+        return _variant_cache[fid]
+
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
 
@@ -90,11 +103,27 @@ def render(db: NutritionDB) -> None:
                         "items-end gap-2 w-full no-wrap").style(
                         "flex-wrap:wrap;margin-bottom:6px"):
                     picker = ui.select(
-                        {f["id"]: f'{f["name"]}{" (meal)" if f["is_meal"] else ""}'
+                        {f["id"]: f'{display_name(f)}'
+                         f'{" (meal)" if f["is_meal"] else ""}'
                          for f in all_foods},
                         label="Add a food", with_input=True).props(
                         "outlined dense").classes("grow").style(
                         "min-width:220px")
+
+                    def open_variant_dialog(food: dict) -> None:
+                        product = db.get_product(food["group_id"])
+                        variations = db.product_variations(food["group_id"])
+                        with ui.dialog() as vdialog, ui.card().style(
+                                "padding:20px;min-width:320px;max-width:90vw"):
+                            ui.label(f'Which {product["name"]}?').classes(
+                                "ph-display text-xl")
+
+                            def pick(food_id: int) -> None:
+                                vdialog.close()
+                                add_food(food_id, source="picked")
+                            variation_picker(
+                                variations, product["default_food_id"], pick)
+                        vdialog.open()
 
                     def on_add() -> None:
                         fid = picker.value
@@ -102,8 +131,12 @@ def render(db: NutritionDB) -> None:
                                           for p in state["picked"]):
                             picker.value = None
                             return
-                        add_food(fid, source="picked")
+                        food = by_id[fid]
                         picker.value = None
+                        if food["group_id"] and (food.get("variant_count") or 0) > 1:
+                            open_variant_dialog(food)
+                        else:
+                            add_food(fid, source="picked")
                     ui.button(icon="add", on_click=on_add).props(
                         "round unelevated color=primary")
                     ui.button("Load today's log", icon="download",
@@ -149,8 +182,8 @@ def render(db: NutritionDB) -> None:
                             "flex:1 1 600px;min-width:380px")
 
         def current_totals() -> dict[str, float]:
-            items = [(by_id[p["food_id"]], p["grams"]) for p in state["picked"]
-                     if p["food_id"] in by_id]
+            items = [(food_for(p["food_id"]), p["grams"]) for p in state["picked"]
+                     if food_for(p["food_id"])]
             return planner.plan_totals(items)
 
         def draw_plan() -> None:
@@ -161,7 +194,7 @@ def render(db: NutritionDB) -> None:
                              "suggestion below.").classes("ph-muted text-sm")
                     return
                 for i, p in enumerate(state["picked"]):
-                    food = by_id.get(p["food_id"])
+                    food = food_for(p["food_id"])
                     if not food:
                         continue
                     with ui.row().classes(
@@ -240,7 +273,7 @@ def render(db: NutritionDB) -> None:
             progress_holder.clear()
             checked_items, unchecked_items = [], []
             for p in state["picked"]:
-                food = by_id.get(p["food_id"])
+                food = food_for(p["food_id"])
                 if not food:
                     continue
                 target = (checked_items if p["food_id"] in state["checked"]
@@ -337,7 +370,7 @@ def render(db: NutritionDB) -> None:
         def _plan_rows() -> list[dict]:
             rows = []
             for p in state["picked"]:
-                food = by_id.get(p["food_id"])
+                food = food_for(p["food_id"])
                 if not food:
                     continue
                 row = {"food_id": p["food_id"], "name": food["name"],
@@ -399,7 +432,7 @@ def render(db: NutritionDB) -> None:
 
         def add_food(food_id: int, *, grams: float | None = None,
                     source: str = "picked") -> None:
-            food = by_id[food_id]
+            food = food_for(food_id)
             if grams is None:
                 grams = float(food["serving_grams"] or 100)
             state["picked"].append(
@@ -653,7 +686,7 @@ def render(db: NutritionDB) -> None:
             picked_ids = {p["food_id"] for p in state["picked"]}
             added = 0
             for fid, grams in merged.items():
-                if fid in picked_ids or fid not in by_id:
+                if fid in picked_ids or food_for(fid) is None:
                     continue
                 state["picked"].append(
                     {"food_id": fid, "grams": grams, "source": "picked"})
@@ -702,7 +735,8 @@ def render(db: NutritionDB) -> None:
             items = db.saved_plan_items(plan_id)
             state["picked"] = [
                 {"food_id": it["food_id"], "grams": it["grams"],
-                 "source": "picked"} for it in items if it["food_id"] in by_id]
+                 "source": "picked"} for it in items
+                if food_for(it["food_id"]) is not None]
             state["declined"] = set()
             state["checked"] = set()
             refresh_all()

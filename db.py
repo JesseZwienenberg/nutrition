@@ -133,7 +133,30 @@ CREATE TABLE IF NOT EXISTS saved_plan_items (
     grams REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_spi_plan ON saved_plan_items(plan_id);
+
+-- A product ("Pizza") groups several interchangeable foods.variations
+-- (foods.group_id, added in _migrate() since it's a column on an
+-- already-existing table) — e.g. "Salami" and "BBQ Chicken", each a normal
+-- foods row with its own nutrients/image/price. default_food_id is the
+-- single source of truth for which variation represents the product
+-- everywhere a plain food would otherwise show (library, search, etc).
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    default_food_id INTEGER REFERENCES foods(id) ON DELETE SET NULL,
+    archived INTEGER DEFAULT 0
+);
 """
+
+
+def display_name(food: dict) -> str:
+    """The name to show when browsing/picking a food — a grouped food's
+    product name ("Pizza") if it has one (see ``NutritionDB.foods``),
+    otherwise its own name. Ranking/history views that are reporting on
+    this *specific* row's data (not just picking a food) should keep
+    reading ``food["name"]`` directly instead — that's the more honest
+    label for a specific data point (e.g. "Salami"'s own numbers)."""
+    return food.get("group_name") or food["name"]
 
 
 def price_per_100g(food: dict) -> float | None:
@@ -262,6 +285,14 @@ class NutritionDB:
             # had it at 0 anyway) — drop the column and any goal set for it.
             self.db.execute("ALTER TABLE foods DROP COLUMN trans_g")
             self.db.execute("DELETE FROM goals WHERE nutrient = 'trans_g'")
+        if "group_id" not in cols:
+            # Which product this food is a variation of (see the `products`
+            # table) — NULL for an ordinary standalone food/meal/estimate.
+            self.db.execute(
+                "ALTER TABLE foods ADD COLUMN group_id "
+                "INTEGER REFERENCES products(id) ON DELETE SET NULL")
+            self.db.execute("CREATE INDEX IF NOT EXISTS idx_foods_group "
+                            "ON foods(group_id)")
 
         # goals moved from a single target+direction to five threshold columns;
         # there's no sensible way to derive one from the other, so old goals
@@ -347,23 +378,38 @@ class NutritionDB:
 
     # --- foods ---------------------------------------------------------------
     def foods(self, include_archived: bool = False, only=None) -> list[dict]:
-        """All library items. ``only`` can be 'product' (a real, precisely
-        tracked ingredient — excludes estimates), 'meal', or 'estimate'."""
-        clauses = [] if include_archived else ["archived = 0"]
+        """All library items — one row per standalone food, and one row per
+        active product (that row *is* the product's default variation, with
+        two extra keys, ``group_name`` and ``variant_count`` — see
+        ``display_name``). Non-default variations are excluded entirely, so
+        a product with several variations still only shows once here.
+        ``only`` can be 'product' (a real, precisely tracked ingredient —
+        excludes estimates), 'meal', or 'estimate'."""
+        clauses = [] if include_archived else ["f.archived = 0"]
         if only == "product":
-            clauses.append("is_meal = 0 AND is_estimate = 0")
+            clauses.append("f.is_meal = 0 AND f.is_estimate = 0")
         elif only == "meal":
-            clauses.append("is_meal = 1")
+            clauses.append("f.is_meal = 1")
         elif only == "estimate":
-            clauses.append("is_estimate = 1")
-        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+            clauses.append("f.is_estimate = 1")
+        # A grouped food only appears here when it's the product's current
+        # default variant (the join below only matches that one row) — every
+        # other variation is filtered out by this clause.
+        clauses.append("(f.group_id IS NULL OR p.id IS NOT NULL)")
+        where = "WHERE " + " AND ".join(clauses)
         # Meals first, then estimates, then products — each group A-Z.
         return self.db.query(
-            f"""SELECT * FROM foods {where}
-                ORDER BY CASE WHEN is_meal = 1 THEN 0
-                             WHEN is_estimate = 1 THEN 1
+            f"""SELECT f.*, p.name AS group_name,
+                       (SELECT COUNT(*) FROM foods v WHERE v.group_id = f.group_id
+                        AND v.archived = 0) AS variant_count
+                FROM foods f
+                LEFT JOIN products p ON p.id = f.group_id AND p.archived = 0
+                                     AND p.default_food_id = f.id
+                {where}
+                ORDER BY CASE WHEN f.is_meal = 1 THEN 0
+                             WHEN f.is_estimate = 1 THEN 1
                              ELSE 2 END,
-                        name COLLATE NOCASE""")
+                        f.name COLLATE NOCASE""")
 
     def get_food(self, food_id: int) -> dict | None:
         return self.db.query_one("SELECT * FROM foods WHERE id = ?", (food_id,))
@@ -389,9 +435,18 @@ class NutritionDB:
         cols = ["name", "brand", "source", "product_id", "serving_grams",
                 "serving_label", "image_path", "is_meal", "is_estimate",
                 "verified", "standalone", "recipe_portions", "price",
-                "price_grams", "stale", *NUTRIENT_KEYS]
-        values = [data.get(c, "" if c in text_cols else defaults.get(c, 0))
-                 for c in cols]
+                "price_grams", "stale", "group_id", *NUTRIENT_KEYS]
+
+        def _default_for(col: str):
+            if col in text_cols:
+                return ""
+            if col == "group_id":
+                # NULL (no product), not 0 — a stray 0 would dangle-reference
+                # a nonexistent product id.
+                return None
+            return defaults.get(col, 0)
+
+        values = [data.get(c, _default_for(c)) for c in cols]
         if food_id:
             # A product's nutrition changing invalidates any meal that uses it
             # as an ingredient — figure that out from the pre-edit values
@@ -511,6 +566,69 @@ class NutritionDB:
     def set_standalone(self, food_id: int, standalone: bool) -> None:
         self.db.execute("UPDATE foods SET standalone = ? WHERE id = ?",
                         (int(standalone), food_id))
+
+    # --- products (grouped variations) ----------------------------------------
+    def create_product(self, name: str, food_id: int) -> int:
+        """Turns an existing standalone food into a product's first
+        (default) variation. Returns the new product's id."""
+        cur = self.db.execute("INSERT INTO products(name) VALUES(?)", (name,))
+        group_id = cur.lastrowid
+        self.db.execute("UPDATE foods SET group_id = ? WHERE id = ?",
+                        (group_id, food_id))
+        self.db.execute("UPDATE products SET default_food_id = ? WHERE id = ?",
+                        (food_id, group_id))
+        return group_id
+
+    def add_variation(self, group_id: int, data: dict) -> int:
+        """Adds a new food as another variation of an existing product."""
+        return self.upsert_food({**data, "group_id": group_id})
+
+    def get_product(self, group_id: int) -> dict | None:
+        return self.db.query_one("SELECT * FROM products WHERE id = ?", (group_id,))
+
+    def rename_product(self, group_id: int, name: str) -> None:
+        self.db.execute("UPDATE products SET name = ? WHERE id = ?",
+                        (name, group_id))
+
+    def set_default_variant(self, group_id: int, food_id: int) -> None:
+        self.db.execute("UPDATE products SET default_food_id = ? WHERE id = ?",
+                        (food_id, group_id))
+
+    def product_variations(self, group_id: int,
+                           include_archived: bool = False) -> list[dict]:
+        """Every food belonging to a product, default variant first, then
+        A-Z — used by the "which one?" pickers and the food-detail page's
+        Variations section."""
+        product = self.get_product(group_id)
+        default_id = product["default_food_id"] if product else None
+        clauses = ["group_id = ?"]
+        if not include_archived:
+            clauses.append("archived = 0")
+        rows = self.db.query(
+            f"""SELECT * FROM foods WHERE {' AND '.join(clauses)}
+                ORDER BY name COLLATE NOCASE""", (group_id,))
+        rows.sort(key=lambda r: r["id"] != default_id)
+        return rows
+
+    def archive_variation(self, food_id: int) -> None:
+        """Archives a food that might be a product's variation, keeping the
+        product consistent: promotes another variation to default if the
+        one being removed was it, or archives the whole (now-empty) product
+        if it was the last variation left. Behaves exactly like plain
+        ``archive_food`` for an ordinary, ungrouped food."""
+        food = self.get_food(food_id)
+        self.archive_food(food_id)
+        if not food or not food["group_id"]:
+            return
+        group_id = food["group_id"]
+        remaining = self.product_variations(group_id)
+        if not remaining:
+            self.db.execute("UPDATE products SET archived = 1 WHERE id = ?",
+                            (group_id,))
+            return
+        product = self.get_product(group_id)
+        if product and product["default_food_id"] == food_id:
+            self.set_default_variant(group_id, remaining[0]["id"])
 
     # --- log -----------------------------------------------------------------
     def add_entry(self, day: str, food_id: int, grams: float) -> int:

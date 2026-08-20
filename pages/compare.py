@@ -6,7 +6,7 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import NutritionDB, price_per_100g
+from ..db import NutritionDB, display_name, price_per_100g
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import fmt, fmt_price, food_square, portion_inputs, serving_text
 
@@ -15,7 +15,7 @@ def render(db: NutritionDB) -> None:
     with theme.page_shell("Compare", subtitle="Foods, side by side", active="foods"):
         foods = db.foods()
         by_id = {f["id"]: f for f in foods}
-        options = {f["id"]: f'{f["name"]}{" (meal)" if f["is_meal"] else ""}'
+        options = {f["id"]: f'{display_name(f)}{" (meal)" if f["is_meal"] else ""}'
                   for f in foods}
         state: dict = {"ids": [], "amounts": {}}
         # The currently-mounted "refresh just the numbers" closure — amount
