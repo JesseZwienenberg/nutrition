@@ -9,7 +9,7 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import NutritionDB
+from ..db import NutritionDB, variation_label
 from ..ui import fmt, food_square
 
 _RANGES = [(7, "7 days"), (14, "14 days"), (30, "30 days"), (90, "90 days")]
@@ -97,7 +97,7 @@ def _entry_tile(e: dict) -> None:
                 _badge("MEAL", theme.PURPLE)
             elif e["is_estimate"]:
                 _badge("ESTIMATE", theme.CAUTION)
-        ui.label(e["name"]).classes("text-xs font-medium").style(
+        ui.label(variation_label(e)).classes("text-xs font-medium").style(
             "width:100%;overflow:hidden;text-overflow:ellipsis;"
             "white-space:nowrap")
         ui.label(f'{fmt(e["grams"], "g")} g').classes("ph-muted text-xs")

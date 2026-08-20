@@ -11,7 +11,7 @@ from nicegui import ui
 from core import theme
 
 from .. import planner
-from ..db import NutritionDB, display_name, today_iso
+from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import (confirm_dialog, fmt, food_thumb, grade_band,
                   nutrient_breakdown, nutrient_pie_chart, portion_inputs,
@@ -209,7 +209,7 @@ def render(db: NutritionDB) -> None:
                             "goal bars below")
                         food_thumb(food, size=44)
                         with ui.column().classes("gap-0 grow"):
-                            ui.label(food["name"]).classes(
+                            ui.label(variation_label(food)).classes(
                                 "text-sm font-medium").style(
                                 "overflow:hidden;text-overflow:ellipsis;"
                                 "white-space:nowrap")
@@ -333,7 +333,7 @@ def render(db: NutritionDB) -> None:
                     food_thumb(food, size=64)
                     with ui.column().classes("gap-0 grow").style(
                             "min-width:180px"):
-                        ui.label(food["name"]).classes(
+                        ui.label(variation_label(food)).classes(
                             "text-lg font-medium")
                         ui.label(f'{fmt(s.grams, "g")} g').classes(
                             "ph-num text-sm font-medium").style(
@@ -373,7 +373,7 @@ def render(db: NutritionDB) -> None:
                 food = food_for(p["food_id"])
                 if not food:
                     continue
-                row = {"food_id": p["food_id"], "name": food["name"],
+                row = {"food_id": p["food_id"], "name": variation_label(food),
                       "image_path": food["image_path"]}
                 for n in DISPLAY_NUTRIENTS:
                     row[n.key] = (food[n.key] or 0) * p["grams"] / 100.0
@@ -791,7 +791,7 @@ def render(db: NutritionDB) -> None:
                                     "flex-wrap:wrap"):
                                 for tf in top_foods:
                                     with ui.element("div").tooltip(
-                                            f'{tf["name"]} · '
+                                            f'{variation_label(tf)} · '
                                             f'{fmt(tf["kcal"], "kcal")} kcal'):
                                         food_thumb(tf, size=30, radius=8)
                         with ui.row().classes(

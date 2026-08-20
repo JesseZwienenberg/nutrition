@@ -150,13 +150,24 @@ CREATE TABLE IF NOT EXISTS products (
 
 
 def display_name(food: dict) -> str:
-    """The name to show when browsing/picking a food — a grouped food's
-    product name ("Pizza") if it has one (see ``NutritionDB.foods``),
-    otherwise its own name. Ranking/history views that are reporting on
-    this *specific* row's data (not just picking a food) should keep
-    reading ``food["name"]`` directly instead — that's the more honest
-    label for a specific data point (e.g. "Salami"'s own numbers)."""
+    """The name to show when browsing/picking a *product* — its product
+    name ("Bier") if it has one (see ``NutritionDB.foods``), otherwise its
+    own name. No variation has been chosen yet at this point (a search
+    result, a library card), so the variation-specific name would be
+    misleading here. Once a specific variation is what's being shown (a
+    logged entry, a meal ingredient, a picked plan item), use
+    ``variation_label`` instead."""
     return food.get("group_name") or food["name"]
+
+
+def variation_label(food: dict) -> str:
+    """The name to show for a *specific, already-chosen* food — "Bier -
+    Inedit (Wit)" for a grouped food (product name, then its own variation
+    name), otherwise just its own name. Used for logged entries, meal
+    ingredients, and picked plan items; see ``display_name`` for picking a
+    product in the first place, before any variation is chosen."""
+    group_name = food.get("group_name")
+    return f'{group_name} - {food["name"]}' if group_name else food["name"]
 
 
 def price_per_100g(food: dict) -> float | None:
@@ -412,7 +423,13 @@ class NutritionDB:
                         COALESCE(p.name, f.name) COLLATE NOCASE""")
 
     def get_food(self, food_id: int) -> dict | None:
-        return self.db.query_one("SELECT * FROM foods WHERE id = ?", (food_id,))
+        """A single food's full row, plus ``group_name`` (see ``foods()``)
+        so callers can label a specific variation with ``variation_label``
+        without a second lookup."""
+        return self.db.query_one(
+            """SELECT f.*, p.name AS group_name FROM foods f
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE f.id = ?""", (food_id,))
 
     def upsert_food(self, data: dict, food_id: int | None = None) -> int:
         # A remote image URL (search-import, CSV, or a pasted link) would
@@ -473,16 +490,20 @@ class NutritionDB:
     # --- meals (combinations of products) ------------------------------------
     def meal_components(self, meal_id: int) -> list[dict]:
         return self.db.query(
-            """SELECT mc.food_id, mc.grams, f.name, f.image_path
+            """SELECT mc.food_id, mc.grams, f.name, f.image_path,
+                      p.name AS group_name
                FROM meal_components mc JOIN foods f ON f.id = mc.food_id
+               LEFT JOIN products p ON p.id = f.group_id
                WHERE mc.meal_id = ? ORDER BY mc.id""", (meal_id,))
 
     def meal_portion_breakdown(self, meal_id: int) -> list[dict]:
         """[{food_id, name, image_path, <nutrient_key>: value, ...}, ...] —
         each ingredient's contribution to a single portion of this meal,
         scaled down from the saved recipe (meal_components, which is written
-        for the whole batch) by its portion count. Feeds the meal detail
-        page's "which product contributes what" breakdown pie."""
+        for the whole batch) by its portion count. ``name`` is already the
+        full "Product - Variation" label (see ``variation_label``) where
+        applicable. Feeds the meal detail page's "which product contributes
+        what" breakdown pie."""
         meal = self.get_food(meal_id)
         if not meal or not meal["is_meal"]:
             return []
@@ -493,7 +514,7 @@ class NutritionDB:
             if not cf:
                 continue
             grams = c["grams"] / portions
-            row = {"food_id": c["food_id"], "name": c["name"],
+            row = {"food_id": c["food_id"], "name": variation_label(c),
                    "image_path": c["image_path"]}
             for k in NUTRIENT_KEYS:
                 row[k] = (cf[k] or 0) * grams / 100.0
@@ -652,8 +673,10 @@ class NutritionDB:
 
     def entry_components(self, entry_id: int) -> list[dict]:
         return self.db.query(
-            """SELECT lec.food_id, lec.grams, f.name, f.image_path
+            """SELECT lec.food_id, lec.grams, f.name, f.image_path,
+                      p.name AS group_name
                FROM log_entry_components lec JOIN foods f ON f.id = lec.food_id
+               LEFT JOIN products p ON p.id = f.group_id
                WHERE lec.entry_id = ? ORDER BY lec.id""", (entry_id,))
 
     def update_entry_components(self, entry_id: int, components: list[dict]) -> None:
@@ -698,8 +721,9 @@ class NutritionDB:
                 SELECT e.id AS entry_id, e.grams, e.food_id, f.is_meal,
                        (ct.entry_id IS NOT NULL) AS customized,
                        f.name, f.brand, f.serving_grams, f.serving_label,
-                       f.image_path, {coalesced}
+                       f.image_path, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 WHERE e.day = ? ORDER BY e.created_at""",
             (day,))
@@ -715,8 +739,9 @@ class NutritionDB:
                 SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
                        f.is_estimate, (ct.entry_id IS NOT NULL) AS customized,
                        f.name, f.brand, f.serving_grams, f.serving_label,
-                       f.image_path, {coalesced}
+                       f.image_path, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 WHERE e.day BETWEEN ? AND ?
                 ORDER BY e.day DESC, e.created_at ASC""",
@@ -788,8 +813,9 @@ class NutritionDB:
         """Foods logged most often in the last ``days`` days."""
         since = (date.today() - timedelta(days=days)).isoformat()
         return self.db.query(
-            """SELECT f.*, COUNT(*) AS log_count
+            """SELECT f.*, p.name AS group_name, COUNT(*) AS log_count
                FROM log_entries e JOIN foods f ON f.id = e.food_id
+               LEFT JOIN products p ON p.id = f.group_id
                WHERE e.day >= ? AND f.archived = 0
                GROUP BY f.id
                ORDER BY log_count DESC, f.name COLLATE NOCASE
@@ -845,8 +871,9 @@ class NutritionDB:
                 "days": row["days"] if row else 0}
 
     def consumption_counts(self, start: str, end: str) -> list[dict]:
-        """[{id, name, image_path, is_meal, times, last_day}, ...] of every
-        food effectively eaten in a day range (inclusive), most-eaten first.
+        """[{id, name, group_name, image_path, is_meal, times, last_day}, ...]
+        of every food effectively eaten in a day range (inclusive),
+        most-eaten first.
 
         Mirrors ``food_log_stats``'s notion of "effectively eaten" but for
         every food at once: a log entry always counts for its own food (a
@@ -879,10 +906,11 @@ class NutritionDB:
                     JOIN log_entry_components lec ON lec.entry_id = e.id
                     WHERE lec.grams > 0 AND e.day BETWEEN ? AND ?
                 )
-                SELECT f.id, f.name, f.image_path, f.is_meal,
+                SELECT f.id, f.name, f.image_path, f.is_meal, p.name AS group_name,
                        COUNT(*) AS times, MAX(e2.day) AS last_day
                 FROM effective eff
                 JOIN foods f ON f.id = eff.product_id
+                LEFT JOIN products p ON p.id = f.group_id
                 JOIN log_entries e2 ON e2.id = eff.entry_id
                 WHERE f.archived = 0
                 GROUP BY f.id
@@ -963,7 +991,7 @@ class NutritionDB:
                 cf = self.get_food(cid)
                 if not cf:
                     continue
-                row = {"food_id": cid, "name": cf["name"],
+                row = {"food_id": cid, "name": variation_label(cf),
                       "image_path": cf["image_path"]}
                 for k in NUTRIENT_KEYS:
                     row[k] = (cf[k] or 0) * cgrams / 100.0
@@ -1006,9 +1034,10 @@ class NutritionDB:
         (per-100g energy_kcal * grams), highest first — a quick visual
         summary of what a saved plan is mostly made of."""
         return self.db.query(
-            """SELECT spi.food_id, f.name, f.image_path,
+            """SELECT spi.food_id, f.name, f.image_path, p.name AS group_name,
                       (f.energy_kcal * spi.grams / 100.0) AS kcal
                FROM saved_plan_items spi JOIN foods f ON f.id = spi.food_id
+               LEFT JOIN products p ON p.id = f.group_id
                WHERE spi.plan_id = ?
                ORDER BY kcal DESC LIMIT ?""", (plan_id, limit))
 

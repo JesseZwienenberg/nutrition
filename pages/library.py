@@ -12,7 +12,7 @@ from nicegui import run, ui
 from core import config, theme
 
 from .. import importer
-from ..db import NutritionDB, display_name, price_per_100g
+from ..db import NutritionDB, display_name, price_per_100g, variation_label
 from ..nutrients import CURRENCY, NUTRIENT_KEYS, NUTRIENTS
 from ..ui import confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs
 
@@ -506,7 +506,7 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                 with ui.row().classes("items-center gap-2 w-full no-wrap").style(
                         "border-top:1px solid var(--ph-line);padding:6px 0"):
                     food_thumb(c, size=40)
-                    ui.label(c["name"]).classes("text-sm grow").style(
+                    ui.label(variation_label(c)).classes("text-sm grow").style(
                         "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
                         "min-width:0")
 
@@ -571,7 +571,8 @@ def _meal_dialog(db, meal_id, on_saved) -> None:
                     if not p:
                         return None
                     return {"food_id": p["id"], "grams": float(grams.value or 0),
-                            "name": p["name"], "image_path": p["image_path"]}
+                            "name": p["name"], "group_name": p.get("group_name"),
+                            "image_path": p["image_path"]}
 
                 def add_comp():
                     comp = pending_comp()

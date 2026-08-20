@@ -12,7 +12,7 @@ from nicegui import ui
 from core import theme
 
 from .. import highlights, planner
-from ..db import NutritionDB
+from ..db import NutritionDB, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import fmt, food_thumb, grade_band, pie_slice_label, threshold_bar
 
@@ -178,7 +178,7 @@ def render(db: NutritionDB) -> None:
                             "width:20px")
                         food_thumb(f, size=36)
                         with ui.column().classes("gap-0 grow"):
-                            ui.label(f["name"]).classes(
+                            ui.label(variation_label(f)).classes(
                                 "text-sm font-medium").style(
                                 "overflow:hidden;text-overflow:ellipsis;"
                                 "white-space:nowrap")
@@ -364,7 +364,7 @@ def render(db: NutritionDB) -> None:
                     if v <= 0:
                         continue
                     f = db.get_food(fid)
-                    items.append({"name": f["name"], "value": v,
+                    items.append({"name": variation_label(f), "value": v,
                                  "image_path": f["image_path"]})
             else:
                 by_food: dict[int, dict] = {}
@@ -373,7 +373,7 @@ def render(db: NutritionDB) -> None:
                     if v <= 0:
                         continue
                     entry = by_food.setdefault(
-                        r["food_id"], {"name": r["name"], "value": 0.0,
+                        r["food_id"], {"name": variation_label(r), "value": 0.0,
                                       "image_path": r["image_path"]})
                     entry["value"] += v
                 items = list(by_food.values())

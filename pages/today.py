@@ -8,7 +8,7 @@ from nicegui import ui
 from core import theme
 
 from .. import planner
-from ..db import NutritionDB, display_name, today_iso
+from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import (NAV, fmt, food_square, food_thumb, grade_band, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase,
@@ -113,7 +113,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                             "font-size:10px;font-weight:600").tooltip(
                                             "Ingredients tweaked for this entry"):
                                         ui.label("TWEAKED")
-                                ui.label(r["name"]).classes(
+                                ui.label(variation_label(r)).classes(
                                     "text-sm font-medium").style("margin-top:6px")
                                 ui.label(f'{fmt(r["grams"], "g")} g · '
                                          f'{fmt(r["energy_kcal"], "kcal")} kcal').classes(
@@ -285,7 +285,8 @@ def _base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
     total_base = sum(c["grams"] for c in base) or 1.0
     scale = total_grams / total_base
     return [{"food_id": c["food_id"], "grams": round(c["grams"] * scale, 1),
-             "name": c["name"], "image_path": c["image_path"]} for c in base]
+             "name": c["name"], "group_name": c["group_name"],
+             "image_path": c["image_path"]} for c in base]
 
 
 def _ingredient_rows(comps: list[dict], on_change) -> list[tuple[dict, object]]:
@@ -302,7 +303,7 @@ def _ingredient_rows(comps: list[dict], on_change) -> list[tuple[dict, object]]:
         with ui.row().classes("items-center gap-2 w-full no-wrap").style(
                 "border-top:1px solid var(--ph-line);padding:6px 0"):
             food_thumb(c, size=36)
-            ui.label(c["name"]).classes("text-sm grow")
+            ui.label(variation_label(c)).classes("text-sm grow")
             g = ui.number(value=c["grams"], min=0, step=5).props(
                 "dense outlined suffix=g").classes("w-24")
             refs.append((c, g))
@@ -349,7 +350,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     with ui.row().classes("items-center gap-3 w-full no-wrap").style("margin-top:4px"):
         food_thumb(food, size=80)
         with ui.column().classes("gap-0"):
-            ui.label(food["name"]).classes("text-xl font-medium")
+            ui.label(variation_label(food)).classes("text-xl font-medium")
             if food["serving_label"]:
                 label_text = (f'One portion: {food["serving_label"]} '
                               f'(≈ {fmt(serving, "g")} g)' if is_meal else
@@ -460,7 +461,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             db.add_entry_with_components(state["day"], food["id"], comps)
         else:
             db.add_entry(state["day"], food["id"], sheet_state["grams"])
-        ui.notify(f'Added {food["name"]}', type="positive")
+        ui.notify(f'Added {variation_label(food)}', type="positive")
         dialog.close()
         refresh_all()
     is_today = state["day"] == today_iso()
@@ -485,7 +486,7 @@ def _open_detail(db, row, refresh_all) -> None:
         with ui.row().classes("items-center gap-3 w-full no-wrap"):
             food_thumb(row, size=80)
             with ui.column().classes("gap-0 grow"):
-                ui.label(row["name"]).classes("ph-display text-2xl")
+                ui.label(variation_label(row)).classes("ph-display text-2xl")
                 ui.label(macro_line(row)).classes("ph-muted text-xs ph-num")
             ui.button(icon="close", on_click=dialog.close).props(
                 "flat round dense color=dark")

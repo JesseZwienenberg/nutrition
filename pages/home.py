@@ -7,7 +7,7 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import NutritionDB, price_per_100g, today_iso
+from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY
 from ..ui import fmt, fmt_price, food_square, open_day_picker
 
@@ -277,11 +277,11 @@ def _leaderboard_mini(db: NutritionDB) -> None:
     entries = []
     if protein_foods:
         top = max(protein_foods, key=lambda f: f["protein_g"])
-        entries.append(("Most protein", top["name"],
+        entries.append(("Most protein", variation_label(top),
                         f'{fmt(top["protein_g"], "g")} g/100g', BY_KEY["protein_g"].color))
     if priced:
         cheap = min(priced, key=price_per_100g)
-        entries.append(("Cheapest", cheap["name"],
+        entries.append(("Cheapest", variation_label(cheap),
                         f'{fmt_price(price_per_100g(cheap))}/100g', theme.PRIMARY))
 
     if not entries:
@@ -312,7 +312,7 @@ def _patterns_mini(db: NutritionDB) -> None:
         for f in counts:
             with ui.row().classes(
                     "items-baseline justify-between w-full no-wrap"):
-                ui.label(f["name"]).classes("text-sm font-medium").style(
+                ui.label(variation_label(f)).classes("text-sm font-medium").style(
                     "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
                 ui.label(f'{f["times"]}×').classes("ph-num text-xs").style(
                     f"color:{theme.GOOD};white-space:nowrap")

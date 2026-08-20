@@ -14,7 +14,7 @@ from datetime import date
 
 from core import theme
 
-from .db import NutritionDB
+from .db import NutritionDB, variation_label
 from .nutrients import DISPLAY_NUTRIENTS
 from .ui import fmt, fmt_price
 
@@ -58,7 +58,7 @@ def _nutrient_dominance(db: NutritionDB, start: str, end: str) -> Highlight | No
         return None
     return Highlight(
         icon="insights", color=n.color,
-        text=f'{food["name"]} accounts for {share * 100:.0f}% of your '
+        text=f'{variation_label(food)} accounts for {share * 100:.0f}% of your '
              f'{n.label.lower()} in this period.')
 
 
@@ -106,7 +106,7 @@ def _habit(db: NutritionDB, start: str, end: str) -> Highlight | None:
     kind = "meal" if top["is_meal"] else "food"
     return Highlight(
         icon="repeat", color=theme.PRIMARY,
-        text=f'{top["name"]} showed up on {top["times"]} of the '
+        text=f'{variation_label(top)} showed up on {top["times"]} of the '
              f'{summary["days"]} days you logged — your most common {kind}.')
 
 
@@ -128,8 +128,8 @@ def _hidden_ingredient(db: NutritionDB, start: str, end: str) -> Highlight | Non
         return None
     return Highlight(
         icon="visibility_off", color=theme.CAUTION,
-        text=f'{best_food["name"]} never gets logged on its own, but it\'s '
-             f'quietly added {fmt(best_kcal, "kcal")} kcal via meals in '
+        text=f'{variation_label(best_food)} never gets logged on its own, but '
+             f'it\'s quietly added {fmt(best_kcal, "kcal")} kcal via meals in '
              "this period.")
 
 
@@ -145,8 +145,8 @@ def _priciest_habit(db: NutritionDB, start: str, end: str) -> Highlight | None:
         return None
     return Highlight(
         icon="payments", color=theme.GOOD,
-        text=f'{food["name"]} was your biggest single expense this period, '
-             f'at {fmt_price(cost)}.')
+        text=f'{variation_label(food)} was your biggest single expense this '
+             f'period, at {fmt_price(cost)}.')
 
 
 _GENERATORS = [_nutrient_dominance, _weekday_extreme, _habit,

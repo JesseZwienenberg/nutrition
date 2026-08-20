@@ -8,8 +8,8 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import (NutritionDB, cheapest_ordered, density_ordered,
-                  mix_ordered, price_per_100g, value_ordered)
+from ..db import (NutritionDB, cheapest_ordered, density_ordered, display_name,
+                  mix_ordered, price_per_100g, value_ordered, variation_label)
 from ..nutrients import DISPLAY_NUTRIENTS, BY_KEY
 from ..ui import fmt, fmt_price, food_thumb, rank_color
 
@@ -72,7 +72,7 @@ def render(db: NutritionDB) -> None:
         scope_chips = ui.row().classes("gap-2 w-full").style(
             "flex-wrap:wrap;margin-bottom:12px")
 
-        picker = ui.select({f["id"]: f["name"] for f in all_foods},
+        picker = ui.select({f["id"]: display_name(f) for f in all_foods},
                            label="Highlight a food", with_input=True,
                            clearable=True).props("outlined dense").classes(
             "w-full").style("max-width:420px;margin-bottom:12px")
@@ -229,7 +229,7 @@ def render(db: NutritionDB) -> None:
             if state["selected"] not in ids:
                 state["selected"] = None
             state["mix_page"] = 0
-            picker.set_options({f["id"]: f["name"] for f in foods},
+            picker.set_options({f["id"]: display_name(f) for f in foods},
                                value=state["selected"])
             draw_scope()
             refresh_active()
@@ -291,7 +291,7 @@ def _row(rank: int, food: dict, value_text: str, value_color: str, *,
             f'ph-num text-sm{"" if highlight else " ph-muted"}').style(
             f"width:22px;{'font-weight:700;' if highlight else ''}")
         food_thumb(food, size=36)
-        ui.label(food["name"]).classes(
+        ui.label(variation_label(food)).classes(
             f'text-sm grow{" font-semibold" if highlight else ""}').style(
             "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
         ui.label(value_text).classes(
@@ -378,7 +378,7 @@ def _mix_row(rank: int, entry: dict, total: int, *,
                 f"width:22px;{'font-weight:700;' if highlight else ''}")
             food_thumb(food, size=36)
             with ui.column().classes("gap-0 grow").style("min-width:0"):
-                ui.label(food["name"]).classes(
+                ui.label(variation_label(food)).classes(
                     f'text-sm{" font-semibold" if highlight else ""}').style(
                     "overflow:hidden;text-overflow:ellipsis;"
                     "white-space:nowrap")

@@ -11,6 +11,7 @@ from nicegui import ui
 
 from core import config, theme
 
+from .db import variation_label
 from .nutrients import BY_KEY, CURRENCY
 
 # Bottom tab bar for the whole app.
@@ -177,13 +178,16 @@ def nutrient_breakdown(rows: list[dict], nutrient_key: str) -> list[dict]:
     """[{name, value, image_path}, ...] for ``rows`` (each a dict with
     food_id, name, image_path and a value for ``nutrient_key``), grouped by
     food and sorted descending, with everything past the top slots folded
-    into "Other" (which carries no image)."""
+    into "Other" (which carries no image). Labeled with ``variation_label``
+    (falls back to plain ``name`` if a row has no ``group_name``, and is a
+    no-op if a caller already composed the label itself)."""
     by_food: dict[int, dict] = {}
     for r in rows:
         val = r.get(nutrient_key) or 0
         if val <= 0:
             continue
-        entry = by_food.setdefault(r["food_id"], {"name": r["name"], "value": 0.0,
+        entry = by_food.setdefault(r["food_id"], {"name": variation_label(r),
+                                                   "value": 0.0,
                                                    "image_path": r["image_path"]})
         entry["value"] += val
     items = sorted(by_food.values(), key=lambda x: x["value"], reverse=True)

@@ -6,7 +6,7 @@ from nicegui import ui
 
 from core import theme
 
-from ..db import NutritionDB, display_name, price_per_100g
+from ..db import NutritionDB, display_name, price_per_100g, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import fmt, fmt_price, food_square, portion_inputs, serving_text
 
@@ -103,7 +103,7 @@ def render(db: NutritionDB) -> None:
                                             "items-center gap-1 w-full"):
                                         with ui.element("div").style("width:52px"):
                                             food_square(f, radius=12)
-                                        ui.label(f["name"]).classes(
+                                        ui.label(variation_label(f)).classes(
                                             "text-xs font-medium text-center"
                                             ).style("line-height:1.2")
                                         ui.label(serving_text(f)).classes(
