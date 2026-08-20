@@ -491,6 +491,14 @@ def _zone_color(total: float, goal: dict) -> str:
     return theme.GOOD
 
 
+def _pct_of_ideal(value: float, goal: dict | None) -> str | None:
+    """``value`` as a percentage of ``goal["ideal"]`` (e.g. "93%"), or None
+    if there's no enabled goal or its ideal is 0 to divide by."""
+    if not goal or not goal["enabled"] or not goal["ideal"]:
+        return None
+    return f'{round(value / goal["ideal"] * 100)}%'
+
+
 def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
     """A minimal version of threshold_bar: just a solid bar (no threshold
     marks) filled to how much of the ideal value has been reached (capped at
@@ -501,18 +509,20 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
             ui.label(n.label).classes("text-sm")
             goal_text = (f'/{fmt(goal["ideal"], n.unit)}'
                         if goal and goal["enabled"] else "")
-            ui.label(f'{fmt(total, n.unit)}{goal_text} {n.unit}').classes(
+            pct = _pct_of_ideal(total, goal)
+            pct_text = f' · {pct}' if pct else ""
+            ui.label(f'{fmt(total, n.unit)}{goal_text} {n.unit}{pct_text}').classes(
                 "ph-num text-sm")
         if not goal or not goal["enabled"] or not goal["ideal"]:
             with ui.element("div").classes("w-full").style(
                     "height:8px;border-radius:4px;background:#d9e0d2"):
                 pass
             return
-        pct = min(total / goal["ideal"], 1.0)
+        pct_fill = min(total / goal["ideal"], 1.0)
         with ui.element("div").classes("w-full").style(
                 "height:8px;border-radius:4px;background:#d9e0d2;overflow:hidden"):
             ui.element("div").style(
-                f"height:100%;width:{pct*100:.1f}%;border-radius:4px;"
+                f"height:100%;width:{pct_fill*100:.1f}%;border-radius:4px;"
                 f"background:{_zone_color(total, goal)};"
                 "transition:width .3s ease")
 
@@ -534,11 +544,15 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm")
             if previewing:
+                pct = _pct_of_ideal(preview_total, goal)
+                pct_text = f' · {pct}' if pct else ""
                 ui.label(f'{fmt(total, n.unit)} → {fmt(preview_total, n.unit)}'
-                         f' {n.unit}').classes("ph-num text-sm").style(
+                         f' {n.unit}{pct_text}').classes("ph-num text-sm").style(
                     f"color:{n.color}")
             else:
-                ui.label(f'{fmt(total, n.unit)} {n.unit}').classes(
+                pct = _pct_of_ideal(total, goal)
+                pct_text = f' · {pct}' if pct else ""
+                ui.label(f'{fmt(total, n.unit)} {n.unit}{pct_text}').classes(
                     "ph-num text-sm").style(f"color:{n.color}")
         if not goal or not goal["enabled"]:
             ui.label("No goal set").classes("ph-muted text-xs")
