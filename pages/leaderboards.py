@@ -69,10 +69,22 @@ def render(db: NutritionDB) -> None:
             return [f for f in all_foods
                    if not f["is_meal"] and not f["is_estimate"]]
 
+        def picker_label(f: dict) -> str:
+            # With every variation shown separately, the picker needs to
+            # tell them apart too ("Bier - Inedit (Wit)"), not just show
+            # the product name twice.
+            return variation_label(f) if variations_cb.value else display_name(f)
+
         scope_chips = ui.row().classes("gap-2 w-full").style(
             "flex-wrap:wrap;margin-bottom:12px")
 
-        picker = ui.select({f["id"]: display_name(f) for f in all_foods},
+        variations_cb = ui.checkbox(
+            "Show every variation separately", value=False).props(
+            "dense").style("margin-bottom:12px").tooltip(
+            "Off: each product with variations counts once, using its "
+            "default variation. On: every variation ranks on its own.")
+
+        picker = ui.select({f["id"]: picker_label(f) for f in all_foods},
                            label="Highlight a food", with_input=True,
                            clearable=True).props("outlined dense").classes(
             "w-full").style("max-width:420px;margin-bottom:12px")
@@ -229,7 +241,7 @@ def render(db: NutritionDB) -> None:
             if state["selected"] not in ids:
                 state["selected"] = None
             state["mix_page"] = 0
-            picker.set_options({f["id"]: display_name(f) for f in foods},
+            picker.set_options({f["id"]: picker_label(f) for f in foods},
                                value=state["selected"])
             draw_scope()
             refresh_active()
@@ -239,6 +251,12 @@ def render(db: NutritionDB) -> None:
             state["mix_page"] = 0
             refresh_active()
         picker.on_value_change(on_select)
+
+        def on_toggle_variations(e) -> None:
+            nonlocal all_foods
+            all_foods = db.foods(include_variations=e.value)
+            on_scope(state["scope"])
+        variations_cb.on_value_change(on_toggle_variations)
 
         def set_weight(key: str, value: float) -> None:
             state["weights"][key] = value

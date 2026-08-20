@@ -388,14 +388,19 @@ class NutritionDB:
         )
 
     # --- foods ---------------------------------------------------------------
-    def foods(self, include_archived: bool = False, only=None) -> list[dict]:
-        """All library items — one row per standalone food, and one row per
-        active product (that row *is* the product's default variation, with
-        two extra keys, ``group_name`` and ``variant_count`` — see
-        ``display_name``). Non-default variations are excluded entirely, so
-        a product with several variations still only shows once here.
-        ``only`` can be 'product' (a real, precisely tracked ingredient —
-        excludes estimates), 'meal', or 'estimate'."""
+    def foods(self, include_archived: bool = False, only=None,
+             include_variations: bool = False) -> list[dict]:
+        """All library items — by default, one row per standalone food and
+        one row per active product (that row *is* the product's default
+        variation, with two extra keys, ``group_name`` and
+        ``variant_count`` — see ``display_name``); non-default variations
+        are excluded entirely, so a product with several variations still
+        only shows once. Pass ``include_variations=True`` to get every
+        variation back as its own row instead (used by Leaderboards'
+        "all variations" toggle) — ``group_name``/``variant_count`` are
+        still filled in for each one. ``only`` can be 'product' (a real,
+        precisely tracked ingredient — excludes estimates), 'meal', or
+        'estimate'."""
         clauses = [] if include_archived else ["f.archived = 0"]
         if only == "product":
             clauses.append("f.is_meal = 0 AND f.is_estimate = 0")
@@ -403,24 +408,26 @@ class NutritionDB:
             clauses.append("f.is_meal = 1")
         elif only == "estimate":
             clauses.append("f.is_estimate = 1")
-        # A grouped food only appears here when it's the product's current
-        # default variant (the join below only matches that one row) — every
-        # other variation is filtered out by this clause.
-        clauses.append("(f.group_id IS NULL OR p.id IS NOT NULL)")
+        if not include_variations:
+            # A grouped food only appears here when it's the product's
+            # current default variant — every other variation is excluded.
+            clauses.append("(f.group_id IS NULL OR f.id = p.default_food_id)")
         where = "WHERE " + " AND ".join(clauses)
-        # Meals first, then estimates, then products — each group A-Z.
+        # Meals first, then estimates, then products — each group A-Z, ties
+        # (multiple variations of one product, when included) broken by
+        # each variation's own name.
         return self.db.query(
             f"""SELECT f.*, p.name AS group_name,
                        (SELECT COUNT(*) FROM foods v WHERE v.group_id = f.group_id
                         AND v.archived = 0) AS variant_count
                 FROM foods f
                 LEFT JOIN products p ON p.id = f.group_id AND p.archived = 0
-                                     AND p.default_food_id = f.id
                 {where}
                 ORDER BY CASE WHEN f.is_meal = 1 THEN 0
                              WHEN f.is_estimate = 1 THEN 1
                              ELSE 2 END,
-                        COALESCE(p.name, f.name) COLLATE NOCASE""")
+                        COALESCE(p.name, f.name) COLLATE NOCASE,
+                        f.name COLLATE NOCASE""")
 
     def get_food(self, food_id: int) -> dict | None:
         """A single food's full row, plus ``group_name`` (see ``foods()``)
