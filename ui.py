@@ -180,15 +180,23 @@ def nutrient_breakdown(rows: list[dict], nutrient_key: str) -> list[dict]:
     food and sorted descending, with everything past the top slots folded
     into "Other" (which carries no image). Labeled with ``variation_label``
     (falls back to plain ``name`` if a row has no ``group_name``, and is a
-    no-op if a caller already composed the label itself)."""
-    by_food: dict[int, dict] = {}
+    no-op if a caller already composed the label itself).
+
+    Grouped by (food_id, label) rather than just food_id, so a per-entry
+    name override (see log_entry_nutrients / NutritionDB.set_entry_nutrients
+    — e.g. logging different specific beers under one generic "Beer"
+    product) gets its own slice instead of folding back into that product's
+    total; entries sharing the same food with no override still merge as
+    before, since they resolve to the same label."""
+    by_food: dict[tuple[int, str], dict] = {}
     for r in rows:
         val = r.get(nutrient_key) or 0
         if val <= 0:
             continue
-        entry = by_food.setdefault(r["food_id"], {"name": variation_label(r),
-                                                   "value": 0.0,
-                                                   "image_path": r["image_path"]})
+        label = variation_label(r)
+        entry = by_food.setdefault((r["food_id"], label),
+                                   {"name": label, "value": 0.0,
+                                    "image_path": r["image_path"]})
         entry["value"] += val
     items = sorted(by_food.values(), key=lambda x: x["value"], reverse=True)
     if len(items) <= MAX_PIE_SLICES:

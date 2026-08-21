@@ -105,9 +105,14 @@ CREATE INDEX IF NOT EXISTS idx_lec_entry ON log_entry_components(entry_id);
 -- Per-instance nutrient tweaks for a logged product (e.g. "this jar's label
 -- actually reads a bit different than usual"), stored per 100 g/ml just like
 -- foods itself so a later grams edit still scales correctly. Only present
--- when this particular entry deviates from the food's own nutrients.
+-- when this particular entry deviates from the food's own nutrients. ``name``
+-- optionally renames just this entry too (e.g. logging different specific
+-- beers under one generic "Beer" product without a library entry each) —
+-- '' means "use the food's own name", same as every nutrient column here
+-- meaning "use the food's own value" would if left unset.
 CREATE TABLE IF NOT EXISTS log_entry_nutrients (
     entry_id INTEGER PRIMARY KEY REFERENCES log_entries(id) ON DELETE CASCADE,
+    name TEXT DEFAULT '',
     {_nutrient_cols}
 );
 
@@ -308,6 +313,9 @@ class NutritionDB:
         if len_cols and "alcohol_g" not in len_cols:
             self.db.execute("ALTER TABLE log_entry_nutrients ADD COLUMN "
                             "alcohol_g REAL NOT NULL DEFAULT 0")
+        if len_cols and "name" not in len_cols:
+            self.db.execute(
+                "ALTER TABLE log_entry_nutrients ADD COLUMN name TEXT DEFAULT ''")
         if "trans_g" in cols:
             # Trans fat was dropped as a tracked nutrient (everyone's food data
             # had it at 0 anyway) — drop the column and any goal set for it.
@@ -726,27 +734,33 @@ class NutritionDB:
         self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (grams, entry_id))
 
     def add_entry_with_nutrients(self, day: str, food_id: int, grams: float,
-                                 per100: dict[str, float]) -> int:
+                                 per100: dict[str, float], name: str = "") -> int:
         """Log a product with this instance's nutrients overridden — e.g.
         this particular jar's label reads a bit different than usual.
-        Leaves the food's own stored nutrients untouched."""
+        Leaves the food's own stored nutrients untouched. ``name``
+        optionally renames just this entry (see set_entry_nutrients)."""
         entry_id = self.add_entry(day, food_id, grams)
-        self.set_entry_nutrients(entry_id, per100)
+        self.set_entry_nutrients(entry_id, per100, name)
         return entry_id
 
     def entry_nutrients(self, entry_id: int) -> dict | None:
         return self.db.query_one(
             "SELECT * FROM log_entry_nutrients WHERE entry_id=?", (entry_id,))
 
-    def set_entry_nutrients(self, entry_id: int, per100: dict[str, float]) -> None:
+    def set_entry_nutrients(self, entry_id: int, per100: dict[str, float],
+                            name: str = "") -> None:
+        """``name`` optionally renames just this entry — e.g. logging
+        different specific beers under one generic "Beer" product without a
+        library entry each. '' means "use the food's own name"."""
         cols = ",".join(NUTRIENT_KEYS)
         placeholders = ",".join("?" for _ in NUTRIENT_KEYS)
         updates = ",".join(f"{k}=excluded.{k}" for k in NUTRIENT_KEYS)
         values = [float(per100.get(k, 0) or 0) for k in NUTRIENT_KEYS]
         self.db.execute(
-            f"INSERT INTO log_entry_nutrients(entry_id,{cols}) VALUES(?,{placeholders}) "
-            f"ON CONFLICT(entry_id) DO UPDATE SET {updates}",
-            (entry_id, *values))
+            f"INSERT INTO log_entry_nutrients(entry_id,name,{cols}) "
+            f"VALUES(?,?,{placeholders}) "
+            f"ON CONFLICT(entry_id) DO UPDATE SET name=excluded.name,{updates}",
+            (entry_id, (name or "").strip(), *values))
 
     def clear_entry_nutrients(self, entry_id: int) -> None:
         """Revert an entry back to the food's standard per-100g values."""
@@ -770,7 +784,7 @@ class NutritionDB:
                 f"FROM log_entry_components lec JOIN foods cf ON cf.id = lec.food_id "
                 f"GROUP BY lec.entry_id), "
                 f"nutrient_totals AS ("
-                f"SELECT len.entry_id, {nut_sums} "
+                f"SELECT len.entry_id, len.name AS override_name, {nut_sums} "
                 f"FROM log_entry_nutrients len "
                 f"JOIN log_entries le ON le.id = len.entry_id)")
 
@@ -787,7 +801,8 @@ class NutritionDB:
                 SELECT e.id AS entry_id, e.grams, e.food_id, f.is_meal,
                        (ct.entry_id IS NOT NULL) AS customized,
                        (nt.entry_id IS NOT NULL) AS nutrients_customized,
-                       f.name, f.brand, f.serving_grams, f.serving_label,
+                       COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
+                       f.brand, f.serving_grams, f.serving_label,
                        f.image_path, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN products p ON p.id = f.group_id
@@ -808,7 +823,8 @@ class NutritionDB:
                 SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
                        f.is_estimate, (ct.entry_id IS NOT NULL) AS customized,
                        (nt.entry_id IS NOT NULL) AS nutrients_customized,
-                       f.name, f.brand, f.serving_grams, f.serving_label,
+                       COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
+                       f.brand, f.serving_grams, f.serving_label,
                        f.image_path, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN products p ON p.id = f.group_id
