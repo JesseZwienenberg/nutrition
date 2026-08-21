@@ -165,10 +165,13 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
     }).classes("w-full ph-echart").style("height:250px")
 
 
+_COLD_FLAME = "#6ab9e8"  # streak intact but today not logged yet — flame "gone cold"
+
+
 def _streak_line(streak: dict) -> None:
     if streak["current"] <= 0:
         return
-    color = theme.ACCENT if streak["logged_today"] else theme.MUTED
+    color = theme.ACCENT if streak["logged_today"] else _COLD_FLAME
     text = f'{streak["current"]}-day streak'
     if not streak["logged_today"]:
         text += " · log today to keep it"
