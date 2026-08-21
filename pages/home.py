@@ -57,11 +57,23 @@ def render(db: NutritionDB) -> None:
                                 "ph-muted text-xs")
                             _plan_teaser()
 
-                with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
-                                     mark="link-patterns"):
-                    ui.label("Patterns").classes("ph-display text-xl")
-                    ui.label("your eating habits").classes("ph-muted text-xs")
-                    _patterns_mini(db)
+                with ui.row().classes("w-full gap-6 items-stretch").style(
+                        "flex-wrap:wrap"):
+                    with ui.element("div").style("flex:1.3 1 220px"):
+                        with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
+                                             cls="h-full", mark="link-patterns"):
+                            ui.label("Patterns").classes("ph-display text-xl")
+                            ui.label("your eating habits").classes(
+                                "ph-muted text-xs")
+                            _patterns_mini(db)
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/alcohol", pad=20,
+                                             accent=BY_KEY["alcohol_g"].color,
+                                             cls="h-full", mark="link-alcohol"):
+                            ui.label("Alcohol").classes("ph-display text-xl")
+                            ui.label("kept off every other page").classes(
+                                "ph-muted text-xs")
+                            _alcohol_teaser(db)
 
             # --- right: week chart + delta, then foods + goals ---
             with ui.column().classes("gap-6").style("flex:1.5 1 380px;min-width:300px"):
@@ -313,6 +325,27 @@ def _leaderboard_mini(db: NutritionDB) -> None:
                         "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
                     ui.label(value).classes("ph-num text-xs").style(
                         f"color:{color};white-space:nowrap")
+
+
+def _alcohol_teaser(db: NutritionDB) -> None:
+    end = date.today()
+    start = end - timedelta(days=29)
+    rows = db.daily_totals_range(start.isoformat(), end.isoformat())
+    drinking_days = [r for r in rows if (r["alcohol_g"] or 0) > 0]
+    if not drinking_days:
+        ui.label("Nothing logged in the last 30 days").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+    total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
+    color = BY_KEY["alcohol_g"].color
+    with ui.column().classes("w-full gap-1").style("margin-top:14px"):
+        ui.label("Last 30 days").classes("text-xs ph-muted")
+        with ui.row().classes("items-baseline justify-between w-full no-wrap"):
+            ui.label(f'{fmt(total_g, "g")} g').classes(
+                "text-sm font-medium")
+            n = len(drinking_days)
+            ui.label(f'{n} drinking day{"s" if n != 1 else ""}').classes(
+                "ph-num text-xs").style(f"color:{color};white-space:nowrap")
 
 
 def _patterns_mini(db: NutritionDB) -> None:
