@@ -22,7 +22,9 @@ def render(db: NutritionDB) -> None:
 
         @ui.refreshable
         def charts() -> None:
-            end = date.today()
+            # Today is excluded: it's still in progress, so its total isn't
+            # a fair comparison against complete days.
+            end = date.today() - timedelta(days=1)
             start = end - timedelta(days=state["days"] - 1)
             rows = db.daily_totals_range(start.isoformat(), end.isoformat())
             goals = db.goals()
