@@ -444,6 +444,10 @@ def render(db: NutritionDB, food_id: int) -> None:
     product = db.get_product(food["group_id"]) if food["group_id"] else None
     page_title = product["name"] if product else food["name"]
     variations = db.product_variations(food["group_id"]) if food["group_id"] else []
+    # ``variations`` already includes this food itself when grouped (see
+    # NutritionDB.product_variations) — falls back to just this food when
+    # ungrouped, so either way "all variants" means the same thing here.
+    has_alcohol = any((v["alcohol_g"] or 0) > 0 for v in (variations or [food]))
 
     with theme.page_shell(page_title, subtitle=food.get("brand") or "",
                           active="foods"):
@@ -597,6 +601,8 @@ def render(db: NutritionDB, food_id: int) -> None:
                                   rank_of(cheapest_ordered(priced), food_id),
                                   "—", None, avg_diff=avg_diff, avg_delta=avg_delta)
                     for n in NUTRIENTS:
+                        if n.key == "alcohol_g" and not has_alcohol:
+                            continue
                         amount = food[n.key] or 0
                         ordered = density_ordered(foods, n.key)
                         rank100 = rank_of(ordered, food_id) if amount > 0 else None
