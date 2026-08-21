@@ -275,13 +275,35 @@ def _sanity_warnings(v: dict[str, float]) -> list[str]:
 
 
 def _nutrient_inputs(prefill: dict) -> dict:
+    """One input per nutrient except alcohol, which has its own ABV% field
+    (see _abv_input) instead of a raw grams box."""
     inputs = {}
     with ui.grid(columns=2).classes("gap-2 w-full"):
         for n in NUTRIENTS:
+            if n.key == "alcohol_g":
+                continue
             value = prefill.get(n.key, 0) or 0
             inputs[n.key] = ui.input(f"{n.label} ({n.unit})", value=f"{value:g}").props(
                 "outlined dense inputmode=decimal").classes("ph-num")
     return inputs
+
+
+def _abv_input(prefill: dict):
+    """The sole way alcohol is entered: ABV%, straight off the label —
+    converted to the grams-of-pure-alcohol-per-100ml the app actually
+    stores and totals (ethanol's density ≈ 0.789 g/ml) via ``abv_grams``
+    below, so nobody has to do that math or see a raw grams field."""
+    alcohol_prefill = prefill.get("alcohol_g", 0) or 0
+    ui.label("Alcohol").classes("ph-muted text-xs").style("margin-top:6px")
+    return ui.number(
+        value=(round(alcohol_prefill / ALCOHOL_DENSITY_G_PER_ML, 2)
+              if alcohol_prefill else None),
+        placeholder="ABV %, e.g. 5", min=0, step=0.1).props(
+        "outlined dense suffix=%").classes("w-32 ph-num")
+
+
+def abv_grams(abv_input) -> float:
+    return float(abv_input.value or 0) * ALCOHOL_DENSITY_G_PER_ML
 
 
 # --- product form ------------------------------------------------------------
@@ -362,39 +384,18 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
             """The value converted to the food's stored per-100g/ml basis."""
             return raw(key) / basis() * 100.0
 
+        abv_input = _abv_input(prefill)
+
         def refresh_warnings() -> None:
             warnings_box.clear()
-            msgs = _sanity_warnings({k: value(k) for k in inputs})
+            msgs = _sanity_warnings({**{k: value(k) for k in inputs},
+                                    "alcohol_g": abv_grams(abv_input)})
             with warnings_box:
                 for msg in msgs:
                     with ui.row().classes("items-center gap-1 no-wrap"):
                         ui.icon("warning", color="amber-8").classes("text-sm")
                         ui.label(msg).classes("text-xs").style("color:#9a6b00")
-
-        # ABV% is what's actually printed on a bottle/can — this converts it
-        # into the grams-of-pure-alcohol-per-100ml the Alcohol input above
-        # actually stores (density of ethanol ≈ 0.789 g/ml), so you don't
-        # have to do that math by hand. One-way (ABV% -> grams): the grams
-        # field stays the source of truth once set.
-        alcohol_prefill = prefill.get("alcohol_g", 0) or 0
-        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
-                "margin-top:2px"):
-            ui.label("Or enter alcohol as ABV% (from the bottle):").classes(
-                "ph-muted text-sm")
-            abv_input = ui.number(
-                value=(round(alcohol_prefill / ALCOHOL_DENSITY_G_PER_ML, 2)
-                       if alcohol_prefill else None),
-                placeholder="e.g. 5", min=0, step=0.1).props(
-                "outlined dense suffix=%").classes("w-24 ph-num")
-
-        def apply_abv() -> None:
-            abv = float(abv_input.value or 0)
-            if abv <= 0:
-                return
-            inputs["alcohol_g"].value = (
-                f"{abv * ALCOHOL_DENSITY_G_PER_ML * basis() / 100:g}")
-            refresh_warnings()
-        abv_input.on("blur", lambda _e: apply_abv())
+        abv_input.on("blur", lambda _e: refresh_warnings())
 
         def sync_salt_sodium(changed: str) -> None:
             # Raw (not basis-converted) values: the salt/sodium ratio holds
@@ -442,7 +443,8 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     # it); a brand-new food joins ``group_id`` if that was
                     # passed in (adding a variation to a product), else None.
                     "group_id": prefill.get("group_id") if food_id else group_id,
-                    **{k: value(k) for k in inputs}}
+                    **{k: value(k) for k in inputs},
+                    "alcohol_g": abv_grams(abv_input)}
             db.upsert_food(data, food_id)
             ui.notify("Saved", type="positive")
             dialog.close()
