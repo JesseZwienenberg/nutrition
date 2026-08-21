@@ -516,8 +516,10 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         nutrients_custom["on"] = not nutrients_custom["on"]
         if nutrients_custom["on"]:
             nutrients_custom["per100"] = {k: food[k] for k in NUTRIENT_KEYS}
-        simple_controls.set_visibility(not nutrients_custom["on"])
-        set_amount_enabled(not nutrients_custom["on"])
+        # Unlike ingredient customization (where the total is derived from
+        # summing per-ingredient amounts, so the top-level field is rightly
+        # disabled), a nutrient tweak doesn't touch how much you're actually
+        # logging — the amount controls stay live so you can still change it.
         nutrients_toggle_btn.text = (
             "Use standard nutrients instead" if nutrients_custom["on"]
             else "Customize nutrients")
@@ -685,8 +687,50 @@ def _open_detail(db, row, refresh_all) -> None:
         def draw_nutrients_customize() -> None:
             body.clear()
             with body:
+                # A nutrient tweak doesn't touch how much you're actually
+                # logging — unlike ingredient customization (whose total is
+                # derived from summing per-ingredient amounts below), so the
+                # amount stays directly editable here too, same as the plain
+                # view.
+                with ui.row().classes(
+                        "items-end justify-center gap-3 w-full no-wrap").style(
+                        "margin-top:4px"):
+                    grams_input = ui.number("Grams", value=state["grams"], min=0,
+                                            step=5).props(
+                        "outlined dense suffix=g").classes("w-28 ph-num")
+                    portions_input = ui.number(
+                        "Portions", value=round(state["grams"] / serving, 2),
+                        min=0, step=0.25).props("outlined dense").classes(
+                        "w-28 ph-num")
+
+                guard = {"active": False}
+
+                def set_grams(v: float, *, sync_portions: bool = True) -> None:
+                    if guard["active"]:
+                        return
+                    guard["active"] = True
+                    state["grams"] = max(0.0, round(v, 1))
+                    grams_input.value = state["grams"]
+                    if sync_portions:
+                        portions_input.value = round(state["grams"] / serving, 2)
+                    guard["active"] = False
+
+                grams_input.on_value_change(lambda e: set_grams(float(e.value or 0)))
+                portions_input.on_value_change(lambda e: set_grams(
+                    float(e.value or 0) * serving, sync_portions=False))
+
+                with ui.row().classes(
+                        "items-center justify-center gap-4 w-full").style(
+                        "margin-top:8px"):
+                    ui.button(icon="remove", on_click=lambda: set_grams(
+                        state["grams"] - serving)).props(
+                        "round outline color=primary size=lg")
+                    ui.button(icon="add", on_click=lambda: set_grams(
+                        state["grams"] + serving)).props(
+                        "round outline color=primary size=lg")
+
                 ui.label("Nutrients this time").classes("ph-muted text-xs").style(
-                    "margin-top:6px")
+                    "margin-top:10px")
                 (state["nutrients_name_input"], state["nutrients_basis_input"],
                  state["nutrients_refs"], state["nutrients_abv_input"]) = (
                     _nutrient_override_rows(state["nutrients_per100"], state["grams"],
