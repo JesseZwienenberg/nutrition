@@ -395,10 +395,18 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
         theme.big_button("Save", "check", save,
                          bg=theme.PRIMARY, fg="white", icon_color="white")
         if food_id:
-            ui.button(f'Delete {"estimate" if is_estimate else "product"}',
-                      icon="delete",
-                      on_click=lambda: (db.archive_variation(food_id), dialog.close(),
-                                        on_saved(), ui.notify("Removed"))).props(
+            kind = "estimate" if is_estimate else "product"
+
+            def do_delete() -> None:
+                db.archive_variation(food_id)
+                dialog.close()
+                on_saved()
+                ui.notify("Removed")
+            ui.button(f"Delete {kind}", icon="delete",
+                      on_click=lambda: confirm_dialog(
+                          f"Delete this {kind}?",
+                          f'"{name.value or "This " + kind}" will be removed from '
+                          "your library.", do_delete)).props(
                 "flat no-caps color=negative").classes("w-full")
 
 
