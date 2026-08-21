@@ -9,10 +9,11 @@ from core import theme
 
 from .. import planner
 from ..db import NutritionDB, display_name, today_iso, variation_label
-from ..nutrients import DISPLAY_NUTRIENTS
+from ..nutrients import DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (NAV, fmt, food_square, food_thumb, grade_band, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase,
                   variation_picker)
+from .library import parse_decimal
 
 
 def _grade_card(totals: dict, goals: dict, has_entries: bool,
@@ -324,11 +325,37 @@ def _sync_comps(refs: list[tuple[dict, object]]) -> None:
         c["grams"] = float(inp.value or 0)
 
 
+def _nutrient_override_rows(per100: dict, grams: float) -> dict[str, object]:
+    """Editable absolute-amount fields (one per DISPLAY_NUTRIENT) for a
+    product's per-instance nutrient tweak — e.g. this jar's label actually
+    reads a bit different than usual. Shown as the amount for the current
+    portion, backed by a per-100g profile (``per100``) so the stored
+    override still scales correctly if the amount is edited later.
+    Returns {nutrient_key: input_element}."""
+    refs = {}
+    with ui.grid(columns=2).classes("gap-2 w-full"):
+        for n in DISPLAY_NUTRIENTS:
+            value = per100.get(n.key, 0) * grams / 100.0
+            refs[n.key] = ui.input(f"{n.label} ({n.unit})",
+                                   value=f"{value:g}").props(
+                "outlined dense inputmode=decimal").classes("ph-num")
+    return refs
+
+
+def _sync_nutrient_refs(per100: dict, refs: dict[str, object], grams: float) -> None:
+    """Authoritative final read of each nutrient field's live value, folded
+    back into ``per100`` (per-100g/ml) using the current grams."""
+    g = grams if grams > 0 else 100.0
+    for key, inp in refs.items():
+        per100[key] = parse_decimal(inp.value) / g * 100.0
+
+
 def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     food = sheet_state["food"]
     serving = float(food["serving_grams"] or 100)
     is_meal = bool(food["is_meal"])
     custom = {"on": False, "comps": [], "refs": []}
+    nutrients_custom = {"on": False, "per100": {}, "refs": {}}
 
     # ``food`` may come straight from db.foods() (already carries
     # variant_count) or from db.get_food() via _sheet_variant's picker
@@ -445,11 +472,40 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                            else "Customize ingredients")
         draw_customize()
 
+    nutrients_area = ui.column().classes("w-full gap-1")
+
+    def draw_nutrients_customize() -> None:
+        nutrients_area.clear()
+        if not nutrients_custom["on"]:
+            return
+        with nutrients_area:
+            ui.label("Nutrients this time").classes("ph-muted text-xs").style(
+                "margin-top:6px")
+            nutrients_custom["refs"] = _nutrient_override_rows(
+                nutrients_custom["per100"], sheet_state["grams"])
+
+    def toggle_nutrients_customize() -> None:
+        nutrients_custom["on"] = not nutrients_custom["on"]
+        if nutrients_custom["on"]:
+            nutrients_custom["per100"] = {k: food[k] for k in NUTRIENT_KEYS}
+        simple_controls.set_visibility(not nutrients_custom["on"])
+        set_amount_enabled(not nutrients_custom["on"])
+        nutrients_toggle_btn.text = (
+            "Use standard nutrients instead" if nutrients_custom["on"]
+            else "Customize nutrients")
+        draw_nutrients_customize()
+
     if is_meal:
         toggle_btn = ui.button("Customize ingredients", on_click=toggle_customize).props(
             "flat no-caps dense color=primary").classes("w-full").style(
             "margin-top:6px")
+    else:
+        nutrients_toggle_btn = ui.button(
+            "Customize nutrients", on_click=toggle_nutrients_customize).props(
+            "flat no-caps dense color=primary").classes("w-full").style(
+            "margin-top:6px")
     draw_customize()
+    draw_nutrients_customize()
 
     def add():
         if custom["on"]:
@@ -459,6 +515,11 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
             db.add_entry_with_components(state["day"], food["id"], comps)
+        elif nutrients_custom["on"]:
+            _sync_nutrient_refs(nutrients_custom["per100"], nutrients_custom["refs"],
+                                sheet_state["grams"])
+            db.add_entry_with_nutrients(state["day"], food["id"], sheet_state["grams"],
+                                        nutrients_custom["per100"])
         else:
             db.add_entry(state["day"], food["id"], sheet_state["grams"])
         ui.notify(f'Added {variation_label(food)}', type="positive")
@@ -476,9 +537,14 @@ def _open_detail(db, row, refresh_all) -> None:
     food = db.get_food(row["food_id"]) or row
     serving = float(food["serving_grams"] or 100)
     state = {"grams": float(row["grams"]), "customize": bool(row.get("customized")),
-             "comps": [], "refs": []}
+             "comps": [], "refs": [],
+             "nutrients_customize": bool(row.get("nutrients_customized")),
+             "nutrients_per100": {}, "nutrients_refs": {}}
     if state["customize"]:
         state["comps"] = [dict(c) for c in db.entry_components(row["entry_id"])]
+    if state["nutrients_customize"]:
+        state["nutrients_per100"] = (db.entry_nutrients(row["entry_id"])
+                                     or {k: food[k] for k in NUTRIENT_KEYS})
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -565,6 +631,11 @@ def _open_detail(db, row, refresh_all) -> None:
                     ui.button("Customize ingredients", on_click=to_customize).props(
                         "flat no-caps dense color=primary").classes("w-full").style(
                         "margin-top:6px")
+                else:
+                    ui.button("Customize nutrients",
+                             on_click=to_nutrients_customize).props(
+                        "flat no-caps dense color=primary").classes("w-full").style(
+                        "margin-top:6px")
 
         def draw_customize() -> None:
             body.clear()
@@ -573,6 +644,18 @@ def _open_detail(db, row, refresh_all) -> None:
                     "margin-top:6px")
                 state["refs"] = _ingredient_rows(state["comps"], on_change)
                 ui.button("Use a plain amount instead", on_click=to_simple).props(
+                    "flat no-caps dense color=primary").classes("w-full").style(
+                    "margin-top:6px")
+
+        def draw_nutrients_customize() -> None:
+            body.clear()
+            with body:
+                ui.label("Nutrients this time").classes("ph-muted text-xs").style(
+                    "margin-top:6px")
+                state["nutrients_refs"] = _nutrient_override_rows(
+                    state["nutrients_per100"], state["grams"])
+                ui.button("Use standard nutrients instead",
+                         on_click=to_nutrients_simple).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
                     "margin-top:6px")
 
@@ -591,8 +674,20 @@ def _open_detail(db, row, refresh_all) -> None:
             state["grams"] = sum(c["grams"] for c in state["comps"]) or state["grams"]
             draw_simple()
 
+        def to_nutrients_customize() -> None:
+            state["nutrients_customize"] = True
+            if not state["nutrients_per100"]:
+                state["nutrients_per100"] = {k: food[k] for k in NUTRIENT_KEYS}
+            draw_nutrients_customize()
+
+        def to_nutrients_simple() -> None:
+            state["nutrients_customize"] = False
+            draw_simple()
+
         if state["customize"]:
             draw_customize()
+        elif state["nutrients_customize"]:
+            draw_nutrients_customize()
         else:
             draw_simple()
 
@@ -605,8 +700,15 @@ def _open_detail(db, row, refresh_all) -> None:
                               "instead", type="warning")
                     return
                 db.update_entry_components(row["entry_id"], comps)
+            elif state["nutrients_customize"]:
+                _sync_nutrient_refs(state["nutrients_per100"], state["nutrients_refs"],
+                                    state["grams"])
+                db.clear_entry_components(row["entry_id"])
+                db.update_entry_grams(row["entry_id"], state["grams"])
+                db.set_entry_nutrients(row["entry_id"], state["nutrients_per100"])
             else:
                 db.clear_entry_components(row["entry_id"])
+                db.clear_entry_nutrients(row["entry_id"])
                 db.update_entry_grams(row["entry_id"], state["grams"])
             dialog.close()
             refresh_all()

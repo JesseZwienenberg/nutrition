@@ -102,6 +102,15 @@ CREATE TABLE IF NOT EXISTS log_entry_components (
 );
 CREATE INDEX IF NOT EXISTS idx_lec_entry ON log_entry_components(entry_id);
 
+-- Per-instance nutrient tweaks for a logged product (e.g. "this jar's label
+-- actually reads a bit different than usual"), stored per 100 g/ml just like
+-- foods itself so a later grams edit still scales correctly. Only present
+-- when this particular entry deviates from the food's own nutrients.
+CREATE TABLE IF NOT EXISTS log_entry_nutrients (
+    entry_id INTEGER PRIMARY KEY REFERENCES log_entries(id) ON DELETE CASCADE,
+    {_nutrient_cols}
+);
+
 -- Five thresholds per nutrient describing the healthy range, from worst-low
 -- to worst-high: unhealthy_low <= healthy_low <= ideal <= healthy_high <=
 -- unhealthy_high. Both "low" values are 0 for nutrients with no lower harm
@@ -708,36 +717,74 @@ class NutritionDB:
     def update_entry_grams(self, entry_id: int, grams: float) -> None:
         self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (grams, entry_id))
 
+    def add_entry_with_nutrients(self, day: str, food_id: int, grams: float,
+                                 per100: dict[str, float]) -> int:
+        """Log a product with this instance's nutrients overridden — e.g.
+        this particular jar's label reads a bit different than usual.
+        Leaves the food's own stored nutrients untouched."""
+        entry_id = self.add_entry(day, food_id, grams)
+        self.set_entry_nutrients(entry_id, per100)
+        return entry_id
+
+    def entry_nutrients(self, entry_id: int) -> dict | None:
+        return self.db.query_one(
+            "SELECT * FROM log_entry_nutrients WHERE entry_id=?", (entry_id,))
+
+    def set_entry_nutrients(self, entry_id: int, per100: dict[str, float]) -> None:
+        cols = ",".join(NUTRIENT_KEYS)
+        placeholders = ",".join("?" for _ in NUTRIENT_KEYS)
+        updates = ",".join(f"{k}=excluded.{k}" for k in NUTRIENT_KEYS)
+        values = [float(per100.get(k, 0) or 0) for k in NUTRIENT_KEYS]
+        self.db.execute(
+            f"INSERT INTO log_entry_nutrients(entry_id,{cols}) VALUES(?,{placeholders}) "
+            f"ON CONFLICT(entry_id) DO UPDATE SET {updates}",
+            (entry_id, *values))
+
+    def clear_entry_nutrients(self, entry_id: int) -> None:
+        """Revert an entry back to the food's standard per-100g values."""
+        self.db.execute("DELETE FROM log_entry_nutrients WHERE entry_id=?", (entry_id,))
+
     def delete_entry(self, entry_id: int) -> None:
         self.db.execute("DELETE FROM log_entries WHERE id=?", (entry_id,))
 
     @staticmethod
-    def _components_cte() -> str:
-        """A CTE totalling each entry's per-instance component overrides (if
-        any), so they can be swapped in wherever a plain food/grams total is
-        computed."""
-        sums = ",".join(f"SUM(cf.{k} * lec.grams / 100.0) AS {k}"
-                        for k in NUTRIENT_KEYS)
+    def _override_ctes() -> str:
+        """CTEs totalling each entry's per-instance overrides (if any) — a
+        meal's ingredient tweaks, or a product's direct nutrient tweak — so
+        either can be swapped in wherever a plain food/grams total is
+        computed. The two are mutually exclusive in practice (only meals get
+        ingredient overrides, only non-meals get nutrient overrides)."""
+        comp_sums = ",".join(f"SUM(cf.{k} * lec.grams / 100.0) AS {k}"
+                             for k in NUTRIENT_KEYS)
+        nut_sums = ",".join(f"len.{k} * le.grams / 100.0 AS {k}" for k in NUTRIENT_KEYS)
         return (f"WITH comp_totals AS ("
-                f"SELECT lec.entry_id, {sums} "
+                f"SELECT lec.entry_id, {comp_sums} "
                 f"FROM log_entry_components lec JOIN foods cf ON cf.id = lec.food_id "
-                f"GROUP BY lec.entry_id)")
+                f"GROUP BY lec.entry_id), "
+                f"nutrient_totals AS ("
+                f"SELECT len.entry_id, {nut_sums} "
+                f"FROM log_entry_nutrients len "
+                f"JOIN log_entries le ON le.id = len.entry_id)")
 
     def entries_for_day(self, day: str) -> list[dict]:
         """Log rows for a day with the food joined and per-entry nutrient
-        totals. An entry with per-instance ingredient overrides is totalled
-        from those instead of the food's standard per-100g values."""
+        totals. An entry with per-instance ingredient or nutrient overrides
+        is totalled from those instead of the food's standard per-100g
+        values."""
         coalesced = ",".join(
-            f"COALESCE(ct.{k}, f.{k} * e.grams / 100.0) AS {k}" for k in NUTRIENT_KEYS)
+            f"COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0) AS {k}"
+            for k in NUTRIENT_KEYS)
         return self.db.query(
-            f"""{self._components_cte()}
+            f"""{self._override_ctes()}
                 SELECT e.id AS entry_id, e.grams, e.food_id, f.is_meal,
                        (ct.entry_id IS NOT NULL) AS customized,
+                       (nt.entry_id IS NOT NULL) AS nutrients_customized,
                        f.name, f.brand, f.serving_grams, f.serving_label,
                        f.image_path, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
                 WHERE e.day = ? ORDER BY e.created_at""",
             (day,))
 
@@ -746,39 +793,44 @@ class NutritionDB:
         food, and per-entry nutrient totals, newest day first (chronological
         within a day) — the raw material for a scrollable diary view."""
         coalesced = ",".join(
-            f"COALESCE(ct.{k}, f.{k} * e.grams / 100.0) AS {k}" for k in NUTRIENT_KEYS)
+            f"COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0) AS {k}"
+            for k in NUTRIENT_KEYS)
         return self.db.query(
-            f"""{self._components_cte()}
+            f"""{self._override_ctes()}
                 SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
                        f.is_estimate, (ct.entry_id IS NOT NULL) AS customized,
+                       (nt.entry_id IS NOT NULL) AS nutrients_customized,
                        f.name, f.brand, f.serving_grams, f.serving_label,
                        f.image_path, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
                 WHERE e.day BETWEEN ? AND ?
                 ORDER BY e.day DESC, e.created_at ASC""",
             (start, end))
 
     def totals_for_day(self, day: str) -> dict[str, float]:
         sums = ",".join(
-            f"COALESCE(SUM(COALESCE(ct.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
+            f"COALESCE(SUM(COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
             for k in NUTRIENT_KEYS)
         row = self.db.query_one(
-            f"""{self._components_cte()}
+            f"""{self._override_ctes()}
                 SELECT {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
                 WHERE e.day = ?""", (day,))
         return {k: (row[k] if row else 0.0) for k in NUTRIENT_KEYS}
 
     def daily_totals_range(self, start: str, end: str) -> list[dict]:
         sums = ",".join(
-            f"COALESCE(SUM(COALESCE(ct.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
+            f"COALESCE(SUM(COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
             for k in NUTRIENT_KEYS)
         return self.db.query(
-            f"""{self._components_cte()}
+            f"""{self._override_ctes()}
                 SELECT e.day, {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
                 WHERE e.day BETWEEN ? AND ? GROUP BY e.day ORDER BY e.day""",
             (start, end))
 
