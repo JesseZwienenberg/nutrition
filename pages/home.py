@@ -41,14 +41,6 @@ def render(db: NutritionDB) -> None:
                 with ui.row().classes("w-full gap-6 items-stretch").style(
                         "flex-wrap:wrap"):
                     with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/plan", pad=20,
-                                             accent=theme.CAUTION, cls="h-full",
-                                             mark="link-plan"):
-                            ui.label("Plan a day").classes("ph-display text-xl")
-                            ui.label("build a day around your goals").classes(
-                                "ph-muted text-xs")
-                            _plan_teaser()
-                    with ui.element("div").style("flex:1 1 190px"):
                         with theme.link_card("/diary", pad=20,
                                              accent=theme.BLUE, cls="h-full",
                                              mark="link-diary"):
@@ -56,6 +48,14 @@ def render(db: NutritionDB) -> None:
                             ui.label("your eating history").classes(
                                 "ph-muted text-xs")
                             _diary_teaser(db)
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/plan", pad=20,
+                                             accent=theme.CAUTION, cls="h-full",
+                                             mark="link-plan"):
+                            ui.label("Plan a day").classes("ph-display text-xl")
+                            ui.label("build a day around your goals").classes(
+                                "ph-muted text-xs")
+                            _plan_teaser()
 
                 with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
                                      mark="link-patterns"):
