@@ -325,29 +325,34 @@ def _sync_comps(refs: list[tuple[dict, object]]) -> None:
         c["grams"] = float(inp.value or 0)
 
 
-def _nutrient_override_rows(per100: dict, grams: float) -> dict[str, object]:
-    """Editable absolute-amount fields (one per DISPLAY_NUTRIENT) for a
+def _nutrient_override_rows(per100: dict, basis: float) -> tuple[object, dict[str, object]]:
+    """Editable per-``basis``-gram fields (one per DISPLAY_NUTRIENT) for a
     product's per-instance nutrient tweak — e.g. this jar's label actually
-    reads a bit different than usual. Shown as the amount for the current
-    portion, backed by a per-100g profile (``per100``) so the stored
-    override still scales correctly if the amount is edited later.
-    Returns {nutrient_key: input_element}."""
+    reads a bit different than usual. Also returns the basis-amount input
+    itself, editable so a label read off a differently-sized package (e.g.
+    "per 120 g") can be typed in directly instead of hand-converting it
+    first. Backed by a per-100g profile (``per100``) for consistent storage.
+    Returns (basis_input, {nutrient_key: input_element})."""
+    basis_input = ui.number("Amounts below are per", value=basis, min=1,
+                            step=10).props("outlined dense suffix=g").classes(
+        "w-44 ph-num")
     refs = {}
-    with ui.grid(columns=2).classes("gap-2 w-full"):
+    with ui.grid(columns=2).classes("gap-2 w-full").style("margin-top:4px"):
         for n in DISPLAY_NUTRIENTS:
-            value = per100.get(n.key, 0) * grams / 100.0
+            value = per100.get(n.key, 0) * basis / 100.0
             refs[n.key] = ui.input(f"{n.label} ({n.unit})",
                                    value=f"{value:g}").props(
                 "outlined dense inputmode=decimal").classes("ph-num")
-    return refs
+    return basis_input, refs
 
 
-def _sync_nutrient_refs(per100: dict, refs: dict[str, object], grams: float) -> None:
+def _sync_nutrient_refs(per100: dict, basis_input: object,
+                        refs: dict[str, object]) -> None:
     """Authoritative final read of each nutrient field's live value, folded
-    back into ``per100`` (per-100g/ml) using the current grams."""
-    g = grams if grams > 0 else 100.0
+    back into ``per100`` (per-100g/ml) using whatever basis amount was set."""
+    basis = float(basis_input.value or 0) or 100.0
     for key, inp in refs.items():
-        per100[key] = parse_decimal(inp.value) / g * 100.0
+        per100[key] = parse_decimal(inp.value) / basis * 100.0
 
 
 def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
@@ -355,7 +360,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     serving = float(food["serving_grams"] or 100)
     is_meal = bool(food["is_meal"])
     custom = {"on": False, "comps": [], "refs": []}
-    nutrients_custom = {"on": False, "per100": {}, "refs": {}}
+    nutrients_custom = {"on": False, "per100": {}, "refs": {}, "basis_input": None}
 
     # ``food`` may come straight from db.foods() (already carries
     # variant_count) or from db.get_food() via _sheet_variant's picker
@@ -481,8 +486,9 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         with nutrients_area:
             ui.label("Nutrients this time").classes("ph-muted text-xs").style(
                 "margin-top:6px")
-            nutrients_custom["refs"] = _nutrient_override_rows(
-                nutrients_custom["per100"], sheet_state["grams"])
+            nutrients_custom["basis_input"], nutrients_custom["refs"] = (
+                _nutrient_override_rows(nutrients_custom["per100"],
+                                        sheet_state["grams"]))
 
     def toggle_nutrients_customize() -> None:
         nutrients_custom["on"] = not nutrients_custom["on"]
@@ -516,8 +522,9 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                 return
             db.add_entry_with_components(state["day"], food["id"], comps)
         elif nutrients_custom["on"]:
-            _sync_nutrient_refs(nutrients_custom["per100"], nutrients_custom["refs"],
-                                sheet_state["grams"])
+            _sync_nutrient_refs(nutrients_custom["per100"],
+                               nutrients_custom["basis_input"],
+                               nutrients_custom["refs"])
             db.add_entry_with_nutrients(state["day"], food["id"], sheet_state["grams"],
                                         nutrients_custom["per100"])
         else:
@@ -539,7 +546,7 @@ def _open_detail(db, row, refresh_all) -> None:
     state = {"grams": float(row["grams"]), "customize": bool(row.get("customized")),
              "comps": [], "refs": [],
              "nutrients_customize": bool(row.get("nutrients_customized")),
-             "nutrients_per100": {}, "nutrients_refs": {}}
+             "nutrients_per100": {}, "nutrients_refs": {}, "nutrients_basis_input": None}
     if state["customize"]:
         state["comps"] = [dict(c) for c in db.entry_components(row["entry_id"])]
     if state["nutrients_customize"]:
@@ -652,8 +659,8 @@ def _open_detail(db, row, refresh_all) -> None:
             with body:
                 ui.label("Nutrients this time").classes("ph-muted text-xs").style(
                     "margin-top:6px")
-                state["nutrients_refs"] = _nutrient_override_rows(
-                    state["nutrients_per100"], state["grams"])
+                state["nutrients_basis_input"], state["nutrients_refs"] = (
+                    _nutrient_override_rows(state["nutrients_per100"], state["grams"]))
                 ui.button("Use standard nutrients instead",
                          on_click=to_nutrients_simple).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
@@ -701,8 +708,9 @@ def _open_detail(db, row, refresh_all) -> None:
                     return
                 db.update_entry_components(row["entry_id"], comps)
             elif state["nutrients_customize"]:
-                _sync_nutrient_refs(state["nutrients_per100"], state["nutrients_refs"],
-                                    state["grams"])
+                _sync_nutrient_refs(state["nutrients_per100"],
+                                   state["nutrients_basis_input"],
+                                   state["nutrients_refs"])
                 db.clear_entry_components(row["entry_id"])
                 db.update_entry_grams(row["entry_id"], state["grams"])
                 db.set_entry_nutrients(row["entry_id"], state["nutrients_per100"])

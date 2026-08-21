@@ -326,13 +326,29 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
         price_grams.on("blur", lambda _e: refresh_price_hint())
         refresh_price_hint()
 
-        ui.label("Per 100 g / 100 ml").classes("ph-muted text-xs").style(
-            "margin-top:6px")
+        ui.label("Nutrients").classes("ph-muted text-xs").style("margin-top:6px")
+        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                "margin-top:2px"):
+            ui.label("Amounts below are per").classes("ph-muted text-sm")
+            basis_input = ui.number(value=100, min=1, step=10).props(
+                "outlined dense").classes("w-24 ph-num")
+            ui.label("g / ml").classes("ph-muted text-sm")
+        ui.label("So you can type a label's numbers straight in, even if it's "
+                 "not per 100 g — e.g. switch this to 120 for a label that "
+                 "only gives amounts per 120 g.").classes("ph-muted text-xs")
         inputs = _nutrient_inputs(prefill)
         warnings_box = ui.column().classes("w-full gap-1").style("margin-top:4px")
 
-        def value(key: str) -> float:
+        def basis() -> float:
+            return float(basis_input.value or 0) or 100.0
+
+        def raw(key: str) -> float:
+            """The value as typed, in per-``basis()`` units."""
             return parse_decimal(inputs[key].value)
+
+        def value(key: str) -> float:
+            """The value converted to the food's stored per-100g/ml basis."""
+            return raw(key) / basis() * 100.0
 
         def refresh_warnings() -> None:
             warnings_box.clear()
@@ -344,7 +360,9 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                         ui.label(msg).classes("text-xs").style("color:#9a6b00")
 
         def sync_salt_sodium(changed: str) -> None:
-            salt, sodium = value("salt_g"), value("sodium_mg")
+            # Raw (not basis-converted) values: the salt/sodium ratio holds
+            # at any basis, so no conversion is needed to keep them in sync.
+            salt, sodium = raw("salt_g"), raw("sodium_mg")
             if changed == "salt_g" and salt > 0 and sodium == 0:
                 inputs["sodium_mg"].value = f"{salt * _SODIUM_MG_PER_SALT_G:g}"
             elif changed == "sodium_mg" and sodium > 0 and salt == 0:
@@ -356,6 +374,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                 inp.on("blur", lambda _e, k=key: sync_salt_sodium(k))
             else:
                 inp.on("blur", lambda _e: refresh_warnings())
+        basis_input.on("blur", lambda _e: refresh_warnings())
         refresh_warnings()
 
         verified_cb = standalone_cb = None
