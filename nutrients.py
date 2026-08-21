@@ -56,19 +56,36 @@ NUTRIENTS: list[Nutrient] = [
              (0, 0, 1500, 2300, 3000), low_weight=0.0, high_weight=1.3),
     Nutrient("salt_g", "Salt", "g", "#8a9b9a", "max",
              (0, 0, 4, 6, 8), low_weight=0.0, high_weight=1.3),
+    # No default_thresholds: alcohol gets no goal/threshold UI at all, and
+    # is excluded from DISPLAY_NUTRIENTS below — it's tracked and totalled
+    # like any other nutrient, but only ever shown on its own dedicated
+    # Alcohol page, not in Goals, Insights, Patterns, Trends, Leaderboards,
+    # or Compare.
+    Nutrient("alcohol_g", "Alcohol", "g", "#8c3a5c", "max"),
 ]
 
 NUTRIENT_KEYS = [n.key for n in NUTRIENTS]
 BY_KEY = {n.key: n for n in NUTRIENTS}
 
 # Sodium duplicates salt_g (same underlying value, different unit — the food
-# form keeps them in sync) so showing both everywhere is redundant. Charts,
-# tables, goals, and the planner all use this instead of NUTRIENTS; only a
-# food's own detail/edit page (and CSV import, part of that same data entry)
-# show sodium directly, since that's where the raw label value matters.
-DISPLAY_NUTRIENTS = [n for n in NUTRIENTS if n.key != "sodium_mg"]
+# form keeps them in sync) so showing both everywhere is redundant, and
+# alcohol is deliberately kept off the general stats (see its Nutrient entry
+# above). Charts, tables, goals, and the planner all use this instead of
+# NUTRIENTS; only a food's own detail/edit page (and CSV import, part of
+# that same data entry) show sodium/alcohol directly, since that's where the
+# raw label value matters.
+DISPLAY_NUTRIENTS = [n for n in NUTRIENTS if n.key not in ("sodium_mg", "alcohol_g")]
 
 CURRENCY = "€"
 
 # The three macros used for the energy-breakdown donut (kcal per gram).
 MACRO_KCAL_PER_G = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}
+
+# Pure alcohol packs ~7 kcal/g — not one of the three macros above, but real
+# energy that a calorie/macro consistency check still needs to account for.
+ALCOHOL_KCAL_PER_G = 7.0
+
+# Ethanol's density, for converting a label's ABV% into grams of pure
+# alcohol per 100 ml (the form the app actually stores and totals):
+# g/100ml = ABV% * ALCOHOL_DENSITY_G_PER_ML.
+ALCOHOL_DENSITY_G_PER_ML = 0.789

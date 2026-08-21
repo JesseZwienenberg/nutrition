@@ -300,6 +300,14 @@ class NutritionDB:
             self.db.execute("ALTER TABLE foods ADD COLUMN price_grams REAL DEFAULT 0")
         if "stale" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN stale INTEGER DEFAULT 0")
+        if "alcohol_g" not in cols:
+            self.db.execute(
+                "ALTER TABLE foods ADD COLUMN alcohol_g REAL NOT NULL DEFAULT 0")
+        len_cols = {r["name"] for r in
+                   self.db.query("PRAGMA table_info(log_entry_nutrients)")}
+        if len_cols and "alcohol_g" not in len_cols:
+            self.db.execute("ALTER TABLE log_entry_nutrients ADD COLUMN "
+                            "alcohol_g REAL NOT NULL DEFAULT 0")
         if "trans_g" in cols:
             # Trans fat was dropped as a tracked nutrient (everyone's food data
             # had it at 0 anyway) — drop the column and any goal set for it.

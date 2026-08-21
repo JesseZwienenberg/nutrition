@@ -14,7 +14,8 @@ from core import config, theme
 
 from .. import importer
 from ..db import NutritionDB, display_name, price_per_100g, variation_label
-from ..nutrients import CURRENCY, NUTRIENT_KEYS, NUTRIENTS
+from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
+                         NUTRIENT_KEYS, NUTRIENTS)
 from ..ui import confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
@@ -263,10 +264,13 @@ def _sanity_warnings(v: dict[str, float]) -> list[str]:
         if abs(v["sodium_mg"] - expected) > max(50.0, expected * 0.25):
             msgs.append("Sodium and salt don't match the usual ratio "
                         "(salt ≈ sodium × 2.5)")
-    expected_kcal = v["protein_g"] * 4 + v["carbs_g"] * 4 + v["fat_g"] * 9
+    expected_kcal = (v["protein_g"] * 4 + v["carbs_g"] * 4 + v["fat_g"] * 9
+                     + v.get("alcohol_g", 0) * ALCOHOL_KCAL_PER_G)
     if v["energy_kcal"] > 0 and expected_kcal > 0:
         if abs(v["energy_kcal"] - expected_kcal) > expected_kcal * 0.3 + 30:
-            msgs.append("Calories look inconsistent with protein/carbs/fat")
+            sources = ("protein/carbs/fat/alcohol" if v.get("alcohol_g", 0) > 0
+                      else "protein/carbs/fat")
+            msgs.append(f"Calories look inconsistent with {sources}")
     return msgs
 
 
@@ -366,6 +370,31 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     with ui.row().classes("items-center gap-1 no-wrap"):
                         ui.icon("warning", color="amber-8").classes("text-sm")
                         ui.label(msg).classes("text-xs").style("color:#9a6b00")
+
+        # ABV% is what's actually printed on a bottle/can — this converts it
+        # into the grams-of-pure-alcohol-per-100ml the Alcohol input above
+        # actually stores (density of ethanol ≈ 0.789 g/ml), so you don't
+        # have to do that math by hand. One-way (ABV% -> grams): the grams
+        # field stays the source of truth once set.
+        alcohol_prefill = prefill.get("alcohol_g", 0) or 0
+        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                "margin-top:2px"):
+            ui.label("Or enter alcohol as ABV% (from the bottle):").classes(
+                "ph-muted text-sm")
+            abv_input = ui.number(
+                value=(round(alcohol_prefill / ALCOHOL_DENSITY_G_PER_ML, 2)
+                       if alcohol_prefill else None),
+                placeholder="e.g. 5", min=0, step=0.1).props(
+                "outlined dense suffix=%").classes("w-24 ph-num")
+
+        def apply_abv() -> None:
+            abv = float(abv_input.value or 0)
+            if abv <= 0:
+                return
+            inputs["alcohol_g"].value = (
+                f"{abv * ALCOHOL_DENSITY_G_PER_ML * basis() / 100:g}")
+            refresh_warnings()
+        abv_input.on("blur", lambda _e: apply_abv())
 
         def sync_salt_sodium(changed: str) -> None:
             # Raw (not basis-converted) values: the salt/sodium ratio holds

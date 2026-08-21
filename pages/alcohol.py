@@ -1,0 +1,145 @@
+"""Alcohol: a dedicated, out-of-the-way view of alcohol intake — grams of
+pure alcohol per day/week, drinking days, and which drinks contribute.
+Deliberately kept off every other page (Goals, Insights, Patterns, Trends,
+Leaderboards, Compare — see nutrients.DISPLAY_NUTRIENTS) since it's not a
+nutrient most days need to think about."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from nicegui import ui
+
+from core import theme
+
+from ..db import NutritionDB
+from ..nutrients import ALCOHOL_KCAL_PER_G, BY_KEY
+from ..ui import fmt, nutrient_breakdown, nutrient_pie_chart
+
+_RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
+          (None, "All time")]
+_DAILY_CHART_MAX_DAYS = 90  # beyond this, chart by week instead — a year of
+                            # daily bars is unreadable
+
+_ALCOHOL = BY_KEY["alcohol_g"]
+
+
+def _range_bounds(days: int | None) -> tuple[str, str]:
+    end = date.today()
+    start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
+    return start.isoformat(), end.isoformat()
+
+
+def _stat_tile(label: str, value: str) -> None:
+    with ui.column().classes("items-center gap-0").style(
+            "flex:1 1 140px;padding:8px 4px"):
+        ui.label(value).classes("ph-num text-2xl font-medium")
+        ui.label(label).classes("ph-muted text-xs text-center")
+
+
+def render(db: NutritionDB) -> None:
+    state = {"days": 30, "start": "", "end": ""}
+
+    with theme.page_shell("Alcohol", subtitle="Kept off every other page, "
+                          "on purpose", active="alcohol"):
+        range_chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
+        stats_holder = ui.row().classes("w-full gap-1").style(
+            "flex-wrap:wrap;margin-top:10px")
+
+        ui.label("Over time").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        with theme.card(pad=16, cls="w-full"):
+            chart_holder = ui.column().classes("w-full")
+
+        ui.label("Where it comes from").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        with theme.card(pad=20, cls="w-full"):
+            pie_holder = ui.column().classes("items-center w-full")
+
+        def draw_stats() -> None:
+            stats_holder.clear()
+            rows = db.daily_totals_range(state["start"], state["end"])
+            drinking_days = [r for r in rows if (r["alcohol_g"] or 0) > 0]
+            total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
+            summary = db.log_summary(state["start"], state["end"])
+            avg = total_g / len(drinking_days) if drinking_days else 0
+            with stats_holder:
+                _stat_tile("Total alcohol", f'{fmt(total_g, "g")} g')
+                _stat_tile("Drinking days",
+                          f'{len(drinking_days)} / {summary["days"]}')
+                _stat_tile("Avg per drinking day", f'{fmt(avg, "g")} g')
+                _stat_tile("From alcohol",
+                          f'{fmt(total_g * ALCOHOL_KCAL_PER_G, "kcal")} kcal')
+
+        def draw_chart() -> None:
+            chart_holder.clear()
+            rows = db.daily_totals_range(state["start"], state["end"])
+            with chart_holder:
+                if not any((r["alcohol_g"] or 0) > 0 for r in rows):
+                    with ui.column().classes(
+                            "items-center w-full gap-2").style(
+                            "padding:50px 0"):
+                        ui.icon("wine_bar").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("Nothing logged with alcohol in this "
+                                 "range yet").classes("ph-muted text-sm")
+                    return
+                if state["days"] is not None and state["days"] <= _DAILY_CHART_MAX_DAYS:
+                    ui.label("Grams per day").classes("text-xs ph-muted").style(
+                        "margin-bottom:4px")
+                    labels = [r["day"][5:] for r in rows]
+                    values = [round(r["alcohol_g"] or 0, 1) for r in rows]
+                else:
+                    ui.label("Grams per week").classes(
+                        "text-xs ph-muted").style("margin-bottom:4px")
+                    weekly: dict[str, float] = {}
+                    for r in rows:
+                        y, w, _ = date.fromisoformat(r["day"]).isocalendar()
+                        weekly[f"{y}-W{w:02d}"] = (weekly.get(f"{y}-W{w:02d}", 0)
+                                                   + (r["alcohol_g"] or 0))
+                    labels = list(weekly.keys())
+                    values = [round(v, 1) for v in weekly.values()]
+                ui.echart({
+                    "tooltip": {"trigger": "axis", "formatter": "{b}<br/>{c} g"},
+                    "grid": {"left": 6, "right": 10, "top": 16, "bottom": 24,
+                            "containLabel": True},
+                    "xAxis": {"type": "category", "data": labels,
+                             "axisLabel": {"fontSize": 10, "color": theme.MUTED},
+                             "axisTick": {"show": False}},
+                    "yAxis": {"type": "value", "axisLabel": {"fontSize": 10}},
+                    "color": [_ALCOHOL.color],
+                    "series": [{"type": "bar", "data": values,
+                               "itemStyle": {"borderRadius": [3, 3, 0, 0]}}],
+                }).classes("w-full").style("height:280px")
+
+        def draw_pie() -> None:
+            pie_holder.clear()
+            entries = db.entries_for_range(state["start"], state["end"])
+            data = nutrient_breakdown(entries, "alcohol_g")
+            with pie_holder:
+                nutrient_pie_chart(data, _ALCOHOL,
+                                   empty_message="Nothing logged with "
+                                                "alcohol in this range")
+
+        def draw_all() -> None:
+            start, end = _range_bounds(state["days"])
+            state["start"], state["end"] = start, end
+            draw_stats()
+            draw_chart()
+            draw_pie()
+
+        def draw_range_chips() -> None:
+            range_chips.clear()
+            with range_chips:
+                for days, label in _RANGES:
+                    on = days == state["days"]
+                    ui.button(label, color=None, on_click=lambda d=days: (
+                        state.update(days=d), draw_range_chips(),
+                        draw_all())).props("unelevated no-caps").style(
+                        "border-radius:14px;padding:8px 14px;"
+                        f'background:{theme.PRIMARY if on else theme.SURFACE};'
+                        f'color:{"white" if on else theme.MUTED};'
+                        f'border:1px solid {theme.LINE if not on else theme.PRIMARY};'
+                        f'{"font-weight:600;" if on else ""}')
+
+        draw_range_chips()
+        draw_all()

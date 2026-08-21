@@ -11,9 +11,9 @@ from core import config, theme
 from core.registry import get_app
 
 from apps.nutrition.db import NutritionDB
-from apps.nutrition.pages import (compare, diary, food_detail, goals, home,
-                                  insights, leaderboards, library, patterns,
-                                  plan, today, trends)
+from apps.nutrition.pages import (alcohol, compare, diary, food_detail, goals,
+                                  home, insights, leaderboards, library,
+                                  patterns, plan, today, trends)
 
 APP = get_app("nutrition")
 PORT = APP.port if APP else 8080
@@ -100,6 +100,12 @@ def page_plan():
 def page_diary():
     theme.apply_theme()
     diary.render(db)
+
+
+@ui.page("/alcohol")
+def page_alcohol():
+    theme.apply_theme()
+    alcohol.render(db)
 
 
 def main() -> None:
