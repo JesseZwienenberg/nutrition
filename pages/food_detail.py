@@ -323,7 +323,14 @@ def _rename_product_dialog(db, group_id: int, current_name: str,
 
 
 def _variations_section(db, food: dict, food_id: int,
-                        variations: list[dict]) -> None:
+                        variations: list[dict], state: dict,
+                        on_change) -> None:
+    """``state["included"]`` is the set of variation ids currently counted
+    toward the "vs avg" comparison in the nutrition table above — every
+    variation starts checked, and (de)selecting one here calls ``on_change``
+    to recompute that average and redraw both this section (so every
+    checkbox reflects the same shared set, including after "Select
+    all"/"Deselect all") and the table."""
     ui.label("Variations").classes("ph-display text-xl").style("margin-top:22px")
     ui.label("Other versions of this product you sometimes eat instead — "
              "different brand, different meat, different toppings — each "
@@ -337,6 +344,21 @@ def _variations_section(db, food: dict, food_id: int,
                 "unelevated no-caps color=primary")
             return
 
+        def toggle_included(fid: int, checked: bool) -> None:
+            if checked:
+                state["included"].add(fid)
+            else:
+                state["included"].discard(fid)
+            on_change()
+
+        def select_all() -> None:
+            state["included"] = {v["id"] for v in variations}
+            on_change()
+
+        def deselect_all() -> None:
+            state["included"] = set()
+            on_change()
+
         product = db.get_product(food["group_id"])
         with ui.row().classes("items-center gap-2 w-full no-wrap").style(
                 "padding-bottom:8px;border-bottom:1px solid var(--ph-line)"):
@@ -348,6 +370,15 @@ def _variations_section(db, food: dict, food_id: int,
                     db, food["group_id"], product["name"],
                     lambda: ui.navigate.reload()))).props(
                 "flat no-caps dense color=primary")
+        if len(variations) > 1:
+            with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                    "padding:8px 0;border-bottom:1px solid var(--ph-line)"):
+                ui.label("Include in \"vs avg\" comparison").classes(
+                    "ph-muted text-xs grow")
+                ui.button("Select all", on_click=select_all).props(
+                    "flat no-caps dense color=primary")
+                ui.button("Deselect all", on_click=deselect_all).props(
+                    "flat no-caps dense color=primary")
         for i, v in enumerate(variations):
             is_default = v["id"] == product["default_food_id"]
             message = (f'"{v["name"]}" will be removed'
@@ -358,6 +389,10 @@ def _variations_section(db, food: dict, food_id: int,
             with ui.row().classes("items-center gap-2 w-full no-wrap").style(
                     "padding:8px 0"
                     + ("" if i == 0 else ";border-top:1px solid var(--ph-line)")):
+                if len(variations) > 1:
+                    ui.checkbox(value=v["id"] in state["included"]).props(
+                        "dense").on_value_change(
+                        lambda e, fid=v["id"]: toggle_included(fid, e.value))
                 with ui.row().classes(
                         "items-center gap-3 grow no-wrap").style(
                         "cursor:pointer").on(
@@ -409,7 +444,6 @@ def render(db: NutritionDB, food_id: int) -> None:
     product = db.get_product(food["group_id"]) if food["group_id"] else None
     page_title = product["name"] if product else food["name"]
     variations = db.product_variations(food["group_id"]) if food["group_id"] else []
-    averages = _variation_averages(variations) if len(variations) > 1 else None
 
     with theme.page_shell(page_title, subtitle=food.get("brand") or "",
                           active="foods"):
@@ -465,9 +499,19 @@ def render(db: NutritionDB, food_id: int) -> None:
                 ui.label("Macros").classes("ph-muted text-xs")
                 _macro_pie(food)
 
-        state = {"unit": "100g"}
+        state = {"unit": "100g",
+                 "included": {v["id"] for v in variations}}
         serving_grams = float(food["serving_grams"] or 100)
         factor = serving_grams / 100.0
+
+        def current_averages() -> dict[str, dict[str, float | None]] | None:
+            """The variation average, recomputed from whichever variations
+            are currently checked in the Variations section below — everyone
+            starts checked, so this is "the average of all variations" by
+            default, but any of them can be excluded (e.g. a variation
+            that's an outlier, or one you rarely actually eat)."""
+            included = [v for v in variations if v["id"] in state["included"]]
+            return _variation_averages(included) if len(included) > 1 else None
 
         with ui.row().classes("items-baseline justify-between w-full").style(
                 "margin-top:22px;flex-wrap:wrap;gap:8px"):
@@ -507,6 +551,7 @@ def render(db: NutritionDB, food_id: int) -> None:
             # of what everyone's own portion actually contains", which
             # collapses to the exact same ratio as per-100g and hides real
             # portion-size differences between variations.
+            averages = current_averages()
             avg_set = averages[
                 "portion" if portion else "100g"] if averages is not None else None
             comparing = avg_set is not None
@@ -584,7 +629,15 @@ def render(db: NutritionDB, food_id: int) -> None:
         draw_table()
 
         if not is_estimate:
-            _variations_section(db, food, food_id, variations)
+            variations_holder = ui.column().classes("w-full gap-0")
+
+            def draw_variations() -> None:
+                variations_holder.clear()
+                with variations_holder:
+                    _variations_section(
+                        db, food, food_id, variations, state,
+                        on_change=lambda: (draw_table(), draw_variations()))
+            draw_variations()
 
         if is_meal:
             ui.label("Where this portion comes from").classes(
