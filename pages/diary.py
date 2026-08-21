@@ -3,6 +3,8 @@ eaten, grouped by day, newest first — a visual complement to Today's
 single-day editing view and Patterns' zoomed-out aggregates."""
 from __future__ import annotations
 
+import csv
+import io
 from datetime import date, datetime, timedelta
 
 from nicegui import ui
@@ -10,9 +12,28 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, variation_label
+from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import fmt, food_square
 
 _RANGES = [(7, "7 days"), (14, "14 days"), (30, "30 days"), (90, "90 days")]
+
+
+def _export_csv(db: NutritionDB) -> str:
+    """Every log entry ever recorded, oldest first — one row per entry with
+    its already-computed nutrient totals (so per-instance ingredient/nutrient
+    tweaks are reflected, not just the food's standard per-100g values)."""
+    rows = sorted(db.entries_for_range(date(2000, 1, 1).isoformat(),
+                                       date.today().isoformat()),
+                 key=lambda r: r["day"])
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["day", "food", "type", "grams",
+                      *[f"{n.label} ({n.unit})" for n in DISPLAY_NUTRIENTS]])
+    for r in rows:
+        kind = "meal" if r["is_meal"] else ("estimate" if r["is_estimate"] else "product")
+        writer.writerow([r["day"], variation_label(r), kind, round(r["grams"], 1),
+                         *[round(r[n.key] or 0, 2) for n in DISPLAY_NUTRIENTS]])
+    return buf.getvalue()
 
 
 def _day_label(day: str) -> str:
@@ -30,7 +51,13 @@ def render(db: NutritionDB) -> None:
 
     with theme.page_shell("Diary", subtitle="What you've eaten, day by day",
                           active="today"):
-        chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
+        with ui.row().classes("w-full items-center justify-between").style(
+                "flex-wrap:wrap;gap:8px"):
+            chips = ui.row().classes("gap-2").style("flex-wrap:wrap")
+            ui.button("Export CSV", icon="download", on_click=lambda: ui.download(
+                _export_csv(db),
+                f'nutrition-log-{date.today().isoformat()}.csv', "text/csv")).props(
+                "flat no-caps dense color=primary")
         holder = ui.column().classes("w-full gap-6").style("margin-top:14px")
 
         def draw() -> None:

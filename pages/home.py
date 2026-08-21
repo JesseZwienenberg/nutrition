@@ -31,6 +31,7 @@ def render(db: NutritionDB) -> None:
                 with theme.link_card("/today", pad=26, accent=theme.ACCENT, mark="link-today"):
                     ui.label("Today").classes("ph-display text-2xl")
                     ui.label("your log · tap to open").classes("ph-muted text-xs")
+                    _streak_line(db.logging_streak())
                     _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
                     with ui.row().classes("justify-around w-full").style(
                             "margin-top:6px"):
@@ -162,6 +163,18 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
                                 "color": theme.INK},
                   "subtextStyle": {"fontSize": 13, "color": theme.MUTED}},
     }).classes("w-full ph-echart").style("height:250px")
+
+
+def _streak_line(streak: dict) -> None:
+    if streak["current"] <= 0:
+        return
+    color = theme.ACCENT if streak["logged_today"] else theme.MUTED
+    text = f'{streak["current"]}-day streak'
+    if not streak["logged_today"]:
+        text += " · log today to keep it"
+    with ui.row().classes("items-center gap-1").style("margin-top:4px"):
+        ui.icon("local_fire_department").classes("text-sm").style(f"color:{color}")
+        ui.label(text).classes("text-xs font-medium").style(f"color:{color}")
 
 
 def _macro_pill(key: str, total: float, goal: dict | None) -> None:

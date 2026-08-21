@@ -935,6 +935,32 @@ class NutritionDB:
         return {"entries": row["entries"] if row else 0,
                 "days": row["days"] if row else 0}
 
+    def logging_streak(self) -> dict:
+        """The current consecutive-day logging streak — a run of days each
+        with at least one entry, ending today or yesterday. Today not being
+        logged yet doesn't break the streak until the day is actually over,
+        so it stays intact while you still have time to log. Also returns
+        the longest streak on record, for a bit of extra motivation once
+        the current one ends."""
+        days = {r["day"] for r in
+               self.db.query("SELECT DISTINCT day FROM log_entries")}
+        if not days:
+            return {"current": 0, "logged_today": False, "best": 0}
+        today = date.today()
+        logged_today = today.isoformat() in days
+        cursor = today if logged_today else today - timedelta(days=1)
+        current = 0
+        while cursor.isoformat() in days:
+            current += 1
+            cursor -= timedelta(days=1)
+        best, run, prev = current, 0, None
+        for d in sorted(days):
+            dd = date.fromisoformat(d)
+            run = run + 1 if prev is not None and (dd - prev).days == 1 else 1
+            prev = dd
+            best = max(best, run)
+        return {"current": current, "logged_today": logged_today, "best": best}
+
     def consumption_counts(self, start: str, end: str) -> list[dict]:
         """[{id, name, group_name, image_path, is_meal, times, last_day}, ...]
         of every food effectively eaten in a day range (inclusive),

@@ -5,6 +5,7 @@ import asyncio
 import csv
 import io
 import os
+from datetime import date
 from uuid import uuid4
 
 from nicegui import run, ui
@@ -152,6 +153,13 @@ def render(db: NutritionDB) -> None:
                        sub="Rough guess, eaten elsewhere",
                        bg=theme.CAUTION).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-estimate")
+            theme.tile("Export CSV", "download",
+                       lambda: ui.download(
+                           _export_foods_csv(db),
+                           f'nutrition-foods-{date.today().isoformat()}.csv',
+                           "text/csv"),
+                       sub="Back up your library", bg=theme.GOOD).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-export-csv")
 
         chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
 
@@ -889,6 +897,22 @@ def _csv_header_map() -> dict[str, str]:
         for s in synonyms:
             m[s] = key
     return m
+
+
+def _export_foods_csv(db: NutritionDB) -> str:
+    """Every active food — every product variation, every meal, every
+    estimate — as a CSV backup/export, one row per food."""
+    foods = db.foods(include_variations=True)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["name", "brand", "type", "serving_grams", "serving_label",
+                      "price", "price_grams", *NUTRIENT_KEYS])
+    for f in foods:
+        kind = "meal" if f["is_meal"] else ("estimate" if f["is_estimate"] else "product")
+        writer.writerow([variation_label(f), f["brand"], kind, f["serving_grams"],
+                         f["serving_label"], f["price"], f["price_grams"],
+                         *[f[k] for k in NUTRIENT_KEYS]])
+    return buf.getvalue()
 
 
 def _csv_template() -> str:
