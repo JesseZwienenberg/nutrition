@@ -490,7 +490,7 @@ def render(db: NutritionDB, food_id: int) -> None:
 
                 def open_edit() -> None:
                     dialog_fn = _meal_dialog if is_meal else _edit_dialog
-                    dialog_fn(db, food_id, lambda: ui.navigate.to("/library"))
+                    dialog_fn(db, food_id, lambda: ui.navigate.reload())
                 ui.button("Edit", icon="edit", on_click=open_edit).props(
                     "unelevated no-caps color=primary").style(
                     "margin-top:4px;align-self:flex-start")
