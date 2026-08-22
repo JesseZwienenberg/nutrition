@@ -6,13 +6,14 @@ nutrient most days need to think about."""
 from __future__ import annotations
 
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 from nicegui import ui
 
 from core import theme
 
 from ..db import NutritionDB
-from ..nutrients import ALCOHOL_KCAL_PER_G, BY_KEY
+from ..nutrients import ALCOHOL_KCAL_PER_G, BY_KEY, STANDARD_GLASS_G
 from ..ui import fmt, nutrient_breakdown, nutrient_pie_chart
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
@@ -21,6 +22,11 @@ _DAILY_CHART_MAX_DAYS = 90  # beyond this, chart by week instead — a year of
                             # daily bars is unreadable
 
 _ALCOHOL = BY_KEY["alcohol_g"]
+_GLASS = SimpleNamespace(unit="glasses")
+
+
+def _glasses(grams: float) -> float:
+    return grams / STANDARD_GLASS_G
 
 
 def _range_bounds(days: int | None) -> tuple[str, str]:
@@ -63,10 +69,12 @@ def render(db: NutritionDB) -> None:
             summary = db.log_summary(state["start"], state["end"])
             avg = total_g / len(drinking_days) if drinking_days else 0
             with stats_holder:
-                _stat_tile("Total alcohol", f'{fmt(total_g, "g")} g')
+                _stat_tile("Total alcohol",
+                          f'{fmt(_glasses(total_g), "glass")} glasses')
                 _stat_tile("Drinking days",
                           f'{len(drinking_days)} / {summary["days"]}')
-                _stat_tile("Avg per drinking day", f'{fmt(avg, "g")} g')
+                _stat_tile("Avg per drinking day",
+                          f'{fmt(_glasses(avg), "glass")} glasses')
                 _stat_tile("From alcohol",
                           f'{fmt(total_g * ALCOHOL_KCAL_PER_G, "kcal")} kcal')
 
@@ -84,12 +92,12 @@ def render(db: NutritionDB) -> None:
                                  "range yet").classes("ph-muted text-sm")
                     return
                 if state["days"] is not None and state["days"] <= _DAILY_CHART_MAX_DAYS:
-                    ui.label("Grams per day").classes("text-xs ph-muted").style(
+                    ui.label("Glasses per day").classes("text-xs ph-muted").style(
                         "margin-bottom:4px")
                     labels = [r["day"][5:] for r in rows]
-                    values = [round(r["alcohol_g"] or 0, 1) for r in rows]
+                    values = [round(_glasses(r["alcohol_g"] or 0), 1) for r in rows]
                 else:
-                    ui.label("Grams per week").classes(
+                    ui.label("Glasses per week").classes(
                         "text-xs ph-muted").style("margin-bottom:4px")
                     weekly: dict[str, float] = {}
                     for r in rows:
@@ -97,9 +105,10 @@ def render(db: NutritionDB) -> None:
                         weekly[f"{y}-W{w:02d}"] = (weekly.get(f"{y}-W{w:02d}", 0)
                                                    + (r["alcohol_g"] or 0))
                     labels = list(weekly.keys())
-                    values = [round(v, 1) for v in weekly.values()]
+                    values = [round(_glasses(v), 1) for v in weekly.values()]
                 ui.echart({
-                    "tooltip": {"trigger": "axis", "formatter": "{b}<br/>{c} g"},
+                    "tooltip": {"trigger": "axis",
+                               "formatter": "{b}<br/>{c} glasses"},
                     "grid": {"left": 6, "right": 10, "top": 16, "bottom": 24,
                             "containLabel": True},
                     "xAxis": {"type": "category", "data": labels,
@@ -115,8 +124,10 @@ def render(db: NutritionDB) -> None:
             pie_holder.clear()
             entries = db.entries_for_range(state["start"], state["end"])
             data = nutrient_breakdown(entries, "alcohol_g")
+            for d in data:
+                d["value"] = _glasses(d["value"])
             with pie_holder:
-                nutrient_pie_chart(data, _ALCOHOL,
+                nutrient_pie_chart(data, _GLASS,
                                    empty_message="Nothing logged with "
                                                 "alcohol in this range")
 

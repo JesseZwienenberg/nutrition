@@ -8,7 +8,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
-from ..nutrients import BY_KEY
+from ..nutrients import BY_KEY, STANDARD_GLASS_G
 from ..ui import fmt, fmt_price, food_square, open_day_picker
 
 
@@ -337,11 +337,12 @@ def _alcohol_teaser(db: NutritionDB) -> None:
             "ph-muted text-sm").style("margin-top:10px")
         return
     total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
+    glasses = total_g / STANDARD_GLASS_G
     color = BY_KEY["alcohol_g"].color
     with ui.column().classes("w-full gap-1").style("margin-top:14px"):
         ui.label("Last 30 days").classes("text-xs ph-muted")
         with ui.row().classes("items-baseline justify-between w-full no-wrap"):
-            ui.label(f'{fmt(total_g, "g")} g').classes(
+            ui.label(f'{fmt(glasses, "glass")} glasses').classes(
                 "text-sm font-medium")
             n = len(drinking_days)
             ui.label(f'{n} drinking day{"s" if n != 1 else ""}').classes(

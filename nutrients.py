@@ -89,3 +89,7 @@ ALCOHOL_KCAL_PER_G = 7.0
 # alcohol per 100 ml (the form the app actually stores and totals):
 # g/100ml = ABV% * ALCOHOL_DENSITY_G_PER_ML.
 ALCOHOL_DENSITY_G_PER_ML = 0.789
+
+# EU/NL "standaard glas" — one standard drink is 10 g of pure alcohol.
+# Used only for display on the Alcohol page; storage stays in grams.
+STANDARD_GLASS_G = 10.0
