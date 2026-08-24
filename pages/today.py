@@ -85,10 +85,50 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                  bg=theme.ACCENT, fg="white",
                                  icon_color="white").mark("add-food")
 
+                def entry_tile(r: dict, *, planned: bool = False) -> None:
+                    style = "padding:10px;cursor:pointer;position:relative"
+                    if planned:
+                        style += ";opacity:0.55"
+                    on_click = ((lambda rr=r: (db.mark_entry_actual(rr["entry_id"]),
+                                               refresh_all())) if planned else
+                               (lambda rr=r: _open_detail(db, rr, refresh_all)))
+                    with ui.element("div").classes("ph-card ph-lift").style(
+                            style).on("click", on_click).mark(
+                            f'entry-{r["entry_id"]}'):
+                        food_square(r, radius=14)
+                        if r["customized"]:
+                            with ui.element("div").style(
+                                    "position:absolute;top:16px;left:16px;"
+                                    f"background:{theme.ACCENT};color:white;"
+                                    "border-radius:9px;padding:1px 7px;"
+                                    "font-size:10px;font-weight:600").tooltip(
+                                    "Ingredients tweaked for this entry"):
+                                ui.label("TWEAKED")
+                        if planned:
+                            with ui.element("div").style(
+                                    "position:absolute;top:8px;right:8px;"
+                                    "background:white;border-radius:50%;"
+                                    "width:24px;height:24px;display:flex;"
+                                    "align-items:center;justify-content:center;"
+                                    "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
+                                    "click.stop",
+                                    lambda rr=r: (db.delete_entry(rr["entry_id"]),
+                                                  refresh_all())).tooltip(
+                                    "Remove from plan"):
+                                ui.icon("close").style(
+                                    f"font-size:16px;color:{theme.MUTED}")
+                        ui.label(variation_label(r)).classes(
+                            "text-sm font-medium").style("margin-top:6px")
+                        ui.label(f'{fmt(r["grams"], "g")} g · '
+                                 f'{fmt(r["energy_kcal"], "kcal")} kcal').classes(
+                            "ph-muted text-xs ph-num")
+
                 @ui.refreshable
                 def eaten() -> None:
-                    rows = db.entries_for_day(state["day"])
-                    if not rows:
+                    rows = db.entries_for_day(state["day"], include_planned=True)
+                    actual = [r for r in rows if not r["planned"]]
+                    planned = [r for r in rows if r["planned"]]
+                    if not actual and not planned:
                         with theme.card(pad=40):
                             with ui.column().classes("items-center w-full gap-2"):
                                 ui.icon("restaurant").classes("text-5xl").style(
@@ -97,28 +137,26 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 ui.label("Tap “Add food” to start your day."
                                          ).classes("ph-muted text-xs")
                         return
-                    with ui.element("div").classes("ph-grid w-full").style(
-                            "grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"):
-                        for r in rows:
-                            with ui.element("div").classes("ph-card ph-lift").style(
-                                    "padding:10px;cursor:pointer;position:relative").on(
-                                    "click",
-                                    lambda rr=r: _open_detail(db, rr, refresh_all)).mark(
-                                    f'entry-{r["entry_id"]}'):
-                                food_square(r, radius=14)
-                                if r["customized"]:
-                                    with ui.element("div").style(
-                                            "position:absolute;top:16px;left:16px;"
-                                            f"background:{theme.ACCENT};color:white;"
-                                            "border-radius:9px;padding:1px 7px;"
-                                            "font-size:10px;font-weight:600").tooltip(
-                                            "Ingredients tweaked for this entry"):
-                                        ui.label("TWEAKED")
-                                ui.label(variation_label(r)).classes(
-                                    "text-sm font-medium").style("margin-top:6px")
-                                ui.label(f'{fmt(r["grams"], "g")} g · '
-                                         f'{fmt(r["energy_kcal"], "kcal")} kcal').classes(
-                                    "ph-muted text-xs ph-num")
+                    grid_style = ("grid-template-columns:"
+                                 "repeat(auto-fit,minmax(150px,1fr))")
+                    if actual:
+                        with ui.element("div").classes("ph-grid w-full").style(
+                                grid_style):
+                            for r in actual:
+                                entry_tile(r)
+                    if planned:
+                        with ui.row().classes("items-center gap-3 w-full").style(
+                                f'margin:{"18px" if actual else "0"} 0 4px'):
+                            ui.element("div").style(
+                                f"flex:1;height:1px;background:{theme.LINE}")
+                            ui.label("Planned — tap to mark as eaten").classes(
+                                "ph-muted text-xs font-medium")
+                            ui.element("div").style(
+                                f"flex:1;height:1px;background:{theme.LINE}")
+                        with ui.element("div").classes("ph-grid w-full").style(
+                                grid_style):
+                            for r in planned:
+                                entry_tile(r, planned=True)
                 eaten()
 
             # summary column

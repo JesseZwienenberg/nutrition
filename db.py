@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS log_entries (
     day TEXT NOT NULL,                    -- ISO date
     food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
     grams REAL NOT NULL,
+    planned INTEGER NOT NULL DEFAULT 0,   -- 1 = added from a plan but not
+                                          -- actually eaten yet — shown
+                                          -- faded, below a divider, on the
+                                          -- Today page, and excluded from
+                                          -- every totals/streak/pattern
+                                          -- query until confirmed (see
+                                          -- mark_entry_actual)
     created_at TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_log_day ON log_entries(day);
@@ -321,6 +328,11 @@ class NutritionDB:
             # had it at 0 anyway) — drop the column and any goal set for it.
             self.db.execute("ALTER TABLE foods DROP COLUMN trans_g")
             self.db.execute("DELETE FROM goals WHERE nutrient = 'trans_g'")
+        log_cols = {r["name"] for r in self.db.query("PRAGMA table_info(log_entries)")}
+        if "planned" not in log_cols:
+            self.db.execute(
+                "ALTER TABLE log_entries ADD COLUMN planned "
+                "INTEGER NOT NULL DEFAULT 0")
         if "group_id" not in cols:
             # Which product this food is a variation of (see the `products`
             # table) — NULL for an ordinary standalone food/meal/estimate.
@@ -690,11 +702,19 @@ class NutritionDB:
             self.set_default_variant(group_id, remaining[0]["id"])
 
     # --- log -----------------------------------------------------------------
-    def add_entry(self, day: str, food_id: int, grams: float) -> int:
+    def add_entry(self, day: str, food_id: int, grams: float,
+                  planned: bool = False) -> int:
         cur = self.db.execute(
-            "INSERT INTO log_entries(day,food_id,grams) VALUES(?,?,?)",
-            (day, food_id, grams))
+            "INSERT INTO log_entries(day,food_id,grams,planned) VALUES(?,?,?,?)",
+            (day, food_id, grams, int(planned)))
         return cur.lastrowid
+
+    def mark_entry_actual(self, entry_id: int) -> None:
+        """Converts a planned entry into a real one — the food was actually
+        eaten, not just intended. A no-op for an entry that's already
+        actual."""
+        self.db.execute(
+            "UPDATE log_entries SET planned = 0 WHERE id = ?", (entry_id,))
 
     def add_entry_with_components(self, day: str, food_id: int,
                                    components: list[dict]) -> int:
@@ -788,17 +808,24 @@ class NutritionDB:
                 f"FROM log_entry_nutrients len "
                 f"JOIN log_entries le ON le.id = len.entry_id)")
 
-    def entries_for_day(self, day: str) -> list[dict]:
+    def entries_for_day(self, day: str, include_planned: bool = False) -> list[dict]:
         """Log rows for a day with the food joined and per-entry nutrient
         totals. An entry with per-instance ingredient or nutrient overrides
         is totalled from those instead of the food's standard per-100g
-        values."""
+        values.
+
+        A planned entry (see log_entries.planned) is excluded by default,
+        same as every other totals/streak/pattern query — it isn't real
+        intake yet. Pass include_planned=True (the Today page does, to
+        render both groups) to get those too, each row carrying its
+        ``planned`` flag."""
         coalesced = ",".join(
             f"COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0) AS {k}"
             for k in NUTRIENT_KEYS)
+        where_extra = "" if include_planned else " AND e.planned = 0"
         return self.db.query(
             f"""{self._override_ctes()}
-                SELECT e.id AS entry_id, e.grams, e.food_id, f.is_meal,
+                SELECT e.id AS entry_id, e.grams, e.food_id, e.planned, f.is_meal,
                        (ct.entry_id IS NOT NULL) AS customized,
                        (nt.entry_id IS NOT NULL) AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
@@ -808,7 +835,7 @@ class NutritionDB:
                 LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
-                WHERE e.day = ? ORDER BY e.created_at""",
+                WHERE e.day = ?{where_extra} ORDER BY e.created_at""",
             (day,))
 
     def entries_for_range(self, start: str, end: str) -> list[dict]:
@@ -830,7 +857,7 @@ class NutritionDB:
                 LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
-                WHERE e.day BETWEEN ? AND ?
+                WHERE e.day BETWEEN ? AND ? AND e.planned = 0
                 ORDER BY e.day DESC, e.created_at ASC""",
             (start, end))
 
@@ -843,7 +870,7 @@ class NutritionDB:
                 SELECT {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
-                WHERE e.day = ?""", (day,))
+                WHERE e.day = ? AND e.planned = 0""", (day,))
         return {k: (row[k] if row else 0.0) for k in NUTRIENT_KEYS}
 
     def daily_totals_range(self, start: str, end: str) -> list[dict]:
@@ -855,7 +882,8 @@ class NutritionDB:
                 SELECT e.day, {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
-                WHERE e.day BETWEEN ? AND ? GROUP BY e.day ORDER BY e.day""",
+                WHERE e.day BETWEEN ? AND ? AND e.planned = 0
+                GROUP BY e.day ORDER BY e.day""",
             (start, end))
 
     def daily_cost_range(self, start: str, end: str) -> list[dict]:
@@ -869,7 +897,7 @@ class NutritionDB:
         rows = self.db.query(
             """SELECT e.day, e.grams, f.price, f.price_grams
                FROM log_entries e JOIN foods f ON f.id = e.food_id
-               WHERE e.day BETWEEN ? AND ? ORDER BY e.day""",
+               WHERE e.day BETWEEN ? AND ? AND e.planned = 0 ORDER BY e.day""",
             (start, end))
         by_day: dict[str, dict] = {}
         for r in rows:
@@ -889,7 +917,7 @@ class NutritionDB:
         rows = self.db.query(
             """SELECT e.food_id, e.grams, f.price, f.price_grams
                FROM log_entries e JOIN foods f ON f.id = e.food_id
-               WHERE e.day BETWEEN ? AND ?""", (start, end))
+               WHERE e.day BETWEEN ? AND ? AND e.planned = 0""", (start, end))
         totals: dict[int, float] = {}
         for r in rows:
             p100 = price_per_100g(r)
@@ -905,7 +933,7 @@ class NutritionDB:
             """SELECT f.*, p.name AS group_name, COUNT(*) AS log_count
                FROM log_entries e JOIN foods f ON f.id = e.food_id
                LEFT JOIN products p ON p.id = f.group_id
-               WHERE e.day >= ? AND f.archived = 0
+               WHERE e.day >= ? AND e.planned = 0 AND f.archived = 0
                GROUP BY f.id
                ORDER BY log_count DESC, f.name COLLATE NOCASE
                LIMIT ?""", (since, limit))
@@ -934,13 +962,13 @@ class NutritionDB:
 
         row = self.db.query_one(
             f"SELECT MAX(e.day) AS last_day, COUNT(*) AS total "
-            f"FROM log_entries e WHERE {match}", params)
+            f"FROM log_entries e WHERE {match} AND e.planned = 0", params)
 
         def count_since(days: int) -> int:
             since = (today - timedelta(days=days)).isoformat()
             r = self.db.query_one(
                 f"SELECT COUNT(*) AS c FROM log_entries e WHERE {match} "
-                f"AND e.day >= ?", (*params, since))
+                f"AND e.planned = 0 AND e.day >= ?", (*params, since))
             return r["c"] if r else 0
 
         return {
@@ -955,7 +983,8 @@ class NutritionDB:
         for the log within a day range (inclusive)."""
         row = self.db.query_one(
             "SELECT COUNT(*) AS entries, COUNT(DISTINCT day) AS days "
-            "FROM log_entries WHERE day BETWEEN ? AND ?", (start, end))
+            "FROM log_entries WHERE day BETWEEN ? AND ? AND planned = 0",
+            (start, end))
         return {"entries": row["entries"] if row else 0,
                 "days": row["days"] if row else 0}
 
@@ -967,7 +996,8 @@ class NutritionDB:
         the longest streak on record, for a bit of extra motivation once
         the current one ends."""
         days = {r["day"] for r in
-               self.db.query("SELECT DISTINCT day FROM log_entries")}
+               self.db.query(
+                   "SELECT DISTINCT day FROM log_entries WHERE planned = 0")}
         if not days:
             return {"current": 0, "logged_today": False, "best": 0}
         today = date.today()
@@ -1002,7 +1032,8 @@ class NutritionDB:
                 ),
                 effective AS (
                     SELECT e.id AS entry_id, e.food_id AS product_id
-                    FROM log_entries e WHERE e.day BETWEEN ? AND ?
+                    FROM log_entries e
+                    WHERE e.day BETWEEN ? AND ? AND e.planned = 0
 
                     UNION ALL
 
@@ -1013,6 +1044,7 @@ class NutritionDB:
                     JOIN meal_components mc
                          ON mc.meal_id = e.food_id AND mc.grams > 0
                     WHERE op.entry_id IS NULL AND e.day BETWEEN ? AND ?
+                          AND e.planned = 0
 
                     UNION ALL
 
@@ -1020,6 +1052,7 @@ class NutritionDB:
                     FROM log_entries e
                     JOIN log_entry_components lec ON lec.entry_id = e.id
                     WHERE lec.grams > 0 AND e.day BETWEEN ? AND ?
+                          AND e.planned = 0
                 )
                 SELECT f.id, f.name, f.image_path, f.is_meal, p.name AS group_name,
                        COUNT(*) AS times, MAX(e2.day) AS last_day
@@ -1044,7 +1077,7 @@ class NutritionDB:
         was eaten on its own or folded into a meal."""
         entries = self.db.query(
             "SELECT id, food_id, grams FROM log_entries "
-            "WHERE day BETWEEN ? AND ?", (start, end))
+            "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
         totals: dict[int, float] = {}
         cache: dict[int, dict | None] = {}
 

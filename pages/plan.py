@@ -223,7 +223,10 @@ def render(db: NutritionDB) -> None:
                             "flat no-caps color=primary")
                         ui.button("Add this plan to Today", icon="today",
                                  on_click=log_plan).props(
-                            "unelevated no-caps color=primary")
+                            "unelevated no-caps color=primary").tooltip(
+                            "Adds only what today's log is missing "
+                            "compared to this plan, as planned (faded) "
+                            "items you can tap to confirm")
 
         def draw_grade() -> None:
             grade_holder.clear()
@@ -707,10 +710,22 @@ def render(db: NutritionDB) -> None:
 
         def log_plan() -> None:
             day = today_iso()
+            already: dict[int, float] = {}
+            for r in db.entries_for_day(day):
+                already[r["food_id"]] = already.get(r["food_id"], 0.0) + r["grams"]
+            added = 0
             for p in state["picked"]:
-                db.add_entry(day, p["food_id"], p["grams"])
-            ui.notify(f'Added {len(state["picked"])} item(s) to today\'s log',
-                     type="positive")
+                diff = p["grams"] - already.get(p["food_id"], 0.0)
+                if diff > 0.01:
+                    db.add_entry(day, p["food_id"], diff, planned=True)
+                    added += 1
+            if added:
+                ui.notify(f'Added {added} item(s) to today in a planned '
+                         "state — tap one there to mark it as eaten",
+                         type="positive")
+            else:
+                ui.notify("Today's log already covers this plan",
+                         type="positive")
             ui.navigate.to("/today")
 
         def open_save_dialog() -> None:
