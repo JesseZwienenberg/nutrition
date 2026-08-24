@@ -148,11 +148,13 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         with ui.row().classes("items-center gap-3 w-full").style(
                                 f'margin:{"18px" if actual else "0"} 0 4px'):
                             ui.element("div").style(
-                                f"flex:1;height:1px;background:{theme.LINE}")
+                                f"flex:1;height:2px;background:{theme.BLUE};"
+                                "border-radius:1px")
                             ui.label("Planned — tap to mark as eaten").classes(
                                 "ph-muted text-xs font-medium")
                             ui.element("div").style(
-                                f"flex:1;height:1px;background:{theme.LINE}")
+                                f"flex:1;height:2px;background:{theme.BLUE};"
+                                "border-radius:1px")
                         with ui.element("div").classes("ph-grid w-full").style(
                                 grid_style):
                             for r in planned:
