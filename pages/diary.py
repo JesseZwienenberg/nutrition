@@ -127,7 +127,8 @@ def _entry_tile(e: dict) -> None:
         ui.label(variation_label(e)).classes("text-xs font-medium").style(
             "width:100%;overflow:hidden;text-overflow:ellipsis;"
             "white-space:nowrap")
-        ui.label(f'{fmt(e["grams"], "g")} g').classes("ph-muted text-xs")
+        ui.label(f'{fmt(e["energy_kcal"] or 0, "kcal")} kcal').classes(
+            "ph-muted text-xs")
 
 
 def _badge(text: str, color: str) -> None:
