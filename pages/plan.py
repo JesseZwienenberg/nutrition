@@ -159,6 +159,20 @@ def render(db: NutritionDB) -> None:
                      if food_for(p["food_id"])]
             return planner.plan_totals(items)
 
+        def checked_split() -> tuple[list, list]:
+            """(checked, unchecked) (food, grams) pairs from state['picked'],
+            split by state['checked'] — the basis for previewing how much
+            of the plan's grade/goal-progress the checked foods account
+            for."""
+            checked, unchecked = [], []
+            for p in state["picked"]:
+                food = food_for(p["food_id"])
+                if not food:
+                    continue
+                target = checked if p["food_id"] in state["checked"] else unchecked
+                target.append((food, p["grams"]))
+            return checked, unchecked
+
         def draw_plan() -> None:
             plan_holder.clear()
             with plan_holder:
@@ -242,16 +256,37 @@ def render(db: NutritionDB) -> None:
                              f'{", ".join(grade.reasons).lower()}.').classes(
                         "ph-muted text-xs").style("margin-top:6px")
 
+                checked_items, unchecked_items = checked_split()
+                if checked_items:
+                    without_grade = planner.day_grade(
+                        planner.plan_totals(unchecked_items), goals)
+                    if without_grade is not None:
+                        delta = grade.score - without_grade.score
+                        _, without_color = grade_band(without_grade.score)
+                        dcolor = (theme.GOOD if delta > 0.05 else
+                                 theme.WARN if delta < -0.05 else theme.MUTED)
+                        with ui.row().classes(
+                                "items-center gap-2 no-wrap").style(
+                                "margin-top:12px;padding-top:12px;"
+                                "border-top:1px solid var(--ph-line)"):
+                            ui.label("Without checked foods:").classes(
+                                "ph-muted text-xs")
+                            ui.label(f'{without_grade.score:.1f}').classes(
+                                "ph-num text-sm").style(
+                                f"color:{without_color}")
+                            ui.icon("arrow_forward").classes(
+                                "text-xs").style(f"color:{theme.MUTED}")
+                            ui.label(f'{grade.score:.1f}').classes(
+                                "ph-num text-sm font-medium").style(
+                                f"color:{color}")
+                            ui.label(f'({"+" if delta >= 0 else ""}'
+                                     f'{delta:.1f})').classes(
+                                "text-xs font-medium").style(
+                                f"color:{dcolor}")
+
         def draw_progress() -> None:
             progress_holder.clear()
-            checked_items, unchecked_items = [], []
-            for p in state["picked"]:
-                food = food_for(p["food_id"])
-                if not food:
-                    continue
-                target = (checked_items if p["food_id"] in state["checked"]
-                         else unchecked_items)
-                target.append((food, p["grams"]))
+            checked_items, unchecked_items = checked_split()
             s = state["suggestion"]
             if s and s.food["id"] in state["checked"]:
                 checked_items.append((s.food, s.grams))
@@ -627,6 +662,7 @@ def render(db: NutritionDB) -> None:
                 state["checked"].add(food_id)
             else:
                 state["checked"].discard(food_id)
+            draw_grade()
             draw_progress()
 
         def accept_suggestion() -> None:
