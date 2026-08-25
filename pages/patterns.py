@@ -29,6 +29,13 @@ _MAX_SLICES = 6
 _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
+def _jitter(key: str) -> float:
+    """A small, stable-per-key offset in [-0.8, 0.8] — spreads dots in a
+    one-row scatter plot vertically so overlapping days are still visible,
+    without a jitter that reshuffles itself on every redraw."""
+    return ((hash(key) % 1000) / 1000.0 - 0.5) * 1.6
+
+
 def _range_bounds(days: int | None) -> tuple[str, str]:
     end = date.today()
     start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
@@ -91,8 +98,8 @@ def _stat_tile(label: str, value: str) -> None:
 
 
 def render(db: NutritionDB) -> None:
-    state = {"days": 30, "nutrient": "protein_g", "start": "", "end": "",
-             "by_product": True}
+    state = {"days": 30, "nutrient": "protein_g", "dist_nutrient": "protein_g",
+             "start": "", "end": "", "by_product": True}
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
 
@@ -115,6 +122,16 @@ def render(db: NutritionDB) -> None:
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
             avg_holder = ui.column().classes("w-full gap-4")
+
+        ui.label("Distribution").classes(
+            "ph-display text-xl").style("margin-top:22px")
+        with theme.card(pad=20, cls="w-full"):
+            with ui.row().classes("w-full gap-6 items-start").style(
+                    "flex-wrap:wrap"):
+                dist_nutrient_list = ui.column().classes("gap-1").style(
+                    "flex:0 0 170px;min-width:150px")
+                dist_chart_holder = ui.column().classes("items-center").style(
+                    "flex:1 1 400px;min-width:320px")
 
         ui.label("Day records").classes(
             "ph-display text-xl").style("margin-top:22px")
@@ -237,6 +254,96 @@ def render(db: NutritionDB) -> None:
                     "ph-muted text-xs").style("margin-bottom:6px")
                 for n in DISPLAY_NUTRIENTS:
                     threshold_bar(n.key, avg[n.key], goals.get(n.key))
+
+        def select_dist_nutrient(key: str) -> None:
+            state["dist_nutrient"] = key
+            draw_dist_nutrient_list()
+            draw_distribution()
+
+        def draw_dist_nutrient_list() -> None:
+            dist_nutrient_list.clear()
+            with dist_nutrient_list:
+                for n in DISPLAY_NUTRIENTS:
+                    active = n.key == state["dist_nutrient"]
+                    with ui.row().classes(
+                            "items-center gap-2 w-full no-wrap").style(
+                            "cursor:pointer;padding:7px 10px;border-radius:10px;"
+                            f'background:{theme.PRIMARY_SOFT if active else "transparent"}'
+                            ).on("click", lambda k=n.key: select_dist_nutrient(k)):
+                        ui.element("div").style(
+                            f"width:8px;height:8px;border-radius:50%;"
+                            f"background:{n.color};flex:0 0 auto")
+                        ui.label(n.label).classes(
+                            f'text-sm{" font-medium" if active else ""}').style(
+                            f"color:{theme.PRIMARY if active else theme.INK}")
+
+        def draw_distribution() -> None:
+            dist_chart_holder.clear()
+            n = BY_KEY[state["dist_nutrient"]]
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            rows = db.daily_totals_range(avg_start, avg_end)
+            with dist_chart_holder:
+                if not rows:
+                    with ui.column().classes(
+                            "items-center w-full gap-2").style(
+                            "padding:60px 0"):
+                        ui.icon("scatter_plot").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No complete days in this range yet").classes(
+                            "ph-muted text-sm")
+                    return
+                points = [{"name": f'{_relative_day(r["day"])}: '
+                                   f'{fmt(r[n.key] or 0, n.unit)} {n.unit}',
+                          "value": [round(r[n.key] or 0, 2), _jitter(r["day"])]}
+                         for r in rows]
+                values = [p["value"][0] for p in points]
+                mean_v = sum(values) / len(values)
+                mark_lines = [{"xAxis": round(mean_v, 2),
+                              "label": {"formatter": "Avg", "fontSize": 10,
+                                       "color": theme.MUTED},
+                              "lineStyle": {"color": theme.MUTED, "type": "dashed",
+                                           "width": 1.5}}]
+                mark_areas = []
+                goal = goals.get(n.key)
+                if goal and goal["enabled"]:
+                    mark_lines.append({
+                        "xAxis": goal["target"],
+                        "label": {"formatter": "Goal", "fontSize": 10,
+                                 "color": theme.GOOD},
+                        "lineStyle": {"color": theme.GOOD, "type": "solid",
+                                     "width": 1.5},
+                    })
+                    mark_areas.append([
+                        {"xAxis": goal["healthy_low"],
+                         "itemStyle": {"color": theme.GOOD, "opacity": 0.07}},
+                        {"xAxis": goal["healthy_high"]},
+                    ])
+                series = {
+                    "type": "scatter", "symbolSize": 11, "data": points,
+                    "itemStyle": {"opacity": 0.7},
+                    "markLine": {"silent": True, "symbol": "none",
+                                "data": mark_lines},
+                }
+                if mark_areas:
+                    series["markArea"] = {"silent": True, "data": mark_areas}
+                ui.echart({
+                    "tooltip": {"trigger": "item", "formatter": "{b}"},
+                    "grid": {"left": 12, "right": 20, "top": 20, "bottom": 30,
+                            "containLabel": True},
+                    "xAxis": {"type": "value", "name": n.unit, "nameGap": 4,
+                             "nameTextStyle": {"fontSize": 10, "color": theme.MUTED},
+                             "axisLabel": {"fontSize": 10, "color": theme.MUTED},
+                             "splitLine": {"lineStyle": {"color": theme.LINE}}},
+                    "yAxis": {"type": "value", "min": -1, "max": 1, "show": False,
+                             "splitLine": {"show": False}},
+                    "color": [n.color],
+                    "series": [series],
+                }).classes("w-full").style("height:180px")
+                ui.label(f'Each dot is one logged day ({len(rows)} in '
+                         f'{_range_word(state["days"])}). Vertical spread is '
+                         "just to avoid overlap — only left/right position "
+                         "means anything.").classes(
+                    "ph-muted text-xs").style("margin-top:2px;text-align:center")
 
         def draw_records() -> None:
             records_holder.clear()
@@ -486,6 +593,7 @@ def render(db: NutritionDB) -> None:
             draw_highlights()
             draw_leaderboard()
             draw_avg_thresholds()
+            draw_distribution()
             draw_records()
             draw_ideal_days()
             draw_pie()
@@ -512,4 +620,5 @@ def render(db: NutritionDB) -> None:
 
         draw_range_chips()
         draw_nutrient_list()
+        draw_dist_nutrient_list()
         draw_all()
