@@ -11,9 +11,10 @@ from nicegui import ui
 
 from core import theme
 
+from .. import planner
 from ..db import NutritionDB, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import fmt, food_square
+from ..ui import fmt, food_square, grade_band
 
 _RANGES = [(7, "7 days"), (14, "14 days"), (30, "30 days"), (90, "90 days")]
 
@@ -74,19 +75,26 @@ def render(db: NutritionDB) -> None:
                             ui.label("Nothing logged in this range yet").classes(
                                 "ph-muted")
                     return
+                goals = db.goals()
                 by_day: dict[str, list[dict]] = {}
                 for e in entries:
                     by_day.setdefault(e["day"], []).append(e)
                 for day, rows in by_day.items():
                     rows.sort(key=lambda r: r["energy_kcal"] or 0, reverse=True)
                     day_kcal = sum(r["energy_kcal"] or 0 for r in rows)
+                    day_totals = {n.key: sum(r[n.key] or 0 for r in rows)
+                                 for n in DISPLAY_NUTRIENTS}
+                    grade = planner.day_grade(day_totals, goals)
                     with ui.column().classes("w-full gap-2"):
                         with ui.row().classes(
                                 "items-baseline justify-between w-full no-wrap"
                                 ).style("cursor:pointer").on(
                                 "click", lambda d=day: ui.navigate.to(f"/today/{d}")):
-                            ui.label(_day_label(day)).classes(
-                                "ph-display text-lg")
+                            with ui.row().classes("items-baseline gap-2 no-wrap"):
+                                ui.label(_day_label(day)).classes(
+                                    "ph-display text-lg")
+                                if grade is not None:
+                                    _grade_badge(grade)
                             ui.label(f'{fmt(day_kcal, "kcal")} kcal').classes(
                                 "ph-num text-sm").style(f"color:{theme.MUTED}")
                         with ui.element("div").classes("w-full").style(
@@ -129,6 +137,15 @@ def _entry_tile(e: dict) -> None:
             "white-space:nowrap")
         ui.label(f'{fmt(e["energy_kcal"] or 0, "kcal")} kcal').classes(
             "ph-muted text-xs")
+
+
+def _grade_badge(grade) -> None:
+    _, color = grade_band(grade.score)
+    with ui.row().classes("items-center no-wrap").style(
+            f"background:{color}22;color:{color};border-radius:9px;"
+            "padding:2px 8px;flex:0 0 auto").tooltip(f'Day grade: {grade.score:.1f} / 10'):
+        ui.label(f'{grade.score:.1f}').classes(
+            "ph-num text-xs font-semibold")
 
 
 def _badge(text: str, color: str) -> None:
