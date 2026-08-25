@@ -717,12 +717,13 @@ class NutritionDB:
             "UPDATE log_entries SET planned = 0 WHERE id = ?", (entry_id,))
 
     def add_entry_with_components(self, day: str, food_id: int,
-                                   components: list[dict]) -> int:
+                                   components: list[dict],
+                                   planned: bool = False) -> int:
         """Log a meal with this instance's ingredient amounts overridden —
         e.g. the same meal but with less/no tomato today. Leaves the saved
         recipe (meal_components) untouched."""
         total = sum(float(c["grams"]) for c in components)
-        entry_id = self.add_entry(day, food_id, total)
+        entry_id = self.add_entry(day, food_id, total, planned=planned)
         for c in components:
             self.db.execute(
                 "INSERT INTO log_entry_components(entry_id, food_id, grams) "
@@ -754,12 +755,13 @@ class NutritionDB:
         self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (grams, entry_id))
 
     def add_entry_with_nutrients(self, day: str, food_id: int, grams: float,
-                                 per100: dict[str, float], name: str = "") -> int:
+                                 per100: dict[str, float], name: str = "",
+                                 planned: bool = False) -> int:
         """Log a product with this instance's nutrients overridden — e.g.
         this particular jar's label reads a bit different than usual.
         Leaves the food's own stored nutrients untouched. ``name``
         optionally renames just this entry (see set_entry_nutrients)."""
-        entry_id = self.add_entry(day, food_id, grams)
+        entry_id = self.add_entry(day, food_id, grams, planned=planned)
         self.set_entry_nutrients(entry_id, per100, name)
         return entry_id
 

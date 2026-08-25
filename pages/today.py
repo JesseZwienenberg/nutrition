@@ -159,6 +159,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 grid_style):
                             for r in planned:
                                 entry_tile(r, planned=True)
+                            _add_planned_tile(db, state, refresh_all)
                 eaten()
 
             # summary column
@@ -217,9 +218,9 @@ def _day_header(db, state: dict) -> None:
 
 
 # --- add sheet (bottom-sheet food picker) ------------------------------------
-def _open_add_sheet(db, state, refresh_all) -> None:
+def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
     foods = db.foods()
-    sheet_state = {"mode": "list", "food": None, "grams": 100.0}
+    sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned}
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -239,9 +240,27 @@ def _open_add_sheet(db, state, refresh_all) -> None:
     dialog.open()
 
 
+def _add_planned_tile(db, state, refresh_all) -> None:
+    """A grid tile matching entry_tile's size, at the end of the planned
+    row — tapping it opens the same add-food sheet used for actual entries,
+    but logs the result as planned (faded, tap-to-confirm) instead."""
+    with ui.element("div").classes("ph-lift").style(
+            "padding:10px;cursor:pointer").on(
+            "click", lambda: _open_add_sheet(db, state, refresh_all, planned=True)
+            ).mark("add-planned"):
+        with ui.element("div").style(
+                "width:100%;aspect-ratio:1;border-radius:14px;"
+                f"border:2px dashed {theme.LINE};display:flex;"
+                "align-items:center;justify-content:center"):
+            ui.icon("add").style(f"font-size:32px;color:{theme.MUTED}")
+        ui.label("Add planned food").classes("text-sm font-medium").style(
+            f"margin-top:6px;color:{theme.MUTED}")
+
+
 def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
     with ui.row().classes("items-center justify-between w-full"):
-        ui.label("Add food").classes("ph-display text-2xl")
+        ui.label("Add planned food" if sheet_state["planned"] else "Add food").classes(
+            "ph-display text-2xl")
         ui.button(icon="close", on_click=dialog.close).props(
             "flat round dense color=dark")
     ui.button("Custom food, just this once", icon="edit_note",
@@ -359,6 +378,8 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
     inputs = _nutrient_inputs({})
     abv_input = _abv_input({})
 
+    planned_add = bool(sheet_state["planned"])
+
     def add() -> None:
         name = (name_input.value or "").strip()
         if not name:
@@ -373,13 +394,16 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
                 "alcohol_g": abv_grams(abv_input)}
         food_id = db.upsert_food(data)
         db.archive_food(food_id)
-        db.add_entry(state["day"], food_id, grams)
-        ui.notify(f"Added {name}", type="positive")
+        db.add_entry(state["day"], food_id, grams, planned=planned_add)
+        ui.notify(f"Added {name}" + (" as planned" if planned_add else ""),
+                 type="positive")
         dialog.close()
         refresh_all()
 
     is_today = state["day"] == today_iso()
-    theme.big_button("Add to today" if is_today else "Add", "check", add,
+    add_label = ("Add as planned" if planned_add else
+                "Add to today" if is_today else "Add")
+    theme.big_button(add_label, "check", add,
                      bg=theme.PRIMARY, fg="white", icon_color="white").mark(
         "confirm-add-custom").style("margin-top:16px")
 
@@ -641,6 +665,8 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     draw_customize()
     draw_nutrients_customize()
 
+    planned_add = bool(sheet_state["planned"])
+
     def add():
         entry_name = ""
         if custom["on"]:
@@ -649,7 +675,8 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             if not comps:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
-            db.add_entry_with_components(state["day"], food["id"], comps)
+            db.add_entry_with_components(state["day"], food["id"], comps,
+                                         planned=planned_add)
         elif nutrients_custom["on"]:
             _sync_nutrient_refs(nutrients_custom["per100"],
                                nutrients_custom["basis_input"],
@@ -657,14 +684,19 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                                nutrients_custom["abv_input"])
             entry_name = (nutrients_custom["name_input"].value or "").strip()
             db.add_entry_with_nutrients(state["day"], food["id"], sheet_state["grams"],
-                                        nutrients_custom["per100"], entry_name)
+                                        nutrients_custom["per100"], entry_name,
+                                        planned=planned_add)
         else:
-            db.add_entry(state["day"], food["id"], sheet_state["grams"])
-        ui.notify(f'Added {entry_name or variation_label(food)}', type="positive")
+            db.add_entry(state["day"], food["id"], sheet_state["grams"],
+                        planned=planned_add)
+        ui.notify(f'Added {entry_name or variation_label(food)}'
+                 + (" as planned" if planned_add else ""), type="positive")
         dialog.close()
         refresh_all()
     is_today = state["day"] == today_iso()
-    theme.big_button("Add to today" if is_today else "Add", "check", add,
+    add_label = ("Add as planned" if planned_add else
+                "Add to today" if is_today else "Add")
+    theme.big_button(add_label, "check", add,
                      bg=theme.PRIMARY, fg="white", icon_color="white").mark(
         "confirm-add")
 
