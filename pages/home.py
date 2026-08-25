@@ -26,17 +26,29 @@ def render(db: NutritionDB) -> None:
     with theme.page_shell(_nice_date(day), active="home"):
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
-            # --- left: big Today ring -> today's log, then plan/diary ---
+            # --- left: big Today ring + calendar, then plan/diary ---
             with ui.column().classes("gap-6").style("flex:1.05 1 300px;min-width:290px"):
-                with theme.link_card("/today", pad=26, accent=theme.ACCENT, mark="link-today"):
-                    ui.label("Today").classes("ph-display text-2xl")
-                    ui.label("your log · tap to open").classes("ph-muted text-xs")
-                    _streak_line(db.logging_streak())
-                    _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
-                    with ui.row().classes("justify-around w-full").style(
-                            "margin-top:6px"):
-                        for k in ("protein_g", "carbs_g", "fat_g"):
-                            _macro_pill(k, totals[k], goals.get(k))
+                with ui.row().classes("w-full gap-6 items-stretch").style(
+                        "flex-wrap:wrap"):
+                    with ui.element("div").style("flex:1.5 1 220px"):
+                        with theme.link_card("/today", pad=26, accent=theme.ACCENT,
+                                             cls="h-full", mark="link-today"):
+                            ui.label("Today").classes("ph-display text-2xl")
+                            ui.label("your log · tap to open").classes("ph-muted text-xs")
+                            _streak_line(db.logging_streak())
+                            _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
+                            with ui.row().classes("justify-around w-full").style(
+                                    "margin-top:6px"):
+                                for k in ("protein_g", "carbs_g", "fat_g"):
+                                    _macro_pill(k, totals[k], goals.get(k))
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.click_card(lambda: open_day_picker(db, day), pad=20,
+                                              accent=theme.BERRY, icon="calendar_month",
+                                              cls="h-full", mark="link-calendar"):
+                            ui.label("Calendar").classes("ph-display text-xl")
+                            ui.label("log a different day").classes(
+                                "ph-muted text-xs")
+                            _calendar_preview(day)
 
                 with ui.row().classes("w-full gap-6 items-stretch").style(
                         "flex-wrap:wrap"):
@@ -60,12 +72,13 @@ def render(db: NutritionDB) -> None:
                 with ui.row().classes("w-full gap-6 items-stretch").style(
                         "flex-wrap:wrap"):
                     with ui.element("div").style("flex:1.3 1 220px"):
-                        with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
-                                             cls="h-full", mark="link-patterns"):
-                            ui.label("Patterns").classes("ph-display text-xl")
-                            ui.label("your eating habits").classes(
+                        with theme.link_card("/leaderboards", pad=20,
+                                             accent=theme.ACCENT, cls="h-full",
+                                             mark="link-leaderboards"):
+                            ui.label("Leaderboards").classes("ph-display text-xl")
+                            ui.label("best per nutrient & value").classes(
                                 "ph-muted text-xs")
-                            _patterns_mini(db)
+                            _leaderboard_mini(db)
                     with ui.element("div").style("flex:1 1 190px"):
                         with theme.link_card("/alcohol", pad=20,
                                              accent=BY_KEY["alcohol_g"].color,
@@ -75,7 +88,7 @@ def render(db: NutritionDB) -> None:
                                 "ph-muted text-xs")
                             _alcohol_teaser(db)
 
-            # --- right: week chart + delta, then foods + goals ---
+            # --- right: week chart + delta, then foods + patterns, then goals ---
             with ui.column().classes("gap-6").style("flex:1.5 1 380px;min-width:300px"):
                 with ui.row().classes("w-full gap-6 items-stretch").style(
                         "flex-wrap:wrap"):
@@ -105,30 +118,17 @@ def render(db: NutritionDB) -> None:
                             ui.label("your library").classes("ph-muted text-xs")
                             _food_mosaic(popular)
                     with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/goals", pad=20, accent=theme.PURPLE,
-                                             cls="h-full"):
-                            ui.label("Goals").classes("ph-display text-xl")
-                            ui.label("what to aim for").classes("ph-muted text-xs")
-                            _goal_mini(totals, goals)
+                        with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
+                                             cls="h-full", mark="link-patterns"):
+                            ui.label("Patterns").classes("ph-display text-xl")
+                            ui.label("your eating habits").classes(
+                                "ph-muted text-xs")
+                            _patterns_mini(db)
 
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.click_card(lambda: open_day_picker(db, day), pad=20,
-                                              accent=theme.BERRY, icon="calendar_month",
-                                              cls="h-full", mark="link-calendar"):
-                            ui.label("Calendar").classes("ph-display text-xl")
-                            ui.label("log a different day").classes(
-                                "ph-muted text-xs")
-                            _calendar_preview(day)
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/leaderboards", pad=20,
-                                             accent=theme.ACCENT, cls="h-full",
-                                             mark="link-leaderboards"):
-                            ui.label("Leaderboards").classes("ph-display text-xl")
-                            ui.label("best per nutrient & value").classes(
-                                "ph-muted text-xs")
-                            _leaderboard_mini(db)
+                with theme.link_card("/goals", pad=20, accent=theme.PURPLE):
+                    ui.label("Goals").classes("ph-display text-xl")
+                    ui.label("what to aim for").classes("ph-muted text-xs")
+                    _goal_mini(totals, goals)
 
 
 def _calorie_ring(total: float, goal: dict | None) -> None:
