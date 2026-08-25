@@ -1066,6 +1066,12 @@ class NutritionDB:
             (start, end, start, end, start, end))
         return rows
 
+    def meal_component_pairs(self) -> list[dict]:
+        """[{meal_id, food_id}, ...] for every saved meal recipe — the raw
+        membership data behind ``meal_components``, for callers that need
+        the whole map at once rather than one meal at a time."""
+        return self.db.query("SELECT meal_id, food_id FROM meal_components")
+
     def product_nutrient_breakdown(self, start: str, end: str,
                                    nutrient_key: str) -> dict[int, float]:
         """{food_id: amount} of ``nutrient_key`` contributed by each base

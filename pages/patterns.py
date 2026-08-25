@@ -61,6 +61,28 @@ def _relative_day(day: str | None) -> str:
     return f"{d:%d %b %Y}"
 
 
+def _dedupe_meal_products(counts: list[dict],
+                          meal_pairs: list[dict]) -> list[dict]:
+    """Drop a product from the leaderboard if some meal it's part of was
+    eaten at least as often as the product itself in this range — the
+    meal already explains that count, so listing the product too is
+    redundant. A product that's ALSO eaten on its own often enough to
+    outpace every meal containing it still earns its own row."""
+    times_by_id = {c["id"]: c["times"] for c in counts}
+    meals_by_product: dict[int, list[int]] = {}
+    for pair in meal_pairs:
+        meals_by_product.setdefault(pair["food_id"], []).append(pair["meal_id"])
+    result = []
+    for c in counts:
+        if not c["is_meal"]:
+            meal_times = [times_by_id[m] for m in meals_by_product.get(c["id"], [])
+                         if m in times_by_id]
+            if meal_times and c["times"] <= max(meal_times):
+                continue
+        result.append(c)
+    return result
+
+
 def _stat_tile(label: str, value: str) -> None:
     with ui.column().classes("items-center gap-0").style(
             "flex:1 1 120px;padding:8px 4px"):
@@ -160,7 +182,9 @@ def render(db: NutritionDB) -> None:
 
         def draw_leaderboard() -> None:
             leaderboard_holder.clear()
-            counts = db.consumption_counts(state["start"], state["end"])[:_LIMIT]
+            counts = _dedupe_meal_products(
+                db.consumption_counts(state["start"], state["end"]),
+                db.meal_component_pairs())[:_LIMIT]
             with leaderboard_holder:
                 if not counts:
                     ui.label("Nothing logged in this range yet.").classes(
