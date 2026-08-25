@@ -8,7 +8,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
-from ..nutrients import BY_KEY, STANDARD_GLASS_G
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, STANDARD_GLASS_G
 from ..ui import fmt, fmt_price, food_square, mini_intake_bar, open_day_picker
 
 
@@ -357,12 +357,12 @@ def _patterns_mini(db: NutritionDB, goals: dict) -> None:
         ui.label("Log a few days to see patterns").classes(
             "ph-muted text-sm").style("margin-top:10px")
         return
-    avg = {k: sum(r[k] or 0 for r in rows) / len(rows)
-          for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g")}
+    avg = {n.key: sum(r[n.key] or 0 for r in rows) / len(rows)
+          for n in DISPLAY_NUTRIENTS}
     with ui.column().classes("w-full gap-3").style("margin-top:14px"):
         ui.label("Avg vs. thresholds · 30 days").classes("text-xs ph-muted")
-        for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g"):
-            mini_intake_bar(k, avg[k], goals.get(k))
+        for n in DISPLAY_NUTRIENTS:
+            mini_intake_bar(n.key, avg[n.key], goals.get(n.key))
 
 
 def _diary_teaser(db: NutritionDB) -> None:
