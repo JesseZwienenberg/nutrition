@@ -313,6 +313,18 @@ def render(db: NutritionDB) -> None:
                         "lineStyle": {"color": theme.GOOD, "type": "solid",
                                      "width": 1.5},
                     })
+                    for v in (goal["healthy_low"], goal["healthy_high"]):
+                        mark_lines.append({
+                            "xAxis": v, "label": {"show": False},
+                            "lineStyle": {"color": theme.ACCENT, "type": "solid",
+                                         "width": 1.5},
+                        })
+                    for v in (goal["unhealthy_low"], goal["unhealthy_high"]):
+                        mark_lines.append({
+                            "xAxis": v, "label": {"show": False},
+                            "lineStyle": {"color": theme.WARN, "type": "solid",
+                                         "width": 1.5},
+                        })
                     mark_areas.append([
                         {"xAxis": goal["healthy_low"],
                          "itemStyle": {"color": theme.GOOD, "opacity": 0.07}},
