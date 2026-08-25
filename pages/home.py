@@ -9,7 +9,7 @@ from core import theme
 
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, STANDARD_GLASS_G
-from ..ui import fmt, fmt_price, food_square, open_day_picker
+from ..ui import fmt, fmt_price, food_square, mini_intake_bar, open_day_picker
 
 
 def _nice_date(iso: str) -> str:
@@ -26,11 +26,11 @@ def render(db: NutritionDB) -> None:
     with theme.page_shell(_nice_date(day), active="home"):
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
-            # --- left: big Today ring + calendar, then plan/diary ---
+            # --- left: big Today ring + diary, then calendar/plan ---
             with ui.column().classes("gap-6").style("flex:1.05 1 300px;min-width:290px"):
                 with ui.row().classes("w-full gap-6 items-stretch").style(
                         "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1.5 1 220px"):
+                    with ui.element("div").style("flex:1 1 220px"):
                         with theme.link_card("/today", pad=26, accent=theme.ACCENT,
                                              cls="h-full", mark="link-today"):
                             ui.label("Today").classes("ph-display text-2xl")
@@ -41,6 +41,17 @@ def render(db: NutritionDB) -> None:
                                     "margin-top:6px"):
                                 for k in ("protein_g", "carbs_g", "fat_g"):
                                     _macro_pill(k, totals[k], goals.get(k))
+                    with ui.element("div").style("flex:1.3 1 220px"):
+                        with theme.link_card("/diary", pad=20,
+                                             accent=theme.BLUE, cls="h-full",
+                                             mark="link-diary"):
+                            ui.label("Diary").classes("ph-display text-xl")
+                            ui.label("your eating history").classes(
+                                "ph-muted text-xs")
+                            _diary_teaser(db)
+
+                with ui.row().classes("w-full gap-6 items-stretch").style(
+                        "flex-wrap:wrap"):
                     with ui.element("div").style("flex:1 1 190px"):
                         with theme.click_card(lambda: open_day_picker(db, day), pad=20,
                                               accent=theme.BERRY, icon="calendar_month",
@@ -49,17 +60,6 @@ def render(db: NutritionDB) -> None:
                             ui.label("log a different day").classes(
                                 "ph-muted text-xs")
                             _calendar_preview(day)
-
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/diary", pad=20,
-                                             accent=theme.BLUE, cls="h-full",
-                                             mark="link-diary"):
-                            ui.label("Diary").classes("ph-display text-xl")
-                            ui.label("your eating history").classes(
-                                "ph-muted text-xs")
-                            _diary_teaser(db)
                     with ui.element("div").style("flex:1 1 190px"):
                         with theme.link_card("/plan", pad=20,
                                              accent=theme.CAUTION, cls="h-full",
@@ -123,7 +123,7 @@ def render(db: NutritionDB) -> None:
                             ui.label("Patterns").classes("ph-display text-xl")
                             ui.label("your eating habits").classes(
                                 "ph-muted text-xs")
-                            _patterns_mini(db)
+                            _patterns_mini(db, goals)
 
                 with theme.link_card("/goals", pad=20, accent=theme.PURPLE):
                     ui.label("Goals").classes("ph-display text-xl")
@@ -349,23 +349,20 @@ def _alcohol_teaser(db: NutritionDB) -> None:
                 "ph-num text-xs").style(f"color:{color};white-space:nowrap")
 
 
-def _patterns_mini(db: NutritionDB) -> None:
+def _patterns_mini(db: NutritionDB, goals: dict) -> None:
     end = date.today()
     start = end - timedelta(days=29)
-    counts = db.consumption_counts(start.isoformat(), end.isoformat())[:3]
-    if not counts:
+    rows = db.daily_totals_range(start.isoformat(), end.isoformat())
+    if not rows:
         ui.label("Log a few days to see patterns").classes(
             "ph-muted text-sm").style("margin-top:10px")
         return
-    with ui.column().classes("w-full gap-1").style("margin-top:14px"):
-        ui.label("Most eaten · 30 days").classes("text-xs ph-muted")
-        for f in counts:
-            with ui.row().classes(
-                    "items-baseline justify-between w-full no-wrap"):
-                ui.label(variation_label(f)).classes("text-sm font-medium").style(
-                    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
-                ui.label(f'{f["times"]}×').classes("ph-num text-xs").style(
-                    f"color:{theme.GOOD};white-space:nowrap")
+    avg = {k: sum(r[k] or 0 for r in rows) / len(rows)
+          for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g")}
+    with ui.column().classes("w-full gap-3").style("margin-top:14px"):
+        ui.label("Avg vs. thresholds · 30 days").classes("text-xs ph-muted")
+        for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g"):
+            mini_intake_bar(k, avg[k], goals.get(k))
 
 
 def _diary_teaser(db: NutritionDB) -> None:
