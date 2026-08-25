@@ -13,7 +13,7 @@ from ..nutrients import ALCOHOL_DENSITY_G_PER_ML, DISPLAY_NUTRIENTS, NUTRIENT_KE
 from ..ui import (NAV, fmt, food_square, food_thumb, grade_band, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase,
                   variation_picker)
-from .library import abv_grams, parse_decimal
+from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
 
 
 def _grade_card(totals: dict, goals: dict, has_entries: bool,
@@ -231,6 +231,8 @@ def _open_add_sheet(db, state, refresh_all) -> None:
                 _sheet_list(db, foods, sheet_state, body, dialog)
             elif sheet_state["mode"] == "variant":
                 _sheet_variant(db, sheet_state, body, dialog)
+            elif sheet_state["mode"] == "custom":
+                _sheet_custom(db, state, sheet_state, body, dialog, refresh_all)
             else:
                 _sheet_amount(db, state, sheet_state, body, dialog, refresh_all)
         body()
@@ -242,6 +244,11 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
         ui.label("Add food").classes("ph-display text-2xl")
         ui.button(icon="close", on_click=dialog.close).props(
             "flat round dense color=dark")
+    ui.button("Custom food, just this once", icon="edit_note",
+             on_click=lambda: (sheet_state.update(mode="custom"),
+                               body.refresh())).props(
+        "flat no-caps dense color=primary").classes("w-full").style(
+        "margin-top:6px")
     if not foods:
         with ui.column().classes("items-center w-full gap-2").style("padding:24px 0"):
             ui.label("No foods yet").classes("ph-muted")
@@ -318,6 +325,63 @@ def _sheet_variant(db, sheet_state, body, dialog) -> None:
 
     variations = db.product_variations(sheet_state["food"]["group_id"])
     variation_picker(variations, product["default_food_id"], pick)
+
+
+def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
+    """A one-off food logged straight onto today's day — name, photo and
+    nutrients typed in on the spot. Stored as an archived food row (so
+    ``db.upsert_food``/image handling can be reused as-is) that never shows
+    up in the Foods library, leaderboards, or Plan a day suggestions — the
+    same treatment already given to any other archived food."""
+    with ui.row().classes("items-center gap-2 w-full"):
+        ui.button(icon="arrow_back_ios_new",
+                  on_click=lambda: (sheet_state.update(mode="list"),
+                                    body.refresh())).props("flat round dense color=dark")
+        ui.label("Custom food").classes("ph-display text-2xl")
+    ui.label("Logged just for today — won't be saved to your food library."
+             ).classes("ph-muted text-xs").style("margin-top:-4px")
+
+    current = {"image_path": "", "name": ""}
+    _photo_picker(current)
+
+    name_input = ui.input("Name").props("outlined dense").classes(
+        "w-full").style("margin-top:8px")
+    name_input.on_value_change(lambda e: current.update(name=e.value))
+    grams_input = ui.number("Amount", value=100, min=0, step=5).props(
+        "outlined dense suffix=g").classes("w-32 ph-num").style("margin-top:8px")
+
+    ui.label("Nutrients").classes("ph-muted text-xs").style("margin-top:12px")
+    with ui.row().classes("items-center gap-2 w-full no-wrap"):
+        ui.label("Amounts below are per").classes("ph-muted text-sm")
+        basis_input = ui.number(value=100, min=1, step=10).props(
+            "outlined dense").classes("w-24 ph-num")
+        ui.label("g / ml").classes("ph-muted text-sm")
+    inputs = _nutrient_inputs({})
+    abv_input = _abv_input({})
+
+    def add() -> None:
+        name = (name_input.value or "").strip()
+        if not name:
+            ui.notify("Give it a name", type="warning")
+            return
+        basis = float(basis_input.value or 0) or 100.0
+        grams = float(grams_input.value or 0)
+        data = {"name": name, "image_path": current["image_path"],
+                "serving_grams": grams or 100, "is_meal": 0, "is_estimate": 0,
+                **{k: parse_decimal(inputs[k].value) / basis * 100.0
+                   for k in inputs},
+                "alcohol_g": abv_grams(abv_input)}
+        food_id = db.upsert_food(data)
+        db.archive_food(food_id)
+        db.add_entry(state["day"], food_id, grams)
+        ui.notify(f"Added {name}", type="positive")
+        dialog.close()
+        refresh_all()
+
+    is_today = state["day"] == today_iso()
+    theme.big_button("Add to today" if is_today else "Add", "check", add,
+                     bg=theme.PRIMARY, fg="white", icon_color="white").mark(
+        "confirm-add-custom").style("margin-top:16px")
 
 
 def _base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
