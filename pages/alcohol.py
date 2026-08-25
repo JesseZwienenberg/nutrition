@@ -189,23 +189,22 @@ def render(db: NutritionDB) -> None:
         def draw_distribution() -> None:
             dist_holder.clear()
             rows = db.daily_totals_range(state["start"], state["end"])
-            drinking = [r for r in rows if (r["alcohol_g"] or 0) > 0]
             with dist_holder:
-                if not drinking:
+                if not rows:
                     with ui.column().classes(
                             "items-center w-full gap-2").style(
                             "padding:60px 0"):
                         ui.icon("scatter_plot").classes("text-5xl").style(
                             f"color:{theme.LINE}")
-                        ui.label("No drinking days in this range yet").classes(
+                        ui.label("No data logged in this range yet").classes(
                             "ph-muted text-sm")
                     return
                 points = [{"name": f'{_relative_day(r["day"])}: '
-                                   f'{fmt(_glasses(r["alcohol_g"]), "glass")} '
+                                   f'{fmt(_glasses(r["alcohol_g"] or 0), "glass")} '
                                    "glasses",
-                          "value": [round(_glasses(r["alcohol_g"]), 2),
+                          "value": [round(_glasses(r["alcohol_g"] or 0), 2),
                                     jitter(r["day"])]}
-                         for r in drinking]
+                         for r in rows]
                 values = [p["value"][0] for p in points]
                 mean_v = sum(values) / len(values)
                 ui.echart({
@@ -231,10 +230,11 @@ def render(db: NutritionDB) -> None:
                         ]},
                     }],
                 }).classes("w-full").style("height:180px")
-                ui.label(f'Each dot is one drinking day ({len(drinking)} in '
-                         f'this range). Vertical spread is just to avoid '
-                         "overlap — only left/right position means "
-                         "anything.").classes("ph-muted text-xs").style(
+                ui.label(f'Each dot is one logged day ({len(rows)} in this '
+                         "range, including 0-glass days). Vertical spread "
+                         "is just to avoid overlap — only left/right "
+                         "position means anything.").classes(
+                    "ph-muted text-xs").style(
                     "margin-top:2px;text-align:center")
 
         def draw_pie() -> None:
