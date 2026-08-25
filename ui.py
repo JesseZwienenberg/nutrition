@@ -39,6 +39,13 @@ def fmt_price(value: float) -> str:
     return f"{CURRENCY}{value:,.2f}"
 
 
+def jitter(key: str) -> float:
+    """A small, stable-per-key offset in [-0.8, 0.8] — spreads dots in a
+    one-row scatter plot vertically so overlapping days are still visible,
+    without a jitter that reshuffles itself on every redraw."""
+    return ((hash(key) % 1000) / 1000.0 - 0.5) * 1.6
+
+
 def image_src(image_path: str | None) -> str:
     if not image_path:
         return ""

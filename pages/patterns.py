@@ -14,7 +14,8 @@ from core import theme
 from .. import highlights, planner
 from ..db import NutritionDB, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import fmt, food_thumb, grade_band, pie_slice_label, threshold_bar
+from ..ui import (fmt, food_thumb, grade_band, jitter, pie_slice_label,
+                  threshold_bar)
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -27,13 +28,6 @@ _OTHER_COLOR = "#898781"
 _MAX_SLICES = 6
 
 _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-
-
-def _jitter(key: str) -> float:
-    """A small, stable-per-key offset in [-0.8, 0.8] — spreads dots in a
-    one-row scatter plot vertically so overlapping days are still visible,
-    without a jitter that reshuffles itself on every redraw."""
-    return ((hash(key) % 1000) / 1000.0 - 0.5) * 1.6
 
 
 def _range_bounds(days: int | None) -> tuple[str, str]:
@@ -294,7 +288,7 @@ def render(db: NutritionDB) -> None:
                     return
                 points = [{"name": f'{_relative_day(r["day"])}: '
                                    f'{fmt(r[n.key] or 0, n.unit)} {n.unit}',
-                          "value": [round(r[n.key] or 0, 2), _jitter(r["day"])]}
+                          "value": [round(r[n.key] or 0, 2), jitter(r["day"])]}
                          for r in rows]
                 values = [p["value"][0] for p in points]
                 mean_v = sum(values) / len(values)

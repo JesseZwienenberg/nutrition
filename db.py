@@ -1015,6 +1015,34 @@ class NutritionDB:
             best = max(best, run)
         return {"current": current, "logged_today": logged_today, "best": best}
 
+    def alcohol_streaks(self) -> dict:
+        """Like ``logging_streak``, but a day only extends the run if it was
+        both logged AND alcohol-free — an unlogged day breaks the streak
+        rather than counting as dry, since no log isn't evidence of no
+        drinking. All-time, not scoped to any UI date-range picker, since
+        "current streak" only means something as of right now."""
+        rows = self.daily_totals_range(date(2000, 1, 1).isoformat(),
+                                       date.today().isoformat())
+        by_day = {r["day"]: (r["alcohol_g"] or 0) for r in rows}
+        if not by_day:
+            return {"current": 0, "best": 0}
+        today = date.today()
+        today_iso = today.isoformat()
+        cursor = today if today_iso in by_day else today - timedelta(days=1)
+        current = 0
+        while cursor.isoformat() in by_day and by_day[cursor.isoformat()] <= 0:
+            current += 1
+            cursor -= timedelta(days=1)
+        best, run, prev = current, 0, None
+        for d in sorted(by_day):
+            dd = date.fromisoformat(d)
+            dry = by_day[d] <= 0
+            run = (run + 1 if dry and prev is not None and (dd - prev).days == 1
+                  else 1 if dry else 0)
+            prev = dd
+            best = max(best, run)
+        return {"current": current, "best": best}
+
     def consumption_counts(self, start: str, end: str) -> list[dict]:
         """[{id, name, group_name, image_path, is_meal, times, last_day}, ...]
         of every food effectively eaten in a day range (inclusive),

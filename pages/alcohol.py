@@ -14,7 +14,7 @@ from core import theme
 
 from ..db import NutritionDB
 from ..nutrients import ALCOHOL_KCAL_PER_G, BY_KEY, STANDARD_GLASS_G
-from ..ui import fmt, nutrient_breakdown, nutrient_pie_chart
+from ..ui import fmt, jitter, nutrient_breakdown, nutrient_pie_chart
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -23,6 +23,7 @@ _DAILY_CHART_MAX_DAYS = 90  # beyond this, chart by week instead — a year of
 
 _ALCOHOL = BY_KEY["alcohol_g"]
 _GLASS = SimpleNamespace(unit="glasses")
+_WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def _glasses(grams: float) -> float:
@@ -33,6 +34,18 @@ def _range_bounds(days: int | None) -> tuple[str, str]:
     end = date.today()
     start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
     return start.isoformat(), end.isoformat()
+
+
+def _relative_day(day: str) -> str:
+    d = date.fromisoformat(day)
+    delta = (date.today() - d).days
+    if delta == 0:
+        return "Today"
+    if delta == 1:
+        return "Yesterday"
+    if delta < 7:
+        return f"{delta} days ago"
+    return f"{d:%d %b %Y}"
 
 
 def _stat_tile(label: str, value: str) -> None:
@@ -56,6 +69,16 @@ def render(db: NutritionDB) -> None:
         with theme.card(pad=16, cls="w-full"):
             chart_holder = ui.column().classes("w-full")
 
+        ui.label("By day of week").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        with theme.card(pad=16, cls="w-full"):
+            weekday_holder = ui.column().classes("w-full")
+
+        ui.label("Distribution").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        with theme.card(pad=20, cls="w-full"):
+            dist_holder = ui.column().classes("w-full")
+
         ui.label("Where it comes from").classes(
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=20, cls="w-full"):
@@ -68,6 +91,7 @@ def render(db: NutritionDB) -> None:
             total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
             summary = db.log_summary(state["start"], state["end"])
             avg = total_g / len(drinking_days) if drinking_days else 0
+            streaks = db.alcohol_streaks()
             with stats_holder:
                 _stat_tile("Total alcohol",
                           f'{fmt(_glasses(total_g), "glass")} glasses')
@@ -77,6 +101,12 @@ def render(db: NutritionDB) -> None:
                           f'{fmt(_glasses(avg), "glass")} glasses')
                 _stat_tile("From alcohol",
                           f'{fmt(total_g * ALCOHOL_KCAL_PER_G, "kcal")} kcal')
+                _stat_tile("Current alcohol-free streak",
+                          f'{streaks["current"]} day'
+                          f'{"s" if streaks["current"] != 1 else ""}')
+                _stat_tile("Longest alcohol-free streak",
+                          f'{streaks["best"]} day'
+                          f'{"s" if streaks["best"] != 1 else ""}')
 
         def draw_chart() -> None:
             chart_holder.clear()
@@ -120,6 +150,93 @@ def render(db: NutritionDB) -> None:
                                "itemStyle": {"borderRadius": [3, 3, 0, 0]}}],
                 }).classes("w-full").style("height:280px")
 
+        def draw_weekday() -> None:
+            weekday_holder.clear()
+            rows = db.daily_totals_range(state["start"], state["end"])
+            buckets: list[list[float]] = [[] for _ in range(7)]
+            for r in rows:
+                buckets[date.fromisoformat(r["day"]).weekday()].append(
+                    r["alcohol_g"] or 0)
+            averages = [round(_glasses(sum(b) / len(b)), 2) if b else 0
+                       for b in buckets]
+            with weekday_holder:
+                if not any(averages):
+                    with ui.column().classes(
+                            "items-center w-full gap-2").style(
+                            "padding:40px 0"):
+                        ui.icon("bar_chart").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No data in this range yet").classes(
+                            "ph-muted")
+                    return
+                ui.label("Avg glasses per logged day, by weekday").classes(
+                    "text-xs ph-muted").style("margin-bottom:4px")
+                ui.echart({
+                    "tooltip": {"trigger": "axis",
+                               "formatter": "{b}<br/>{c} glasses"},
+                    "grid": {"left": 6, "right": 10, "top": 16, "bottom": 24,
+                            "containLabel": True},
+                    "xAxis": {"type": "category", "data": _WEEKDAY_LABELS,
+                             "axisLabel": {"fontSize": 11, "color": theme.MUTED},
+                             "axisTick": {"show": False}},
+                    "yAxis": {"type": "value", "axisLabel": {"fontSize": 10}},
+                    "color": [_ALCOHOL.color],
+                    "series": [{"type": "bar", "data": averages,
+                               "barMaxWidth": 40,
+                               "itemStyle": {"borderRadius": [4, 4, 0, 0]}}],
+                }).classes("w-full").style("height:240px")
+
+        def draw_distribution() -> None:
+            dist_holder.clear()
+            rows = db.daily_totals_range(state["start"], state["end"])
+            drinking = [r for r in rows if (r["alcohol_g"] or 0) > 0]
+            with dist_holder:
+                if not drinking:
+                    with ui.column().classes(
+                            "items-center w-full gap-2").style(
+                            "padding:60px 0"):
+                        ui.icon("scatter_plot").classes("text-5xl").style(
+                            f"color:{theme.LINE}")
+                        ui.label("No drinking days in this range yet").classes(
+                            "ph-muted text-sm")
+                    return
+                points = [{"name": f'{_relative_day(r["day"])}: '
+                                   f'{fmt(_glasses(r["alcohol_g"]), "glass")} '
+                                   "glasses",
+                          "value": [round(_glasses(r["alcohol_g"]), 2),
+                                    jitter(r["day"])]}
+                         for r in drinking]
+                values = [p["value"][0] for p in points]
+                mean_v = sum(values) / len(values)
+                ui.echart({
+                    "tooltip": {"trigger": "item", "formatter": "{b}"},
+                    "grid": {"left": 12, "right": 20, "top": 20, "bottom": 30,
+                            "containLabel": True},
+                    "xAxis": {"type": "value", "name": "glasses", "nameGap": 4,
+                             "nameTextStyle": {"fontSize": 10, "color": theme.MUTED},
+                             "axisLabel": {"fontSize": 10, "color": theme.MUTED},
+                             "splitLine": {"lineStyle": {"color": theme.LINE}}},
+                    "yAxis": {"type": "value", "min": -1, "max": 1, "show": False,
+                             "splitLine": {"show": False}},
+                    "color": [_ALCOHOL.color],
+                    "series": [{
+                        "type": "scatter", "symbolSize": 11, "data": points,
+                        "itemStyle": {"opacity": 0.7},
+                        "markLine": {"silent": True, "symbol": "none", "data": [
+                            {"xAxis": round(mean_v, 2),
+                             "label": {"formatter": "Avg", "fontSize": 10,
+                                      "color": theme.MUTED},
+                             "lineStyle": {"color": theme.MUTED, "type": "dashed",
+                                          "width": 1.5}},
+                        ]},
+                    }],
+                }).classes("w-full").style("height:180px")
+                ui.label(f'Each dot is one drinking day ({len(drinking)} in '
+                         f'this range). Vertical spread is just to avoid '
+                         "overlap — only left/right position means "
+                         "anything.").classes("ph-muted text-xs").style(
+                    "margin-top:2px;text-align:center")
+
         def draw_pie() -> None:
             pie_holder.clear()
             entries = db.entries_for_range(state["start"], state["end"])
@@ -136,6 +253,8 @@ def render(db: NutritionDB) -> None:
             state["start"], state["end"] = start, end
             draw_stats()
             draw_chart()
+            draw_weekday()
+            draw_distribution()
             draw_pie()
 
         def draw_range_chips() -> None:
