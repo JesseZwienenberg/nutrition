@@ -1015,14 +1015,15 @@ class NutritionDB:
             best = max(best, run)
         return {"current": current, "logged_today": logged_today, "best": best}
 
-    def alcohol_streaks(self) -> dict:
+    def alcohol_streaks(self, start: str, end: str) -> dict:
         """Like ``logging_streak``, but a day only extends the run if it was
         both logged AND alcohol-free — an unlogged day breaks the streak
         rather than counting as dry, since no log isn't evidence of no
-        drinking. All-time, not scoped to any UI date-range picker, since
-        "current streak" only means something as of right now."""
-        rows = self.daily_totals_range(date(2000, 1, 1).isoformat(),
-                                       date.today().isoformat())
+        drinking. Scoped to ``start``..``end`` like every other stat on the
+        Alcohol page, so "current"/"longest" both mean "within the selected
+        range" — pass an early ``start`` (the "All time" chip does) to get
+        the true all-time streak."""
+        rows = self.daily_totals_range(start, end)
         by_day = {r["day"]: (r["alcohol_g"] or 0) for r in rows}
         if not by_day:
             return {"current": 0, "best": 0}

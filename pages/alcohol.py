@@ -90,15 +90,18 @@ def render(db: NutritionDB) -> None:
             drinking_days = [r for r in rows if (r["alcohol_g"] or 0) > 0]
             total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
             summary = db.log_summary(state["start"], state["end"])
-            avg = total_g / len(drinking_days) if drinking_days else 0
-            streaks = db.alcohol_streaks()
+            avg_drinking = total_g / len(drinking_days) if drinking_days else 0
+            avg_per_day = total_g / summary["days"] if summary["days"] else 0
+            streaks = db.alcohol_streaks(state["start"], state["end"])
             with stats_holder:
                 _stat_tile("Total alcohol",
                           f'{fmt(_glasses(total_g), "glass")} glasses')
                 _stat_tile("Drinking days",
                           f'{len(drinking_days)} / {summary["days"]}')
                 _stat_tile("Avg per drinking day",
-                          f'{fmt(_glasses(avg), "glass")} glasses')
+                          f'{fmt(_glasses(avg_drinking), "glass")} glasses')
+                _stat_tile("Avg per day",
+                          f'{fmt(_glasses(avg_per_day), "glass")} glasses')
                 _stat_tile("From alcohol",
                           f'{fmt(total_g * ALCOHOL_KCAL_PER_G, "kcal")} kcal')
                 _stat_tile("Current alcohol-free streak",
