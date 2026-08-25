@@ -4,7 +4,7 @@ to your nutrition goals — accept it into the plan or say "not today" and
 get a different one. See apps/nutrition/planner.py for the scoring."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from nicegui import ui
 
@@ -15,7 +15,7 @@ from ..db import NutritionDB, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import (confirm_dialog, fmt, food_picker_dialog, food_thumb,
                   grade_band, nutrient_breakdown, nutrient_pie_chart,
-                  portion_inputs, threshold_bar)
+                  open_day_picker, portion_inputs, threshold_bar)
 
 
 def _saved_plan_date(created_at: str) -> str:
@@ -221,6 +221,11 @@ def render(db: NutritionDB) -> None:
                         ui.button("Save plan", icon="bookmark_add",
                                  on_click=open_save_dialog).props(
                             "flat no-caps color=primary")
+                        ui.button("Add to another day", icon="event",
+                                 on_click=log_plan_to_other_day).props(
+                            "flat no-caps color=primary").tooltip(
+                            "Pick a day to add this plan to, as planned "
+                            "(faded) items you can tap to confirm")
                         ui.button("Add this plan to Today", icon="today",
                                  on_click=log_plan).props(
                             "unelevated no-caps color=primary").tooltip(
@@ -708,8 +713,10 @@ def render(db: NutritionDB) -> None:
             ui.notify(f'Added {added} food(s) already logged today'
                      if added else "Already in your plan", type="positive")
 
-        def log_plan() -> None:
-            day = today_iso()
+        def _log_plan_to_day(day: str) -> int:
+            """Adds only what ``day``'s log is missing compared to this
+            plan, as planned (faded) items — shared by both "Add to Today"
+            and "Add to another day"."""
             already: dict[int, float] = {}
             for r in db.entries_for_day(day):
                 already[r["food_id"]] = already.get(r["food_id"], 0.0) + r["grams"]
@@ -719,14 +726,25 @@ def render(db: NutritionDB) -> None:
                 if diff > 0.01:
                     db.add_entry(day, p["food_id"], diff, planned=True)
                     added += 1
+            when = "today" if day == today_iso() else f'{date.fromisoformat(day):%b %d}'
             if added:
-                ui.notify(f'Added {added} item(s) to today in a planned '
+                ui.notify(f'Added {added} item(s) to {when} in a planned '
                          "state — tap one there to mark it as eaten",
                          type="positive")
             else:
-                ui.notify("Today's log already covers this plan",
+                ui.notify(f"{when.capitalize()}'s log already covers this plan",
                          type="positive")
+            return added
+
+        def log_plan() -> None:
+            _log_plan_to_day(today_iso())
             ui.navigate.to("/today")
+
+        def log_plan_to_other_day() -> None:
+            def on_pick(day: str) -> None:
+                _log_plan_to_day(day)
+                ui.navigate.to(f"/today/{day}")
+            open_day_picker(db, today_iso(), on_pick=on_pick)
 
         def open_save_dialog() -> None:
             grade = (planner.day_grade(current_totals(), goals)

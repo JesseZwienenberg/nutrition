@@ -530,9 +530,12 @@ def _calorie_circle_size(kcal: float, ideal: float) -> int:
     return round(12 + min(ratio, 2.0) * 26)
 
 
-def open_day_picker(db, current_day: str) -> None:
+def open_day_picker(db, current_day: str, on_pick=None) -> None:
     """A month calendar; each day shows a circle sized by that day's calorie
-    intake. Picking a date navigates to that day's log."""
+    intake. Picking a date navigates to that day's log, or — if ``on_pick``
+    is given — closes the dialog and calls ``on_pick(iso_date)`` instead
+    (e.g. Plan a day using this same picker to choose which day to add a
+    plan to, rather than navigating away)."""
     sel_date = date.fromisoformat(current_day)
     goal = db.goals().get("energy_kcal")
     ideal = goal["ideal"] if goal and goal["enabled"] and goal["ideal"] else 2000.0
@@ -557,7 +560,10 @@ def open_day_picker(db, current_day: str) -> None:
 
         def pick_day(d: date) -> None:
             dialog.close()
-            ui.navigate.to(f"/today/{d.isoformat()}")
+            if on_pick:
+                on_pick(d.isoformat())
+            else:
+                ui.navigate.to(f"/today/{d.isoformat()}")
 
         def draw() -> None:
             month = state["month"]
