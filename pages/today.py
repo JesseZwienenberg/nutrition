@@ -128,6 +128,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     rows = db.entries_for_day(state["day"], include_planned=True)
                     actual = [r for r in rows if not r["planned"]]
                     planned = [r for r in rows if r["planned"]]
+                    grid_style = ("grid-template-columns:"
+                                 "repeat(auto-fit,minmax(150px,1fr))")
                     if not actual and not planned:
                         with theme.card(pad=40):
                             with ui.column().classes("items-center w-full gap-2"):
@@ -136,30 +138,29 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 ui.label("Nothing logged yet").classes("ph-muted")
                                 ui.label("Tap “Add food” to start your day."
                                          ).classes("ph-muted text-xs")
-                        return
-                    grid_style = ("grid-template-columns:"
-                                 "repeat(auto-fit,minmax(150px,1fr))")
                     if actual:
                         with ui.element("div").classes("ph-grid w-full").style(
                                 grid_style):
                             for r in actual:
                                 entry_tile(r)
-                    if planned:
-                        with ui.row().classes("items-center gap-3 w-full").style(
-                                f'margin:{"18px" if actual else "0"} 0 4px'):
-                            ui.element("div").style(
-                                f"flex:1;height:2px;background:{theme.BLUE};"
-                                "border-radius:1px")
-                            ui.label("Planned — tap to mark as eaten").classes(
-                                "ph-muted text-xs font-medium")
-                            ui.element("div").style(
-                                f"flex:1;height:2px;background:{theme.BLUE};"
-                                "border-radius:1px")
-                        with ui.element("div").classes("ph-grid w-full").style(
-                                grid_style):
-                            for r in planned:
-                                entry_tile(r, planned=True)
-                            _add_planned_tile(db, state, refresh_all)
+                    # Always shown (even with nothing planned yet) so there's
+                    # always a way to add a planned food, not just when one
+                    # already exists.
+                    with ui.row().classes("items-center gap-3 w-full").style(
+                            f'margin:{"18px" if actual else "0"} 0 4px'):
+                        ui.element("div").style(
+                            f"flex:1;height:2px;background:{theme.BLUE};"
+                            "border-radius:1px")
+                        ui.label("Planned — tap to mark as eaten").classes(
+                            "ph-muted text-xs font-medium")
+                        ui.element("div").style(
+                            f"flex:1;height:2px;background:{theme.BLUE};"
+                            "border-radius:1px")
+                    with ui.element("div").classes("ph-grid w-full").style(
+                            grid_style):
+                        for r in planned:
+                            entry_tile(r, planned=True)
+                        _add_planned_tile(db, state, refresh_all)
                 eaten()
 
             # summary column
@@ -245,7 +246,7 @@ def _add_planned_tile(db, state, refresh_all) -> None:
     row — tapping it opens the same add-food sheet used for actual entries,
     but logs the result as planned (faded, tap-to-confirm) instead."""
     with ui.element("div").classes("ph-lift").style(
-            "padding:10px;cursor:pointer").on(
+            "padding:10px;cursor:pointer;max-width:180px").on(
             "click", lambda: _open_add_sheet(db, state, refresh_all, planned=True)
             ).mark("add-planned"):
         with ui.element("div").style(
