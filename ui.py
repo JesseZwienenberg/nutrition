@@ -648,11 +648,17 @@ def _pct_of_ideal(value: float, goal: dict | None) -> str | None:
     return f'{round(value / goal["ideal"] * 100)}%'
 
 
-def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
+def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None,
+                    *, compact: bool = False) -> None:
     """A minimal version of threshold_bar: just a solid bar (no threshold
     marks) filled to how much of the ideal value has been reached (capped at
-    full), colored by the same healthy/unhealthy zone as threshold_bar."""
+    full), colored by the same healthy/unhealthy zone as threshold_bar.
+
+    ``compact`` shrinks the value text a step (e.g. for two side-by-side
+    cards sharing a narrower column) so it reliably fits on one line
+    instead of wrapping once the number of digits grows."""
     n = BY_KEY[nutrient_key]
+    value_size = "text-xs" if compact else "text-sm"
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm").style("flex:0 0 auto")
@@ -661,7 +667,7 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
             pct = _pct_of_ideal(total, goal)
             pct_text = f' · {pct}' if pct else ""
             ui.label(f'{fmt(total, n.unit)}{goal_text} {n.unit}{pct_text}').classes(
-                "ph-num text-sm").style("white-space:nowrap;flex:0 0 auto")
+                f"ph-num {value_size}").style("white-space:nowrap;flex:0 0 auto")
         if not goal or not goal["enabled"] or not goal["ideal"]:
             with ui.element("div").classes("w-full").style(
                     "height:8px;border-radius:4px;background:#d9e0d2"):

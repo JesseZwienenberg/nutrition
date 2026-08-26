@@ -164,7 +164,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 eaten()
 
             # summary column
-            with ui.column().classes("gap-5").style("flex:1 1 300px;min-width:280px"):
+            with ui.column().classes("gap-5").style("flex:1 1 300px;min-width:300px"):
                 @ui.refreshable
                 def summary() -> None:
                     totals = db.totals_for_day(state["day"])
@@ -179,7 +179,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         with ui.row().classes("w-full gap-5").style(
                                 "flex-wrap:wrap"):
                             with ui.element("div").style(
-                                    "flex:1 1 220px;min-width:220px"):
+                                    "flex:1 1 290px;min-width:290px"):
                                 with theme.link_card(
                                         f'/today/{state["day"]}/insights',
                                         pad=22, accent=theme.PRIMARY,
@@ -192,14 +192,15 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                             "margin-top:10px"):
                                         for k in keys:
                                             mini_intake_bar(
-                                                k, totals[k], goals.get(k))
+                                                k, totals[k], goals.get(k),
+                                                compact=True)
                             if planned_rows:
                                 with_planned = {
                                     k: totals[k] + sum(r[k] or 0
                                                        for r in planned_rows)
                                     for k in keys}
                                 with ui.element("div").style(
-                                        "flex:1 1 220px;min-width:220px"):
+                                        "flex:1 1 290px;min-width:290px"):
                                     with theme.card(pad=22, cls="w-full"):
                                         ui.label("With planned foods").classes(
                                             "ph-muted text-sm")
@@ -209,7 +210,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                             for k in keys:
                                                 mini_intake_bar(
                                                     k, with_planned[k],
-                                                    goals.get(k))
+                                                    goals.get(k),
+                                                    compact=True)
                 summary()
 
 
