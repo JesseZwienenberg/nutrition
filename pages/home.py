@@ -350,7 +350,9 @@ def _alcohol_teaser(db: NutritionDB) -> None:
 
 
 def _patterns_mini(db: NutritionDB, goals: dict) -> None:
-    end = date.today()
+    # Matches Patterns' own 30-day average window: today is excluded since
+    # it may still get more entries and would skew the average low.
+    end = date.today() - timedelta(days=1)
     start = end - timedelta(days=29)
     rows = db.daily_totals_range(start.isoformat(), end.isoformat())
     if not rows:
