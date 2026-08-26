@@ -655,13 +655,13 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
     n = BY_KEY[nutrient_key]
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
-            ui.label(n.label).classes("text-sm")
+            ui.label(n.label).classes("text-sm").style("flex:0 0 auto")
             goal_text = (f'/{fmt(goal["ideal"], n.unit)}'
                         if goal and goal["enabled"] else "")
             pct = _pct_of_ideal(total, goal)
             pct_text = f' · {pct}' if pct else ""
             ui.label(f'{fmt(total, n.unit)}{goal_text} {n.unit}{pct_text}').classes(
-                "ph-num text-sm")
+                "ph-num text-sm").style("white-space:nowrap;flex:0 0 auto")
         if not goal or not goal["enabled"] or not goal["ideal"]:
             with ui.element("div").classes("w-full").style(
                     "height:8px;border-radius:4px;background:#d9e0d2"):
