@@ -337,16 +337,27 @@ def _alcohol_teaser(db: NutritionDB) -> None:
             "ph-muted text-sm").style("margin-top:10px")
         return
     total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
-    glasses = total_g / STANDARD_GLASS_G
+    # "days" here is days with any food logged, same denominator the
+    # dedicated Alcohol page's own "Avg per day" stat uses — a non-drinking
+    # logged day still counts (as 0 glasses), a day with nothing logged at
+    # all doesn't.
+    logged_days = db.log_summary(start.isoformat(), end.isoformat())["days"]
+    avg_per_day = total_g / logged_days / STANDARD_GLASS_G if logged_days else 0
     color = BY_KEY["alcohol_g"].color
-    with ui.column().classes("w-full gap-1").style("margin-top:14px"):
+    n = len(drinking_days)
+    with ui.column().classes("w-full gap-3").style("margin-top:14px"):
         ui.label("Last 30 days").classes("text-xs ph-muted")
-        with ui.row().classes("items-baseline justify-between w-full no-wrap"):
-            ui.label(f'{fmt(glasses, "glass")} glasses').classes(
-                "text-sm font-medium")
-            n = len(drinking_days)
-            ui.label(f'{n} drinking day{"s" if n != 1 else ""}').classes(
-                "ph-num text-xs").style(f"color:{color};white-space:nowrap")
+        with ui.column().classes("gap-1 w-full"):
+            ui.label("Avg per day").classes("text-xs ph-muted")
+            with ui.row().classes("items-baseline justify-between w-full no-wrap"):
+                ui.label(f'{fmt(avg_per_day, "glass")} glasses').classes(
+                    "ph-num text-sm font-medium").style("white-space:nowrap")
+        with ui.column().classes("gap-1 w-full"):
+            ui.label("Drinking days").classes("text-xs ph-muted")
+            with ui.row().classes("items-baseline justify-between w-full no-wrap"):
+                ui.label(f'{n}/{logged_days}').classes(
+                    "ph-num text-sm font-medium").style(
+                    f"color:{color};white-space:nowrap")
 
 
 def _patterns_mini(db: NutritionDB, goals: dict) -> None:
