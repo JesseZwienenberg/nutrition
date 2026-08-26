@@ -17,7 +17,7 @@ from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, par
 
 
 def _grade_card(totals: dict, goals: dict, has_entries: bool,
-                is_today: bool) -> None:
+                is_today: bool, planned_totals: dict | None = None) -> None:
     with theme.card(pad=22, cls="w-full"):
         with ui.row().classes("items-center justify-between w-full no-wrap"):
             ui.label("Day grade").classes("ph-muted text-sm")
@@ -50,6 +50,28 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
         if grade.reasons:
             ui.label(f'Mainly held back by {", ".join(grade.reasons).lower()}.'
                      ).classes("ph-muted text-xs").style("margin-top:6px")
+        if planned_totals is not None:
+            planned_grade = planner.day_grade(planned_totals, goals)
+            if planned_grade is not None:
+                delta = planned_grade.score - grade.score
+                _, planned_color = grade_band(planned_grade.score)
+                dcolor = (theme.GOOD if delta > 0.05 else
+                         theme.WARN if delta < -0.05 else theme.MUTED)
+                with ui.row().classes("items-center gap-2 no-wrap").style(
+                        "margin-top:12px;padding-top:12px;"
+                        f"border-top:1px solid {theme.LINE}"):
+                    ui.label("With planned foods:").classes(
+                        "ph-muted text-xs")
+                    ui.label(f'{grade.score:.1f}').classes(
+                        "ph-num text-sm").style(f"color:{color}")
+                    ui.icon("arrow_forward").classes("text-xs").style(
+                        f"color:{theme.MUTED}")
+                    ui.label(f'{planned_grade.score:.1f}').classes(
+                        "ph-num text-sm font-medium").style(
+                        f"color:{planned_color}")
+                    ui.label(f'({"+" if delta >= 0 else ""}{delta:.1f})'
+                             ).classes("text-xs font-medium").style(
+                        f"color:{dcolor}")
 
 
 def _nice_date(iso: str) -> str:
@@ -174,8 +196,12 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     planned_rows = [r for r in db.entries_for_day(
                         state["day"], include_planned=True) if r["planned"]]
                     keys = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
+                    planned_totals = {
+                        k: totals[k] + sum(r[k] or 0 for r in planned_rows)
+                        for k in NUTRIENT_KEYS} if planned_rows else None
                     with ui.column().classes("w-full gap-5"):
-                        _grade_card(totals, goals, has_entries, is_today)
+                        _grade_card(totals, goals, has_entries, is_today,
+                                   planned_totals)
                         with ui.row().classes("w-full gap-5").style(
                                 "flex-wrap:wrap"):
                             with ui.element("div").style(
@@ -194,11 +220,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                             mini_intake_bar(
                                                 k, totals[k], goals.get(k),
                                                 compact=True)
-                            if planned_rows:
-                                with_planned = {
-                                    k: totals[k] + sum(r[k] or 0
-                                                       for r in planned_rows)
-                                    for k in keys}
+                            if planned_totals is not None:
+                                with_planned = {k: planned_totals[k] for k in keys}
                                 with ui.element("div").style(
                                         "flex:1 1 290px;min-width:290px"):
                                     with theme.card(pad=22, cls="w-full"):
