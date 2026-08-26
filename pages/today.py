@@ -171,18 +171,45 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     goals = db.goals()
                     is_today = state["day"] == today_iso()
                     has_entries = bool(db.entries_for_day(state["day"]))
+                    planned_rows = [r for r in db.entries_for_day(
+                        state["day"], include_planned=True) if r["planned"]]
+                    keys = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
                     with ui.column().classes("w-full gap-5"):
                         _grade_card(totals, goals, has_entries, is_today)
-                        with theme.link_card(
-                                f'/today/{state["day"]}/insights', pad=22,
-                                accent=theme.PRIMARY, mark="link-insights"):
-                            ui.label("Today's totals" if is_today else "Totals"
-                                     ).classes("ph-muted text-sm")
-                            with ui.column().classes("gap-3 w-full").style(
-                                    "margin-top:10px"):
-                                for k in ("energy_kcal", "protein_g", "carbs_g",
-                                         "fat_g"):
-                                    mini_intake_bar(k, totals[k], goals.get(k))
+                        with ui.row().classes("w-full gap-5").style(
+                                "flex-wrap:wrap"):
+                            with ui.element("div").style(
+                                    "flex:1 1 220px;min-width:220px"):
+                                with theme.link_card(
+                                        f'/today/{state["day"]}/insights',
+                                        pad=22, accent=theme.PRIMARY,
+                                        mark="link-insights"):
+                                    ui.label("Today's totals" if is_today
+                                             else "Totals").classes(
+                                        "ph-muted text-sm")
+                                    with ui.column().classes(
+                                            "gap-3 w-full").style(
+                                            "margin-top:10px"):
+                                        for k in keys:
+                                            mini_intake_bar(
+                                                k, totals[k], goals.get(k))
+                            if planned_rows:
+                                with_planned = {
+                                    k: totals[k] + sum(r[k] or 0
+                                                       for r in planned_rows)
+                                    for k in keys}
+                                with ui.element("div").style(
+                                        "flex:1 1 220px;min-width:220px"):
+                                    with theme.card(pad=22, cls="w-full"):
+                                        ui.label("With planned foods").classes(
+                                            "ph-muted text-sm")
+                                        with ui.column().classes(
+                                                "gap-3 w-full").style(
+                                                "margin-top:10px"):
+                                            for k in keys:
+                                                mini_intake_bar(
+                                                    k, with_planned[k],
+                                                    goals.get(k))
                 summary()
 
 
