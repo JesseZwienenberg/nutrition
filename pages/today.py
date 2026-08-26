@@ -205,7 +205,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         with ui.row().classes("w-full gap-5").style(
                                 "flex-wrap:wrap"):
                             with ui.element("div").style(
-                                    "flex:1 1 290px;min-width:290px"):
+                                    "flex:0 1 290px;min-width:290px"):
                                 with theme.link_card(
                                         f'/today/{state["day"]}/insights',
                                         pad=22, accent=theme.PRIMARY,
@@ -223,7 +223,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                             if planned_totals is not None:
                                 with_planned = {k: planned_totals[k] for k in keys}
                                 with ui.element("div").style(
-                                        "flex:1 1 290px;min-width:290px"):
+                                        "flex:0 1 290px;min-width:290px"):
                                     with theme.card(pad=22, cls="w-full"):
                                         ui.label("With planned foods").classes(
                                             "ph-muted text-sm")
