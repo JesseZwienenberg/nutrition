@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS foods (
                                           -- elsewhere (exact recipe unknown) —
                                           -- excluded from leaderboards & rankings
                                           -- and never suggested in Plan a day
+    is_custom INTEGER DEFAULT 0,         -- 1 = a one-off food typed in on the
+                                          -- spot via "Custom food, just this
+                                          -- once" — always archived, never
+                                          -- shown in the library
     verified INTEGER DEFAULT 0,          -- 1 = you've manually checked its data
     standalone INTEGER DEFAULT 1,        -- products only: 0 = never eaten on its
                                           -- own, only as a meal ingredient — so
@@ -306,6 +310,9 @@ class NutritionDB:
         if "is_estimate" not in cols:
             self.db.execute(
                 "ALTER TABLE foods ADD COLUMN is_estimate INTEGER DEFAULT 0")
+        if "is_custom" not in cols:
+            self.db.execute(
+                "ALTER TABLE foods ADD COLUMN is_custom INTEGER DEFAULT 0")
         if "price" not in cols:
             self.db.execute("ALTER TABLE foods ADD COLUMN price REAL DEFAULT 0")
         if "price_grams" not in cols:
@@ -495,8 +502,8 @@ class NutritionDB:
         defaults = {"standalone": 1, "recipe_portions": 1}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
                 "serving_label", "image_path", "is_meal", "is_estimate",
-                "verified", "standalone", "recipe_portions", "price",
-                "price_grams", "stale", "group_id", *NUTRIENT_KEYS]
+                "is_custom", "verified", "standalone", "recipe_portions",
+                "price", "price_grams", "stale", "group_id", *NUTRIENT_KEYS]
 
         def _default_for(col: str):
             if col in text_cols:
@@ -850,7 +857,8 @@ class NutritionDB:
         return self.db.query(
             f"""{self._override_ctes()}
                 SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
-                       f.is_estimate, (ct.entry_id IS NOT NULL) AS customized,
+                       f.is_estimate, f.is_custom,
+                       (ct.entry_id IS NOT NULL) AS customized,
                        (nt.entry_id IS NOT NULL) AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
                        f.brand, f.serving_grams, f.serving_label,

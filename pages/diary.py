@@ -132,6 +132,8 @@ def _entry_tile(e: dict) -> None:
                 _badge("MEAL", theme.PURPLE)
             elif e["is_estimate"]:
                 _badge("ESTIMATE", theme.CAUTION)
+            elif e["is_custom"]:
+                _badge("CUSTOM", theme.BLUE)
         ui.label(variation_label(e)).classes("text-xs font-medium").style(
             "width:100%;overflow:hidden;text-overflow:ellipsis;"
             "white-space:nowrap")

@@ -442,6 +442,7 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
         grams = float(grams_input.value or 0)
         data = {"name": name, "image_path": current["image_path"],
                 "serving_grams": grams or 100, "is_meal": 0, "is_estimate": 0,
+                "is_custom": 1,
                 **{k: parse_decimal(inputs[k].value) / basis * 100.0
                    for k in inputs},
                 "alcohol_g": abv_grams(abv_input)}
