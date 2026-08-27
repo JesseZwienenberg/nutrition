@@ -589,6 +589,8 @@ def render(db: NutritionDB) -> None:
                     "color": [theme.PRIMARY],
                     "series": [{"type": "bar", "data": averages,
                                "barMaxWidth": 40,
+                               "label": {"show": True, "position": "top",
+                                        "fontSize": 10, "color": theme.MUTED},
                                "itemStyle": {"borderRadius": [4, 4, 0, 0]}}],
                 }).classes("w-full").style("height:280px")
 
