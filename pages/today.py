@@ -157,6 +157,12 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     planned = [r for r in rows if r["planned"]]
                     grid_style = ("grid-template-columns:"
                                  "repeat(auto-fit,minmax(150px,1fr))")
+                    # Fixed (not minmax) so planned cards stay the size they
+                    # already settle at once there are several of them,
+                    # instead of stretching to fill the row when there are
+                    # only one or two.
+                    planned_grid_style = ("grid-template-columns:"
+                                          "repeat(auto-fill,150px)")
                     if not actual and not planned:
                         with theme.card(pad=40):
                             with ui.column().classes("items-center w-full gap-2"):
@@ -184,7 +190,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                             f"flex:1;height:2px;background:{theme.BLUE};"
                             "border-radius:1px")
                     with ui.element("div").classes("ph-grid w-full").style(
-                            grid_style):
+                            planned_grid_style):
                         for r in planned:
                             entry_tile(r, planned=True)
                         _add_planned_tile(db, state, refresh_all)
