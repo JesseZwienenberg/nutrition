@@ -110,12 +110,13 @@ def render(db: NutritionDB, day: str | None = None) -> None:
             ui.label("Where it came from").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
                 state = {"nutrient": "energy_kcal", "by_product": False,
-                         "group_variations": False}
+                         "group_variations": True}
                 with ui.row().classes("w-full justify-end gap-4"):
                     split_checkbox = ui.checkbox(
                         "Split meals into ingredients").props("dense")
                     group_checkbox = ui.checkbox(
-                        "Group variations").props("dense")
+                        "Group variations", value=state["group_variations"]
+                        ).props("dense")
                 with ui.row().classes("w-full gap-6 items-start").style(
                         "flex-wrap:wrap"):
                     nutrient_list = ui.column().classes("gap-1").style(
