@@ -107,15 +107,15 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                  bg=theme.ACCENT, fg="white",
                                  icon_color="white").mark("add-food")
 
-                def entry_tile(r: dict, *, planned: bool = False) -> None:
-                    # max-width caps a lone (or trailing, unpaired) card at
-                    # the width a pair of cards would share, without
-                    # affecting how many columns fit as more cards are added
-                    # — that's still driven by grid_style below.
-                    style = ("padding:10px;cursor:pointer;position:relative;"
-                             "max-width:calc(50% - 9px)")
+                def entry_tile(r: dict, *, planned: bool = False,
+                               solo: bool = False) -> None:
+                    style = "padding:10px;cursor:pointer;position:relative"
                     if planned:
                         style += ";opacity:0.55"
+                    if solo:
+                        # Nothing else in the grid to share the row with, so
+                        # it would otherwise stretch to the full row width.
+                        style += ";max-width:260px"
                     on_click = ((lambda rr=r: (db.mark_entry_actual(rr["entry_id"]),
                                                refresh_all())) if planned else
                                (lambda rr=r: _open_detail(db, rr, refresh_all)))
@@ -169,7 +169,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         with ui.element("div").classes("ph-grid w-full").style(
                                 grid_style):
                             for r in actual:
-                                entry_tile(r)
+                                entry_tile(r, solo=len(actual) == 1)
                     # Always shown (even with nothing planned yet) so there's
                     # always a way to add a planned food, not just when one
                     # already exists.
