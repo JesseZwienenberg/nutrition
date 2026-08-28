@@ -835,6 +835,7 @@ class NutritionDB:
         return self.db.query(
             f"""{self._override_ctes()}
                 SELECT e.id AS entry_id, e.grams, e.food_id, e.planned, f.is_meal,
+                       f.group_id,
                        (ct.entry_id IS NOT NULL) AS customized,
                        (nt.entry_id IS NOT NULL) AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
@@ -857,7 +858,7 @@ class NutritionDB:
         return self.db.query(
             f"""{self._override_ctes()}
                 SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
-                       f.is_estimate, f.is_custom,
+                       f.is_estimate, f.is_custom, f.group_id,
                        (ct.entry_id IS NOT NULL) AS customized,
                        (nt.entry_id IS NOT NULL) AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
@@ -1185,7 +1186,8 @@ class NutritionDB:
                 if not cf:
                     continue
                 row = {"food_id": cid, "name": variation_label(cf),
-                      "image_path": cf["image_path"]}
+                      "image_path": cf["image_path"], "group_id": cf["group_id"],
+                      "group_name": cf["group_name"]}
                 for k in NUTRIENT_KEYS:
                     row[k] = (cf[k] or 0) * cgrams / 100.0
                 rows.append(row)

@@ -12,7 +12,7 @@ from nicegui import ui
 from core import theme
 
 from .. import highlights, planner
-from ..db import NutritionDB, variation_label
+from ..db import NutritionDB, display_name, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (fmt, food_thumb, grade_band, jitter, pie_slice_label,
                   threshold_bar)
@@ -93,7 +93,7 @@ def _stat_tile(label: str, value: str) -> None:
 
 def render(db: NutritionDB) -> None:
     state = {"days": 30, "nutrient": "protein_g", "dist_nutrient": "protein_g",
-             "start": "", "end": "", "by_product": True}
+             "start": "", "end": "", "by_product": True, "group_variations": False}
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
 
@@ -138,9 +138,12 @@ def render(db: NutritionDB) -> None:
         ui.label("Where your nutrients come from").classes(
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=20, cls="w-full"):
-            with ui.row().classes("w-full justify-end"):
+            with ui.row().classes("w-full justify-end gap-4"):
                 split_checkbox = ui.checkbox(
                     "Split meals into ingredients", value=state["by_product"]
+                    ).props("dense")
+                group_checkbox = ui.checkbox(
+                    "Group variations", value=state["group_variations"]
                     ).props("dense")
             with ui.row().classes("w-full gap-6 items-start").style(
                     "flex-wrap:wrap"):
@@ -493,25 +496,37 @@ def render(db: NutritionDB) -> None:
         def draw_pie() -> None:
             pie_holder.clear()
             n = BY_KEY[state["nutrient"]]
+            group_variations = state["group_variations"]
             if state["by_product"]:
                 totals = db.product_nutrient_breakdown(
                     state["start"], state["end"], n.key)
-                items = []
+                by_key: dict[tuple, dict] = {}
                 for fid, v in totals.items():
                     if v <= 0:
                         continue
                     f = db.get_food(fid)
-                    items.append({"name": variation_label(f), "value": v,
-                                 "image_path": f["image_path"]})
+                    if group_variations and f["group_id"]:
+                        key, name = ("group", f["group_id"]), display_name(f)
+                    else:
+                        key, name = ("food", fid), variation_label(f)
+                    entry = by_key.setdefault(
+                        key, {"name": name, "value": 0.0,
+                             "image_path": f["image_path"]})
+                    entry["value"] += v
+                items = list(by_key.values())
             else:
-                by_food: dict[int, dict] = {}
+                by_food: dict[tuple, dict] = {}
                 for r in db.entries_for_range(state["start"], state["end"]):
                     v = r[n.key] or 0
                     if v <= 0:
                         continue
+                    if group_variations and r["group_id"]:
+                        key, name = ("group", r["group_id"]), display_name(r)
+                    else:
+                        key, name = ("food", r["food_id"]), variation_label(r)
                     entry = by_food.setdefault(
-                        r["food_id"], {"name": variation_label(r), "value": 0.0,
-                                      "image_path": r["image_path"]})
+                        key, {"name": name, "value": 0.0,
+                             "image_path": r["image_path"]})
                     entry["value"] += v
                 items = list(by_food.values())
             items.sort(key=lambda x: x["value"], reverse=True)
@@ -625,6 +640,11 @@ def render(db: NutritionDB) -> None:
             state["by_product"] = e.value
             draw_pie()
         split_checkbox.on_value_change(toggle_by_product)
+
+        def toggle_group_variations(e) -> None:
+            state["group_variations"] = e.value
+            draw_pie()
+        group_checkbox.on_value_change(toggle_group_variations)
 
         draw_range_chips()
         draw_nutrient_list()

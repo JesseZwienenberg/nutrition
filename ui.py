@@ -181,7 +181,8 @@ OTHER_PIE_COLOR = "#898781"
 MAX_PIE_SLICES = 6
 
 
-def nutrient_breakdown(rows: list[dict], nutrient_key: str) -> list[dict]:
+def nutrient_breakdown(rows: list[dict], nutrient_key: str,
+                       group_variations: bool = False) -> list[dict]:
     """[{name, value, image_path}, ...] for ``rows`` (each a dict with
     food_id, name, image_path and a value for ``nutrient_key``), grouped by
     food and sorted descending, with everything past the top slots folded
@@ -194,16 +195,24 @@ def nutrient_breakdown(rows: list[dict], nutrient_key: str) -> list[dict]:
     — e.g. logging different specific beers under one generic "Beer"
     product) gets its own slice instead of folding back into that product's
     total; entries sharing the same food with no override still merge as
-    before, since they resolve to the same label."""
-    by_food: dict[tuple[int, str], dict] = {}
+    before, since they resolve to the same label.
+
+    With ``group_variations``, a row belonging to a product (``group_id``
+    set) is instead grouped by that product across all its variations —
+    "Bier - Inedit (Wit)" and "Bier - Radler" both fold into one "Bier"
+    slice — using ``display_name`` (the product name) as the label."""
+    by_food: dict[tuple, dict] = {}
     for r in rows:
         val = r.get(nutrient_key) or 0
         if val <= 0:
             continue
-        label = variation_label(r)
-        entry = by_food.setdefault((r["food_id"], label),
-                                   {"name": label, "value": 0.0,
-                                    "image_path": r["image_path"]})
+        if group_variations and r.get("group_id"):
+            key, label = ("group", r["group_id"]), display_name(r)
+        else:
+            label = variation_label(r)
+            key = (r["food_id"], label)
+        entry = by_food.setdefault(key, {"name": label, "value": 0.0,
+                                         "image_path": r["image_path"]})
         entry["value"] += val
     items = sorted(by_food.values(), key=lambda x: x["value"], reverse=True)
     if len(items) <= MAX_PIE_SLICES:

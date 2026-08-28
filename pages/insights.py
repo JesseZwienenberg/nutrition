@@ -109,10 +109,13 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 "margin-top:22px"):
             ui.label("Where it came from").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
-                state = {"nutrient": "energy_kcal", "by_product": False}
-                with ui.row().classes("w-full justify-end"):
+                state = {"nutrient": "energy_kcal", "by_product": False,
+                         "group_variations": False}
+                with ui.row().classes("w-full justify-end gap-4"):
                     split_checkbox = ui.checkbox(
                         "Split meals into ingredients").props("dense")
+                    group_checkbox = ui.checkbox(
+                        "Group variations").props("dense")
                 with ui.row().classes("w-full gap-6 items-start").style(
                         "flex-wrap:wrap"):
                     nutrient_list = ui.column().classes("gap-1").style(
@@ -150,7 +153,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     entries = db.entries_for_day(day)
                     rows = (db.expand_to_products(entries)
                            if state["by_product"] else entries)
-                    data = nutrient_breakdown(rows, n.key)
+                    data = nutrient_breakdown(rows, n.key,
+                                              state["group_variations"])
                     with chart_holder:
                         nutrient_pie_chart(
                             data, n,
@@ -161,6 +165,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     state["by_product"] = e.value
                     draw_chart()
                 split_checkbox.on_value_change(toggle_by_product)
+
+                def toggle_group_variations(e) -> None:
+                    state["group_variations"] = e.value
+                    draw_chart()
+                group_checkbox.on_value_change(toggle_group_variations)
 
                 draw_list()
                 draw_chart()
