@@ -150,8 +150,10 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     rows = db.entries_for_day(state["day"], include_planned=True)
                     actual = [r for r in rows if not r["planned"]]
                     planned = [r for r in rows if r["planned"]]
+                    # Capped at the width 2 cards share (rather than 1fr) so a
+                    # single card doesn't stretch to fill the whole row.
                     grid_style = ("grid-template-columns:"
-                                 "repeat(auto-fit,minmax(150px,1fr))")
+                                 "repeat(auto-fit,minmax(150px,calc(50% - 9px)))")
                     if not actual and not planned:
                         with theme.card(pad=40):
                             with ui.column().classes("items-center w-full gap-2"):
