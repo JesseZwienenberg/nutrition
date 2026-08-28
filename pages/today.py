@@ -108,7 +108,12 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                  icon_color="white").mark("add-food")
 
                 def entry_tile(r: dict, *, planned: bool = False) -> None:
-                    style = "padding:10px;cursor:pointer;position:relative"
+                    # max-width caps a lone (or trailing, unpaired) card at
+                    # the width a pair of cards would share, without
+                    # affecting how many columns fit as more cards are added
+                    # — that's still driven by grid_style below.
+                    style = ("padding:10px;cursor:pointer;position:relative;"
+                             "max-width:calc(50% - 9px)")
                     if planned:
                         style += ";opacity:0.55"
                     on_click = ((lambda rr=r: (db.mark_entry_actual(rr["entry_id"]),
@@ -150,10 +155,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     rows = db.entries_for_day(state["day"], include_planned=True)
                     actual = [r for r in rows if not r["planned"]]
                     planned = [r for r in rows if r["planned"]]
-                    # Capped at the width 2 cards share (rather than 1fr) so a
-                    # single card doesn't stretch to fill the whole row.
                     grid_style = ("grid-template-columns:"
-                                 "repeat(auto-fit,minmax(150px,calc(50% - 9px)))")
+                                 "repeat(auto-fit,minmax(150px,1fr))")
                     if not actual and not planned:
                         with theme.card(pad=40):
                             with ui.column().classes("items-center w-full gap-2"):
