@@ -10,8 +10,9 @@ from core import theme
 from .. import planner
 from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import ALCOHOL_DENSITY_G_PER_ML, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import (NAV, fmt, food_square, food_thumb, grade_band, macro_line,
-                  mini_intake_bar, open_day_picker, portion_phrase,
+from ..ui import (NAV, base_comps_for, fmt, food_square, food_thumb,
+                  grade_band, ingredient_rows, macro_line, mini_intake_bar,
+                  open_day_picker, portion_phrase, sync_comps,
                   variation_picker)
 from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
 
@@ -473,51 +474,6 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
         "confirm-add-custom").style("margin-top:16px")
 
 
-def _base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
-    """The meal's recipe, scaled so the components sum to ``total_grams``."""
-    base = db.meal_components(meal_id)
-    total_base = sum(c["grams"] for c in base) or 1.0
-    scale = total_grams / total_base
-    return [{"food_id": c["food_id"], "grams": round(c["grams"] * scale, 1),
-             "name": c["name"], "group_name": c["group_name"],
-             "image_path": c["image_path"]} for c in base]
-
-
-def _ingredient_rows(comps: list[dict], on_change) -> list[tuple[dict, object]]:
-    """Editable rows for a list of {food_id, grams, name, image_path}.
-
-    Returns [(comp, input_element), ...] — the blur handler below keeps the
-    display in sync as a nicety, but callers should do a final read from
-    these input elements at save time rather than trust it: a click on a
-    Save/Add button elsewhere in the dialog can race ahead of this field's
-    blur event, so relying on blur alone can silently drop the last edit.
-    """
-    refs: list[tuple[dict, object]] = []
-    for i, c in enumerate(comps):
-        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
-                "border-top:1px solid var(--ph-line);padding:6px 0"):
-            food_thumb(c, size=36)
-            ui.label(variation_label(c)).classes("text-sm grow")
-            g = ui.number(value=c["grams"], min=0, step=5).props(
-                "dense outlined suffix=g").classes("w-24")
-            refs.append((c, g))
-            g.on("blur", lambda e, idx=i, inp=g: (
-                comps[idx].update(grams=float(inp.value or 0)), on_change(False)))
-            ui.button(icon="close", on_click=lambda idx=i: (
-                comps.pop(idx), on_change(True))).props(
-                "flat round dense color=grey-6")
-    if not comps:
-        ui.label("No ingredients left — remove the whole entry instead if you "
-                 "didn't eat any of it.").classes("ph-muted text-xs")
-    return refs
-
-
-def _sync_comps(refs: list[tuple[dict, object]]) -> None:
-    """Authoritative final read of each row's live input value."""
-    for c, inp in refs:
-        c["grams"] = float(inp.value or 0)
-
-
 def _nutrient_override_rows(per100: dict, basis: float, name: str,
                             food_label: str
                             ) -> tuple[object, object, dict[str, object], object]:
@@ -668,7 +624,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         with customize_area:
             ui.label("Ingredients this time").classes("ph-muted text-xs").style(
                 "margin-top:6px")
-            custom["refs"] = _ingredient_rows(custom["comps"], on_change)
+            custom["refs"] = ingredient_rows(custom["comps"], on_change)
 
     def on_change(rebuild: bool) -> None:
         set_grams(sum(c["grams"] for c in custom["comps"]))
@@ -681,10 +637,10 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         simple_controls.set_visibility(not custom["on"])
         set_amount_enabled(not custom["on"])
         if custom["on"]:
-            custom["comps"] = _base_comps_for(db, food["id"], sheet_state["grams"])
+            custom["comps"] = base_comps_for(db, food["id"], sheet_state["grams"])
             on_change(False)
         elif turning_off:
-            _sync_comps(custom["refs"])
+            sync_comps(custom["refs"])
             set_grams(sum(c["grams"] for c in custom["comps"]))
         toggle_btn.text = ("Use a plain amount instead" if custom["on"]
                            else "Customize ingredients")
@@ -735,7 +691,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     def add():
         entry_name = ""
         if custom["on"]:
-            _sync_comps(custom["refs"])
+            sync_comps(custom["refs"])
             comps = [c for c in custom["comps"] if c["grams"] > 0]
             if not comps:
                 ui.notify("Add at least one ingredient", type="warning")
@@ -880,7 +836,7 @@ def _open_detail(db, row, refresh_all) -> None:
             with body:
                 ui.label("Ingredients this time").classes("ph-muted text-xs").style(
                     "margin-top:6px")
-                state["refs"] = _ingredient_rows(state["comps"], on_change)
+                state["refs"] = ingredient_rows(state["comps"], on_change)
                 ui.button("Use a plain amount instead", on_click=to_simple).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
                     "margin-top:6px")
@@ -948,11 +904,11 @@ def _open_detail(db, row, refresh_all) -> None:
         def to_customize() -> None:
             state["customize"] = True
             if not state["comps"]:
-                state["comps"] = _base_comps_for(db, row["food_id"], state["grams"])
+                state["comps"] = base_comps_for(db, row["food_id"], state["grams"])
             draw_customize()
 
         def to_simple() -> None:
-            _sync_comps(state["refs"])
+            sync_comps(state["refs"])
             state["customize"] = False
             state["grams"] = sum(c["grams"] for c in state["comps"]) or state["grams"]
             draw_simple()
@@ -976,7 +932,7 @@ def _open_detail(db, row, refresh_all) -> None:
 
         def save() -> None:
             if state["customize"]:
-                _sync_comps(state["refs"])
+                sync_comps(state["refs"])
                 comps = [c for c in state["comps"] if c["grams"] > 0]
                 if not comps:
                     ui.notify("Add at least one ingredient, or remove this entry "

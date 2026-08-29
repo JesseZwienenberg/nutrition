@@ -483,6 +483,54 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     return g, p
 
 
+def base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
+    """The meal's recipe, scaled so the components sum to ``total_grams`` —
+    a starting point for a per-instance ingredient tweak, on the Today page
+    or Plan a day."""
+    base = db.meal_components(meal_id)
+    total_base = sum(c["grams"] for c in base) or 1.0
+    scale = total_grams / total_base
+    return [{"food_id": c["food_id"], "grams": round(c["grams"] * scale, 1),
+             "name": c["name"], "group_name": c["group_name"],
+             "image_path": c["image_path"]} for c in base]
+
+
+def ingredient_rows(comps: list[dict], on_change) -> list[tuple[dict, object]]:
+    """Editable rows for a list of {food_id, grams, name, image_path}.
+
+    Returns [(comp, input_element), ...] — the blur handler below keeps the
+    display in sync as a nicety, but callers should do a final read from
+    these input elements at save time rather than trust it: a click on a
+    Save/Add button elsewhere in the dialog can race ahead of this field's
+    blur event, so relying on blur alone can silently drop the last edit.
+    """
+    refs: list[tuple[dict, object]] = []
+    for i, c in enumerate(comps):
+        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                "border-top:1px solid var(--ph-line);padding:6px 0"):
+            food_thumb(c, size=36)
+            ui.label(variation_label(c)).classes("text-sm grow")
+            g = ui.number(value=c["grams"], min=0, step=5).props(
+                "dense outlined suffix=g").classes("w-24")
+            refs.append((c, g))
+            g.on("blur", lambda e, idx=i, inp=g: (
+                comps[idx].update(grams=float(inp.value or 0)), on_change(False)))
+            ui.button(icon="close", on_click=lambda idx=i: (
+                comps.pop(idx), on_change(True))).props(
+                "flat round dense color=grey-6")
+    if not comps:
+        ui.label("No ingredients left — remove the whole food instead if "
+                 "you didn't plan to eat any of it.").classes(
+            "ph-muted text-xs")
+    return refs
+
+
+def sync_comps(refs: list[tuple[dict, object]]) -> None:
+    """Authoritative final read of each row's live input value."""
+    for c, inp in refs:
+        c["grams"] = float(inp.value or 0)
+
+
 _GRADE_BANDS = [
     (8.5, "Excellent", theme.GOOD),
     (7.0, "Good", theme.GOOD),

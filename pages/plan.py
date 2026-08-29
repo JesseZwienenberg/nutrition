@@ -12,10 +12,11 @@ from core import theme
 
 from .. import planner
 from ..db import NutritionDB, today_iso, variation_label
-from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
-from ..ui import (confirm_dialog, fmt, food_picker_dialog, food_thumb,
-                  grade_band, nutrient_breakdown, nutrient_pie_chart,
-                  open_day_picker, portion_inputs, threshold_bar)
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
+from ..ui import (base_comps_for, confirm_dialog, fmt, food_picker_dialog,
+                  food_thumb, grade_band, ingredient_rows, nutrient_breakdown,
+                  nutrient_pie_chart, open_day_picker, portion_inputs,
+                  sync_comps, threshold_bar)
 
 
 def _saved_plan_date(created_at: str) -> str:
@@ -41,6 +42,64 @@ def render(db: NutritionDB) -> None:
         if fid not in _variant_cache:
             _variant_cache[fid] = db.get_food(fid)
         return _variant_cache[fid]
+
+    def effective_food(p: dict) -> dict | None:
+        """The nutrient profile to actually use for a picked item's totals —
+        the canonical food, unless a per-item ingredient tweak (``comps``,
+        meals only) or nutrient tweak (``nutrients``, products only) is set
+        on it, in which case a synthesized per-100g profile reflecting that
+        tweak is used instead. Mirrors how ``entries_for_day`` totals a
+        tweaked log entry from its override rather than the food's own
+        stored values."""
+        food = food_for(p["food_id"])
+        if not food:
+            return None
+        if p.get("comps"):
+            total_grams = sum(c["grams"] for c in p["comps"]) or 1.0
+            totals = {k: 0.0 for k in NUTRIENT_KEYS}
+            for c in p["comps"]:
+                cf = food_for(c["food_id"])
+                if not cf:
+                    continue
+                for k in NUTRIENT_KEYS:
+                    totals[k] += (cf[k] or 0) * c["grams"] / 100.0
+            per100 = {k: totals[k] / total_grams * 100.0 for k in NUTRIENT_KEYS}
+            return {**food, **per100}
+        if p.get("nutrients"):
+            return {**food, **p["nutrients"]}
+        return food
+
+    def expand_picked_to_products(items: list[dict]) -> list[dict]:
+        """Like ``db.expand_to_products``, but honors each picked item's own
+        in-memory ingredient tweak (``comps``) instead of looking one up by
+        entry_id — picked plan items aren't logged entries, so a tweak made
+        here only exists in ``state`` until the plan is saved/logged."""
+        rows = []
+        for p in items:
+            food = food_for(p["food_id"])
+            if not food:
+                continue
+            if food["is_meal"]:
+                if p.get("comps"):
+                    comps = [(c["food_id"], c["grams"]) for c in p["comps"]]
+                else:
+                    recipe = db.meal_components(p["food_id"])
+                    recipe_total = sum(c["grams"] for c in recipe) or 1.0
+                    scale = p["grams"] / recipe_total
+                    comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
+            else:
+                comps = [(p["food_id"], p["grams"])]
+            for cid, cgrams in comps:
+                cf = food_for(cid)
+                if not cf:
+                    continue
+                row = {"food_id": cid, "name": variation_label(cf),
+                      "image_path": cf["image_path"], "group_id": cf["group_id"],
+                      "group_name": cf.get("group_name")}
+                for k in NUTRIENT_KEYS:
+                    row[k] = (cf[k] or 0) * cgrams / 100.0
+                rows.append(row)
+        return rows
 
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
@@ -155,8 +214,11 @@ def render(db: NutritionDB) -> None:
                             "flex:1 1 600px;min-width:380px")
 
         def current_totals() -> dict[str, float]:
-            items = [(food_for(p["food_id"]), p["grams"]) for p in state["picked"]
-                     if food_for(p["food_id"])]
+            items = []
+            for p in state["picked"]:
+                food = effective_food(p)
+                if food:
+                    items.append((food, p["grams"]))
             return planner.plan_totals(items)
 
         def checked_split() -> tuple[list, list]:
@@ -166,12 +228,80 @@ def render(db: NutritionDB) -> None:
             for."""
             checked, unchecked = [], []
             for p in state["picked"]:
-                food = food_for(p["food_id"])
+                food = effective_food(p)
                 if not food:
                     continue
                 target = checked if p["food_id"] in state["checked"] else unchecked
                 target.append((food, p["grams"]))
             return checked, unchecked
+
+        def open_customize_dialog(p: dict) -> None:
+            """Tweak a picked meal's ingredients for just this plan — mirrors
+            the Today page's own ingredient customization, but edits
+            ``p["comps"]`` in memory rather than a logged entry."""
+            food = food_for(p["food_id"])
+            if not food:
+                return
+            if p.get("comps"):
+                # Re-scale to the row's current total (it may have drifted
+                # from the comps' own sum via the grams/portions inputs)
+                # so the dialog opens showing amounts consistent with what
+                # the plan row displays.
+                base_total = sum(c["grams"] for c in p["comps"]) or 1.0
+                scale = p["grams"] / base_total
+                comps = [{**c, "grams": round(c["grams"] * scale, 1)}
+                        for c in p["comps"]]
+            else:
+                comps = base_comps_for(db, p["food_id"], p["grams"])
+            refs: list = []
+
+            with ui.dialog().props("persistent") as dialog, ui.element(
+                    "div").classes("ph-card").style(
+                    "width:92vw;max-width:440px;max-height:88vh;"
+                    "overflow-y:auto;padding:20px"):
+                with ui.row().classes("items-center gap-3 w-full no-wrap"):
+                    food_thumb(food, size=64)
+                    with ui.column().classes("gap-0 grow"):
+                        ui.label(variation_label(food)).classes(
+                            "ph-display text-xl")
+                        ui.label("Ingredients for this plan").classes(
+                            "ph-muted text-xs")
+                    ui.button(icon="close", on_click=dialog.close).props(
+                        "flat round dense color=dark")
+
+                rows_area = ui.column().classes("w-full gap-1").style(
+                    "margin-top:6px")
+
+                def redraw() -> None:
+                    rows_area.clear()
+                    with rows_area:
+                        refs[:] = ingredient_rows(
+                            comps, lambda _rebuild: redraw())
+                redraw()
+
+                def do_reset() -> None:
+                    comps[:] = base_comps_for(db, p["food_id"], p["grams"])
+                    redraw()
+
+                def do_save() -> None:
+                    sync_comps(refs)
+                    kept = [c for c in comps if c["grams"] > 0]
+                    if not kept:
+                        ui.notify("Add at least one ingredient, or remove "
+                                 "this food instead", type="warning")
+                        return
+                    p["comps"] = kept
+                    p["grams"] = sum(c["grams"] for c in kept)
+                    dialog.close()
+                    refresh_all()
+
+                with ui.row().classes("w-full justify-between gap-2").style(
+                        "margin-top:14px"):
+                    ui.button("Reset to recipe", on_click=do_reset).props(
+                        "flat no-caps color=grey-7")
+                    ui.button("Save", icon="check", on_click=do_save).props(
+                        "unelevated no-caps color=primary")
+            dialog.open()
 
         def draw_plan() -> None:
             plan_holder.clear()
@@ -209,9 +339,20 @@ def render(db: NutritionDB) -> None:
                             elif p["source"] == "today":
                                 ui.label("From today's log").classes(
                                     "text-xs").style(f"color:{theme.BLUE}")
+                            if p.get("comps"):
+                                ui.label("Ingredients tweaked").classes(
+                                    "text-xs").style(f"color:{theme.ACCENT}")
+                            elif p.get("nutrients"):
+                                ui.label("Nutrients tweaked").classes(
+                                    "text-xs").style(f"color:{theme.ACCENT}")
                         portion_inputs(
                             food["serving_grams"], p["grams"],
                             lambda gv, fid=p["food_id"]: set_grams(fid, gv))
+                        if food["is_meal"]:
+                            ui.button(icon="tune", on_click=(
+                                lambda pp=p: open_customize_dialog(pp))).props(
+                                "flat round dense size=sm color=grey-6").tooltip(
+                                "Customize ingredients")
                         ui.button(icon="close", on_click=(
                             lambda fid=p["food_id"]: remove_food(fid))).props(
                             "flat round dense size=sm color=grey-6")
@@ -389,7 +530,7 @@ def render(db: NutritionDB) -> None:
         def _plan_rows() -> list[dict]:
             rows = []
             for p in state["picked"]:
-                food = food_for(p["food_id"])
+                food = effective_food(p)
                 if not food:
                     continue
                 row = {"food_id": p["food_id"], "name": variation_label(food),
@@ -427,9 +568,7 @@ def render(db: NutritionDB) -> None:
             chart_holder.clear()
             n = BY_KEY[state["nutrient"]]
             if state["by_product"]:
-                items = [{"food_id": p["food_id"], "grams": p["grams"]}
-                        for p in state["picked"]]
-                rows = db.expand_to_products(items)
+                rows = expand_picked_to_products(state["picked"])
             else:
                 rows = _plan_rows()
             data = nutrient_breakdown(rows, n.key)
@@ -696,14 +835,24 @@ def render(db: NutritionDB) -> None:
             refresh_all()
 
         def load_today() -> None:
+            """Merges today's log into the plan. An entry with a per-instance
+            tweak (ingredients for a meal, nutrients for a product) is added
+            on its own, carrying that tweak along, rather than folded into
+            the plain food_id+grams merge below — otherwise its actual
+            (tweaked) nutrition would be lost, and the plan would silently
+            fall back to the food's standard recipe/nutrients instead."""
             entries = db.entries_for_day(today_iso())
             if not entries:
                 ui.notify("Nothing logged for today yet", type="warning")
                 return
-            merged: dict[int, float] = {}
-            for e in entries:
-                merged[e["food_id"]] = merged.get(e["food_id"], 0.0) + e["grams"]
             picked_ids = {p["food_id"] for p in state["picked"]}
+            merged: dict[int, float] = {}
+            tweaked = []
+            for e in entries:
+                if e["customized"] or e["nutrients_customized"]:
+                    tweaked.append(e)
+                else:
+                    merged[e["food_id"]] = merged.get(e["food_id"], 0.0) + e["grams"]
             added = 0
             for fid, grams in merged.items():
                 if fid in picked_ids or food_for(fid) is None:
@@ -711,6 +860,22 @@ def render(db: NutritionDB) -> None:
                 state["picked"].append(
                     {"food_id": fid, "grams": grams, "source": "today"})
                 added += 1
+                picked_ids.add(fid)
+            for e in tweaked:
+                if e["food_id"] in picked_ids or food_for(e["food_id"]) is None:
+                    continue
+                item = {"food_id": e["food_id"], "grams": e["grams"],
+                        "source": "today"}
+                if e["customized"]:
+                    item["comps"] = [dict(c) for c in
+                                     db.entry_components(e["entry_id"])]
+                else:
+                    existing = db.entry_nutrients(e["entry_id"])
+                    if existing:
+                        item["nutrients"] = {k: existing[k] for k in NUTRIENT_KEYS}
+                state["picked"].append(item)
+                added += 1
+                picked_ids.add(e["food_id"])
             if added:
                 refresh_all()
             ui.notify(f'Added {added} food(s) already logged today'
@@ -719,16 +884,29 @@ def render(db: NutritionDB) -> None:
         def _log_plan_to_day(day: str) -> int:
             """Adds only what ``day``'s log is missing compared to this
             plan, as planned (faded) items — shared by both "Add to Today"
-            and "Add to another day"."""
+            and "Add to another day". A tweaked item logs its tweak too
+            (scaled down to just the missing ``diff``, for an ingredient
+            tweak) rather than silently reverting to the plain food."""
             already: dict[int, float] = {}
             for r in db.entries_for_day(day):
                 already[r["food_id"]] = already.get(r["food_id"], 0.0) + r["grams"]
             added = 0
             for p in state["picked"]:
                 diff = p["grams"] - already.get(p["food_id"], 0.0)
-                if diff > 0.01:
+                if diff <= 0.01:
+                    continue
+                if p.get("comps"):
+                    scale = diff / p["grams"] if p["grams"] else 1.0
+                    comps = [{"food_id": c["food_id"], "grams": c["grams"] * scale}
+                            for c in p["comps"]]
+                    db.add_entry_with_components(day, p["food_id"], comps,
+                                                 planned=True)
+                elif p.get("nutrients"):
+                    db.add_entry_with_nutrients(day, p["food_id"], diff,
+                                                p["nutrients"], planned=True)
+                else:
                     db.add_entry(day, p["food_id"], diff, planned=True)
-                    added += 1
+                added += 1
             when = "today" if day == today_iso() else f'{date.fromisoformat(day):%b %d}'
             if added:
                 ui.notify(f'Added {added} item(s) to {when} in a planned '
