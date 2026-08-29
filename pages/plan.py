@@ -206,6 +206,9 @@ def render(db: NutritionDB) -> None:
                             elif p["source"] == "computed":
                                 ui.label("Computed").classes(
                                     "text-xs").style(f"color:{theme.PRIMARY}")
+                            elif p["source"] == "today":
+                                ui.label("From today's log").classes(
+                                    "text-xs").style(f"color:{theme.BLUE}")
                         portion_inputs(
                             food["serving_grams"], p["grams"],
                             lambda gv, fid=p["food_id"]: set_grams(fid, gv))
@@ -706,7 +709,7 @@ def render(db: NutritionDB) -> None:
                 if fid in picked_ids or food_for(fid) is None:
                     continue
                 state["picked"].append(
-                    {"food_id": fid, "grams": grams, "source": "picked"})
+                    {"food_id": fid, "grams": grams, "source": "today"})
                 added += 1
             if added:
                 refresh_all()
