@@ -84,7 +84,7 @@ def render(db: NutritionDB) -> None:
                                              accent=BY_KEY["alcohol_g"].color,
                                              cls="h-full", mark="link-alcohol"):
                             ui.label("Alcohol").classes("ph-display text-xl")
-                            ui.label("kept off every other page").classes(
+                            ui.label("grams, glasses & drinking days").classes(
                                 "ph-muted text-xs")
                             _alcohol_teaser(db)
 

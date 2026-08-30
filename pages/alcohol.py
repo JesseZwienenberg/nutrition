@@ -58,8 +58,8 @@ def _stat_tile(label: str, value: str) -> None:
 def render(db: NutritionDB) -> None:
     state = {"days": 30, "start": "", "end": ""}
 
-    with theme.page_shell("Alcohol", subtitle="Kept off every other page, "
-                          "on purpose", active="alcohol"):
+    with theme.page_shell("Alcohol", subtitle="Grams, glasses & drinking "
+                          "days over time", active="alcohol"):
         range_chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
         stats_holder = ui.row().classes("w-full gap-1").style(
             "flex-wrap:wrap;margin-top:10px")
