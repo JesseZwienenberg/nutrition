@@ -50,6 +50,9 @@ def render(db: NutritionDB) -> None:
                 mark = {"markLine": {"silent": True, "symbol": "none",
                                      "lineStyle": {"color": theme.WARN,
                                                    "type": "dashed"},
+                                     "label": {"formatter": f'Goal: {cg["target"]:,.0f}',
+                                              "fontSize": 10, "color": theme.WARN,
+                                              "position": "end"},
                                      "data": [{"yAxis": cg["target"]}]}}
             keys = ["protein_g", "carbs_g", "fat_g", "fiber_g"]
 
@@ -66,7 +69,7 @@ def render(db: NutritionDB) -> None:
                     ui.label("Calories per day").classes("text-sm ph-muted")
                     ui.echart({
                         "tooltip": {"trigger": "axis"},
-                        "grid": {"left": 6, "right": 10, "top": 16, "bottom": 24,
+                        "grid": {"left": 6, "right": 64, "top": 16, "bottom": 24,
                                  "containLabel": True},
                         "xAxis": {"type": "category", "data": labels,
                                   "axisLabel": {"fontSize": 10, "color": theme.MUTED},
