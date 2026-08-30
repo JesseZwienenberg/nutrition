@@ -575,7 +575,8 @@ def render(db: NutritionDB) -> None:
 
         def draw_weekday() -> None:
             weekday_holder.clear()
-            rows = db.daily_totals_range(state["start"], state["end"])
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            rows = db.daily_totals_range(avg_start, avg_end)
             buckets: list[list[float]] = [[] for _ in range(7)]
             for r in rows:
                 if (r["energy_kcal"] or 0) <= 0:
@@ -608,6 +609,9 @@ def render(db: NutritionDB) -> None:
                                         "fontSize": 10, "color": theme.MUTED},
                                "itemStyle": {"borderRadius": [4, 4, 0, 0]}}],
                 }).classes("w-full").style("height:280px")
+                ui.label("Today not included — it may still get more "
+                         "entries.").classes(
+                    "ph-muted text-xs").style("margin-top:4px")
 
         def draw_all() -> None:
             start, end = _range_bounds(state["days"])
