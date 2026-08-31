@@ -147,8 +147,9 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                     f"font-size:16px;color:{theme.MUTED}")
                         ui.label(variation_label(r)).classes(
                             "text-sm font-medium").style("margin-top:6px")
-                        ui.label(f'{fmt(r["grams"], "g")} g · '
-                                 f'{fmt(r["energy_kcal"], "kcal")} kcal').classes(
+                        portions = r["grams"] / (r["serving_grams"] or 100)
+                        ui.label(f'{fmt(portions, "x")}x, '
+                                 f'{fmt(r["grams"], "g")}g').classes(
                             "ph-muted text-xs ph-num")
 
                 @ui.refreshable
