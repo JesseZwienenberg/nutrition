@@ -173,7 +173,8 @@ def render(db: NutritionDB) -> None:
 
         def draw_highlights() -> None:
             highlights_holder.clear()
-            cards = highlights.generate(db, state["start"], state["end"])
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            cards = highlights.generate(db, avg_start, avg_end)
             with highlights_holder:
                 if not cards:
                     with theme.card(pad=24, cls="w-full"):
