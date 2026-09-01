@@ -96,6 +96,18 @@ def page_plan():
     plan.render(db)
 
 
+@ui.page("/plan/{day}")
+def page_plan_day(day: str):
+    theme.apply_theme()
+    plan.render(db, day=day)
+
+
+@ui.page("/plan/{day}/planned")
+def page_plan_day_planned(day: str):
+    theme.apply_theme()
+    plan.render(db, day=day, include_planned=True)
+
+
 @ui.page("/diary")
 def page_diary():
     theme.apply_theme()

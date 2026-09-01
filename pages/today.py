@@ -108,6 +108,20 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                  bg=theme.ACCENT, fg="white",
                                  icon_color="white").mark("add-food")
 
+                with ui.row().classes("gap-2 w-full").style("flex-wrap:wrap"):
+                    ui.button("Open in Plan a day", icon="edit_calendar",
+                             on_click=lambda: ui.navigate.to(
+                                 f'/plan/{state["day"]}')).props(
+                        "flat no-caps dense color=primary").tooltip(
+                        "Build a plan starting from this day's logged "
+                        "foods")
+                    ui.button("...with planned foods too", icon="edit_calendar",
+                             on_click=lambda: ui.navigate.to(
+                                 f'/plan/{state["day"]}/planned')).props(
+                        "flat no-caps dense color=primary").tooltip(
+                        "Same, but also includes this day's planned "
+                        "(not-yet-eaten) foods")
+
                 def entry_tile(r: dict, *, planned: bool = False,
                                solo: bool = False) -> None:
                     style = "padding:10px;cursor:pointer;position:relative"

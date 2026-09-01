@@ -27,7 +27,12 @@ def _saved_plan_date(created_at: str) -> str:
     return f"{d:%b %d, %Y}"
 
 
-def render(db: NutritionDB) -> None:
+def _day_label(day: str) -> str:
+    return "today's" if day == today_iso() else f'{date.fromisoformat(day):%b %d}\'s'
+
+
+def render(db: NutritionDB, day: str | None = None,
+          include_planned: bool = False) -> None:
     all_foods = db.foods()
     by_id = {f["id"]: f for f in all_foods}
     _variant_cache: dict[int, dict | None] = {}
@@ -336,8 +341,9 @@ def render(db: NutritionDB) -> None:
                             elif p["source"] == "computed":
                                 ui.label("Computed").classes(
                                     "text-xs").style(f"color:{theme.PRIMARY}")
-                            elif p["source"] == "today":
-                                ui.label("From today's log").classes(
+                            elif p["source"] == "loaded":
+                                ui.label(f'From {_day_label(p["loaded_day"])} '
+                                        "log").classes(
                                     "text-xs").style(f"color:{theme.BLUE}")
                             if p.get("comps"):
                                 ui.label("Ingredients tweaked").classes(
@@ -834,17 +840,21 @@ def render(db: NutritionDB) -> None:
             state["checked"] = set()
             refresh_all()
 
-        def load_today() -> None:
-            """Merges today's log into the plan. An entry with a per-instance
-            tweak (ingredients for a meal, nutrients for a product) is added
-            on its own, carrying that tweak along, rather than folded into
-            the plain food_id+grams merge below — otherwise its actual
-            (tweaked) nutrition would be lost, and the plan would silently
-            fall back to the food's standard recipe/nutrients instead."""
-            entries = db.entries_for_day(today_iso())
+        def load_into_plan(load_day: str, load_planned: bool) -> int | None:
+            """Merges a day's log into the plan, returning how many foods
+            were added, or None if that day has nothing logged at all (vs.
+            0 — logged, but already all in the plan). An entry with a
+            per-instance tweak (ingredients for a meal, nutrients for a
+            product) is added on its own, carrying that tweak along, rather
+            than folded into the plain food_id+grams merge below —
+            otherwise its actual (tweaked) nutrition would be lost, and the
+            plan would silently fall back to the food's standard
+            recipe/nutrients instead. Shared by the "Load today's log"
+            button and by opening /plan/<day> straight from a day's Today
+            page."""
+            entries = db.entries_for_day(load_day, include_planned=load_planned)
             if not entries:
-                ui.notify("Nothing logged for today yet", type="warning")
-                return
+                return None
             picked_ids = {p["food_id"] for p in state["picked"]}
             merged: dict[int, float] = {}
             tweaked = []
@@ -858,14 +868,15 @@ def render(db: NutritionDB) -> None:
                 if fid in picked_ids or food_for(fid) is None:
                     continue
                 state["picked"].append(
-                    {"food_id": fid, "grams": grams, "source": "today"})
+                    {"food_id": fid, "grams": grams, "source": "loaded",
+                     "loaded_day": load_day})
                 added += 1
                 picked_ids.add(fid)
             for e in tweaked:
                 if e["food_id"] in picked_ids or food_for(e["food_id"]) is None:
                     continue
                 item = {"food_id": e["food_id"], "grams": e["grams"],
-                        "source": "today"}
+                        "source": "loaded", "loaded_day": load_day}
                 if e["customized"]:
                     item["comps"] = [dict(c) for c in
                                      db.entry_components(e["entry_id"])]
@@ -876,6 +887,13 @@ def render(db: NutritionDB) -> None:
                 state["picked"].append(item)
                 added += 1
                 picked_ids.add(e["food_id"])
+            return added
+
+        def load_today() -> None:
+            added = load_into_plan(today_iso(), False)
+            if added is None:
+                ui.notify("Nothing logged for today yet", type="warning")
+                return
             if added:
                 refresh_all()
             ui.notify(f'Added {added} food(s) already logged today'
@@ -1048,4 +1066,9 @@ def render(db: NutritionDB) -> None:
 
         draw_breakdown_list()
         draw_saved_plans()
+        if day:
+            added = load_into_plan(day, include_planned)
+            if added:
+                ui.notify(f'Loaded {added} food(s) from '
+                         f'{_day_label(day)} log', type="positive")
         refresh_all()
