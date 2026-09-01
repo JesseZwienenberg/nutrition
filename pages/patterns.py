@@ -499,8 +499,11 @@ def render(db: NutritionDB) -> None:
             n = BY_KEY[state["nutrient"]]
             group_variations = state["group_variations"]
             avg_start, avg_end = _avg_range_bounds(state["days"])
-            day_count = max(1, (date.fromisoformat(avg_end)
-                               - date.fromisoformat(avg_start)).days + 1)
+            # Days actually logged, not calendar days in the range — same
+            # denominator as "Avg kcal / logged day" above, so a range with
+            # gaps (nothing logged some days) doesn't drag the per-day
+            # figures down below what you actually eat on a typical day.
+            day_count = max(1, len(db.daily_totals_range(avg_start, avg_end)))
             if state["by_product"]:
                 totals = db.product_nutrient_breakdown(
                     avg_start, avg_end, n.key)
