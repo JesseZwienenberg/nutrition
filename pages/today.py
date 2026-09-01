@@ -102,23 +102,29 @@ def render(db: NutritionDB, day: str | None = None) -> None:
         with ui.row().classes("w-full gap-5 items-start").style("flex-wrap:wrap"):
             # main column
             with ui.column().classes("gap-5").style("flex:2 1 460px;min-width:320px"):
-                theme.big_button("Add food", "add",
-                                 lambda: _open_add_sheet(db, state, refresh_all),
-                                 sub="Pick from your foods",
-                                 bg=theme.ACCENT, fg="white",
-                                 icon_color="white").mark("add-food")
-
-                with ui.row().classes("gap-2 w-full").style("flex-wrap:wrap"):
-                    ui.button("Open in Plan a day", icon="edit_calendar",
-                             on_click=lambda: ui.navigate.to(
-                                 f'/plan/{state["day"]}')).props(
-                        "flat no-caps dense color=primary").tooltip(
+                with ui.row().classes("gap-3 w-full").style("flex-wrap:wrap"):
+                    theme.big_button("Add food", "add",
+                                     lambda: _open_add_sheet(db, state, refresh_all),
+                                     sub="Pick from your foods",
+                                     bg=theme.ACCENT, fg="white",
+                                     icon_color="white").mark("add-food").style(
+                        "flex:1 1 200px")
+                    theme.big_button("Open in Plan a day", "edit_calendar",
+                                     lambda: ui.navigate.to(
+                                         f'/plan/{state["day"]}'),
+                                     sub="This day's foods",
+                                     bg=theme.SURFACE, fg=theme.ACCENT,
+                                     icon_color=theme.ACCENT).style(
+                        "flex:1 1 200px").tooltip(
                         "Build a plan starting from this day's logged "
                         "foods")
-                    ui.button("...with planned foods too", icon="edit_calendar",
-                             on_click=lambda: ui.navigate.to(
-                                 f'/plan/{state["day"]}/planned')).props(
-                        "flat no-caps dense color=primary").tooltip(
+                    theme.big_button("...with planned foods too", "edit_calendar",
+                                     lambda: ui.navigate.to(
+                                         f'/plan/{state["day"]}/planned'),
+                                     sub="+ planned foods",
+                                     bg=theme.SURFACE, fg=theme.ACCENT,
+                                     icon_color=theme.ACCENT).style(
+                        "flex:1 1 200px").tooltip(
                         "Same, but also includes this day's planned "
                         "(not-yet-eaten) foods")
 
