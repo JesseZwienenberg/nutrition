@@ -607,9 +607,31 @@ def render(db: NutritionDB) -> None:
                         ui.label("No data in this range yet").classes(
                             "ph-muted")
                     return
+                # Same "Avg kcal / logged day" figure as the stat tile above
+                # (same rows), so the two agree with each other.
+                overall_avg = (sum(r["energy_kcal"] for r in rows) / len(rows)
+                              if rows else 0)
+                mark_lines = [{
+                    "yAxis": round(overall_avg, 0),
+                    "label": {"formatter": f'Avg: {overall_avg:,.0f}',
+                             "fontSize": 10, "color": theme.MUTED,
+                             "position": "end"},
+                    "lineStyle": {"color": theme.MUTED, "type": "dashed",
+                                 "width": 1.5},
+                }]
+                goal = goals.get("energy_kcal")
+                if goal and goal["enabled"]:
+                    mark_lines.append({
+                        "yAxis": goal["target"],
+                        "label": {"formatter": f'Goal: {goal["target"]:,.0f}',
+                                 "fontSize": 10, "color": theme.WARN,
+                                 "position": "end"},
+                        "lineStyle": {"color": theme.WARN, "type": "dashed",
+                                     "width": 1.5},
+                    })
                 ui.echart({
                     "tooltip": {"trigger": "axis"},
-                    "grid": {"left": 6, "right": 10, "top": 16, "bottom": 24,
+                    "grid": {"left": 6, "right": 64, "top": 16, "bottom": 24,
                             "containLabel": True},
                     "xAxis": {"type": "category", "data": _WEEKDAY_LABELS,
                              "axisLabel": {"fontSize": 11, "color": theme.MUTED},
@@ -620,7 +642,9 @@ def render(db: NutritionDB) -> None:
                                "barMaxWidth": 40,
                                "label": {"show": True, "position": "top",
                                         "fontSize": 10, "color": theme.MUTED},
-                               "itemStyle": {"borderRadius": [4, 4, 0, 0]}}],
+                               "itemStyle": {"borderRadius": [4, 4, 0, 0]},
+                               "markLine": {"silent": True, "symbol": "none",
+                                           "data": mark_lines}}],
                 }).classes("w-full").style("height:280px")
                 ui.label("Today not included — it may still get more "
                          "entries.").classes(
