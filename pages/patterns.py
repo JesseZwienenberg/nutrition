@@ -498,9 +498,12 @@ def render(db: NutritionDB) -> None:
             pie_holder.clear()
             n = BY_KEY[state["nutrient"]]
             group_variations = state["group_variations"]
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            day_count = max(1, (date.fromisoformat(avg_end)
+                               - date.fromisoformat(avg_start)).days + 1)
             if state["by_product"]:
                 totals = db.product_nutrient_breakdown(
-                    state["start"], state["end"], n.key)
+                    avg_start, avg_end, n.key)
                 by_key: dict[tuple, dict] = {}
                 for fid, v in totals.items():
                     if v <= 0:
@@ -517,7 +520,7 @@ def render(db: NutritionDB) -> None:
                 items = list(by_key.values())
             else:
                 by_food: dict[tuple, dict] = {}
-                for r in db.entries_for_range(state["start"], state["end"]):
+                for r in db.entries_for_range(avg_start, avg_end):
                     v = r[n.key] or 0
                     if v <= 0:
                         continue
@@ -530,6 +533,12 @@ def render(db: NutritionDB) -> None:
                              "image_path": r["image_path"]})
                     entry["value"] += v
                 items = list(by_food.values())
+            # Per-day average, not a raw total over the whole selected range
+            # — comparable across different range lengths, and directly
+            # readable against a per-day goal instead of a number that keeps
+            # growing the further back the range reaches.
+            for it in items:
+                it["value"] /= day_count
             items.sort(key=lambda x: x["value"], reverse=True)
             with pie_holder:
                 if not items:
@@ -558,7 +567,7 @@ def render(db: NutritionDB) -> None:
                          for it in items]
                 ui.echart({
                     "tooltip": {"trigger": "item",
-                               "formatter": "{b}: " + "{c}" + f' {n.unit}'
+                               "formatter": "{b}: " + "{c}" + f' {n.unit}/day'
                                              " ({d}%)"},
                     "legend": {"orient": "vertical", "right": 8, "top": "middle",
                               "type": "scroll", "textStyle": {"fontSize": 12}},
