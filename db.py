@@ -159,6 +159,24 @@ CREATE TABLE IF NOT EXISTS saved_plan_items (
 );
 CREATE INDEX IF NOT EXISTS idx_spi_plan ON saved_plan_items(plan_id);
 
+-- Per-item ingredient tweak (meals only), mirroring log_entry_components —
+-- an item's picked ingredient amounts as they stood in the plan at save
+-- time, so reloading a saved plan doesn't silently fall back to the meal's
+-- standard recipe.
+CREATE TABLE IF NOT EXISTS saved_plan_item_components (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES saved_plan_items(id) ON DELETE CASCADE,
+    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
+    grams REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_spic_item ON saved_plan_item_components(item_id);
+
+-- Per-item nutrient tweak (products only), mirroring log_entry_nutrients.
+CREATE TABLE IF NOT EXISTS saved_plan_item_nutrients (
+    item_id INTEGER PRIMARY KEY REFERENCES saved_plan_items(id) ON DELETE CASCADE,
+    {_nutrient_cols}
+);
+
 -- A product ("Pizza") groups several interchangeable foods.variations
 -- (foods.group_id, added in _migrate() since it's a column on an
 -- already-existing table) — e.g. "Salami" and "BBQ Chicken", each a normal
@@ -1196,15 +1214,34 @@ class NutritionDB:
     # --- saved plans -----------------------------------------------------
     def save_plan(self, name: str, items: list[dict],
                  grade: float | None) -> int:
-        """Save a Plan a day draft ([{food_id, grams}, ...]) under ``name``
-        with its day grade at save time, so it can be revisited later."""
+        """Save a Plan a day draft ([{food_id, grams, comps?, nutrients?},
+        ...]) under ``name`` with its day grade at save time, so it can be
+        revisited later. ``comps`` (a meal's picked ingredient amounts) or
+        ``nutrients`` (a product's picked per-100g override) is carried
+        along per item, same as a logged entry's own tweak, so reloading the
+        plan doesn't silently fall back to the food's standard values."""
         cur = self.db.execute(
             "INSERT INTO saved_plans(name, grade) VALUES(?,?)", (name, grade))
         plan_id = cur.lastrowid
         for it in items:
-            self.db.execute(
+            item_cur = self.db.execute(
                 "INSERT INTO saved_plan_items(plan_id, food_id, grams) "
                 "VALUES(?,?,?)", (plan_id, it["food_id"], float(it["grams"])))
+            item_id = item_cur.lastrowid
+            if it.get("comps"):
+                for c in it["comps"]:
+                    self.db.execute(
+                        "INSERT INTO saved_plan_item_components"
+                        "(item_id, food_id, grams) VALUES(?,?,?)",
+                        (item_id, c["food_id"], float(c["grams"])))
+            elif it.get("nutrients"):
+                cols = ",".join(NUTRIENT_KEYS)
+                placeholders = ",".join("?" for _ in NUTRIENT_KEYS)
+                values = [float(it["nutrients"].get(k, 0) or 0)
+                         for k in NUTRIENT_KEYS]
+                self.db.execute(
+                    f"INSERT INTO saved_plan_item_nutrients(item_id,{cols}) "
+                    f"VALUES(?,{placeholders})", (item_id, *values))
         return plan_id
 
     def saved_plans(self) -> list[dict]:
@@ -1220,9 +1257,29 @@ class NutritionDB:
 
     def saved_plan_items(self, plan_id: int) -> list[dict]:
         return self.db.query(
-            """SELECT spi.food_id, spi.grams, f.name, f.image_path
+            """SELECT spi.id AS item_id, spi.food_id, spi.grams, f.name,
+                      f.image_path,
+                      (spic.item_id IS NOT NULL) AS customized,
+                      (spin.item_id IS NOT NULL) AS nutrients_customized
                FROM saved_plan_items spi JOIN foods f ON f.id = spi.food_id
+               LEFT JOIN (SELECT DISTINCT item_id FROM saved_plan_item_components)
+                      spic ON spic.item_id = spi.id
+               LEFT JOIN saved_plan_item_nutrients spin ON spin.item_id = spi.id
                WHERE spi.plan_id = ? ORDER BY spi.id""", (plan_id,))
+
+    def saved_plan_item_components(self, item_id: int) -> list[dict]:
+        return self.db.query(
+            """SELECT spic.food_id, spic.grams, f.name, f.image_path,
+                      p.name AS group_name
+               FROM saved_plan_item_components spic
+               JOIN foods f ON f.id = spic.food_id
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE spic.item_id = ? ORDER BY spic.id""", (item_id,))
+
+    def saved_plan_item_nutrients(self, item_id: int) -> dict | None:
+        return self.db.query_one(
+            "SELECT * FROM saved_plan_item_nutrients WHERE item_id=?",
+            (item_id,))
 
     def saved_plan_top_kcal(self, plan_id: int, limit: int = 5) -> list[dict]:
         """The plan's foods with the highest total kcal contribution

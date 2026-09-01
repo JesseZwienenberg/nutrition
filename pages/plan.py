@@ -940,8 +940,14 @@ def render(db: NutritionDB) -> None:
 
                 def do_save() -> None:
                     name = (name_input.value or "").strip() or "Untitled plan"
-                    items = [{"food_id": p["food_id"], "grams": p["grams"]}
-                             for p in state["picked"]]
+                    items = []
+                    for p in state["picked"]:
+                        it = {"food_id": p["food_id"], "grams": p["grams"]}
+                        if p.get("comps"):
+                            it["comps"] = p["comps"]
+                        elif p.get("nutrients"):
+                            it["nutrients"] = p["nutrients"]
+                        items.append(it)
                     db.save_plan(name, items, grade.score if grade else None)
                     dialog.close()
                     draw_saved_plans()
@@ -956,10 +962,21 @@ def render(db: NutritionDB) -> None:
 
         def load_saved_plan(plan_id: int) -> None:
             items = db.saved_plan_items(plan_id)
-            state["picked"] = [
-                {"food_id": it["food_id"], "grams": it["grams"],
-                 "source": "picked"} for it in items
-                if food_for(it["food_id"]) is not None]
+            picked = []
+            for it in items:
+                if food_for(it["food_id"]) is None:
+                    continue
+                p = {"food_id": it["food_id"], "grams": it["grams"],
+                    "source": "picked"}
+                if it["customized"]:
+                    p["comps"] = [dict(c) for c in
+                                 db.saved_plan_item_components(it["item_id"])]
+                elif it["nutrients_customized"]:
+                    existing = db.saved_plan_item_nutrients(it["item_id"])
+                    if existing:
+                        p["nutrients"] = {k: existing[k] for k in NUTRIENT_KEYS}
+                picked.append(p)
+            state["picked"] = picked
             state["declined"] = set()
             state["checked"] = set()
             refresh_all()
