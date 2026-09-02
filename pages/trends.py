@@ -12,12 +12,19 @@ from ..nutrients import BY_KEY
 from ..ui import NAV, fmt_price
 
 
-def _week_bands(axis: list[str], labels: list[str]) -> list[list[dict]]:
+def _week_bands(axis: list[str]) -> list[list[dict]]:
     """markArea data shading every other Mon-Sun ISO week, so a multi-week
     range reads as distinct weeks at a glance instead of one flat run of
     days. Grouped by real calendar week, not just chunks of 7, so the bands
     line up with actual week boundaries regardless of where the range
-    starts."""
+    starts.
+
+    Boundaries use fractional category indices (start-0.5, end+0.5) rather
+    than the day labels themselves: on a category axis with the default
+    boundaryGap, a label coordinate snaps to that day's cell *center*, which
+    made the color change look like it landed on Monday or Sunday. A
+    half-index lands on the cell *edge* instead, i.e. exactly between the
+    Sunday and Monday it separates."""
     groups: list[list[int]] = []
     keys: list[tuple[int, int]] = []
     for i, d in enumerate(axis):
@@ -27,9 +34,9 @@ def _week_bands(axis: list[str], labels: list[str]) -> list[list[dict]]:
         else:
             keys.append(key)
             groups.append([i, i])
-    return [[{"xAxis": labels[start],
+    return [[{"xAxis": start - 0.5,
              "itemStyle": {"color": theme.rgba(theme.PRIMARY, .05)}},
-            {"xAxis": labels[end]}]
+            {"xAxis": end + 0.5}]
            for i, (start, end) in enumerate(groups) if i % 2 == 1]
 
 
@@ -76,7 +83,7 @@ def render(db: NutritionDB) -> None:
                                               "position": "end"},
                                      "data": [{"yAxis": cg["target"]}]}}
             keys = ["protein_g", "carbs_g", "fat_g", "fiber_g"]
-            bands = {"markArea": {"silent": True, "data": _week_bands(axis, labels)}}
+            bands = {"markArea": {"silent": True, "data": _week_bands(axis)}}
 
             cost_rows = db.daily_cost_range(start.isoformat(), end.isoformat())
             cost_by_day = {r["day"]: r for r in cost_rows}
