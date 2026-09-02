@@ -956,10 +956,12 @@ class NutritionDB:
         return totals
 
     def popular_foods(self, limit: int = 6, days: int = 30) -> list[dict]:
-        """Foods logged most often in the last ``days`` days."""
+        """Foods eaten on the most distinct days in the last ``days`` days
+        (a food logged several times in one day still only counts once, so
+        it can't out-rank foods actually eaten more often)."""
         since = (date.today() - timedelta(days=days)).isoformat()
         return self.db.query(
-            """SELECT f.*, p.name AS group_name, COUNT(*) AS log_count
+            """SELECT f.*, p.name AS group_name, COUNT(DISTINCT e.day) AS log_count
                FROM log_entries e JOIN foods f ON f.id = e.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE e.day >= ? AND e.planned = 0 AND f.archived = 0
@@ -968,8 +970,10 @@ class NutritionDB:
                LIMIT ?""", (since, limit))
 
     def food_log_stats(self, food_id: int) -> dict:
-        """How often/recently a food has been logged: last day eaten, and
-        entry counts for the last week/month/year plus all-time.
+        """How often/recently a food has been eaten: last day eaten, and
+        counts of distinct days eaten on for the last week/month/year plus
+        all-time (eating it several times in one day still only counts as
+        one "time eaten" that day).
 
         Counts an entry not just when it directly logs this food, but also
         when it logs a meal that actually contained it that day: either a
@@ -990,14 +994,15 @@ class NutritionDB:
         params = (food_id, food_id, food_id)
 
         row = self.db.query_one(
-            f"SELECT MAX(e.day) AS last_day, COUNT(*) AS total "
+            f"SELECT MAX(e.day) AS last_day, COUNT(DISTINCT e.day) AS total "
             f"FROM log_entries e WHERE {match} AND e.planned = 0", params)
 
         def count_since(days: int) -> int:
             since = (today - timedelta(days=days)).isoformat()
             r = self.db.query_one(
-                f"SELECT COUNT(*) AS c FROM log_entries e WHERE {match} "
-                f"AND e.planned = 0 AND e.day >= ?", (*params, since))
+                f"SELECT COUNT(DISTINCT e.day) AS c FROM log_entries e "
+                f"WHERE {match} AND e.planned = 0 AND e.day >= ?",
+                (*params, since))
             return r["c"] if r else 0
 
         return {
@@ -1076,7 +1081,9 @@ class NutritionDB:
     def consumption_counts(self, start: str, end: str) -> list[dict]:
         """[{id, name, group_name, image_path, is_meal, times, last_day}, ...]
         of every food effectively eaten in a day range (inclusive),
-        most-eaten first.
+        most-eaten first. ``times`` counts distinct days, not entries — eating
+        a food several times in one day still only counts as one "time
+        eaten" that day.
 
         Mirrors ``food_log_stats``'s notion of "effectively eaten" but for
         every food at once: a log entry always counts for its own food (a
@@ -1113,7 +1120,7 @@ class NutritionDB:
                           AND e.planned = 0
                 )
                 SELECT f.id, f.name, f.image_path, f.is_meal, p.name AS group_name,
-                       COUNT(*) AS times, MAX(e2.day) AS last_day
+                       COUNT(DISTINCT e2.day) AS times, MAX(e2.day) AS last_day
                 FROM effective eff
                 JOIN foods f ON f.id = eff.product_id
                 LEFT JOIN products p ON p.id = f.group_id
