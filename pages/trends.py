@@ -12,6 +12,27 @@ from ..nutrients import BY_KEY
 from ..ui import NAV, fmt_price
 
 
+def _week_bands(axis: list[str], labels: list[str]) -> list[list[dict]]:
+    """markArea data shading every other Mon-Sun ISO week, so a multi-week
+    range reads as distinct weeks at a glance instead of one flat run of
+    days. Grouped by real calendar week, not just chunks of 7, so the bands
+    line up with actual week boundaries regardless of where the range
+    starts."""
+    groups: list[list[int]] = []
+    keys: list[tuple[int, int]] = []
+    for i, d in enumerate(axis):
+        key = date.fromisoformat(d).isocalendar()[:2]
+        if keys and keys[-1] == key:
+            groups[-1][1] = i
+        else:
+            keys.append(key)
+            groups.append([i, i])
+    return [[{"xAxis": labels[start],
+             "itemStyle": {"color": theme.rgba(theme.PRIMARY, .05)}},
+            {"xAxis": labels[end]}]
+           for i, (start, end) in enumerate(groups) if i % 2 == 1]
+
+
 def render(db: NutritionDB) -> None:
     state = {"days": 14}
 
@@ -55,6 +76,7 @@ def render(db: NutritionDB) -> None:
                                               "position": "end"},
                                      "data": [{"yAxis": cg["target"]}]}}
             keys = ["protein_g", "carbs_g", "fat_g", "fiber_g"]
+            bands = {"markArea": {"silent": True, "data": _week_bands(axis, labels)}}
 
             cost_rows = db.daily_cost_range(start.isoformat(), end.isoformat())
             cost_by_day = {r["day"]: r for r in cost_rows}
@@ -78,7 +100,7 @@ def render(db: NutritionDB) -> None:
                         "color": [theme.PRIMARY],
                         "series": [{"type": "line", "smooth": True,
                                     "areaStyle": {"opacity": .12},
-                                    "data": s("energy_kcal"), **mark}],
+                                    "data": s("energy_kcal"), **mark, **bands}],
                     }).classes("w-full").style("height:300px")
                 with theme.card(pad=16):
                     ui.label("Macros per day (g)").classes("text-sm ph-muted")
@@ -93,7 +115,9 @@ def render(db: NutritionDB) -> None:
                         "yAxis": {"type": "value", "axisLabel": {"fontSize": 10}},
                         "color": [BY_KEY[k].color for k in keys],
                         "series": [{"name": BY_KEY[k].label, "type": "line",
-                                    "smooth": True, "data": s(k)} for k in keys],
+                                    "smooth": True, "data": s(k),
+                                    **(bands if i == 0 else {})}
+                                  for i, k in enumerate(keys)],
                     }).classes("w-full").style("height:300px")
                 with theme.card(pad=16):
                     with ui.row().classes(
@@ -125,7 +149,7 @@ def render(db: NutritionDB) -> None:
                             "color": [theme.GOOD],
                             "series": [{"type": "line", "smooth": True,
                                        "areaStyle": {"opacity": .12},
-                                       "data": cost_series}],
+                                       "data": cost_series, **bands}],
                         }).classes("w-full").style("height:300px")
                         if total_unknown:
                             ui.label(f'{total_unknown} item'
