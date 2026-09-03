@@ -342,9 +342,13 @@ def render(db: NutritionDB, day: str | None = None,
                                 ui.label("Computed").classes(
                                     "text-xs").style(f"color:{theme.PRIMARY}")
                             elif p["source"] == "loaded":
+                                kind = ("plan" if p.get("loaded_planned")
+                                       else "log")
+                                color = (theme.PURPLE if kind == "plan"
+                                        else theme.BLUE)
                                 ui.label(f'From {_day_label(p["loaded_day"])} '
-                                        "log").classes(
-                                    "text-xs").style(f"color:{theme.BLUE}")
+                                        f'{kind}').classes(
+                                    "text-xs").style(f"color:{color}")
                             if p.get("comps"):
                                 ui.label("Ingredients tweaked").classes(
                                     "text-xs").style(f"color:{theme.ACCENT}")
@@ -856,27 +860,35 @@ def render(db: NutritionDB, day: str | None = None,
             if not entries:
                 return None
             picked_ids = {p["food_id"] for p in state["picked"]}
-            merged: dict[int, float] = {}
+            # A food only tags as "planned" if every entry for it that day
+            # is planned — if it's logged at all (even partially, alongside
+            # a separate planned entry), it's already eaten, so it reads as
+            # "from ...'s log" instead.
+            merged: dict[int, dict] = {}
             tweaked = []
             for e in entries:
                 if e["customized"] or e["nutrients_customized"]:
                     tweaked.append(e)
                 else:
-                    merged[e["food_id"]] = merged.get(e["food_id"], 0.0) + e["grams"]
+                    m = merged.setdefault(e["food_id"], {"grams": 0.0,
+                                                         "planned": True})
+                    m["grams"] += e["grams"]
+                    m["planned"] = m["planned"] and bool(e["planned"])
             added = 0
-            for fid, grams in merged.items():
+            for fid, m in merged.items():
                 if fid in picked_ids or food_for(fid) is None:
                     continue
                 state["picked"].append(
-                    {"food_id": fid, "grams": grams, "source": "loaded",
-                     "loaded_day": load_day})
+                    {"food_id": fid, "grams": m["grams"], "source": "loaded",
+                     "loaded_day": load_day, "loaded_planned": m["planned"]})
                 added += 1
                 picked_ids.add(fid)
             for e in tweaked:
                 if e["food_id"] in picked_ids or food_for(e["food_id"]) is None:
                     continue
                 item = {"food_id": e["food_id"], "grams": e["grams"],
-                        "source": "loaded", "loaded_day": load_day}
+                        "source": "loaded", "loaded_day": load_day,
+                        "loaded_planned": bool(e["planned"])}
                 if e["customized"]:
                     item["comps"] = [dict(c) for c in
                                      db.entry_components(e["entry_id"])]
