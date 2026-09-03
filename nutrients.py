@@ -93,3 +93,9 @@ ALCOHOL_DENSITY_G_PER_ML = 0.789
 # EU/NL "standaard glas" — one standard drink is 10 g of pure alcohol.
 # Used only for display on the Alcohol page; storage stays in grams.
 STANDARD_GLASS_G = 10.0
+
+# A day only counts as a "drinking day" (and breaks an alcohol-free streak)
+# once it crosses this many grams — below it, e.g. a single 0.4%-ABV
+# alcohol-free beer, the alcohol still counts toward every gram/glass total,
+# it just doesn't make the day itself count as drinking.
+DRINKING_DAY_MIN_G = 0.5 * STANDARD_GLASS_G

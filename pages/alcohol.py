@@ -13,7 +13,8 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB
-from ..nutrients import ALCOHOL_KCAL_PER_G, BY_KEY, STANDARD_GLASS_G
+from ..nutrients import (ALCOHOL_KCAL_PER_G, BY_KEY, DRINKING_DAY_MIN_G,
+                         STANDARD_GLASS_G)
 from ..ui import fmt, jitter, nutrient_breakdown, nutrient_pie_chart
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
@@ -87,10 +88,16 @@ def render(db: NutritionDB) -> None:
         def draw_stats() -> None:
             stats_holder.clear()
             rows = db.daily_totals_range(state["start"], state["end"])
-            drinking_days = [r for r in rows if (r["alcohol_g"] or 0) > 0]
-            total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
+            # A day only counts as "drinking" past DRINKING_DAY_MIN_G (e.g.
+            # a single alcohol-free beer doesn't) — but total_g still sums
+            # every row, so that small amount still counts toward the
+            # totals/averages below, it just doesn't count the day itself.
+            total_g = sum(r["alcohol_g"] or 0 for r in rows)
+            drinking_days = [r for r in rows
+                             if (r["alcohol_g"] or 0) >= DRINKING_DAY_MIN_G]
+            drinking_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
             summary = db.log_summary(state["start"], state["end"])
-            avg_drinking = total_g / len(drinking_days) if drinking_days else 0
+            avg_drinking = drinking_g / len(drinking_days) if drinking_days else 0
             avg_per_day = total_g / summary["days"] if summary["days"] else 0
             streaks = db.alcohol_streaks(state["start"], state["end"])
             with stats_holder:

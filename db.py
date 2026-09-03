@@ -15,7 +15,7 @@ import requests
 from core import config
 from core.db import Database
 
-from .nutrients import BY_KEY, NUTRIENT_KEYS, NUTRIENTS
+from .nutrients import BY_KEY, DRINKING_DAY_MIN_G, NUTRIENT_KEYS, NUTRIENTS
 
 _nutrient_cols = ",\n    ".join(f"{k} REAL NOT NULL DEFAULT 0" for k in NUTRIENT_KEYS)
 
@@ -1053,10 +1053,12 @@ class NutritionDB:
         """Like ``logging_streak``, but a day only extends the run if it was
         both logged AND alcohol-free — an unlogged day breaks the streak
         rather than counting as dry, since no log isn't evidence of no
-        drinking. Scoped to ``start``..``end`` like every other stat on the
-        Alcohol page, so "current"/"longest" both mean "within the selected
-        range" — pass an early ``start`` (the "All time" chip does) to get
-        the true all-time streak."""
+        drinking. A day stays "dry" below ``DRINKING_DAY_MIN_G`` (e.g. a
+        single alcohol-free beer), matching every other "drinking day"
+        notion on the Alcohol page. Scoped to ``start``..``end`` like every
+        other stat on the Alcohol page, so "current"/"longest" both mean
+        "within the selected range" — pass an early ``start`` (the "All
+        time" chip does) to get the true all-time streak."""
         rows = self.daily_totals_range(start, end)
         by_day = {r["day"]: (r["alcohol_g"] or 0) for r in rows}
         if not by_day:
@@ -1065,13 +1067,14 @@ class NutritionDB:
         today_iso = today.isoformat()
         cursor = today if today_iso in by_day else today - timedelta(days=1)
         current = 0
-        while cursor.isoformat() in by_day and by_day[cursor.isoformat()] <= 0:
+        while (cursor.isoformat() in by_day
+              and by_day[cursor.isoformat()] < DRINKING_DAY_MIN_G):
             current += 1
             cursor -= timedelta(days=1)
         best, run, prev = current, 0, None
         for d in sorted(by_day):
             dd = date.fromisoformat(d)
-            dry = by_day[d] <= 0
+            dry = by_day[d] < DRINKING_DAY_MIN_G
             run = (run + 1 if dry and prev is not None and (dd - prev).days == 1
                   else 1 if dry else 0)
             prev = dd

@@ -8,7 +8,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
-from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, STANDARD_GLASS_G
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
 from ..ui import fmt, fmt_price, food_square, mini_intake_bar, open_day_picker
 
 
@@ -331,12 +331,17 @@ def _alcohol_teaser(db: NutritionDB) -> None:
     end = date.today()
     start = end - timedelta(days=29)
     rows = db.daily_totals_range(start.isoformat(), end.isoformat())
-    drinking_days = [r for r in rows if (r["alcohol_g"] or 0) > 0]
-    if not drinking_days:
+    if not any((r["alcohol_g"] or 0) > 0 for r in rows):
         ui.label("Nothing logged in the last 30 days").classes(
             "ph-muted text-sm").style("margin-top:10px")
         return
-    total_g = sum(r["alcohol_g"] or 0 for r in drinking_days)
+    # A day only counts as "drinking" past DRINKING_DAY_MIN_G (e.g. a single
+    # alcohol-free beer doesn't) — but total_g still sums every row, so that
+    # small amount still counts toward the average below, it just doesn't
+    # count the day itself.
+    total_g = sum(r["alcohol_g"] or 0 for r in rows)
+    drinking_days = [r for r in rows
+                     if (r["alcohol_g"] or 0) >= DRINKING_DAY_MIN_G]
     # "days" here is days with any food logged, same denominator the
     # dedicated Alcohol page's own "Avg per day" stat uses — a non-drinking
     # logged day still counts (as 0 glasses), a day with nothing logged at
