@@ -526,19 +526,22 @@ def _nutrient_override_rows(per100: dict, basis: float, name: str,
     abv_prefill = per100.get("alcohol_g", 0) or 0
     original_abv = (round(abv_prefill / ALCOHOL_DENSITY_G_PER_ML, 2)
                     if abv_prefill else 0.0)
-    abv_input = ui.number(
-        "Alcohol ABV%",
-        value=original_abv or None,
-        placeholder="e.g. 5", min=0, step=0.1).props(
-        "outlined dense suffix=%").classes("w-32 ph-num").style("margin-top:4px")
-
     original_kcal_per100 = per100.get("energy_kcal", 0) or 0
-    kcal_hint = ui.row().classes("items-center gap-2").style("margin-top:2px")
-    kcal_hint.set_visibility(False)
-    with kcal_hint:
-        kcal_hint_label = ui.label().classes("ph-muted text-xs")
-        ui.button("Update", on_click=lambda: apply_kcal_suggestion()).props(
-            "flat dense no-caps size=sm color=primary")
+    # The suggestion sits beside the ABV field (not below it) and stays in
+    # the layout, just invisible, so it never nudges the Save button etc.
+    # up/down as it appears and disappears.
+    with ui.row().classes("items-center gap-2 no-wrap").style("margin-top:4px"):
+        abv_input = ui.number(
+            "Alcohol ABV%",
+            value=original_abv or None,
+            placeholder="e.g. 5", min=0, step=0.1).props(
+            "outlined dense suffix=%").classes("w-32 ph-num")
+        kcal_hint = ui.row().classes("items-center gap-1")
+        kcal_hint.set_visibility(False)
+        with kcal_hint:
+            kcal_hint_label = ui.label().classes("ph-muted text-xs")
+            ui.button("Update", on_click=lambda: apply_kcal_suggestion()).props(
+                "flat dense no-caps size=sm color=primary")
 
     def suggested_kcal() -> tuple[float, float]:
         """(suggested Calories field value at the current basis, ABV delta%)."""
@@ -554,8 +557,7 @@ def _nutrient_override_rows(per100: dict, basis: float, name: str,
                 or abs(suggested - parse_decimal(refs["energy_kcal"].value)) < 0.5):
             kcal_hint.set_visibility(False)
             return
-        kcal_hint_label.set_text(
-            f"ABV {delta_abv:+.1f}% → Calories {suggested:g} kcal?")
+        kcal_hint_label.set_text(f"{delta_abv:+.1f}% → {suggested:g} kcal")
         kcal_hint.set_visibility(True)
 
     def apply_kcal_suggestion() -> None:
