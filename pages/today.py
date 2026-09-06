@@ -9,7 +9,8 @@ from core import theme
 
 from .. import planner
 from ..db import NutritionDB, display_name, today_iso, variation_label
-from ..nutrients import ALCOHOL_DENSITY_G_PER_ML, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
+from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
+                         DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
 from ..ui import (NAV, base_comps_for, fmt, food_square, food_thumb,
                   grade_band, ingredient_rows, macro_line, mini_intake_bar,
                   open_day_picker, portion_phrase, sync_comps,
@@ -523,12 +524,47 @@ def _nutrient_override_rows(per100: dict, basis: float, name: str,
                                    value=f"{value:g}").props(
                 "outlined dense inputmode=decimal").classes("ph-num")
     abv_prefill = per100.get("alcohol_g", 0) or 0
+    original_abv = (round(abv_prefill / ALCOHOL_DENSITY_G_PER_ML, 2)
+                    if abv_prefill else 0.0)
     abv_input = ui.number(
         "Alcohol ABV%",
-        value=(round(abv_prefill / ALCOHOL_DENSITY_G_PER_ML, 2)
-              if abv_prefill else None),
+        value=original_abv or None,
         placeholder="e.g. 5", min=0, step=0.1).props(
         "outlined dense suffix=%").classes("w-32 ph-num").style("margin-top:4px")
+
+    original_kcal_per100 = per100.get("energy_kcal", 0) or 0
+    kcal_hint = ui.row().classes("items-center gap-2").style("margin-top:2px")
+    kcal_hint.set_visibility(False)
+    with kcal_hint:
+        kcal_hint_label = ui.label().classes("ph-muted text-xs")
+        ui.button("Update", on_click=lambda: apply_kcal_suggestion()).props(
+            "flat dense no-caps size=sm color=primary")
+
+    def suggested_kcal() -> tuple[float, float]:
+        """(suggested Calories field value at the current basis, ABV delta%)."""
+        delta_abv = float(abv_input.value or 0) - original_abv
+        delta_kcal_per100 = delta_abv * ALCOHOL_KCAL_PER_G * ALCOHOL_DENSITY_G_PER_ML
+        basis_now = float(basis_input.value or 0) or 100.0
+        suggested = (original_kcal_per100 + delta_kcal_per100) * basis_now / 100.0
+        return round(suggested, 1), delta_abv
+
+    def refresh_kcal_suggestion() -> None:
+        suggested, delta_abv = suggested_kcal()
+        if (abs(delta_abv) < 0.05
+                or abs(suggested - parse_decimal(refs["energy_kcal"].value)) < 0.5):
+            kcal_hint.set_visibility(False)
+            return
+        kcal_hint_label.set_text(
+            f"ABV {delta_abv:+.1f}% → Calories {suggested:g} kcal?")
+        kcal_hint.set_visibility(True)
+
+    def apply_kcal_suggestion() -> None:
+        suggested, _ = suggested_kcal()
+        refs["energy_kcal"].value = f"{suggested:g}"
+        kcal_hint.set_visibility(False)
+
+    abv_input.on("blur", lambda _e: refresh_kcal_suggestion())
+    basis_input.on("blur", lambda _e: refresh_kcal_suggestion())
     return name_input, basis_input, refs, abv_input
 
 
