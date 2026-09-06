@@ -563,8 +563,8 @@ def _nutrient_override_rows(per100: dict, basis: float, name: str,
         refs["energy_kcal"].value = f"{suggested:g}"
         kcal_hint.set_visibility(False)
 
-    abv_input.on("blur", lambda _e: refresh_kcal_suggestion())
-    basis_input.on("blur", lambda _e: refresh_kcal_suggestion())
+    abv_input.on_value_change(lambda _e: refresh_kcal_suggestion())
+    basis_input.on_value_change(lambda _e: refresh_kcal_suggestion())
     return name_input, basis_input, refs, abv_input
 
 
