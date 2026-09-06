@@ -23,10 +23,28 @@ _IMAGE_FETCH_TIMEOUT = 8.0
 _IMAGE_UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
 
+def local_image_filename(url: str) -> str | None:
+    """If ``url`` actually points at this app's own ``/food-images/<file>``
+    static route — e.g. a URL copied from another food's photo instead of
+    re-uploading it — the filename it names; otherwise None. Callers should
+    use the file directly rather than fetch it: this is a single-threaded
+    dev server, so fetching its own URL from inside a request handler blocks
+    the only thread that could ever answer that request, and the "fetch"
+    just hangs until it times out."""
+    marker = "/food-images/"
+    idx = url.find(marker)
+    if idx == -1:
+        return None
+    return url[idx + len(marker):].split("?", 1)[0].split("#", 1)[0] or None
+
+
 def _download_image(url: str) -> str | None:
     """Fetch a remote food photo into IMAGES_DIR and return its local
     filename, or None if the fetch failed — the caller should keep the
     original URL in that case rather than lose the image entirely."""
+    local = local_image_filename(url)
+    if local and (config.IMAGES_DIR / local).is_file():
+        return local
     try:
         r = requests.get(url, timeout=_IMAGE_FETCH_TIMEOUT,
                          headers={"User-Agent": _IMAGE_UA})

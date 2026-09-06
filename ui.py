@@ -11,7 +11,7 @@ from nicegui import ui
 
 from core import config, theme
 
-from .db import display_name, variation_label
+from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
 
 # Bottom tab bar for the whole app.
@@ -119,12 +119,16 @@ def icon_data_uri(image_path: str) -> str | None:
     if not image_path:
         return None
     if image_path.startswith(("http://", "https://")):
-        if image_path in _remote_icon_cache:
-            return _remote_icon_cache[image_path]
-        uri = _fetch_remote_icon(image_path)
-        if uri:
-            _remote_icon_cache[image_path] = uri
-        return uri
+        local = local_image_filename(image_path)
+        if local:
+            image_path = local  # already ours — read it below, don't fetch it
+        else:
+            if image_path in _remote_icon_cache:
+                return _remote_icon_cache[image_path]
+            uri = _fetch_remote_icon(image_path)
+            if uri:
+                _remote_icon_cache[image_path] = uri
+            return uri
     path = config.IMAGES_DIR / image_path
     try:
         if not path.is_file() or path.stat().st_size > _MAX_ICON_BYTES:
