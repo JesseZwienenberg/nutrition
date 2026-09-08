@@ -7,9 +7,10 @@ from nicegui import ui
 
 from core import theme
 
+from .. import planner
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
-from ..ui import fmt, fmt_price, food_square, mini_intake_bar, open_day_picker
+from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_day_picker
 
 
 def _nice_date(iso: str) -> str:
@@ -377,8 +378,15 @@ def _patterns_mini(db: NutritionDB, goals: dict) -> None:
         return
     avg = {n.key: sum(r[n.key] or 0 for r in rows) / len(rows)
           for n in DISPLAY_NUTRIENTS}
+    grade = planner.day_grade(avg, goals)
     with ui.column().classes("w-full gap-3").style("margin-top:14px"):
-        ui.label("Avg vs. thresholds · 30 days").classes("text-xs ph-muted")
+        with ui.row().classes("items-baseline justify-between w-full gap-2"):
+            ui.label("Avg vs. thresholds · 30 days").classes("text-xs ph-muted")
+            if grade is not None:
+                label, color = grade_band(grade.score)
+                ui.label(f'{grade.score:.1f}/10 · {label}').classes(
+                    "ph-num text-xs font-medium").style(
+                    f"color:{color};white-space:nowrap")
         for n in DISPLAY_NUTRIENTS:
             mini_intake_bar(n.key, avg[n.key], goals.get(n.key))
 
