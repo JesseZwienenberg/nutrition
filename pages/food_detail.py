@@ -48,12 +48,17 @@ def _fmt_portions(value: float) -> str:
     return f"{value:.2f}".rstrip("0").rstrip(".")
 
 
-def _period_row(label: str, times: int, grams_per_day: float,
-               serving_grams: float) -> None:
+def _period_row(label: str, times: int, total_grams: float,
+               grams_per_day: float, serving_grams: float) -> None:
+    total_portions = total_grams / serving_grams if serving_grams else 0.0
     portions_per_day = grams_per_day / serving_grams if serving_grams else 0.0
     style = "border-top:1px solid var(--ph-line);padding:6px 0"
     ui.label(label).classes("text-sm").style(style)
     ui.label(str(times)).classes("ph-num text-sm").style(
+        f"{style};text-align:right")
+    ui.label(f'{fmt(total_grams, "g")} g').classes("ph-num text-sm").style(
+        f"{style};text-align:right")
+    ui.label(_fmt_portions(total_portions)).classes("ph-num text-sm").style(
         f"{style};text-align:right")
     ui.label(f'{fmt(grams_per_day, "g")} g').classes("ph-num text-sm").style(
         f"{style};text-align:right")
@@ -64,24 +69,33 @@ def _period_row(label: str, times: int, grams_per_day: float,
 def _average_intake_table(stats: dict, serving_grams: float) -> None:
     """How much of this food gets eaten, spread across each period — days
     actually eaten (already shown above as the "This week/month/..." tiles,
-    repeated here for context) plus the average per *calendar* day across
-    the whole period, not just the days it was eaten: "grams/portions per
-    day on average", not "how big a serving is when you have one"."""
+    repeated here for context), the total eaten across the whole period,
+    and the average per *calendar* day across the whole period, not just
+    the days it was eaten: "grams/portions per day on average", not "how
+    big a serving is when you have one"."""
     with ui.element("div").style(
-            "display:grid;grid-template-columns:1fr auto auto auto;"
+            "display:grid;grid-template-columns:1fr auto auto auto auto auto;"
             "gap:2px 16px;align-items:baseline"):
         ui.label("").classes("text-xs")
         ui.label("Times eaten").classes("ph-muted text-xs").style(
+            "text-align:right")
+        ui.label("Total g").classes("ph-muted text-xs").style(
+            "text-align:right")
+        ui.label("Total portions").classes("ph-muted text-xs").style(
             "text-align:right")
         ui.label("Avg g/day").classes("ph-muted text-xs").style(
             "text-align:right")
         ui.label("Avg portions/day").classes("ph-muted text-xs").style(
             "text-align:right")
-        avg = stats["avg_grams"]
-        _period_row("This week", stats["week"], avg["week"], serving_grams)
-        _period_row("This month", stats["month"], avg["month"], serving_grams)
-        _period_row("This year", stats["year"], avg["year"], serving_grams)
-        _period_row("All time", stats["total"], avg["all"], serving_grams)
+        total, avg = stats["total_grams"], stats["avg_grams"]
+        _period_row("This week", stats["week"], total["week"], avg["week"],
+                    serving_grams)
+        _period_row("This month", stats["month"], total["month"], avg["month"],
+                    serving_grams)
+        _period_row("This year", stats["year"], total["year"], avg["year"],
+                    serving_grams)
+        _period_row("All time", stats["total"], total["all"], avg["all"],
+                    serving_grams)
 
 
 def _macro_pie(food: dict) -> None:

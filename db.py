@@ -1022,12 +1022,13 @@ class NutritionDB:
         counts of distinct days eaten on for the last week/month/year plus
         all-time (eating it several times in one day still only counts as
         one "time eaten" that day) — plus, for each of those same periods,
-        the average grams eaten per calendar day (``avg_grams``): total
-        grams actually eaten (see ``food_consumption_grams``) divided by
-        every day in the period, not just days it was eaten, so it reads as
-        "how much of this you eat per day on average" rather than "how big
-        a serving is when you do". The "all" period runs from the first day
-        this food was ever logged, or is 0 if it never has been.
+        the total grams actually eaten (``total_grams``, see
+        ``food_consumption_grams``) and the average per calendar day
+        (``avg_grams``): the total divided by every day in the period, not
+        just days it was eaten, so it reads as "how much of this you eat
+        per day on average" rather than "how big a serving is when you do".
+        The "all" period runs from the first day this food was ever
+        logged, or is 0 if it never has been.
 
         Counts an entry not just when it directly logs this food, but also
         when it logs a meal that actually contained it that day: either a
@@ -1060,26 +1061,33 @@ class NutritionDB:
                 (*params, since))
             return r["c"] if r else 0
 
-        def avg_grams_per_day(since: date) -> float:
+        def grams_since(since: date) -> tuple[float, float]:
+            """(total, average per calendar day) for the period from
+            ``since`` through today, inclusive both ends."""
             span = (today - since).days + 1
-            grams = self.food_consumption_grams(
+            total = self.food_consumption_grams(
                 food_id, since.isoformat(), today.isoformat())
-            return grams / span if span > 0 else 0.0
+            return total, (total / span if span > 0 else 0.0)
 
         first_day = row["first_day"] if row else None
-        avg_grams = {
-            "week": avg_grams_per_day(today - timedelta(days=7)),
-            "month": avg_grams_per_day(today - timedelta(days=30)),
-            "year": avg_grams_per_day(today - timedelta(days=365)),
-            "all": (avg_grams_per_day(date.fromisoformat(first_day))
-                   if first_day else 0.0),
+        periods = {
+            "week": today - timedelta(days=7),
+            "month": today - timedelta(days=30),
+            "year": today - timedelta(days=365),
+            "all": date.fromisoformat(first_day) if first_day else None,
         }
+        total_grams: dict[str, float] = {}
+        avg_grams: dict[str, float] = {}
+        for key, since in periods.items():
+            total_grams[key], avg_grams[key] = (
+                grams_since(since) if since is not None else (0.0, 0.0))
 
         return {
             "last_day": row["last_day"] if row else None,
             "total": row["total"] if row else 0,
             "week": count_since(7), "month": count_since(30),
-            "year": count_since(365), "avg_grams": avg_grams,
+            "year": count_since(365),
+            "total_grams": total_grams, "avg_grams": avg_grams,
         }
 
     def log_summary(self, start: str, end: str) -> dict:
