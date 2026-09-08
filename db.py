@@ -987,11 +987,47 @@ class NutritionDB:
                ORDER BY log_count DESC, f.name COLLATE NOCASE
                LIMIT ?""", (since, limit))
 
+    def food_consumption_grams(self, food_id: int, start: str, end: str) -> float:
+        """Total grams of this specific food actually eaten within a day
+        range (inclusive) — counting it whether logged directly, via a
+        meal's per-day override that still includes it, or via a meal's
+        saved recipe scaled to the amount actually logged that day. Same
+        "does this entry really contain the food" expansion as
+        ``product_nutrient_breakdown``, just returning raw grams for one
+        food instead of a nutrient total for every product."""
+        entries = self.db.query(
+            "SELECT id, food_id, grams FROM log_entries "
+            "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
+        total = 0.0
+        for e in entries:
+            if e["food_id"] == food_id:
+                total += e["grams"]
+                continue
+            f = self.get_food(e["food_id"])
+            if not f or not f["is_meal"]:
+                continue
+            overrides = self.entry_components(e["id"])
+            if overrides:
+                comps = [(c["food_id"], c["grams"]) for c in overrides]
+            else:
+                recipe = self.meal_components(e["food_id"])
+                recipe_total = sum(c["grams"] for c in recipe) or 1.0
+                scale = e["grams"] / recipe_total
+                comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
+            total += sum(g for cid, g in comps if cid == food_id)
+        return total
+
     def food_log_stats(self, food_id: int) -> dict:
         """How often/recently a food has been eaten: last day eaten, and
         counts of distinct days eaten on for the last week/month/year plus
         all-time (eating it several times in one day still only counts as
-        one "time eaten" that day).
+        one "time eaten" that day) — plus, for each of those same periods,
+        the average grams eaten per calendar day (``avg_grams``): total
+        grams actually eaten (see ``food_consumption_grams``) divided by
+        every day in the period, not just days it was eaten, so it reads as
+        "how much of this you eat per day on average" rather than "how big
+        a serving is when you do". The "all" period runs from the first day
+        this food was ever logged, or is 0 if it never has been.
 
         Counts an entry not just when it directly logs this food, but also
         when it logs a meal that actually contained it that day: either a
@@ -1012,7 +1048,8 @@ class NutritionDB:
         params = (food_id, food_id, food_id)
 
         row = self.db.query_one(
-            f"SELECT MAX(e.day) AS last_day, COUNT(DISTINCT e.day) AS total "
+            f"SELECT MIN(e.day) AS first_day, MAX(e.day) AS last_day, "
+            f"COUNT(DISTINCT e.day) AS total "
             f"FROM log_entries e WHERE {match} AND e.planned = 0", params)
 
         def count_since(days: int) -> int:
@@ -1023,11 +1060,26 @@ class NutritionDB:
                 (*params, since))
             return r["c"] if r else 0
 
+        def avg_grams_per_day(since: date) -> float:
+            span = (today - since).days + 1
+            grams = self.food_consumption_grams(
+                food_id, since.isoformat(), today.isoformat())
+            return grams / span if span > 0 else 0.0
+
+        first_day = row["first_day"] if row else None
+        avg_grams = {
+            "week": avg_grams_per_day(today - timedelta(days=7)),
+            "month": avg_grams_per_day(today - timedelta(days=30)),
+            "year": avg_grams_per_day(today - timedelta(days=365)),
+            "all": (avg_grams_per_day(date.fromisoformat(first_day))
+                   if first_day else 0.0),
+        }
+
         return {
             "last_day": row["last_day"] if row else None,
             "total": row["total"] if row else 0,
             "week": count_since(7), "month": count_since(30),
-            "year": count_since(365),
+            "year": count_since(365), "avg_grams": avg_grams,
         }
 
     def log_summary(self, start: str, end: str) -> dict:

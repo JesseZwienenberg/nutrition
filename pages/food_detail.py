@@ -38,6 +38,52 @@ def _stat_tile(label: str, value: str) -> None:
         ui.label(label).classes("ph-muted text-xs text-center")
 
 
+def _fmt_portions(value: float) -> str:
+    """Average portions/day is usually well under 1 (most foods aren't
+    eaten daily), where ``fmt``'s one-decimal rule would round everything
+    below 0.05 to a blank-looking "0.0" — two decimals, trimmed, keeps a
+    rarely-eaten food's portion rate visible (e.g. "0.14")."""
+    if round(value, 2) == 0:
+        return "0"
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _period_row(label: str, times: int, grams_per_day: float,
+               serving_grams: float) -> None:
+    portions_per_day = grams_per_day / serving_grams if serving_grams else 0.0
+    style = "border-top:1px solid var(--ph-line);padding:6px 0"
+    ui.label(label).classes("text-sm").style(style)
+    ui.label(str(times)).classes("ph-num text-sm").style(
+        f"{style};text-align:right")
+    ui.label(f'{fmt(grams_per_day, "g")} g').classes("ph-num text-sm").style(
+        f"{style};text-align:right")
+    ui.label(_fmt_portions(portions_per_day)).classes("ph-num text-sm").style(
+        f"{style};text-align:right")
+
+
+def _average_intake_table(stats: dict, serving_grams: float) -> None:
+    """How much of this food gets eaten, spread across each period — days
+    actually eaten (already shown above as the "This week/month/..." tiles,
+    repeated here for context) plus the average per *calendar* day across
+    the whole period, not just the days it was eaten: "grams/portions per
+    day on average", not "how big a serving is when you have one"."""
+    with ui.element("div").style(
+            "display:grid;grid-template-columns:1fr auto auto auto;"
+            "gap:2px 16px;align-items:baseline"):
+        ui.label("").classes("text-xs")
+        ui.label("Times eaten").classes("ph-muted text-xs").style(
+            "text-align:right")
+        ui.label("Avg g/day").classes("ph-muted text-xs").style(
+            "text-align:right")
+        ui.label("Avg portions/day").classes("ph-muted text-xs").style(
+            "text-align:right")
+        avg = stats["avg_grams"]
+        _period_row("This week", stats["week"], avg["week"], serving_grams)
+        _period_row("This month", stats["month"], avg["month"], serving_grams)
+        _period_row("This year", stats["year"], avg["year"], serving_grams)
+        _period_row("All time", stats["total"], avg["all"], serving_grams)
+
+
 def _macro_pie(food: dict) -> None:
     """A donut of protein/carbs/fat by their share of calories (grams alone
     would overweight fat, which packs more than double the energy per gram
@@ -441,6 +487,7 @@ def render(db: NutritionDB, food_id: int) -> None:
     priced = [f for f in foods if price_per_100g(f) is not None]
     p100 = price_per_100g(food)
     stats = db.food_log_stats(food_id)
+    serving_grams = float(food["serving_grams"] or 100)
     product = db.get_product(food["group_id"]) if food["group_id"] else None
     page_title = product["name"] if product else food["name"]
     variations = db.product_variations(food["group_id"]) if food["group_id"] else []
@@ -503,9 +550,14 @@ def render(db: NutritionDB, food_id: int) -> None:
                 ui.label("Macros").classes("ph-muted text-xs")
                 _macro_pie(food)
 
+        if stats["total"]:
+            ui.label("Average intake").classes(
+                "ph-display text-xl").style("margin-top:22px")
+            with theme.card(pad=16, cls="w-full"):
+                _average_intake_table(stats, serving_grams)
+
         state = {"unit": "100g",
                  "included": {v["id"] for v in variations}}
-        serving_grams = float(food["serving_grams"] or 100)
         factor = serving_grams / 100.0
 
         def current_averages() -> dict[str, dict[str, float | None]] | None:
