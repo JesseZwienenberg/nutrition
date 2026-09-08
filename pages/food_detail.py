@@ -70,9 +70,10 @@ def _average_intake_table(stats: dict, serving_grams: float) -> None:
     """How much of this food gets eaten, spread across each period — days
     actually eaten (already shown above as the "This week/month/..." tiles,
     repeated here for context), the total eaten across the whole period,
-    and the average per *calendar* day across the whole period, not just
-    the days it was eaten: "grams/portions per day on average", not "how
-    big a serving is when you have one"."""
+    and the average per *logged* day across the period (see
+    ``NutritionDB.food_log_stats``) — days with nothing logged at all
+    don't count against the average, so a week with only a few days
+    tracked isn't diluted by the untracked rest of it."""
     with ui.element("div").style(
             "display:grid;grid-template-columns:1fr auto auto auto auto auto;"
             "gap:2px 16px;align-items:baseline"):

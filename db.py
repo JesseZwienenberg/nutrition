@@ -1023,10 +1023,14 @@ class NutritionDB:
         all-time (eating it several times in one day still only counts as
         one "time eaten" that day) — plus, for each of those same periods,
         the total grams actually eaten (``total_grams``, see
-        ``food_consumption_grams``) and the average per calendar day
-        (``avg_grams``): the total divided by every day in the period, not
-        just days it was eaten, so it reads as "how much of this you eat
-        per day on average" rather than "how big a serving is when you do".
+        ``food_consumption_grams``) and the average per *logged* day
+        (``avg_grams``): the total divided by however many days in the
+        period had anything at all logged (``log_summary``), not the
+        period's full calendar length — a week where you only tracked 3
+        days should average over those 3, not silently count the other 4
+        as "0 eaten" days you never actually recorded. Still not "how big a
+        serving is when you do" — a day with nothing logged doesn't count,
+        but a logged day where you skipped this food still costs a 0.
         The "all" period runs from the first day this food was ever
         logged, or is 0 if it never has been.
 
@@ -1062,12 +1066,12 @@ class NutritionDB:
             return r["c"] if r else 0
 
         def grams_since(since: date) -> tuple[float, float]:
-            """(total, average per calendar day) for the period from
+            """(total, average per logged day) for the period from
             ``since`` through today, inclusive both ends."""
-            span = (today - since).days + 1
-            total = self.food_consumption_grams(
-                food_id, since.isoformat(), today.isoformat())
-            return total, (total / span if span > 0 else 0.0)
+            end = today.isoformat()
+            total = self.food_consumption_grams(food_id, since.isoformat(), end)
+            logged_days = self.log_summary(since.isoformat(), end)["days"]
+            return total, (total / logged_days if logged_days > 0 else 0.0)
 
         first_day = row["first_day"] if row else None
         periods = {
