@@ -1030,9 +1030,12 @@ class NutritionDB:
         days should average over those 3, not silently count the other 4
         as "0 eaten" days you never actually recorded. Still not "how big a
         serving is when you do" — a day with nothing logged doesn't count,
-        but a logged day where you skipped this food still costs a 0.
-        The "all" period runs from the first day this food was ever
-        logged, or is 0 if it never has been.
+        but a logged day where you skipped this food still costs a 0. The
+        "all" period runs from the first day *anything* was ever logged —
+        not this food's own first day, which would make a food you just
+        started eating average as if you'd had it every single tracked day
+        (span of 1, so avg == total) instead of reflecting how rarely it
+        actually comes up relative to your whole history.
 
         Counts an entry not just when it directly logs this food, but also
         when it logs a meal that actually contained it that day: either a
@@ -1053,8 +1056,7 @@ class NutritionDB:
         params = (food_id, food_id, food_id)
 
         row = self.db.query_one(
-            f"SELECT MIN(e.day) AS first_day, MAX(e.day) AS last_day, "
-            f"COUNT(DISTINCT e.day) AS total "
+            f"SELECT MAX(e.day) AS last_day, COUNT(DISTINCT e.day) AS total "
             f"FROM log_entries e WHERE {match} AND e.planned = 0", params)
 
         def count_since(days: int) -> int:
@@ -1073,12 +1075,14 @@ class NutritionDB:
             logged_days = self.log_summary(since.isoformat(), end)["days"]
             return total, (total / logged_days if logged_days > 0 else 0.0)
 
-        first_day = row["first_day"] if row else None
+        overall_first = self.db.query_one(
+            "SELECT MIN(day) AS d FROM log_entries WHERE planned = 0")
         periods = {
             "week": today - timedelta(days=7),
             "month": today - timedelta(days=30),
             "year": today - timedelta(days=365),
-            "all": date.fromisoformat(first_day) if first_day else None,
+            "all": (date.fromisoformat(overall_first["d"])
+                   if overall_first and overall_first["d"] else None),
         }
         total_grams: dict[str, float] = {}
         avg_grams: dict[str, float] = {}
