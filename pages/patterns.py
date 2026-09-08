@@ -246,6 +246,23 @@ def render(db: NutritionDB) -> None:
                 n_days = len(avg_rows)
                 avg = {k: sum(r[k] or 0 for r in avg_rows) / n_days
                       for k in NUTRIENT_KEYS}
+                grade = planner.day_grade(avg, goals)
+                if grade is not None:
+                    label, color = grade_band(grade.score)
+                    with ui.row().classes("items-baseline gap-2"):
+                        ui.label(f"{grade.score:.1f}").classes(
+                            "ph-display text-3xl leading-none").style(
+                            f"color:{color}")
+                        ui.label("/ 10").classes("ph-muted text-sm")
+                        ui.label(label).classes(
+                            "text-sm font-medium").style(
+                            f"color:{color};margin-left:4px")
+                    ui.label(f'Mainly held back by '
+                             f'{", ".join(grade.reasons).lower()}.'
+                             if grade.reasons else
+                             "Every tracked goal is on the healthy side, "
+                             "on average.").classes(
+                        "ph-muted text-xs").style("margin-top:4px;margin-bottom:10px")
                 ui.label(f'Averaged over {n_days} day{"s" if n_days != 1 else ""} '
                          f'with food logged in {_range_word(state["days"])} '
                          "(today not included).").classes(
