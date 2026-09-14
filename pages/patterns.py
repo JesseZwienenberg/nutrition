@@ -92,7 +92,7 @@ def _stat_tile(label: str, value: str) -> None:
 
 
 def render(db: NutritionDB) -> None:
-    state = {"days": 30, "nutrient": "protein_g", "dist_nutrient": "protein_g",
+    state = {"days": None, "nutrient": "protein_g", "dist_nutrient": "protein_g",
              "start": "", "end": "", "by_product": True, "group_variations": True}
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
