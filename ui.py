@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64
 import calendar as _calendar
 import mimetypes
-from datetime import date
+from datetime import date, timedelta
 
 import requests
 from nicegui import ui
@@ -639,6 +639,14 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
             grid_holder.clear()
             days = list(_calendar.Calendar(firstweekday=0).itermonthdates(
                 month.year, month.month))
+            # Always pad to a fixed 6 rows (42 days) — a month spans 4, 5, or
+            # 6 calendar weeks depending on how it lines up with Monday, and
+            # letting the grid shrink/grow with that changes the dialog's
+            # height, which re-centers it on screen and makes the prev/next
+            # buttons above it jump around between months instead of
+            # staying put.
+            while len(days) < 42:
+                days.append(days[-1] + timedelta(days=1))
             totals = {r["day"]: r["energy_kcal"] for r in db.daily_totals_range(
                 days[0].isoformat(), days[-1].isoformat())}
             with grid_holder:
