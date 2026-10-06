@@ -582,6 +582,60 @@ def _sync_nutrient_refs(per100: dict, basis_input: object,
     per100["alcohol_g"] = abv_grams(abv_input)
 
 
+def _ingredient_picker(db, on_pick) -> None:
+    """A searchable list of single products to add to a meal's ingredients.
+    Meals and estimates are left out: a meal's recipe only nests one level
+    deep (see food_consumption_grams / product_nutrient_breakdown), and an
+    estimate isn't a precisely tracked ingredient."""
+    foods = db.foods(only="product")
+    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+            "width:92vw;max-width:440px;max-height:80vh;overflow-y:auto;padding:20px"):
+        with ui.row().classes("items-center justify-between w-full"):
+            ui.label("Add an ingredient").classes("ph-display text-xl")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
+        search = ui.input(placeholder="Search…").props(
+            "outlined dense rounded clearable").classes("w-full")
+        list_holder = ui.column().classes("w-full gap-0")
+
+        def draw(term: str = "") -> None:
+            list_holder.clear()
+            term = (term or "").lower()
+            shown = [f for f in foods if term in variation_label(f).lower()]
+            with list_holder:
+                for f in shown:
+                    with ui.row().classes("items-center gap-3 w-full no-wrap").style(
+                            "cursor:pointer;padding:8px 4px;"
+                            "border-top:1px solid var(--ph-line)").on(
+                            "click", lambda food=f: (dialog.close(), on_pick(food))):
+                        food_thumb(f, size=36)
+                        ui.label(variation_label(f)).classes("text-sm grow")
+                        ui.label(f'{fmt(f["serving_grams"], "g")} g').classes(
+                            "ph-muted text-xs ph-num")
+
+        draw()
+        search.on_value_change(lambda e: draw(e.value))
+    dialog.open()
+
+
+def _add_ingredient_button(db, comps: list[dict], sync, on_added) -> None:
+    """Lets a per-instance meal tweak gain ingredients it didn't originally
+    have. ``sync`` first captures whatever's typed into the existing rows
+    (see ingredient_rows), so rebuilding them afterwards doesn't drop it."""
+    def picked(food: dict) -> None:
+        sync()
+        comps.append({"food_id": food["id"],
+                      "grams": float(food["serving_grams"] or 100),
+                      "name": food["name"], "group_name": food["group_name"],
+                      "image_path": food["image_path"]})
+        on_added()
+
+    ui.button("Add ingredient", icon="add",
+              on_click=lambda: _ingredient_picker(db, picked)).props(
+        "flat no-caps dense color=primary").classes("w-full").style(
+        "margin-top:4px")
+
+
 def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     food = sheet_state["food"]
     serving = float(food["serving_grams"] or 100)
@@ -684,6 +738,9 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             ui.label("Ingredients this time").classes("ph-muted text-xs").style(
                 "margin-top:6px")
             custom["refs"] = ingredient_rows(custom["comps"], on_change)
+            _add_ingredient_button(db, custom["comps"],
+                                   sync=lambda: sync_comps(custom["refs"]),
+                                   on_added=lambda: on_change(True))
 
     def on_change(rebuild: bool) -> None:
         set_grams(sum(c["grams"] for c in custom["comps"]))
@@ -896,6 +953,9 @@ def _open_detail(db, row, refresh_all) -> None:
                 ui.label("Ingredients this time").classes("ph-muted text-xs").style(
                     "margin-top:6px")
                 state["refs"] = ingredient_rows(state["comps"], on_change)
+                _add_ingredient_button(db, state["comps"],
+                                       sync=lambda: sync_comps(state["refs"]),
+                                       on_added=draw_customize)
                 ui.button("Use a plain amount instead", on_click=to_simple).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
                     "margin-top:6px")
