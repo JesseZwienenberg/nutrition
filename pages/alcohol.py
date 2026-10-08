@@ -15,7 +15,7 @@ from core import theme
 from ..db import NutritionDB
 from ..nutrients import (ALCOHOL_KCAL_PER_G, BY_KEY, DRINKING_DAY_MIN_G,
                          STANDARD_GLASS_G)
-from ..ui import fmt, jitter, nutrient_breakdown, nutrient_pie_chart
+from ..ui import chart_day_label, fmt, jitter, nutrient_breakdown, nutrient_pie_chart
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -134,7 +134,7 @@ def render(db: NutritionDB) -> None:
                 if state["days"] is not None and state["days"] <= _DAILY_CHART_MAX_DAYS:
                     ui.label("Glasses per day").classes("text-xs ph-muted").style(
                         "margin-bottom:4px")
-                    labels = [r["day"][5:] for r in rows]
+                    labels = [chart_day_label(r["day"]) for r in rows]
                     values = [round(_glasses(r["alcohol_g"] or 0), 1) for r in rows]
                 else:
                     ui.label("Glasses per week").classes(

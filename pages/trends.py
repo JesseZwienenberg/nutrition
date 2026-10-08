@@ -9,7 +9,7 @@ from core import theme
 
 from ..db import NutritionDB
 from ..nutrients import BY_KEY
-from ..ui import NAV, fmt_price
+from ..ui import NAV, chart_day_label, fmt_price
 
 
 _HIDDEN_Y_AXIS = {"type": "value", "min": 0, "max": 1, "show": False,
@@ -62,7 +62,7 @@ def render(db: NutritionDB) -> None:
             axis = [(start + timedelta(days=i)).isoformat()
                     for i in range(state["days"])]
             by_day = {r["day"]: r for r in rows}
-            labels = [d[5:] for d in axis]
+            labels = [chart_day_label(d) for d in axis]
 
             def s(key):
                 return [round(by_day.get(d, {}).get(key, 0) or 0, 1) for d in axis]

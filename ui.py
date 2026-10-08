@@ -39,6 +39,13 @@ def fmt_price(value: float) -> str:
     return f"{CURRENCY}{value:,.2f}"
 
 
+def chart_day_label(iso_day: str) -> str:
+    """An ISO ``YYYY-MM-DD`` day as a compact ``DD-MM`` axis label — day
+    first, matching how every other date reads throughout the app (e.g.
+    "08 Oct")."""
+    return f"{iso_day[8:10]}-{iso_day[5:7]}"
+
+
 def jitter(key: str) -> float:
     """A small, stable-per-key offset in [-0.8, 0.8] — spreads dots in a
     one-row scatter plot vertically so overlapping days are still visible,
