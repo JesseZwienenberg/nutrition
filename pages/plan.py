@@ -916,9 +916,13 @@ def render(db: NutritionDB, day: str | None = None,
             plan, as planned (faded) items — shared by both "Add to Today"
             and "Add to another day". A tweaked item logs its tweak too
             (scaled down to just the missing ``diff``, for an ingredient
-            tweak) rather than silently reverting to the plain food."""
+            tweak) rather than silently reverting to the plain food.
+            ``include_planned=True`` so foods already planned (not yet
+            eaten) for that day count as covered too, not just logged
+            ones — otherwise re-adding the same plan piles up duplicate
+            planned entries."""
             already: dict[int, float] = {}
-            for r in db.entries_for_day(day):
+            for r in db.entries_for_day(day, include_planned=True):
                 already[r["food_id"]] = already.get(r["food_id"], 0.0) + r["grams"]
             added = 0
             for p in state["picked"]:
