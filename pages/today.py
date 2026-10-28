@@ -140,7 +140,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         style += ";max-width:260px"
                     on_click = ((lambda rr=r: (db.mark_entry_actual(rr["entry_id"]),
                                                refresh_all())) if planned else
-                               (lambda rr=r: _open_detail(db, rr, refresh_all)))
+                               (lambda rr=r: _open_detail(
+                                   db, rr, refresh_all, state["day"])))
                     with ui.element("div").classes("ph-card ph-lift").style(
                             style).on("click", on_click).mark(
                             f'entry-{r["entry_id"]}'):
@@ -805,7 +806,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
 
 
 # --- detail dialog (tap an eaten item) ----------------------------------------
-def _open_detail(db, row, refresh_all) -> None:
+def _open_detail(db, row, refresh_all, day: str) -> None:
     is_meal = bool(row.get("is_meal"))
     food = db.get_food(row["food_id"]) or row
     serving = float(food["serving_grams"] or 100)
@@ -1041,12 +1042,32 @@ def _open_detail(db, row, refresh_all) -> None:
             dialog.close()
             refresh_all()
 
+        def move_or_copy(mode: str) -> None:
+            def on_pick(d: str) -> None:
+                if mode == "move":
+                    db.move_entry_to_day(row["entry_id"], d)
+                else:
+                    db.copy_entry_to_day(row["entry_id"], d)
+                dialog.close()
+                refresh_all()
+                when = "today" if d == today_iso() else f'{date.fromisoformat(d):%b %d}'
+                ui.notify(f'{"Moved" if mode == "move" else "Copied"} to {when}',
+                         type="positive")
+            open_day_picker(db, day, on_pick=on_pick)
+
         with ui.row().classes("justify-between w-full no-wrap gap-2").style(
                 "margin-top:14px"):
-            ui.button("Remove", icon="delete",
-                      on_click=lambda: (db.delete_entry(row["entry_id"]),
-                                        dialog.close(), refresh_all())).props(
-                "flat no-caps color=negative")
+            with ui.row().classes("gap-1 no-wrap"):
+                ui.button("Remove", icon="delete",
+                          on_click=lambda: (db.delete_entry(row["entry_id"]),
+                                            dialog.close(), refresh_all())).props(
+                    "flat no-caps color=negative")
+                ui.button(icon="drive_file_move",
+                         on_click=lambda: move_or_copy("move")).props(
+                    "flat no-caps dense color=dark").tooltip("Move to another day")
+                ui.button(icon="content_copy",
+                         on_click=lambda: move_or_copy("copy")).props(
+                    "flat no-caps dense color=dark").tooltip("Copy to another day")
             ui.button("Save", icon="check", on_click=save).props(
                 "unelevated no-caps color=primary")
     dialog.open()

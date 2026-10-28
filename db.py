@@ -834,6 +834,28 @@ class NutritionDB:
     def delete_entry(self, entry_id: int) -> None:
         self.db.execute("DELETE FROM log_entries WHERE id=?", (entry_id,))
 
+    def move_entry_to_day(self, entry_id: int, day: str) -> None:
+        """Re-dates an entry — its components/nutrients stay keyed to the
+        same entry_id, so they just come along for free."""
+        self.db.execute("UPDATE log_entries SET day=? WHERE id=?", (day, entry_id))
+
+    def copy_entry_to_day(self, entry_id: int, day: str) -> int:
+        """Duplicates an entry onto another day, carrying along any
+        per-instance ingredient/nutrient overrides."""
+        row = self.db.query_one(
+            "SELECT food_id, grams, planned FROM log_entries WHERE id=?",
+            (entry_id,))
+        new_id = self.add_entry(day, row["food_id"], row["grams"],
+                                planned=bool(row["planned"]))
+        for c in self.entry_components(entry_id):
+            self.db.execute(
+                "INSERT INTO log_entry_components(entry_id, food_id, grams) "
+                "VALUES(?,?,?)", (new_id, c["food_id"], c["grams"]))
+        nutrients = self.entry_nutrients(entry_id)
+        if nutrients:
+            self.set_entry_nutrients(new_id, nutrients, nutrients.get("name") or "")
+        return new_id
+
     @staticmethod
     def _override_ctes() -> str:
         """CTEs totalling each entry's per-instance overrides (if any) — a
