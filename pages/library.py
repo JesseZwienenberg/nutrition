@@ -316,11 +316,8 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
             ui.label(title).classes("ph-display text-2xl")
             ui.button(icon="close", on_click=dialog.close).props(
                 "flat round dense color=dark")
-        if is_estimate:
-            ui.label("A rough guess at something you ate elsewhere — won't "
-                     "appear in leaderboards or be suggested in Plan a "
-                     "day.").classes("ph-muted text-xs").style(
-                "margin-top:-4px")
+        estimate_hint = ui.label().classes("ph-muted text-xs").style(
+            "margin-top:-4px")
 
         current = {"image_path": prefill.get("image_path", ""),
                    "name": prefill.get("name", "")}
@@ -415,14 +412,25 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
         basis_input.on("blur", lambda _e: refresh_warnings())
         refresh_warnings()
 
-        verified_cb = standalone_cb = None
-        if not is_estimate:
-            verified_cb = ui.checkbox("I've checked this product's data",
-                                      value=bool(prefill.get("verified", 0))).style(
-                "margin-top:6px")
-            standalone_cb = ui.checkbox(
-                "I eat this on its own (not just as part of a meal)",
-                value=bool(prefill.get("standalone", 1)))
+        estimate_cb = ui.checkbox("This is just an estimate (not a real "
+                                  "product)", value=is_estimate).style(
+            "margin-top:6px")
+        verified_cb = ui.checkbox("I've checked this product's data",
+                                  value=bool(prefill.get("verified", 0)))
+        standalone_cb = ui.checkbox(
+            "I eat this on its own (not just as part of a meal)",
+            value=bool(prefill.get("standalone", 1)))
+
+        def refresh_estimate() -> None:
+            now_estimate = bool(estimate_cb.value)
+            verified_cb.visible = not now_estimate
+            standalone_cb.visible = not now_estimate
+            estimate_hint.set_text(
+                "A rough guess at something you ate elsewhere — won't "
+                "appear in leaderboards or be suggested in Plan a day."
+                if now_estimate else "")
+        estimate_cb.on_value_change(lambda _e: refresh_estimate())
+        refresh_estimate()
 
         def save():
             if not (name.value or "").strip():
@@ -434,9 +442,9 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     "serving_grams": serving.value or 100,
                     "serving_label": serving_label.value or "",
                     "image_path": current["image_path"], "is_meal": 0,
-                    "is_estimate": int(is_estimate),
-                    "verified": int(verified_cb.value) if verified_cb else 0,
-                    "standalone": int(standalone_cb.value) if standalone_cb else 1,
+                    "is_estimate": int(estimate_cb.value),
+                    "verified": 0 if estimate_cb.value else int(verified_cb.value),
+                    "standalone": 1 if estimate_cb.value else int(standalone_cb.value),
                     "price": price.value or 0, "price_grams": price_grams.value or 0,
                     # A grouped food's group_id stays whatever it already
                     # was (editing a variation's nutrients never un-groups
@@ -453,18 +461,18 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
         theme.big_button("Save", "check", save,
                          bg=theme.PRIMARY, fg="white", icon_color="white")
         if food_id:
-            kind = "estimate" if is_estimate else "product"
-
             def do_delete() -> None:
                 db.archive_variation(food_id)
                 dialog.close()
                 on_saved()
                 ui.notify("Removed")
-            ui.button(f"Delete {kind}", icon="delete",
-                      on_click=lambda: confirm_dialog(
-                          f"Delete this {kind}?",
-                          f'"{name.value or "This " + kind}" will be removed from '
-                          "your library.", do_delete)).props(
+
+            def confirm_delete() -> None:
+                word = "estimate" if estimate_cb.value else "product"
+                confirm_dialog(f"Delete this {word}?",
+                               f'"{name.value or "This " + word}" will be '
+                               "removed from your library.", do_delete)
+            ui.button("Delete", icon="delete", on_click=confirm_delete).props(
                 "flat no-caps color=negative").classes("w-full")
 
 
