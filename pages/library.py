@@ -412,9 +412,8 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
         basis_input.on("blur", lambda _e: refresh_warnings())
         refresh_warnings()
 
-        estimate_cb = ui.checkbox("This is just an estimate (not a real "
-                                  "product)", value=is_estimate).style(
-            "margin-top:6px")
+        estimate_cb = ui.checkbox("This is just an estimate",
+                                  value=is_estimate).style("margin-top:6px")
         verified_cb = ui.checkbox("I've checked this product's data",
                                   value=bool(prefill.get("verified", 0)))
         standalone_cb = ui.checkbox(
