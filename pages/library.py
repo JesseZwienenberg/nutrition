@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
 import io
+import json
+import mimetypes
 import os
 from datetime import date
 from uuid import uuid4
@@ -193,6 +196,52 @@ async def _save_upload(event) -> str:
     return fname
 
 
+_MAX_BROWSER_FETCH_BYTES = 10_000_000
+
+
+async def _fetch_via_browser(url: str) -> str | None:
+    """Fetches ``url`` with the browser's own ``fetch()`` and saves the
+    result locally, returning the new filename — or None if the browser
+    couldn't load it either.
+
+    Some store sites' photos 403 a server-side download (NutritionDB
+    retries that on every startup for any food still pointing at a raw
+    URL, and some never succeed — anti-bot/hotlink protection blocking
+    non-browser requests) while loading fine in an ``<img>`` tag, which
+    is exempt from that site's access checks. This reuses that same
+    access the browser already has, instead of a plain ``<img>``
+    rendering the bytes straight to the screen, it reads them back into
+    Python and writes them to disk — so the library gets a real local
+    copy, same as "Choose photo" or a successful auto-download would."""
+    js = f"""
+        try {{
+            const r = await fetch({json.dumps(url)}, {{mode: 'cors'}});
+            if (!r.ok) return null;
+            const buf = await r.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            let binary = '';
+            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+            return {{data: btoa(binary), mime: r.headers.get('content-type') || ''}};
+        }} catch (e) {{ return null; }}
+    """
+    try:
+        result = await ui.run_javascript(js, timeout=12.0)
+    except TimeoutError:
+        return None
+    if not result or not result.get("data"):
+        return None
+    raw = base64.b64decode(result["data"])
+    if not raw or len(raw) > _MAX_BROWSER_FETCH_BYTES:
+        return None
+    ext = (mimetypes.guess_extension((result.get("mime") or "").split(";")[0].strip())
+          or mimetypes.guess_extension(mimetypes.guess_type(url)[0] or "") or ".jpg")
+    if ext == ".jpe":
+        ext = ".jpg"
+    fname = f"{uuid4().hex}{ext}"
+    (config.IMAGES_DIR / fname).write_bytes(raw)
+    return fname
+
+
 def _photo_picker(current: dict):
     holder = ui.element("div").classes("w-full")
 
@@ -206,6 +255,17 @@ def _photo_picker(current: dict):
             return
         current.update(image_path=value)
         draw()
+
+    async def retry_via_browser() -> None:
+        url = current.get("image_path", "")
+        fname = await _fetch_via_browser(url)
+        if fname:
+            current.update(image_path=fname)
+            draw()
+            ui.notify("Saved a local copy", type="positive")
+        else:
+            ui.notify("Couldn't load that image from your browser either",
+                      type="warning")
 
     def draw():
         holder.clear()
@@ -222,6 +282,23 @@ def _photo_picker(current: dict):
                               on_upload=handle_photo).props(
                         'accept="image/*" flat label="Choose photo"').classes(
                         "max-w-full")
+                    image_path = current.get("image_path", "")
+                    # Still a raw URL means a server-side download never
+                    # succeeded for it (see _fetch_via_browser) — offer to
+                    # fetch it through the browser instead, which this site
+                    # may allow even though the server-side one doesn't.
+                    if image_path.startswith(("http://", "https://")):
+                        with ui.row().classes(
+                                "items-center gap-1 no-wrap").style(
+                                "margin-top:-4px"):
+                            ui.icon("warning", color="amber-8").classes(
+                                "text-sm")
+                            ui.label("This photo couldn't be saved to your "
+                                     "library automatically.").classes(
+                                "text-xs").style("color:#9a6b00")
+                        ui.button("Save a local copy",
+                                 on_click=retry_via_browser).props(
+                            "flat no-caps dense color=primary")
                     with ui.row().classes("gap-2 w-full no-wrap items-center"):
                         url_input = ui.input(
                             placeholder="or paste an image URL…").props(
