@@ -930,6 +930,18 @@ class NutritionDB:
                 ORDER BY e.day DESC, e.created_at ASC""",
             (start, end))
 
+    def recent_log_days(self, on_or_before: str, limit: int) -> list[str]:
+        """Up to ``limit`` most recent days (on or before ``on_or_before``)
+        that have any actual (non-planned) log entries, newest first — lets
+        a caller page a diary feed backward in time one batch at a time
+        without stepping day-by-day through calendar gaps where nothing was
+        logged."""
+        rows = self.db.query(
+            "SELECT DISTINCT day FROM log_entries "
+            "WHERE day <= ? AND planned = 0 "
+            "ORDER BY day DESC LIMIT ?", (on_or_before, limit))
+        return [r["day"] for r in rows]
+
     def totals_for_day(self, day: str) -> dict[str, float]:
         sums = ",".join(
             f"COALESCE(SUM(COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"

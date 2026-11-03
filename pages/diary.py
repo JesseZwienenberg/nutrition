@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from nicegui import ui
 
@@ -16,8 +16,7 @@ from ..db import NutritionDB, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import fmt, food_square, grade_band
 
-_RANGES = [(7, "7 days"), (14, "14 days"), (30, "30 days"), (90, "90 days")]
-_PAGE_DAYS = 14  # days' worth of tiles rendered per batch — see render_more()
+_PAGE_DAYS = 14  # days' worth of tiles loaded per scroll batch — see load_more()
 
 
 def _export_csv(db: NutritionDB) -> str:
@@ -49,84 +48,74 @@ def _day_label(day: str) -> str:
 
 
 def render(db: NutritionDB) -> None:
-    state = {"days": 14}
+    # cursor: the oldest day not yet fetched (next batch asks for days on or
+    # before it). any: whether anything has ever been rendered, so an
+    # empty diary and "scrolled past everything you've ever logged" don't
+    # show the same message.
+    state: dict = {"cursor": date.today().isoformat(), "exhausted": False,
+                   "loading": False, "goals": None, "any": False}
 
     with theme.page_shell("Diary", subtitle="What you've eaten, day by day",
                           active="today"):
-        with ui.row().classes("w-full items-center justify-between").style(
-                "flex-wrap:wrap;gap:8px"):
-            chips = ui.row().classes("gap-2").style("flex-wrap:wrap")
+        with ui.row().classes("w-full items-center justify-end"):
             ui.button("Export CSV", icon="download", on_click=lambda: ui.download(
                 _export_csv(db),
                 f'nutrition-log-{date.today().isoformat()}.csv', "text/csv")).props(
                 "flat no-caps dense color=primary")
         holder = ui.column().classes("w-full gap-6").style("margin-top:14px")
-        load_more_row = ui.row().classes("w-full justify-center").style(
-            "margin-top:16px")
+        # A 1px marker at the end of the feed. An IntersectionObserver (set
+        # up once below) watches it and loads the next batch of days
+        # whenever it scrolls into view — the page never has to build more
+        # than one batch's worth of photo tiles at a time, however far back
+        # you keep scrolling (see load_more()).
+        sentinel = ui.element("div").style("height:1px")
 
-        def draw() -> None:
-            holder.clear()
-            load_more_row.clear()
-            end = date.today()
-            start = end - timedelta(days=state["days"] - 1)
-            entries = db.entries_for_range(start.isoformat(), end.isoformat())
-            if not entries:
-                with holder, theme.card(pad=40, cls="w-full"):
-                    with ui.column().classes("items-center w-full gap-2"):
-                        ui.icon("restaurant").classes("text-5xl").style(
-                            f"color:{theme.LINE}")
-                        ui.label("Nothing logged in this range yet").classes(
-                            "ph-muted")
+        def load_more() -> None:
+            if state["loading"] or state["exhausted"]:
                 return
+            state["loading"] = True
+            days = db.recent_log_days(state["cursor"], _PAGE_DAYS)
+            if not days:
+                state["exhausted"] = True
+                state["loading"] = False
+                if not state["any"]:
+                    with holder, theme.card(pad=40, cls="w-full"):
+                        with ui.column().classes("items-center w-full gap-2"):
+                            ui.icon("restaurant").classes("text-5xl").style(
+                                f"color:{theme.LINE}")
+                            ui.label("Nothing logged yet").classes("ph-muted")
+                return
+            state["any"] = True
+            # recent_log_days skips calendar gaps where nothing was logged,
+            # so entries_for_range's inclusive window between the oldest and
+            # newest of this batch's days never pulls in a day outside it.
+            entries = db.entries_for_range(days[-1], days[0])
             by_day: dict[str, list[dict]] = {}
             for e in entries:
                 by_day.setdefault(e["day"], []).append(e)
-            # Newest first — entries_for_range already sorts by day DESC, so
-            # this just mirrors that for the day *keys* now that rendering
-            # them is split across batches instead of one straight loop.
-            state["days_sorted"] = sorted(by_day.keys(), reverse=True)
-            state["by_day"] = by_day
-            state["goals"] = db.goals()
-            state["rendered"] = 0
-            render_more()
-
-        def render_more() -> None:
-            """Renders the next batch of days' tiles. A 90-day diary is
-            easily 700+ photo tiles across 80+ day groups — building them
-            all into the page in one shot is what was crashing the tab, so
-            a day's tiles only get built once that day is actually about to
-            be shown, with the rest a click away."""
-            days_sorted = state["days_sorted"]
-            chunk = days_sorted[state["rendered"]:state["rendered"] + _PAGE_DAYS]
+            if state["goals"] is None:
+                state["goals"] = db.goals()
+            if len(days) < _PAGE_DAYS:
+                state["exhausted"] = True
+            state["cursor"] = (date.fromisoformat(days[-1]) -
+                               timedelta(days=1)).isoformat()
             with holder:
-                for day in chunk:
-                    _draw_day(day, state["by_day"][day], state["goals"])
-            state["rendered"] += len(chunk)
-            load_more_row.clear()
-            remaining = len(days_sorted) - state["rendered"]
-            if remaining > 0:
-                with load_more_row:
-                    n = min(_PAGE_DAYS, remaining)
-                    ui.button(f'Load {n} more day{"s" if n != 1 else ""}',
-                             icon="expand_more", on_click=render_more).props(
-                        "flat no-caps color=primary")
+                for day in days:
+                    _draw_day(day, by_day[day], state["goals"])
+            state["loading"] = False
 
-        def draw_chips() -> None:
-            chips.clear()
-            with chips:
-                for d, lbl in _RANGES:
-                    on = d == state["days"]
-                    ui.button(lbl, color=None, on_click=lambda dd=d: (
-                        state.update(days=dd), draw_chips(), draw())).props(
-                        "unelevated no-caps").style(
-                        "border-radius:14px;padding:8px 14px;"
-                        f'background:{theme.PRIMARY if on else theme.SURFACE};'
-                        f'color:{"white" if on else theme.MUTED};'
-                        f'border:1px solid {theme.LINE if not on else theme.PRIMARY};'
-                        f'{"font-weight:600;" if on else ""}')
+        ui.on("diary_load_more", lambda _: load_more())
+        ui.run_javascript(f"""
+            const el = getHtmlElement({sentinel.id});
+            if (el && !el.dataset.observed) {{
+                el.dataset.observed = "1";
+                new IntersectionObserver((entries) => {{
+                    if (entries[0].isIntersecting) emitEvent('diary_load_more');
+                }}, {{rootMargin: '800px'}}).observe(el);
+            }}
+        """)
 
-        draw_chips()
-        draw()
+        load_more()
 
 
 def _draw_day(day: str, rows: list[dict], goals: dict) -> None:
