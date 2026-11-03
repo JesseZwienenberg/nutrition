@@ -160,7 +160,11 @@ def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
     """An ECharts pie-slice label: the percentage, always positioned outside
     with a leader line — plus a tiny product photo (scaled to the slice's
     share) above it when one loads. Nothing for slivers (still in the legend
-    and tooltip)."""
+    and tooltip). A slice whose photo fails to load (e.g. a remote store
+    image blocked for a non-browser fetch, even though it displays fine as
+    a plain <img> elsewhere in the app) falls back to its name instead of a
+    bare, anonymous percentage — otherwise a large slice with no photo is
+    indistinguishable from any other at a glance."""
     share = value / grand_total if grand_total else 0.0
     if share < _ICON_MIN_SHARE:
         return {"show": False}
@@ -179,7 +183,7 @@ def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
                              "backgroundColor": {"image": uri},
                              "align": "center"}},
         }
-    return {"show": True, "position": "outside", "formatter": "{d}%",
+    return {"show": True, "position": "outside", "formatter": "{b}\n{d}%",
             "fontSize": 11, "color": theme.MUTED}
 
 
