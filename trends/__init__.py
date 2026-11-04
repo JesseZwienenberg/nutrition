@@ -15,6 +15,7 @@ from core import theme
 from ..db import NutritionDB
 from . import legacy
 from .data import TrendData, shift_days
+from .explorer import Explorer
 
 DEFAULT_DAYS = 30
 PRESETS = [(7, "7 days"), (30, "30 days"), (90, "90 days"),
@@ -100,7 +101,10 @@ def render(db: NutritionDB) -> None:
         def legacy_section() -> None:
             legacy.render(td, rs.start, rs.end)
 
+        explorer = Explorer(td, rs)
         rs.subscribe(chips.refresh)
+        rs.subscribe(explorer.on_range)
         rs.subscribe(legacy_section.refresh)
         chips()
+        explorer.render()
         legacy_section()
