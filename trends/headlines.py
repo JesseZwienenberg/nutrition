@@ -251,9 +251,12 @@ def _cost_weeks(td: TrendData, start: str, end: str) -> list[Headline]:
     if len(totals) < 2:
         return []
     cheap = min(totals)
+    est = sum(td.cost_est.get(d, 0) for d in cheap[1])
+    sub = _short_range(cheap[1][0], cheap[1][-1])
+    if est >= .005:
+        sub += f" · incl. ~{fmt_price(est)} estimated for unpriced food"
     return [Headline("cost", 1.4, "savings", "neutral",
-                     f"Cheapest week: {fmt_price(cheap[0])}",
-                     _short_range(cheap[1][0], cheap[1][-1]))]
+                     f"Cheapest week: {fmt_price(cheap[0])}", sub)]
 
 
 def headlines(td: TrendData, start: str, end: str, length: int) -> list[Headline]:

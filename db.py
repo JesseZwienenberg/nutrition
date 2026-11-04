@@ -975,33 +975,36 @@ class NutritionDB:
             (start, end))
 
     def daily_cost_range(self, start: str, end: str) -> list[dict]:
-        """[{day, cost, unknown, priced_kcal, priced_protein}, ...] for days
-        with at least one log entry. ``cost`` sums only entries whose food
-        has a known price; ``unknown`` counts entries that day with no price
-        on file, so the caller can note that the total may understate the
-        real spend. ``priced_kcal``/``priced_protein`` total just the priced
-        entries, so a cost-per-calorie ratio compares like with like.
-        Per-day customizations (log_entry_components) aren't priced
-        individually — cost uses each entry's own food price, same
-        simplification Plan a day already makes for its totals."""
-        rows = self.db.query(
-            """SELECT e.day, e.grams, f.price, f.price_grams, f.energy_kcal,
-                      f.protein_g
-               FROM log_entries e JOIN foods f ON f.id = e.food_id
-               WHERE e.day BETWEEN ? AND ? AND e.planned = 0 ORDER BY e.day""",
-            (start, end))
+        """[{day, cost, priced_kcal, priced_protein, unpriced_kcal,
+        unpriced_protein, unpriced_foods}, ...] for days with at least one
+        log entry.
+
+        Priced per base product (see ``expanded_entries``): a meal is split
+        into its ingredients, so one unpriced ingredient doesn't drop the
+        price of the rest. ``cost`` sums the products with a known price
+        and ``priced_kcal``/``priced_protein`` what they supplied; the
+        ``unpriced_*`` fields total the rest, and ``unpriced_foods`` holds
+        those products' ids. The caller decides how to account for the
+        unpriced part (Trends estimates it at the average price per kcal);
+        nothing here pretends it was free."""
         by_day: dict[str, dict] = {}
-        for r in rows:
-            d = by_day.setdefault(r["day"], {"day": r["day"], "cost": 0.0,
-                                            "unknown": 0, "priced_kcal": 0.0,
-                                            "priced_protein": 0.0})
-            p100 = price_per_100g(r)
+        for x in self.expanded_entries(start, end):
+            d = by_day.setdefault(x["day"], {
+                "day": x["day"], "cost": 0.0, "priced_kcal": 0.0,
+                "priced_protein": 0.0, "unpriced_kcal": 0.0,
+                "unpriced_protein": 0.0, "unpriced_foods": set()})
+            g = x["grams"] / 100.0
+            kcal = (x["per100"]["energy_kcal"] or 0) * g
+            protein = (x["per100"]["protein_g"] or 0) * g
+            p100 = price_per_100g(x["food"])
             if p100 is None:
-                d["unknown"] += 1
+                d["unpriced_kcal"] += kcal
+                d["unpriced_protein"] += protein
+                d["unpriced_foods"].add(x["food"]["id"])
             else:
-                d["cost"] += p100 * r["grams"] / 100.0
-                d["priced_kcal"] += (r["energy_kcal"] or 0) * r["grams"] / 100.0
-                d["priced_protein"] += (r["protein_g"] or 0) * r["grams"] / 100.0
+                d["cost"] += p100 * g
+                d["priced_kcal"] += kcal
+                d["priced_protein"] += protein
         return sorted(by_day.values(), key=lambda d: d["day"])
 
     def product_cost_breakdown(self, start: str, end: str) -> dict[int, float]:

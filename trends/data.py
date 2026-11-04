@@ -32,11 +32,17 @@ class TrendData:
     totals: dict[str, dict] = field(default_factory=dict)  # logged days only
     grades: dict[str, float] = field(default_factory=dict)
     grade_reasons: dict[str, list[str]] = field(default_factory=dict)
+    # Cost per day = what the priced foods cost (cost_known) plus an
+    # estimate for the unpriced ones (cost_est): their kcal at your
+    # all-time average price per kcal of priced food (price_per_kcal). A
+    # missing price is unknown, not free — counting it as €0 would make
+    # days heavy on custom foods look cheap. Only Trends uses the estimate;
+    # the foods themselves still show no price.
     cost: dict[str, float] = field(default_factory=dict)
-    unknown_cost: dict[str, int] = field(default_factory=dict)
-    # kcal / protein of just the priced entries, for cost-per ratios
-    priced_kcal: dict[str, float] = field(default_factory=dict)
-    priced_protein: dict[str, float] = field(default_factory=dict)
+    cost_known: dict[str, float] = field(default_factory=dict)
+    cost_est: dict[str, float] = field(default_factory=dict)
+    unpriced_foods: dict[str, set[int]] = field(default_factory=dict)
+    price_per_kcal: float | None = None
 
     @classmethod
     def load(cls, db: NutritionDB) -> "TrendData":
@@ -53,11 +59,18 @@ class TrendData:
             if g is not None:
                 td.grades[r["day"]] = g.score
                 td.grade_reasons[r["day"]] = g.reasons
-        for r in db.daily_cost_range(first, last):
-            td.cost[r["day"]] = r["cost"]
-            td.unknown_cost[r["day"]] = r["unknown"]
-            td.priced_kcal[r["day"]] = r["priced_kcal"]
-            td.priced_protein[r["day"]] = r["priced_protein"]
+        rows = db.daily_cost_range(first, last)
+        # Ratio of sums, so a big priced day weighs more than a snack.
+        priced_kcal = sum(r["priced_kcal"] for r in rows)
+        if priced_kcal > 0:
+            td.price_per_kcal = sum(r["cost"] for r in rows) / priced_kcal
+        rate = td.price_per_kcal or 0.0
+        for r in rows:
+            d = r["day"]
+            td.cost_known[d] = r["cost"]
+            td.cost_est[d] = r["unpriced_kcal"] * rate
+            td.cost[d] = td.cost_known[d] + td.cost_est[d]
+            td.unpriced_foods[d] = r["unpriced_foods"]
         return td
 
     @property
@@ -83,7 +96,9 @@ class TrendData:
         if key == "grade":
             return self.grades.get(day)
         if key == "cost":
-            # A logged day with nothing priced is unknown, not free.
+            # Known spend plus the estimate for unpriced food; None when
+            # nothing could be priced or estimated (no priced food at all
+            # in history yet).
             c = self.cost.get(day)
             return c if c else None
         row = self.totals.get(day)

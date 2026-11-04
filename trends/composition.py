@@ -2,9 +2,10 @@
 
 - Calorie sources: the share of macro calories from protein, carbs and fat
   (4 / 4 / 9 kcal per gram), 7-day smoothed, as a 100% stacked area.
-- Value: cost per day, per 1,000 kcal or per 100 g protein. The ratios use
-  only the kcal/protein of priced foods, so an unpriced item doesn't make
-  the rest look cheaper than it is.
+- Value: cost per day, per 1,000 kcal or per 100 g protein. Food with no
+  price is estimated at your average price per kcal (see TrendData) and
+  drawn as its own lighter part of each bar, so a missing price never
+  reads as free and the guess stays visible.
 - Food flow: a Sankey from foods (through the meals they were part of) into
   a nutrient — calories split into the macros they came from."""
 from __future__ import annotations
@@ -31,8 +32,8 @@ OTHER_KCAL = "Other kcal"
 
 VALUE_MODES = {
     "day": ("€ per day", "cost per day"),
-    "kcal": ("€ per 1,000 kcal", "per 1,000 kcal of priced food"),
-    "protein": ("€ per 100 g protein", "per 100 g protein from priced food"),
+    "kcal": ("€ per 1,000 kcal", "per 1,000 kcal"),
+    "protein": ("€ per 100 g protein", "per 100 g protein"),
 }
 
 
@@ -188,20 +189,23 @@ class Composition:
         self._value_chips.refresh()
         self._value.refresh()
 
-    def _ratio(self, days: list[str]) -> float | None:
-        """The selected value mode over ``days``, as a ratio of sums (so a
-        day with lots of priced food weighs more than a sparse one)."""
+    def _ratio(self, days: list[str],
+               costs: dict[str, float] | None = None) -> float | None:
+        """The selected value mode over ``days`` as a ratio of sums (so a
+        day with lots of food weighs more than a sparse one), from
+        ``costs`` (default: known + estimated)."""
         td = self.td
-        cost = sum(td.cost.get(d, 0) for d in days)
+        costs = td.cost if costs is None else costs
+        cost = sum(costs.get(d, 0) for d in days)
         if not cost:
             return None
         if self.value_mode == "day":
             n = sum(1 for d in days if td.cost.get(d))
             return cost / n if n else None
         if self.value_mode == "kcal":
-            base = sum(td.priced_kcal.get(d, 0) for d in days)
+            base = sum(td.value("energy_kcal", d) or 0 for d in days)
             return cost / base * 1000 if base else None
-        base = sum(td.priced_protein.get(d, 0) for d in days)
+        base = sum(td.value("protein_g", d) or 0 for d in days)
         return cost / base * 100 if base else None
 
     @ui.refreshable_method
@@ -211,68 +215,109 @@ class Composition:
         i0 = all_days.index(rs.start)
         days = all_days[i0:i0 + rs.length]
         total = sum(td.cost.get(d, 0) for d in days)
-        unknown = sum(td.unknown_cost.get(d, 0) for d in days)
+        est = sum(td.cost_est.get(d, 0) for d in days)
+        unpriced = set().union(*(td.unpriced_foods.get(d, set())
+                                 for d in days))
         if total <= 0:
             with ui.column().classes("items-center w-full gap-1").style(
                     "padding:60px 0"):
                 ui.icon("payments").classes("text-4xl").style(
                     f"color:{theme.LINE}")
-                ui.label("No priced foods logged in this range yet").classes(
+                ui.label("No priced foods logged yet").classes(
                     "ph-muted text-sm")
             return
         daily = [self._ratio([d]) for d in all_days]
         roll = stats.rolling_mean(daily, ROLLING_DAYS)[i0:i0 + rs.length]
         daily = daily[i0:i0 + rs.length]
+        known = [self._ratio([d], td.cost_known) for d in days]
         avg = self._ratio(days)
         label, unit_note = VALUE_MODES[self.value_mode]
         with ui.row().classes("items-baseline gap-x-4 gap-y-1").style(
                 "margin:2px 0 4px"):
             ui.label(f"{fmt_price(total)} spent").classes(
                 "ph-num text-sm").style(f"color:{theme.INK}")
+            if est >= .005:
+                ui.label(f"of which ~{fmt_price(est)} estimated").classes(
+                    "ph-num text-sm ph-muted")
             if avg is not None:
                 ui.label(f"avg {fmt_price(avg)} {unit_note}").classes(
                     "ph-num text-sm").style(f"color:{theme.INK}")
 
-        def item(v):
+        def part(v, of):
             return None if v is None else {"value": round(v, 2),
-                                           "t": fmt_price(v)}
+                                           "t": fmt_price(v),
+                                           "of": fmt_price(of)}
+        # Split each day's bar into its priced and estimated parts.
+        priced, guessed = [], []
+        for v, k in zip(daily, known):
+            if v is None:
+                priced.append(None)
+                guessed.append(None)
+                continue
+            k = min(k or 0, v)
+            priced.append(part(k, v) if k >= .005 else None)
+            guessed.append(part(v - k, v) if v - k >= .005 else None)
         labels = json.dumps([_day_label(d) for d in days])
+        est_name, known_name = "Estimated (no price)", "Priced foods"
+        avg_name = f"{ROLLING_DAYS}-day average"
         ui.echart({
             "animation": self._animate,
             "tooltip": _tooltip(trigger="axis", **{":formatter": f"""ps => {{
                 const L = {labels};
                 let h = '<div style="font-weight:600;margin-bottom:2px">'
                         + L[ps[0].dataIndex] + '</div>';
+                let total = null, parts = 0;
                 for (const p of ps) {{
                     if (!p.data || p.data.t === undefined) continue;
+                    if (p.seriesName !== '{avg_name}') {{
+                        total = p.data.of; parts += 1;
+                    }}
                     h += '<div>' + p.marker + p.seriesName + ': <b>'
                          + p.data.t + '</b></div>';
                 }}
+                if (parts > 1) h += '<div style="margin-top:2px">Total: <b>'
+                                    + total + '</b></div>';
                 return h;
             }}"""}),
             "legend": {"bottom": 0, "icon": "roundRect", "itemWidth": 12,
                        "itemHeight": 6,
                        "textStyle": {"color": theme.MUTED, "fontSize": 11},
-                       "data": ["That day", f"{ROLLING_DAYS}-day average"]},
+                       "data": [known_name, est_name, avg_name]},
             "grid": charts.grid(top=10, bottom=40),
             "xAxis": charts.day_axis(days),
             "yAxis": charts.value_axis(min=0, axisLabel={
                 "fontSize": 10, "color": theme.MUTED, "formatter": "€{value}"}),
             "series": [
-                {"name": "That day", "type": "bar", "barMaxWidth": 14,
-                 "color": theme.rgba(theme.GOOD, .35),
-                 "itemStyle": {"borderRadius": [4, 4, 0, 0]},
-                 "data": [item(v) for v in daily]},
-                {"name": f"{ROLLING_DAYS}-day average", "type": "line",
+                {"name": known_name, "type": "bar", "stack": "cost",
+                 "barMaxWidth": 14, "color": theme.rgba(theme.GOOD, .45),
+                 "data": priced},
+                # Lighter and striped: the guessed part must never read as
+                # just as certain as the priced part.
+                {"name": est_name, "type": "bar", "stack": "cost",
+                 "barMaxWidth": 14, "color": theme.rgba(theme.GOOD, .16),
+                 "itemStyle": {"borderRadius": [4, 4, 0, 0],
+                               "decal": {"symbol": "rect", "rotation": .785,
+                                         "dashArrayX": [1, 0],
+                                         "dashArrayY": [2, 3],
+                                         "color": theme.rgba(theme.GOOD, .4)}},
+                 "data": guessed},
+                {"name": avg_name, "type": "line",
                  "smooth": .3, "showSymbol": False, "connectNulls": False,
                  "color": theme.GOOD, "lineStyle": {"width": 2.5},
-                 "data": [item(v) for v in roll]},
+                 "data": [part(v, v) for v in roll]},
             ],
         }).classes("w-full").style("height:270px")
-        if unknown:
-            ui.label(f'{unknown} item{"s" if unknown != 1 else ""} in this '
-                     "range have no price on file, so aren't counted above."
-                     ).classes("ph-muted text-xs").style("margin-top:4px")
+        if unpriced and td.price_per_kcal:
+            n = len(unpriced)
+            many = n != 1
+            ui.label(
+                f"{n} food{'s' if many else ''} in this range "
+                f"{'have' if many else 'has'} no price, so "
+                f"{'they are' if many else 'it is'} estimated at your "
+                f"average {fmt_price(td.price_per_kcal * 1000)} per 1,000 kcal "
+                "(from all your priced food so far). The foods themselves "
+                "still show no price.").classes("ph-muted text-xs").style(
+                "margin-top:4px")
 
     # -------------------------------------------------------- food flow
 
