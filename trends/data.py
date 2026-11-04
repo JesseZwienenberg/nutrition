@@ -34,6 +34,9 @@ class TrendData:
     grade_reasons: dict[str, list[str]] = field(default_factory=dict)
     cost: dict[str, float] = field(default_factory=dict)
     unknown_cost: dict[str, int] = field(default_factory=dict)
+    # kcal / protein of just the priced entries, for cost-per ratios
+    priced_kcal: dict[str, float] = field(default_factory=dict)
+    priced_protein: dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def load(cls, db: NutritionDB) -> "TrendData":
@@ -53,6 +56,8 @@ class TrendData:
         for r in db.daily_cost_range(first, last):
             td.cost[r["day"]] = r["cost"]
             td.unknown_cost[r["day"]] = r["unknown"]
+            td.priced_kcal[r["day"]] = r["priced_kcal"]
+            td.priced_protein[r["day"]] = r["priced_protein"]
         return td
 
     @property

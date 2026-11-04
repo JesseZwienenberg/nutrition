@@ -975,27 +975,33 @@ class NutritionDB:
             (start, end))
 
     def daily_cost_range(self, start: str, end: str) -> list[dict]:
-        """[{day, cost, unknown}, ...] for days with at least one log entry.
-        ``cost`` sums only entries whose food has a known price;
-        ``unknown`` counts entries that day with no price on file, so the
-        caller can note that the total may understate the real spend.
+        """[{day, cost, unknown, priced_kcal, priced_protein}, ...] for days
+        with at least one log entry. ``cost`` sums only entries whose food
+        has a known price; ``unknown`` counts entries that day with no price
+        on file, so the caller can note that the total may understate the
+        real spend. ``priced_kcal``/``priced_protein`` total just the priced
+        entries, so a cost-per-calorie ratio compares like with like.
         Per-day customizations (log_entry_components) aren't priced
         individually — cost uses each entry's own food price, same
         simplification Plan a day already makes for its totals."""
         rows = self.db.query(
-            """SELECT e.day, e.grams, f.price, f.price_grams
+            """SELECT e.day, e.grams, f.price, f.price_grams, f.energy_kcal,
+                      f.protein_g
                FROM log_entries e JOIN foods f ON f.id = e.food_id
                WHERE e.day BETWEEN ? AND ? AND e.planned = 0 ORDER BY e.day""",
             (start, end))
         by_day: dict[str, dict] = {}
         for r in rows:
             d = by_day.setdefault(r["day"], {"day": r["day"], "cost": 0.0,
-                                            "unknown": 0})
+                                            "unknown": 0, "priced_kcal": 0.0,
+                                            "priced_protein": 0.0})
             p100 = price_per_100g(r)
             if p100 is None:
                 d["unknown"] += 1
             else:
                 d["cost"] += p100 * r["grams"] / 100.0
+                d["priced_kcal"] += (r["energy_kcal"] or 0) * r["grams"] / 100.0
+                d["priced_protein"] += (r["protein_g"] or 0) * r["grams"] / 100.0
         return sorted(by_day.values(), key=lambda d: d["day"])
 
     def product_cost_breakdown(self, start: str, end: str) -> dict[int, float]:
@@ -1267,19 +1273,24 @@ class NutritionDB:
         the whole map at once rather than one meal at a time."""
         return self.db.query("SELECT meal_id, food_id FROM meal_components")
 
-    def product_nutrient_breakdown(self, start: str, end: str,
-                                   nutrient_key: str) -> dict[int, float]:
-        """{food_id: amount} of ``nutrient_key`` contributed by each base
-        product across all log entries in a day range (inclusive), expanding
-        meals into their effective ingredients — a day's override if
-        present, else the saved recipe, scaled to the amount actually
-        logged. Meals never appear as a key themselves, only the products
-        that make them up, so a product's contribution counts whether it
-        was eaten on its own or folded into a meal."""
+    def expanded_entries(self, start: str, end: str) -> list[dict]:
+        """Every actual log entry in a day range (inclusive), broken down
+        into the base products it was made of: one row per (entry,
+        product) with ``food`` (the product's row, incl. group_name),
+        ``meal`` (the meal's row it was eaten as part of, or None when
+        eaten on its own), ``grams`` of that product, and ``per100`` — its
+        nutrients per 100 g, which for a product logged with tweaked
+        nutrients is that entry's override (falling back per nutrient to
+        the food's own value, same as the day totals). Meals expand into
+        the day's ingredient override if present, else the saved recipe
+        scaled to the amount actually logged."""
         entries = self.db.query(
             "SELECT id, food_id, grams FROM log_entries "
             "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
-        totals: dict[int, float] = {}
+        overrides = {r["entry_id"]: r for r in self.db.query(
+            """SELECT len.* FROM log_entry_nutrients len
+               JOIN log_entries e ON e.id = len.entry_id
+               WHERE e.day BETWEEN ? AND ? AND e.planned = 0""", (start, end))}
         cache: dict[int, dict | None] = {}
 
         def food(fid: int) -> dict | None:
@@ -1287,27 +1298,46 @@ class NutritionDB:
                 cache[fid] = self.get_food(fid)
             return cache[fid]
 
+        out: list[dict] = []
         for e in entries:
             f = food(e["food_id"])
             if not f:
                 continue
             if not f["is_meal"]:
-                totals[e["food_id"]] = (totals.get(e["food_id"], 0.0) +
-                                        (f[nutrient_key] or 0) * e["grams"] / 100.0)
+                ov = overrides.get(e["id"])
+                per100 = ({k: (ov[k] if ov[k] is not None else f[k])
+                           for k in NUTRIENT_KEYS} if ov else f)
+                out.append({"food": f, "meal": None, "grams": e["grams"],
+                            "per100": per100})
                 continue
-            overrides = self.entry_components(e["id"])
-            if overrides:
-                comps = [(c["food_id"], c["grams"]) for c in overrides]
+            comps = self.entry_components(e["id"])
+            if comps:
+                parts = [(c["food_id"], c["grams"]) for c in comps]
             else:
                 recipe = self.meal_components(e["food_id"])
                 recipe_total = sum(c["grams"] for c in recipe) or 1.0
                 scale = e["grams"] / recipe_total
-                comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
-            for cid, grams in comps:
+                parts = [(c["food_id"], c["grams"] * scale) for c in recipe]
+            for cid, grams in parts:
                 cf = food(cid)
-                if not cf:
-                    continue
-                totals[cid] = totals.get(cid, 0.0) + (cf[nutrient_key] or 0) * grams / 100.0
+                if cf:
+                    out.append({"food": cf, "meal": f, "grams": grams,
+                                "per100": cf})
+        return out
+
+    def product_nutrient_breakdown(self, start: str, end: str,
+                                   nutrient_key: str) -> dict[int, float]:
+        """{food_id: amount} of ``nutrient_key`` contributed by each base
+        product across all log entries in a day range (inclusive), with
+        meals expanded into their ingredients (see ``expanded_entries``).
+        Meals never appear as a key themselves, only the products that make
+        them up, so a product's contribution counts whether it was eaten on
+        its own or folded into a meal."""
+        totals: dict[int, float] = {}
+        for x in self.expanded_entries(start, end):
+            fid = x["food"]["id"]
+            totals[fid] = (totals.get(fid, 0.0) +
+                           (x["per100"][nutrient_key] or 0) * x["grams"] / 100.0)
         return totals
 
     def expand_to_products(self, items: list[dict]) -> list[dict]:

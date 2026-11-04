@@ -13,9 +13,10 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB
-from . import headlines, legacy
+from . import headlines
 from .data import TrendData, shift_days
 from .calendar import Calendar
+from .composition import Composition
 from .explorer import Explorer
 from .relations import Relations
 
@@ -100,25 +101,22 @@ def render(db: NutritionDB) -> None:
                         f'{"font-weight:600;" if on else ""}')
 
         @ui.refreshable
-        def legacy_section() -> None:
-            legacy.render(td, rs.start, rs.end)
-
-        @ui.refreshable
         def headline_section() -> None:
             headlines.render(td, rs)
 
         explorer = Explorer(td, rs)
         cal = Calendar(td, rs)
         rel = Relations(td, rs)
+        comp = Composition(td, rs, db)
         rs.subscribe(chips.refresh)
         rs.subscribe(headline_section.refresh)
         rs.subscribe(explorer.on_range)
         rs.subscribe(cal.on_range)
         rs.subscribe(rel.on_range)
-        rs.subscribe(legacy_section.refresh)
+        rs.subscribe(comp.on_range)
         chips()
         headline_section()
         explorer.render()
         cal.render()
         rel.render()
-        legacy_section()
+        comp.render()
