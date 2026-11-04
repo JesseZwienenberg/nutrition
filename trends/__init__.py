@@ -13,7 +13,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB
-from . import legacy
+from . import headlines, legacy
 from .data import TrendData, shift_days
 from .explorer import Explorer
 
@@ -101,10 +101,16 @@ def render(db: NutritionDB) -> None:
         def legacy_section() -> None:
             legacy.render(td, rs.start, rs.end)
 
+        @ui.refreshable
+        def headline_section() -> None:
+            headlines.render(td, rs)
+
         explorer = Explorer(td, rs)
         rs.subscribe(chips.refresh)
+        rs.subscribe(headline_section.refresh)
         rs.subscribe(explorer.on_range)
         rs.subscribe(legacy_section.refresh)
         chips()
+        headline_section()
         explorer.render()
         legacy_section()
