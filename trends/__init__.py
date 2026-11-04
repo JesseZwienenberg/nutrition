@@ -17,6 +17,7 @@ from . import headlines, legacy
 from .data import TrendData, shift_days
 from .calendar import Calendar
 from .explorer import Explorer
+from .relations import Relations
 
 DEFAULT_DAYS = 30
 PRESETS = [(7, "7 days"), (30, "30 days"), (90, "90 days"),
@@ -108,13 +109,16 @@ def render(db: NutritionDB) -> None:
 
         explorer = Explorer(td, rs)
         cal = Calendar(td, rs)
+        rel = Relations(td, rs)
         rs.subscribe(chips.refresh)
         rs.subscribe(headline_section.refresh)
         rs.subscribe(explorer.on_range)
         rs.subscribe(cal.on_range)
+        rs.subscribe(rel.on_range)
         rs.subscribe(legacy_section.refresh)
         chips()
         headline_section()
         explorer.render()
         cal.render()
+        rel.render()
         legacy_section()
