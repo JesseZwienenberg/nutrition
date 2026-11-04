@@ -6,7 +6,7 @@ Several nutrients at once switch to rolling averages as % of each one's
 ideal, so grams, milligrams and kcal can share one axis.
 
 The chart always holds all of history; the selected range is its dataZoom
-window. Dragging the overview strip (or wheel/pinch inside the plot) sets
+window. Dragging the overview strip sets
 the page-wide range, and a range set elsewhere (the preset chips) moves the
 window — both without rebuilding the chart."""
 from __future__ import annotations
@@ -296,7 +296,9 @@ class Explorer:
             "xAxis": charts.day_axis(self.days),
             "yAxis": [y, charts.HIDDEN_Y_AXIS],
             "dataZoom": [
-                {"type": "inside", **zoom},
+                # Slider only, deliberately no "inside" dataZoom: an inside
+                # zoom swallows the mouse wheel over the plot (even with
+                # wheel-zoom switched off), so the page wouldn't scroll.
                 {"type": "slider", **zoom, "height": 34, "bottom": 8,
                  "borderColor": theme.LINE,
                  "fillerColor": theme.rgba(theme.PRIMARY, .12),

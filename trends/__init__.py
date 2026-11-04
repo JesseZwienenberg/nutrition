@@ -15,6 +15,7 @@ from core import theme
 from ..db import NutritionDB
 from . import headlines, legacy
 from .data import TrendData, shift_days
+from .calendar import Calendar
 from .explorer import Explorer
 
 DEFAULT_DAYS = 30
@@ -106,11 +107,14 @@ def render(db: NutritionDB) -> None:
             headlines.render(td, rs)
 
         explorer = Explorer(td, rs)
+        cal = Calendar(td, rs)
         rs.subscribe(chips.refresh)
         rs.subscribe(headline_section.refresh)
         rs.subscribe(explorer.on_range)
+        rs.subscribe(cal.on_range)
         rs.subscribe(legacy_section.refresh)
         chips()
         headline_section()
         explorer.render()
+        cal.render()
         legacy_section()

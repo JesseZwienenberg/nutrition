@@ -31,6 +31,7 @@ class TrendData:
     goals: dict[str, dict]
     totals: dict[str, dict] = field(default_factory=dict)  # logged days only
     grades: dict[str, float] = field(default_factory=dict)
+    grade_reasons: dict[str, list[str]] = field(default_factory=dict)
     cost: dict[str, float] = field(default_factory=dict)
     unknown_cost: dict[str, int] = field(default_factory=dict)
 
@@ -48,6 +49,7 @@ class TrendData:
             g = planner.day_grade(r, td.goals)
             if g is not None:
                 td.grades[r["day"]] = g.score
+                td.grade_reasons[r["day"]] = g.reasons
         for r in db.daily_cost_range(first, last):
             td.cost[r["day"]] = r["cost"]
             td.unknown_cost[r["day"]] = r["unknown"]
