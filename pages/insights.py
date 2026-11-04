@@ -9,7 +9,7 @@ from nicegui import ui
 from core import theme
 
 from ..db import NutritionDB, display_name, today_iso
-from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (nutrient_breakdown, nutrient_pie_chart, portion_inputs,
                   threshold_bar)
 
@@ -28,10 +28,15 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
-def render(db: NutritionDB, day: str | None = None) -> None:
+def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) -> None:
     day = _valid_day(day)
     totals = db.totals_for_day(day)
     goals = db.goals()
+    if planned:
+        planned_rows = [r for r in db.entries_for_day(day, include_planned=True)
+                        if r["planned"]]
+        totals = {k: totals[k] + sum(r[k] or 0 for r in planned_rows)
+                  for k in NUTRIENT_KEYS}
 
     # Each figure below is a snap point: scrolling past the midpoint of one
     # smoothly settles on the next, and back up settles on the previous.
@@ -43,7 +48,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
         .insights-snap { scroll-snap-align: center; }
     </style>""")
 
-    with theme.page_shell(_nice_date(day), subtitle="Insights", active="today"):
+    subtitle = "Insights · with planned foods" if planned else "Insights"
+    with theme.page_shell(_nice_date(day), subtitle=subtitle, active="today"):
         ui.button("Back", icon="arrow_back", on_click=lambda: (
             ui.navigate.to(f"/today/{day}"))).props(
             "flat no-caps dense color=dark").style(
@@ -151,7 +157,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 def draw_chart() -> None:
                     chart_holder.clear()
                     n = BY_KEY[state["nutrient"]]
-                    entries = db.entries_for_day(day)
+                    entries = db.entries_for_day(day, include_planned=planned)
                     rows = (db.expand_to_products(entries)
                            if state["by_product"] else entries)
                     data = nutrient_breakdown(rows, n.key,

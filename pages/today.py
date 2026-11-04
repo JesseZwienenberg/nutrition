@@ -259,7 +259,10 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 with_planned = {k: planned_totals[k] for k in keys}
                                 with ui.element("div").style(
                                         "flex:0 1 290px;min-width:290px"):
-                                    with theme.card(pad=22, cls="w-full"):
+                                    with theme.link_card(
+                                            f'/today/{state["day"]}/insights/planned',
+                                            pad=22, accent=theme.PRIMARY,
+                                            mark="link-insights-planned"):
                                         ui.label("With planned foods").classes(
                                             "ph-muted text-sm")
                                         with ui.column().classes(

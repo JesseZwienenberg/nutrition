@@ -48,6 +48,12 @@ def page_today_insights(day: str):
     insights.render(db, day)
 
 
+@ui.page("/today/{day}/insights/planned")
+def page_today_insights_planned(day: str):
+    theme.apply_theme()
+    insights.render(db, day, planned=True)
+
+
 @ui.page("/library")
 def page_library():
     theme.apply_theme()
