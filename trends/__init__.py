@@ -18,6 +18,7 @@ from .data import TrendData, shift_days
 from .calendar import Calendar
 from .composition import Composition
 from .explorer import Explorer
+from .race import Race
 from .relations import Relations
 
 DEFAULT_DAYS = 30
@@ -120,3 +121,4 @@ def render(db: NutritionDB) -> None:
         cal.render()
         rel.render()
         comp.render()
+        Race(td, db).render()

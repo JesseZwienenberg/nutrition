@@ -1043,7 +1043,7 @@ class NutritionDB:
         ``product_nutrient_breakdown``, just returning raw grams for one
         food instead of a nutrient total for every product."""
         entries = self.db.query(
-            "SELECT id, food_id, grams FROM log_entries "
+            "SELECT id, day, food_id, grams FROM log_entries "
             "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
         total = 0.0
         for e in entries:
@@ -1277,7 +1277,7 @@ class NutritionDB:
         """Every actual log entry in a day range (inclusive), broken down
         into the base products it was made of: one row per (entry,
         product) with ``food`` (the product's row, incl. group_name),
-        ``meal`` (the meal's row it was eaten as part of, or None when
+        ``day``, ``meal`` (the meal's row it was eaten as part of, or None when
         eaten on its own), ``grams`` of that product, and ``per100`` — its
         nutrients per 100 g, which for a product logged with tweaked
         nutrients is that entry's override (falling back per nutrient to
@@ -1285,7 +1285,7 @@ class NutritionDB:
         the day's ingredient override if present, else the saved recipe
         scaled to the amount actually logged."""
         entries = self.db.query(
-            "SELECT id, food_id, grams FROM log_entries "
+            "SELECT id, day, food_id, grams FROM log_entries "
             "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
         overrides = {r["entry_id"]: r for r in self.db.query(
             """SELECT len.* FROM log_entry_nutrients len
@@ -1307,8 +1307,8 @@ class NutritionDB:
                 ov = overrides.get(e["id"])
                 per100 = ({k: (ov[k] if ov[k] is not None else f[k])
                            for k in NUTRIENT_KEYS} if ov else f)
-                out.append({"food": f, "meal": None, "grams": e["grams"],
-                            "per100": per100})
+                out.append({"food": f, "day": e["day"], "meal": None,
+                            "grams": e["grams"], "per100": per100})
                 continue
             comps = self.entry_components(e["id"])
             if comps:
@@ -1321,8 +1321,8 @@ class NutritionDB:
             for cid, grams in parts:
                 cf = food(cid)
                 if cf:
-                    out.append({"food": cf, "meal": f, "grams": grams,
-                                "per100": cf})
+                    out.append({"food": cf, "day": e["day"], "meal": f,
+                                "grams": grams, "per100": cf})
         return out
 
     def product_nutrient_breakdown(self, start: str, end: str,
