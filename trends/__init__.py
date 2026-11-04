@@ -1,0 +1,106 @@
+"""Trends: the nutrition app's big, interactive look at your history.
+
+History is loaded once per page (``TrendData``); one page-wide date range
+(``RangeState``) drives every range-bound section, each a refreshable that
+re-slices that data in memory when the range changes. See
+docs/trends-plan.md for the phased build-out."""
+from __future__ import annotations
+
+from typing import Callable
+
+from nicegui import ui
+
+from core import theme
+
+from ..db import NutritionDB
+from . import legacy
+from .data import TrendData, shift_days
+
+DEFAULT_DAYS = 30
+PRESETS = [(7, "7 days"), (30, "30 days"), (90, "90 days"),
+           (365, "1 year"), (None, "All")]
+
+
+class RangeState:
+    """The selected [start, end] window (ISO days, inclusive), clamped to
+    the known history. Sections ``subscribe`` a refresh callback that runs
+    whenever the window changes."""
+
+    def __init__(self, td: TrendData, days: int = DEFAULT_DAYS) -> None:
+        self.td = td
+        self._subs: list[Callable[[], None]] = []
+        self.start, self.end = td.clamp(
+            shift_days(td.last_day, -(days - 1)), td.last_day)
+
+    @property
+    def length(self) -> int:
+        from datetime import date
+        return (date.fromisoformat(self.end) -
+                date.fromisoformat(self.start)).days + 1
+
+    def subscribe(self, fn: Callable[[], None]) -> None:
+        self._subs.append(fn)
+
+    def set(self, start: str, end: str) -> None:
+        start, end = self.td.clamp(start, end)
+        if (start, end) == (self.start, self.end):
+            return
+        self.start, self.end = start, end
+        for fn in self._subs:
+            fn()
+
+    def set_last(self, days: int | None) -> None:
+        """The last ``days`` complete days, or all history for None."""
+        if days is None:
+            self.set(self.td.first_day, self.td.last_day)
+        else:
+            self.set(shift_days(self.td.last_day, -(days - 1)), self.td.last_day)
+
+
+def _empty_state() -> None:
+    with theme.card(pad=40):
+        with ui.column().classes("items-center w-full gap-2"):
+            ui.icon("show_chart").classes("text-5xl").style(f"color:{theme.LINE}")
+            ui.label("Nothing logged yet — trends appear after your first "
+                     "full day").classes("ph-muted")
+
+
+def render(db: NutritionDB) -> None:
+    td = TrendData.load(db)
+
+    with theme.page_shell("Trends", subtitle="How you're doing",
+                          active="trends"):
+        if td.empty:
+            _empty_state()
+            return
+
+        rs = RangeState(td)
+
+        @ui.refreshable
+        def chips() -> None:
+            with ui.row().classes("gap-2 w-full"):
+                for days, lbl in PRESETS:
+                    span = rs.length
+                    full = (rs.start, rs.end) == (td.first_day, td.last_day)
+                    on = rs.end == td.last_day and (
+                        full if days is None else span == days)
+                    # color=None drops Quasar's default bg-primary/text-white
+                    # classes (!important, would otherwise mask the custom
+                    # background/color below regardless of selected state).
+                    ui.button(lbl, color=None,
+                              on_click=lambda d=days: rs.set_last(d)).props(
+                        "unelevated no-caps").style(
+                        f"border-radius:14px;min-width:76px;padding:8px 4px;"
+                        f"background:{theme.PRIMARY if on else theme.SURFACE};"
+                        f"color:{'white' if on else theme.MUTED};"
+                        f"border:1px solid {theme.LINE};"
+                        f'{"font-weight:600;" if on else ""}')
+
+        @ui.refreshable
+        def legacy_section() -> None:
+            legacy.render(td, rs.start, rs.end)
+
+        rs.subscribe(chips.refresh)
+        rs.subscribe(legacy_section.refresh)
+        chips()
+        legacy_section()

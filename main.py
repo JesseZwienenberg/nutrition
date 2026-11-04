@@ -13,7 +13,8 @@ from core.registry import get_app
 from apps.nutrition.db import NutritionDB
 from apps.nutrition.pages import (alcohol, compare, diary, food_detail, goals,
                                   home, insights, leaderboards, library,
-                                  patterns, plan, today, trends)
+                                  patterns, plan, today)
+from apps.nutrition import trends
 
 APP = get_app("nutrition")
 PORT = APP.port if APP else 8080

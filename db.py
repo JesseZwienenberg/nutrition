@@ -942,6 +942,13 @@ class NutritionDB:
             "ORDER BY day DESC LIMIT ?", (on_or_before, limit))
         return [r["day"] for r in rows]
 
+    def first_log_day(self) -> str | None:
+        """The earliest day with any actual (non-planned) log entry, or None
+        if nothing has been logged yet — where an all-history view starts."""
+        row = self.db.query_one(
+            "SELECT MIN(day) AS day FROM log_entries WHERE planned = 0")
+        return row["day"] if row else None
+
     def totals_for_day(self, day: str) -> dict[str, float]:
         sums = ",".join(
             f"COALESCE(SUM(COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
