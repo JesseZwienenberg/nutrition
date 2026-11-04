@@ -24,7 +24,7 @@ from .explorer import Explorer
 from .race import Race
 from .relations import Relations
 
-DEFAULT_DAYS = 30
+DEFAULT_DAYS: int | None = None     # None = all of history
 PRESETS = [(7, "7 days"), (30, "30 days"), (90, "90 days"),
            (365, "1 year"), (None, "All")]
 
@@ -34,11 +34,12 @@ class RangeState:
     the known history. Sections ``subscribe`` a refresh callback that runs
     whenever the window changes."""
 
-    def __init__(self, td: TrendData, days: int = DEFAULT_DAYS) -> None:
+    def __init__(self, td: TrendData, days: int | None = DEFAULT_DAYS) -> None:
         self.td = td
         self._subs: list[Callable[[], None]] = []
-        self.start, self.end = td.clamp(
-            shift_days(td.last_day, -(days - 1)), td.last_day)
+        first = (td.first_day if days is None
+                 else shift_days(td.last_day, -(days - 1)))
+        self.start, self.end = td.clamp(first, td.last_day)
 
     @property
     def length(self) -> int:

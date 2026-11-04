@@ -10,6 +10,11 @@ from core import theme
 from .. import planner
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
+from ..trends import stats
+from ..trends.data import TrendData, iso_days, shift_days
+from ..trends.explorer import BAND_COLOR, ROLLING_DAYS
+from ..trends.headlines import TONE_COLOR, headlines
+from ..trends.relations import _grade_color
 from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_day_picker
 
 
@@ -96,10 +101,10 @@ def render(db: NutritionDB) -> None:
                     with ui.element("div").style("flex:1.3 1 240px"):
                         with theme.link_card("/trends", pad=22, accent=theme.BLUE,
                                              cls="h-full", mark="link-trends"):
-                            ui.label("Last 7 days").classes("ph-display text-xl")
-                            ui.label("trends · tap to explore").classes(
-                                "ph-muted text-xs")
-                            _week_bar(db, goals.get("energy_kcal"))
+                            ui.label("Trends").classes("ph-display text-xl")
+                            ui.label(f"last {TREND_DAYS} full days · tap to "
+                                     "explore").classes("ph-muted text-xs")
+                            _trends_preview(db)
                     with ui.element("div").style("flex:1 1 200px"):
                         with theme.link_card("/trends", pad=20, accent=theme.PRIMARY,
                                              cls="h-full", mark="link-week-delta"):
@@ -205,30 +210,110 @@ def _macro_pill(key: str, total: float, goal: dict | None) -> None:
             f"color:{n.color}")
 
 
-def _week_bar(db: NutritionDB, goal: dict | None) -> None:
-    end = date.today()
-    start = end - timedelta(days=6)
-    rows = {r["day"]: r for r in
-            db.daily_totals_range(start.isoformat(), end.isoformat())}
-    days = [start + timedelta(days=i) for i in range(7)]
-    labels = [d.strftime("%a") for d in days]
-    values = [round(rows.get(d.isoformat(), {}).get("energy_kcal", 0) or 0)
-              for d in days]
-    mark = {}
-    if goal and goal["enabled"]:
-        mark = {"markLine": {"silent": True, "symbol": "none",
-                             "lineStyle": {"color": theme.MUTED, "type": "dashed"},
-                             "data": [{"yAxis": goal["target"]}]}}
+TREND_DAYS = 14
+
+
+def _trends_preview(db: NutritionDB) -> None:
+    """A taste of the Trends page: its top headline for the last 30 days,
+    then the last two weeks of calories (bars coloured by where each day
+    landed against the goal, the goal's healthy zone shaded, a 7-day
+    average line) above a strip of day-grade squares — a mini calendar.
+    Full days only (ending yesterday), same as Trends."""
+    td = TrendData.load(db)
+    if td.empty:
+        ui.label("Trends appear after your first full day").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+
+    start30 = max(td.first_day, shift_days(td.last_day, -29))
+    tops = headlines(td, start30, td.last_day,
+                     len(iso_days(start30, td.last_day)))
+    if tops:
+        h = tops[0]
+        color = TONE_COLOR[h.tone]
+        with ui.row().classes("items-center gap-2 no-wrap w-full").style(
+                f"margin-top:10px;padding:8px 10px;border-radius:12px;"
+                f"background:{theme.rgba(color, .08)}"):
+            ui.icon(h.icon).classes("text-lg").style(f"color:{color}")
+            with ui.column().classes("gap-0").style("min-width:0"):
+                ui.label(h.title).classes("text-sm").style(
+                    f"font-weight:600;color:{theme.INK};line-height:1.2")
+                ui.label(h.detail).classes("text-xs ph-muted").style(
+                    "white-space:nowrap;overflow:hidden;text-overflow:ellipsis")
+
+    days = iso_days(shift_days(td.last_day, -(TREND_DAYS - 1)), td.last_day)
+    goal = td.goals.get("energy_kcal")
+    goal = goal if goal and goal["enabled"] else None
+    # Average over all history first so the window's first days still get
+    # a full 7-day window.
+    all_days = td.all_days()
+    roll = stats.rolling_mean([td.value("energy_kcal", d) for d in all_days],
+                              ROLLING_DAYS)
+    roll_by_day = dict(zip(all_days, roll))
+
+    labels = [date.fromisoformat(d).strftime("%a")[0] for d in days]
+    bars, squares = [], []
+    # No tooltip: charts in a Home link card don't take the mouse
+    # (.ph-link .ph-echart), so a click anywhere opens Trends.
+    for i, d in enumerate(days):
+        kcal = td.value("energy_kcal", d)
+        b = stats.band(kcal, goal)
+        g = td.grades.get(d)
+        bars.append(None if kcal is None else {
+            "value": round(kcal),
+            "itemStyle": {"color": BAND_COLOR.get(b, theme.PRIMARY)}})
+        squares.append({"value": [i, 0], "itemStyle": {
+            "color": _grade_color(g) if g is not None
+            else theme.rgba(theme.LINE, .6)}})
+
+    zone = {}
+    if goal:
+        zone = {"markArea": {"silent": True, "data": [[
+            {"yAxis": goal["healthy_low"],
+             "itemStyle": {"color": theme.rgba(theme.GOOD, .08)}},
+            {"yAxis": goal["healthy_high"]}]]}}
+    roll_vals = [None if (v := roll_by_day.get(d)) is None else round(v)
+                 for d in days]
     ui.echart({
-        "grid": {"left": 6, "right": 6, "top": 14, "bottom": 22, "containLabel": True},
-        "xAxis": {"type": "category", "data": labels, "axisTick": {"show": False},
-                  "axisLine": {"show": False},
-                  "axisLabel": {"fontSize": 11, "color": theme.MUTED}},
-        "yAxis": {"type": "value", "show": False},
-        "series": [{"type": "bar", "data": values, "barWidth": "58%",
-                    "itemStyle": {"color": theme.PRIMARY,
-                                  "borderRadius": [8, 8, 0, 0]}, **mark}],
-    }).classes("w-full ph-echart").style("height:180px")
+        "animationDuration": 600,
+        "grid": [{"left": 4, "right": 4, "top": 10, "bottom": 46},
+                 {"left": 4, "right": 4, "height": 16, "bottom": 22}],
+        "xAxis": [{"type": "category", "gridIndex": 0, "data": labels,
+                   "axisLabel": {"show": False}, "axisTick": {"show": False},
+                   "axisLine": {"show": False}},
+                  {"type": "category", "gridIndex": 1, "data": labels,
+                   "axisTick": {"show": False}, "axisLine": {"show": False},
+                   "axisLabel": {"fontSize": 10, "color": theme.MUTED}}],
+        "yAxis": [{"type": "value", "gridIndex": 0, "show": False, "min": 0},
+                  {"type": "value", "gridIndex": 1, "show": False,
+                   "min": -1, "max": 1}],
+        "series": [
+            {"type": "bar", "xAxisIndex": 0, "yAxisIndex": 0,
+             "barWidth": "62%", "data": bars,
+             "itemStyle": {"borderRadius": [6, 6, 0, 0]}, **zone},
+            {"type": "line", "xAxisIndex": 0, "yAxisIndex": 0,
+             "smooth": .3, "showSymbol": False, "z": 3,
+             "color": theme.INK, "lineStyle": {"width": 2, "opacity": .55},
+             "data": roll_vals},
+            {"type": "scatter", "xAxisIndex": 1, "yAxisIndex": 1,
+             "symbol": "roundRect", "symbolSize": 14, "data": squares,
+             "silent": True},
+        ],
+    }).classes("w-full ph-echart").style("height:190px")
+    with ui.row().classes("items-center gap-x-3 gap-y-1").style(
+            "margin-top:2px"):
+        for color, text in ((theme.GOOD, "in range"),
+                            (theme.CAUTION, "a bit off"),
+                            (theme.WARN, "too far")):
+            with ui.row().classes("items-center gap-1 no-wrap"):
+                ui.element("span").style(
+                    f"width:8px;height:8px;border-radius:2px;background:{color}")
+                ui.label(text).classes("text-xs ph-muted")
+        with ui.row().classes("items-center gap-1 no-wrap"):
+            ui.element("span").style(
+                f"width:14px;height:2px;background:{theme.INK};opacity:.55")
+            ui.label(f"{ROLLING_DAYS}-day avg").classes("text-xs ph-muted")
+        ui.label("· squares: day grade").classes("text-xs ph-muted")
 
 
 _DELTA_KEYS = ["energy_kcal", "protein_g"]
