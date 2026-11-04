@@ -1,8 +1,7 @@
 """Explorer: the big chart at the top of Trends.
 
 One metric shows its daily values as dots coloured by goal band, a 7-day
-rolling average, the goal's five thresholds as shaded zones, and the
-previous period (same length, right before the range) as a faint ghost.
+rolling average and the goal's five thresholds as shaded zones.
 Several nutrients at once switch to rolling averages as % of each one's
 ideal, so grams, milligrams and kcal can share one axis.
 
@@ -231,11 +230,42 @@ class Explorer:
 
     @ui.refreshable_method
     def _build_chart(self) -> None:
+        if not self.multi:
+            self._legend()
         self.chart = ui.echart(self._options()).classes("w-full").style(
             "height:400px")
         self.chart.on("chart:datazoom", self._on_zoom,
                       ["start", "end", "batch"])
         ui.timer(0, lambda c=self.chart: self._hook_plot_click(c), once=True)
+
+    def _legend(self) -> None:
+        """What the single-metric view's marks mean. The dots take their
+        colour from the goal band, which one ECharts legend entry per
+        series can't show — so this is plain HTML."""
+        k = self.selected[0]
+        m = METRICS[k]
+        goal = self.td.goals.get(k)
+        if k == "grade":
+            dots = [(theme.GOOD, "Good day (7+)"), (theme.CAUTION, "Fair"),
+                    (theme.WARN, "Rough (under 5.5)")]
+        elif k != "cost" and goal and goal["enabled"]:
+            dots = [(theme.GOOD, "In range"), (theme.CAUTION, "A bit off"),
+                    (theme.WARN, "Too high / too low")]
+        else:
+            dots = [(m.color, "One day")]
+        with ui.row().classes("w-full justify-end items-center gap-x-4 gap-y-1"
+                              ).style("margin-bottom:2px"):
+            with ui.row().classes("items-center gap-1 no-wrap"):
+                ui.element("span").style(
+                    f"width:16px;height:3px;border-radius:2px;background:{m.color}")
+                ui.label(f"{ROLLING_DAYS}-day average").classes(
+                    "text-xs ph-muted")
+            for color, label in dots:
+                with ui.row().classes("items-center gap-1 no-wrap"):
+                    ui.element("span").style(
+                        f"width:8px;height:8px;border-radius:50%;"
+                        f"background:{color}")
+                    ui.label(label).classes("text-xs ph-muted")
 
     def _window(self) -> tuple[int, int]:
         first = self.days.index(self.rs.start)
@@ -257,11 +287,12 @@ class Explorer:
             "animationDurationUpdate": 300,
             "tooltip": {**charts.TOOLTIP,
                         ":formatter": self._tooltip_js()},
-            "legend": {"top": 0, "right": 0, "icon": "roundRect",
+            "legend": {"show": self.multi, "top": 0, "right": 0,
+                       "icon": "roundRect",
                        "itemWidth": 12, "itemHeight": 4,
                        "textStyle": {"fontSize": 11, "color": theme.MUTED},
                        "data": [s["name"] for s in series if s.get("name")]},
-            "grid": charts.grid(top=34, bottom=72),
+            "grid": charts.grid(top=34 if self.multi else 16, bottom=72),
             "xAxis": charts.day_axis(self.days),
             "yAxis": [y, charts.HIDDEN_Y_AXIS],
             "dataZoom": [
@@ -314,29 +345,11 @@ class Explorer:
                           "fontSize": 10, "color": theme.MUTED},
                 "data": [{"yAxis": ideal}]}
         return [line, {
-            "name": f"Previous {self.rs.length} days", "type": "line",
-            "smooth": .3, "showSymbol": False, "connectNulls": False, "z": 2,
-            "color": theme.MUTED,
-            "lineStyle": {"width": 1.5, "type": "dashed", "opacity": .7},
-            "data": self._ghost(roll, m)}, {
             "name": "Daily", "type": "scatter", "z": 4, "symbolSize": 7,
             "color": m.color,
             "itemStyle": {"borderColor": theme.SURFACE, "borderWidth": 1.5,
                           "opacity": .9},
             "data": dots}]
-
-    def _ghost(self, roll: list[float | None], m: Metric) -> list:
-        """The rolling average from ``length`` days earlier, drawn only
-        inside the current window (so it sits right under the period it's
-        compared against)."""
-        start_i, end_i = self._window()
-        shift = self.rs.length
-        out: list = [None] * len(self.days)
-        for i in range(start_i, end_i + 1):
-            j = i - shift
-            if j >= 0 and roll[j] is not None:
-                out[i] = {"value": round(roll[j], 2), "t": m.fmt(roll[j])}
-        return out
 
     def _multi_series(self) -> list[dict]:
         out = []
@@ -430,8 +443,8 @@ class Explorer:
         self.rs.set(self.days[lo], self.days[hi])
 
     def on_range(self) -> None:
-        """The page range changed: move the zoom window and re-draw the
-        ghost in place (no rebuild, so a drag in progress isn't lost)."""
+        """The page range changed: move the zoom window in place (no
+        rebuild, so a drag in progress isn't lost)."""
         self._summary.refresh()
         if self.chart is None:
             return
@@ -440,13 +453,4 @@ class Explorer:
             dz.update(startValue=start_i, endValue=end_i)
             dz.pop("start", None)
             dz.pop("end", None)
-        if not self.multi:
-            k = self.selected[0]
-            roll = stats.rolling_mean(
-                [self.td.value(k, d) for d in self.days], ROLLING_DAYS)
-            ghost = self.chart.options["series"][1]
-            ghost["name"] = f"Previous {self.rs.length} days"
-            ghost["data"] = self._ghost(roll, METRICS[k])
-            self.chart.options["legend"]["data"] = [
-                s["name"] for s in self.chart.options["series"] if s.get("name")]
         self.chart.update()
