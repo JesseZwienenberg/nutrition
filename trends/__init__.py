@@ -2,8 +2,11 @@
 
 History is loaded once per page (``TrendData``); one page-wide date range
 (``RangeState``) drives every range-bound section, each a refreshable that
-re-slices that data in memory when the range changes. See
-docs/trends-plan.md for the phased build-out."""
+re-slices that data in memory when the range changes.
+
+Sections, top to bottom: headline cards, the explorer (explorer.py), the
+calendar (calendar.py), relationships (relations.py), composition
+(composition.py) and the top-foods race (race.py, all of history)."""
 from __future__ import annotations
 
 from typing import Callable
@@ -63,7 +66,7 @@ class RangeState:
 
 
 def _empty_state() -> None:
-    with theme.card(pad=40):
+    with theme.card(pad=40, cls="w-full"):
         with ui.column().classes("items-center w-full gap-2"):
             ui.icon("show_chart").classes("text-5xl").style(f"color:{theme.LINE}")
             ui.label("Nothing logged yet — trends appear after your first "
@@ -83,8 +86,13 @@ def render(db: NutritionDB) -> None:
 
         @ui.refreshable
         def chips() -> None:
+            history = len(td.all_days())
             with ui.row().classes("gap-2 w-full"):
+                # A preset as long as all of history would just be "All"
+                # again (and light up alongside it).
                 for days, lbl in PRESETS:
+                    if days is not None and days >= history:
+                        continue
                     span = rs.length
                     full = (rs.start, rs.end) == (td.first_day, td.last_day)
                     on = rs.end == td.last_day and (

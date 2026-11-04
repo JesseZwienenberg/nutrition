@@ -119,10 +119,15 @@ class Calendar:
             # A full year is ~53 weeks wide: on a narrow screen scroll
             # inside the card rather than squashing the squares or the page.
             with ui.element("div").style(
-                    f"overflow-x:auto;max-width:100%;flex:0 1 {width}px"):
+                    f"overflow-x:auto;max-width:100%;flex:0 1 {width}px"
+                    ) as scroller:
                 self.chart = ui.echart(self._options(years, cell),
                                        on_point_click=self._open).style(
                     f"width:{width}px;height:{height}px")
+            # Start scrolled to the newest weeks (the right-hand end).
+            ui.run_javascript(
+                f"const s = document.getElementById('c{scroller.id}');"
+                "if (s) s.scrollLeft = s.scrollWidth;")
             with ui.column().classes("gap-2").style(
                     "flex:1 1 220px;min-width:220px;max-width:340px;"
                     f"padding-top:{TOP}px"):

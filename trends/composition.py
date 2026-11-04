@@ -26,6 +26,7 @@ from .explorer import ROLLING_DAYS, _day_label
 MACROS = ["protein_g", "carbs_g", "fat_g"]
 TOP_FOODS = 20
 TOP_MEALS = 8
+FLOW_MIN_WIDTH = 680      # px
 OTHER_KCAL = "Other kcal"
 
 VALUE_MODES = {
@@ -58,6 +59,7 @@ def _tooltip(**extra) -> dict:
 
 class Composition:
     def __init__(self, td: TrendData, rs, db: NutritionDB) -> None:
+        self._animate = True
         self.td, self.rs, self.db = td, rs, db
         self.value_mode = "day"
         self.flow_key = "energy_kcal"
@@ -65,7 +67,7 @@ class Composition:
 
     def render(self) -> None:
         with ui.element("div").classes("ph-grid w-full").style(
-                "grid-template-columns:repeat(auto-fit,minmax(380px,1fr))"):
+                "grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))"):
             with theme.card(pad=16, cls="w-full"):
                 ui.label("Where your calories come from").classes(
                     "ph-display text-xl")
@@ -83,9 +85,13 @@ class Composition:
             self._flow()
 
     def on_range(self) -> None:
+        # Redraw for a new range without replaying each chart's grow-in
+        # animation (which would flash on every slider drag).
+        self._animate = False
         self._macros.refresh()
         self._value.refresh()
         self._flow.refresh()
+        self._animate = True
 
     # ------------------------------------------------------ macro share
 
@@ -141,6 +147,7 @@ class Composition:
         series.append(charts.week_shade_series(days))
         labels = json.dumps([_day_label(d) for d in days])
         ui.echart({
+            "animation": self._animate,
             "tooltip": _tooltip(trigger="axis", **{":formatter": f"""ps => {{
                 const L = {labels};
                 let h = '<div style="font-weight:600;margin-bottom:2px">'
@@ -231,6 +238,7 @@ class Composition:
                                            "t": fmt_price(v)}
         labels = json.dumps([_day_label(d) for d in days])
         ui.echart({
+            "animation": self._animate,
             "tooltip": _tooltip(trigger="axis", **{":formatter": f"""ps => {{
                 const L = {labels};
                 let h = '<div style="font-weight:600;margin-bottom:2px">'
@@ -368,32 +376,36 @@ class Composition:
         n_left = len(set(food_map.values()))
         unit = BY_KEY[self.flow_key].unit
         digits = 1 if total / max(1, self.rs.length) < 100 else 0
-        ui.echart({
-            "tooltip": _tooltip(trigger="item", **{":formatter": f"""p => {{
-                const T = {total};
-                const f = v => v.toLocaleString(undefined, {{
-                    maximumFractionDigits: {digits}}}) + ' {unit}';
-                const pct = v => (v / T * 100).toFixed(1) + '%';
-                if (p.dataType === 'edge')
-                    return p.data.source + ' → ' + p.data.target
-                           + '<br><b>' + f(p.value) + '</b> (' + pct(p.value) + ')';
-                return '<b>' + p.name + '</b><br>' + f(p.value)
-                       + ' (' + pct(p.value) + ')';
-            }}"""}),
-            "series": [{
-                "type": "sankey", "left": 8, "right": 150, "top": 10,
-                "bottom": 10, "nodeGap": 10, "nodeWidth": 12,
-                "draggable": False, "layoutIterations": 64,
-                "emphasis": {"focus": "adjacency"},
-                "label": {"color": theme.INK, "fontSize": 11},
-                "lineStyle": {"color": "source", "opacity": .25,
-                              "curveness": .5},
-                "data": [node(n) for n in sorted(names)],
-                "links": [{"source": a, "target": b, "value": round(v, 2)}
-                          for (a, b), v in links.items()],
-            }],
-        }, on_point_click=self._open_food).classes("w-full").style(
-            f"height:{max(360, n_left * 30)}px")
+        # Three labelled columns need room: on a phone, scroll sideways
+        # inside the card rather than letting the labels collide.
+        with ui.element("div").style("overflow-x:auto;width:100%"):
+            ui.echart({
+                "animation": self._animate,
+                "tooltip": _tooltip(trigger="item", **{":formatter": f"""p => {{
+                    const T = {total};
+                    const f = v => v.toLocaleString(undefined, {{
+                        maximumFractionDigits: {digits}}}) + ' {unit}';
+                    const pct = v => (v / T * 100).toFixed(1) + '%';
+                    if (p.dataType === 'edge')
+                        return p.data.source + ' → ' + p.data.target
+                               + '<br><b>' + f(p.value) + '</b> (' + pct(p.value) + ')';
+                    return '<b>' + p.name + '</b><br>' + f(p.value)
+                           + ' (' + pct(p.value) + ')';
+                }}"""}),
+                "series": [{
+                    "type": "sankey", "left": 8, "right": 150, "top": 10,
+                    "bottom": 10, "nodeGap": 10, "nodeWidth": 12,
+                    "draggable": False, "layoutIterations": 64,
+                    "emphasis": {"focus": "adjacency"},
+                    "label": {"color": theme.INK, "fontSize": 11},
+                    "lineStyle": {"color": "source", "opacity": .25,
+                                  "curveness": .5},
+                    "data": [node(n) for n in sorted(names)],
+                    "links": [{"source": a, "target": b, "value": round(v, 2)}
+                              for (a, b), v in links.items()],
+                }],
+            }, on_point_click=self._open_food).classes("w-full").style(
+                f"min-width:{FLOW_MIN_WIDTH}px;height:{max(360, n_left * 30)}px")
 
     def _open_food(self, e) -> None:
         fid = (e.data or {}).get("fid")

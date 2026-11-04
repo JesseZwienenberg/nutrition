@@ -28,6 +28,7 @@ WEEKLY_UNTIL_DAYS = 183      # longer histories step by month
 FRAME_MS = 1600
 PHOTO = 26                   # px, the axis-label photo
 NAME_CHARS = 24
+NARROW = 560                 # px; below this the chart goes compact
 
 
 def _week_start(d: str) -> str:
@@ -187,24 +188,16 @@ class Race:
                 note += " so far"
             options.append({
                 "series": [{"data": data(f)}],
-                "graphic": {"elements": [
-                    {"type": "text", "id": "frame", "right": 100, "bottom": 112,
-                     "z": 0, "style": {
-                         "text": self._frame_label(p),
-                         "font": "700 34px sans-serif",
-                         "fill": theme.rgba(theme.MUTED, .45),
-                         "textAlign": "right"}},
-                    {"type": "text", "id": "total", "right": 100, "bottom": 94,
-                     "z": 0, "style": {
-                         "text": (f"{total:,.{digits}f} {n.unit} of "
-                                  f"{n.label.lower()} {note}"),
-                         "font": "12px sans-serif",
-                         "fill": theme.MUTED, "textAlign": "right"}}]},
+                # Text only: position and font live in the base option
+                # (and its phone-width media override).
+                "title": {"text": self._frame_label(p),
+                          "subtext": (f"{total:,.{digits}f} {n.unit} of "
+                                      f"{n.label.lower()} {note}")},
             })
 
         fmt = (f"v => v.toLocaleString(undefined, {{maximumFractionDigits: "
                f"{digits}}}) + ' {n.unit}'")
-        height = 72 + TOP_N * 40 + 60
+        height = 72 + TOP_N * 40 + 110
         self.chart = ui.echart({
             "baseOption": {
                 "animationDuration": 0,
@@ -235,10 +228,20 @@ class Race:
                                  "controlStyle": {"color": theme.INK,
                                                   "borderColor": theme.INK}},
                 },
+                # The frame's big label, in its own strip between the value
+                # axis and the timeline (beside the bars it would collide
+                # whenever the bottom ones run long). A title rather than
+                # graphic text: its fields merge per frame instead of
+                # replacing the whole style.
+                "title": {"right": 24, "bottom": 62, "itemGap": 2,
+                          "textStyle": {"fontSize": 24, "fontWeight": 700,
+                                        "color": theme.rgba(theme.MUTED, .55)},
+                          "subtextStyle": {"fontSize": 12,
+                                           "color": theme.MUTED}},
                 "tooltip": _tooltip(trigger="item", **{
                     ":formatter": f"p => '<b>' + p.name + '</b><br>' + "
                                   f"({fmt})(p.value)"}),
-                "grid": {"left": 8, "right": 90, "top": 8, "bottom": 64,
+                "grid": {"left": 8, "right": 90, "top": 8, "bottom": 128,
                          "containLabel": True},
                 "xAxis": {"type": "value", "max": "dataMax",
                           "splitLine": {"lineStyle": {"color": theme.LINE}},
@@ -252,11 +255,17 @@ class Race:
                           "animationDurationUpdate": 300,
                           "axisLine": {"show": False},
                           "axisTick": {"show": False},
+                          # On a phone a food with a photo shows only the
+                          # photo, so the bars keep most of the width.
                           "axisLabel": {"rich": rich, ":formatter": f"""v => {{
                               const L = {labels}[v];
                               if (!L) return v;
+                              const narrow = window.innerWidth < {NARROW};
+                              if (L[0] && narrow) return '{{' + L[0] + '|}}';
+                              const name = narrow && L[1].length > 12
+                                  ? L[1].slice(0, 11) + '…' : L[1];
                               return (L[0] ? '{{' + L[0] + '|}}' : '')
-                                     + '{{n|' + L[1] + '}}';
+                                     + '{{n|' + name + '}}';
                           }}"""}},
                 "series": [{
                     "type": "bar", "realtimeSort": True,
@@ -269,6 +278,10 @@ class Race:
                 }],
             },
             "options": options,
+            "media": [{"query": {"maxWidth": NARROW - 40}, "option": {
+                "grid": {"right": 74},
+                "title": {"textStyle": {"fontSize": 17},
+                          "subtextStyle": {"fontSize": 10}}}}],
         }, on_point_click=self._open).classes("w-full").style(
             f"height:{height}px")
         self._preload(list(photos.values()))

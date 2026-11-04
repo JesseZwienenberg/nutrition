@@ -55,12 +55,13 @@ def _describe(r: float | None, x: str, y: str) -> str:
 
 class Relations:
     def __init__(self, td: TrendData, rs) -> None:
+        self._animate = True
         self.td, self.rs = td, rs
         self.x, self.y = "sugar_g", "grade"
 
     def render(self) -> None:
         with ui.element("div").classes("ph-grid w-full").style(
-                "grid-template-columns:repeat(auto-fit,minmax(380px,1fr))"):
+                "grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr))"):
             with theme.card(pad=16, cls="w-full"):
                 ui.label("What moves together").classes("ph-display text-xl")
                 self._scatter_controls()
@@ -72,8 +73,12 @@ class Relations:
                 self._radar()
 
     def on_range(self) -> None:
+        # Redraw for a new range without replaying each chart's grow-in
+        # animation (which would flash on every slider drag).
+        self._animate = False
         self._scatter.refresh()
         self._radar.refresh()
+        self._animate = True
 
     # ----------------------------------------------------------- scatter
 
@@ -171,6 +176,7 @@ class Relations:
             return a
 
         ui.echart({
+            "animation": self._animate,
             "tooltip": {"trigger": "item", "confine": True,
                         "backgroundColor": theme.SURFACE,
                         "borderColor": theme.LINE,
@@ -235,6 +241,7 @@ class Relations:
                                "width": 1}, "areaStyle": {"opacity": 0},
                  "tooltip": {"show": False}}
         ui.echart({
+            "animation": self._animate,
             "tooltip": {"trigger": "item", "confine": True,
                         "backgroundColor": theme.SURFACE,
                         "borderColor": theme.LINE,
@@ -253,4 +260,8 @@ class Relations:
                       "splitArea": {"show": False},
                       "axisLine": {"lineStyle": {"color": theme.LINE}}},
             "series": [{"type": "radar", "data": [ideal] + data}],
+            # Narrow card: shrink the web so the outer labels still fit.
+            "media": [{"query": {"maxWidth": 420}, "option": {
+                "radar": {"radius": "52%",
+                          "axisName": {"fontSize": 10}}}}],
         }).classes("w-full").style("height:380px")
