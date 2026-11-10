@@ -261,8 +261,14 @@ def _photo_picker(current: dict):
         fname = await _fetch_via_browser(url)
         if fname:
             current.update(image_path=fname)
-            draw()
+        # The dialog may have closed during the (up to 12s) fetch.
+        if holder.is_deleted:
+            return
+        if fname:
+            # Notify before draw(): draw() clears holder, deleting the
+            # button whose slot this handler's UI context belongs to.
             ui.notify("Saved a local copy", type="positive")
+            draw()
         else:
             ui.notify("Couldn't load that image from your browser either",
                       type="warning")
