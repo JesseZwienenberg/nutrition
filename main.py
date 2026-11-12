@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from nicegui import app, ui
 
-from core import config, theme
+from core import asyncio_quiet, config, theme
 from core.registry import get_app
 
 from apps.nutrition.db import NutritionDB
@@ -128,6 +128,7 @@ def page_alcohol():
 
 
 def main() -> None:
+    asyncio_quiet.install()
     ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon="🥗")
 
 
