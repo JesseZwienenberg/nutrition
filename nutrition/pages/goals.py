@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..db import NutritionDB
 from ..nutrients import DISPLAY_NUTRIENTS

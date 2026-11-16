@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..db import NutritionDB
 from ..nutrients import (ALCOHOL_KCAL_PER_G, BY_KEY, DRINKING_DAY_MIN_G,

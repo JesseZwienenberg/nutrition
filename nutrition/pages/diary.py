@@ -9,7 +9,7 @@ from datetime import date, timedelta
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from .. import planner
 from ..db import NutritionDB, variation_label

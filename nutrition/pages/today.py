@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from .. import planner
 from ..db import NutritionDB, display_name, today_iso, variation_label

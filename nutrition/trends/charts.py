@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from core import theme
+from nutrition.core import theme
 
 from ..nutrients import CURRENCY
 from ..ui import chart_day_label

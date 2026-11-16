@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import requests
 from nicegui import ui
 
-from core import config, theme
+from nutrition.core import config, theme
 
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY

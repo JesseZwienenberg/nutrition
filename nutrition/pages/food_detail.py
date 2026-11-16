@@ -6,7 +6,7 @@ from datetime import date
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered)

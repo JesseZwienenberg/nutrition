@@ -1,0 +1,8 @@
+# personal data — never commit
+/data/
+# python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.idea/

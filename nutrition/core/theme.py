@@ -1,0 +1,231 @@
+"""Visual identity + layout for the nutrition app.
+
+Nutrition uses ``page_shell`` — a rich but calm green backdrop, no menu rail;
+you navigate by clicking the visuals (see ``link_card``), with a small cluster
+of scattered icons as backup (``nav_cluster``).
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+
+from nicegui import ui
+
+# --- palette -----------------------------------------------------------------
+INK = "#1c2321"
+PAPER = "#f2f6f0"
+SURFACE = "#ffffff"
+PRIMARY = "#1f6f5c"
+PRIMARY_DEEP = "#175544"
+PRIMARY_SOFT = "#e3efe9"
+ACCENT = "#e08a3c"
+BLUE = "#2d7dd2"
+PURPLE = "#7768ae"
+BERRY = "#c65b7c"
+MUTED = "#6b7671"
+LINE = "#e2e8de"
+GOOD = "#2f8f5b"
+GOOD_LIGHT = "#7fb96b"
+WARN = "#c9603f"
+CAUTION = "#c9b427"
+
+def rgba(hex_color: str, alpha: float) -> str:
+    """``#1f6f5c`` -> ``rgba(31,111,92,alpha)``, for translucent fills over
+    arbitrary backgrounds (chart bands, overlays) that a flat hex can't do."""
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return f"rgba({r},{g},{b},{alpha})"
+
+
+_FONTS = (
+    "https://fonts.googleapis.com/css2?"
+    "family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&"
+    "family=Inter:wght@400;500;600;700&"
+    "family=IBM+Plex+Mono:wght@500;600&display=swap"
+)
+
+_CSS = f"""
+:root {{
+  --ph-ink:{INK}; --ph-paper:{PAPER}; --ph-surface:{SURFACE};
+  --ph-primary:{PRIMARY}; --ph-accent:{ACCENT}; --ph-muted:{MUTED}; --ph-line:{LINE};
+}}
+html, body {{ background:var(--ph-paper); color:var(--ph-ink);
+  font-family:'Inter',system-ui,sans-serif; }}
+.nicegui-content {{ padding:0 !important; gap:0 !important; max-width:none !important; }}
+.q-page {{ background:transparent; }}
+.ph-display {{ font-family:'Fraunces',Georgia,serif; letter-spacing:-.02em; }}
+.ph-num {{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums; }}
+.ph-muted {{ color:var(--ph-muted); }}
+
+/* rich, calm nutrition backdrop */
+.ph-page {{ min-height:100vh; width:100%;
+  background:
+    radial-gradient(1000px 560px at 10% -10%, #e6f2ea 0%, transparent 55%),
+    radial-gradient(860px 520px at 104% -4%, #fceede 0%, transparent 52%),
+    radial-gradient(760px 760px at 88% 116%, #e7f1e6 0%, transparent 55%),
+    linear-gradient(180deg, #f3f7f1 0%, #eef3ec 100%);
+}}
+.ph-top {{ display:flex; align-items:center; justify-content:space-between;
+  padding:22px 34px 6px; }}
+.ph-content {{ padding:10px 34px 54px; max-width:min(1800px,96vw); margin:0 auto; }}
+
+/* cards + tiles */
+.ph-card {{ background:var(--ph-surface); border:1px solid var(--ph-line);
+  border-radius:24px; box-shadow:0 4px 18px rgba(28,45,38,.05); }}
+.ph-lift {{ transition:transform .18s ease, box-shadow .18s ease; }}
+.ph-lift:hover {{ transform:translateY(-4px);
+  box-shadow:0 16px 34px rgba(28,45,38,.13); }}
+
+/* diegetic link cards — the visual IS the button */
+.ph-link {{ position:relative; cursor:pointer; }}
+.ph-link .ph-arrow {{ position:absolute; top:14px; right:16px; opacity:0;
+  transition:opacity .18s ease, transform .18s ease; }}
+.ph-link:hover .ph-arrow {{ opacity:.85; transform:translate(2px,-2px); }}
+.ph-link .ph-echart {{ pointer-events:none; }}
+
+/* scattered round icon nav */
+.ph-navdot {{ width:44px; height:44px; border-radius:50%; }}
+
+.ph-big {{ border-radius:18px !important; padding:15px 20px !important;
+  box-shadow:none !important; }}
+.ph-tile {{ border-radius:24px !important; padding:22px !important;
+  box-shadow:0 6px 20px rgba(28,45,38,.08) !important;
+  transition:transform .16s ease, box-shadow .16s ease; }}
+.ph-tile:hover {{ transform:translateY(-4px);
+  box-shadow:0 16px 32px rgba(28,45,38,.16) !important; }}
+.ph-big .q-btn__content, .ph-tile .q-btn__content {{ width:100%; }}
+.q-btn {{ text-transform:none; }}
+
+.ph-grid {{ display:grid; gap:18px;
+  grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); }}
+
+@media (max-width: 640px) {{
+  .ph-top {{ padding:16px; }} .ph-content {{ padding:8px 16px 40px; }}
+}}
+"""
+
+
+def apply_theme() -> None:
+    ui.add_head_html(f'<link rel="stylesheet" href="{_FONTS}">')
+    ui.add_css(_CSS)
+    ui.colors(primary=PRIMARY, secondary=INK, accent=ACCENT,
+              positive=GOOD, negative=WARN, dark=INK)
+
+
+# -----------------------------------------------------------------------------
+# Nutrition page shell: rich calm backdrop, wordmark home, scattered icon nav
+# -----------------------------------------------------------------------------
+_NAV = [("home", "home", "/"), ("today", "wb_sunny", "/today"),
+        ("foods", "photo_library", "/library"), ("trends", "show_chart", "/trends"),
+        ("patterns", "insights", "/patterns"),
+        ("leaderboards", "leaderboard", "/leaderboards"), ("goals", "flag", "/goals"),
+        ("alcohol", "wine_bar", "/alcohol")]
+
+
+@contextmanager
+def page_shell(title: str, *, subtitle: str = "", active: str = "",
+               show_title: bool = True):
+    with ui.element("div").classes("ph-page"):
+        with ui.element("div").classes("ph-top"):
+            with ui.row().classes("items-center gap-3").style("cursor:pointer").on(
+                    "click", lambda: ui.navigate.to("/")):
+                ui.element("div").style(
+                    f"width:12px;height:30px;border-radius:5px;background:{ACCENT}")
+                ui.label("Nutrition").classes("ph-display text-xl")
+            nav_cluster(active)
+        with ui.element("div").classes("ph-content"):
+            with ui.column().classes("w-full gap-5"):
+                if show_title and title:
+                    with ui.column().classes("gap-0").style("margin-bottom:2px"):
+                        ui.label(title).classes("ph-display text-4xl leading-none")
+                        if subtitle:
+                            ui.label(subtitle).classes("ph-muted text-sm").style(
+                                "margin-top:6px")
+                yield
+
+
+def nav_cluster(active: str = "") -> None:
+    """A small, scattered cluster of round icon links (backup navigation)."""
+    with ui.row().classes("items-center gap-2"):
+        for key, icon, url in _NAV:
+            on = key == active
+            b = ui.button(icon=icon, on_click=lambda u=url: ui.navigate.to(u)).props(
+                "round flat").classes("ph-navdot")
+            if on:
+                b.style(f"background:{PRIMARY_SOFT};color:{PRIMARY}")
+            else:
+                b.style(f"color:{MUTED}")
+
+
+# -----------------------------------------------------------------------------
+# Building blocks
+# -----------------------------------------------------------------------------
+@contextmanager
+def card(*, pad: int = 20, cls: str = ""):
+    with ui.element("div").classes(f"ph-card {cls}").style(f"padding:{pad}px"):
+        yield
+
+
+@contextmanager
+def link_card(url: str, *, pad: int = 20, cls: str = "", accent: str = PRIMARY,
+              span: str = "", mark: str = ""):
+    """A card that navigates on click, with a hover arrow affordance."""
+    style = f"padding:{pad}px;{span}"
+    el = ui.element("div").classes(f"ph-card ph-lift ph-link {cls}").style(
+        style).on("click", lambda: ui.navigate.to(url))
+    if mark:
+        el.mark(mark)
+    with el:
+        ui.icon("arrow_outward").classes("ph-arrow").style(f"color:{accent}")
+        yield
+
+
+@contextmanager
+def click_card(on_click, *, pad: int = 20, cls: str = "", accent: str = PRIMARY,
+               icon: str = "arrow_outward", mark: str = ""):
+    """Like ``link_card``, but runs a callback (e.g. opening a dialog) instead
+    of navigating to a URL."""
+    el = ui.element("div").classes(f"ph-card ph-lift ph-link {cls}").style(
+        f"padding:{pad}px").on("click", on_click)
+    if mark:
+        el.mark(mark)
+    with el:
+        ui.icon(icon).classes("ph-arrow").style(f"color:{accent}")
+        yield
+
+
+def tile(title: str, icon: str, on_click, *, sub: str = "",
+         bg: str = PRIMARY, fg: str = "white"):
+    b = ui.button(on_click=on_click).props("unelevated no-caps").classes(
+        "ph-tile").style(f"background:{bg};color:{fg};min-height:150px")
+    with b:
+        with ui.column().classes("items-start justify-between h-full w-full gap-3"):
+            ui.icon(icon).classes("text-4xl")
+            with ui.column().classes("gap-0 items-start"):
+                ui.label(title).classes("text-xl font-semibold leading-tight")
+                if sub:
+                    ui.label(sub).classes("text-sm").style("opacity:.85")
+    return b
+
+
+def big_button(title: str, icon: str, on_click, *, sub: str = "",
+               bg: str = SURFACE, fg: str = INK, icon_color: str | None = None):
+    # color=None: ui.button() defaults to Quasar's "primary" color, which
+    # adds a bg-primary class that overrides bg/fg below regardless of what
+    # the caller asked for — pin it off so the requested colors actually
+    # show up.
+    b = ui.button(on_click=on_click, color=None).props("unelevated no-caps").classes(
+        "ph-big").style(f"background:{bg};color:{fg}")
+    with b:
+        with ui.row().classes("items-center gap-4 w-full no-wrap"):
+            ui.icon(icon).classes("text-3xl").style(f"color:{icon_color or fg}")
+            with ui.column().classes("gap-0 items-start"):
+                ui.label(title).classes("text-lg font-semibold leading-tight")
+                if sub:
+                    ui.label(sub).classes("text-xs").style("opacity:.7")
+    return b
+
+
+@contextmanager
+def auto_grid(min_px: int = 260, gap: int = 18):
+    with ui.element("div").classes("ph-grid w-full").style(
+            f"grid-template-columns:repeat(auto-fit,minmax({min_px}px,1fr));gap:{gap}px"):
+        yield

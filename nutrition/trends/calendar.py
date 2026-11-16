@@ -10,7 +10,7 @@ from datetime import date
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import grade_band

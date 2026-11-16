@@ -19,7 +19,7 @@ from typing import Callable
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import fmt_price, grade_band

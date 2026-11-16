@@ -12,8 +12,8 @@ from uuid import uuid4
 
 import requests
 
-from core import config
-from core.db import Database
+from nutrition.core import config
+from nutrition.core.db import Database
 
 from .nutrients import BY_KEY, DRINKING_DAY_MIN_G, NUTRIENT_KEYS, NUTRIENTS
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..db import (NutritionDB, cheapest_ordered, density_ordered, display_name,
                   mix_ordered, price_per_100g, value_ordered, variation_label)

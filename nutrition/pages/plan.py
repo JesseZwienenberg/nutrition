@@ -1,14 +1,14 @@
 """Plan a day: pick the foods you already want to eat today, and get one
 smart, interactive suggestion at a time for what else would get you close
 to your nutrition goals — accept it into the plan or say "not today" and
-get a different one. See apps/nutrition/planner.py for the scoring."""
+get a different one. See nutrition/planner.py for the scoring."""
 from __future__ import annotations
 
 from datetime import date, datetime
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from .. import planner
 from ..db import NutritionDB, today_iso, variation_label

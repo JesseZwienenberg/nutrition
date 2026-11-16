@@ -13,7 +13,7 @@ from typing import Callable
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..db import NutritionDB
 from . import headlines

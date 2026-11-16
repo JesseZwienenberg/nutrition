@@ -1,23 +1,22 @@
 """Nutrition app entry point.
 
-Run standalone:  python -m apps.nutrition.main
-Or via the hub:  launched by run_all.py and opened from the dashboard.
+Run:  python -m nutrition.main   (then open http://localhost:8080)
 """
 from __future__ import annotations
 
+import os
+
 from nicegui import app, ui
 
-from core import asyncio_quiet, config, theme
-from core.registry import get_app
+from nutrition.core import asyncio_quiet, config, theme
 
-from apps.nutrition.db import NutritionDB
-from apps.nutrition.pages import (alcohol, compare, diary, food_detail, goals,
-                                  home, insights, leaderboards, library,
-                                  patterns, plan, today)
-from apps.nutrition import trends
+from nutrition.db import NutritionDB
+from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
+                             home, insights, leaderboards, library,
+                             patterns, plan, today)
+from nutrition import trends
 
-APP = get_app("nutrition")
-PORT = APP.port if APP else 8080
+PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 
 db = NutritionDB()
 

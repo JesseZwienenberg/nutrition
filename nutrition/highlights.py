@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from core import theme
+from nutrition.core import theme
 
 from .db import NutritionDB, variation_label
 from .nutrients import DISPLAY_NUTRIENTS

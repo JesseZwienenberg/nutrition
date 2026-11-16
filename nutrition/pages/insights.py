@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS

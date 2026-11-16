@@ -15,7 +15,7 @@ from collections import defaultdict
 
 from nicegui import ui
 
-from core import theme
+from nutrition.core import theme
 
 from ..db import NutritionDB, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G

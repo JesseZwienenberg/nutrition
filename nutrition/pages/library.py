@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from nicegui import run, ui
 
-from core import config, theme
+from nutrition.core import config, theme
 
 from .. import importer
 from ..db import NutritionDB, display_name, price_per_100g, variation_label
