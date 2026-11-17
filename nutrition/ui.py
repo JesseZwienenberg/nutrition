@@ -9,7 +9,8 @@ from datetime import date, timedelta
 import requests
 from nicegui import ui
 
-from nutrition.core import config, theme
+from nutrition import storage
+from nutrition.core import theme
 
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
@@ -136,14 +137,10 @@ def icon_data_uri(image_path: str) -> str | None:
             if uri:
                 _remote_icon_cache[image_path] = uri
             return uri
-    path = config.IMAGES_DIR / image_path
-    try:
-        if not path.is_file() or path.stat().st_size > _MAX_ICON_BYTES:
-            return None
-        data = path.read_bytes()
-    except OSError as exc:
-        print(f"[nutrition] couldn't read local icon {image_path}: {exc}")
+    found = storage.photos.read(image_path)
+    if not found or len(found[0]) > _MAX_ICON_BYTES:
         return None
+    data = found[0]
     mime = (_sniff_mime(data) or mimetypes.guess_type(image_path)[0]
             or "image/jpeg")
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"

@@ -1,0 +1,166 @@
+# CLAUDE.md: working on nutrition
+
+A personal NiceGUI nutrition tracker: a food library with photos, a daily log, meals, goals,
+trends and a day planner. One user (Jesse), Windows + PyCharm locally, later hosted with
+Postgres (Neon). Sibling apps: `hub` (launcher) and `padel`; keep the three consistent.
+README.md has the user-facing story.
+
+## Folder map
+
+```
+nutrition/main.py        every @ui.page route; startup: NutritionDB() (migrates), then ui.run
+nutrition/db.py          NutritionDB: ALL queries and writes, hand-written SQL     no UI
+nutrition/schema.py      the current tables as SQLAlchemy Core objects (for Alembic and tests)
+nutrition/migrations/    Alembic: env.py, baseline.py (frozen 0001 schema), versions/
+nutrition/legacy.py      one-time completion of pre-Alembic SQLite files           do not extend
+nutrition/storage.py     photo backends (local folder / database) + shrink()
+nutrition/importer.py    Open Food Facts, Albert Heijn, Jumbo; never raises        no DB, no UI
+nutrition/nutrients.py   NUTRIENTS: the single list of what is tracked
+nutrition/planner.py     day grade and Plan-a-day maths                             pure
+nutrition/highlights.py  home-page highlights                                       uses db
+nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
+nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
+nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
+nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
+nutrition/pages/*.py     one page each, exposing render(db, ...)
+nutrition/trends/        the Trends page, split into sections; data.py loads TrendData once
+scripts/migrate_to_cloud.py   local SQLite + photos -> another database
+tests/                   see "Run and test"
+```
+
+## Run and test
+
+```bat
+pip install -e .[dev]
+python -m nutrition.main    :: http://localhost:8080  (NUTRITION_PORT)
+pytest                      :: all tests, about 30 s
+```
+
+`set TEST_POSTGRES_URL=postgresql://…/scratch_db` then `pytest` runs **every** test on Postgres
+as well (the `data_dir` fixture is parametrised; the scratch database is wiped before each
+test). Do this for any change to `db.py`, `schema.py` or a migration. Tests never touch `data/`
+and never use the network (`conftest.py` blocks `requests`; mock it per test).
+
+What the tests are:
+
+- `tests/scenario.py` builds one small history (foods, a product with variations, meals, a
+  log with overrides and planned entries, saved plans). `seeded` fixture = db + ids.
+- `tests/test_snapshot.py` calls every read query on that scenario and compares a fingerprint
+  of each result with `tests/golden/snapshot.json`, which was generated from the original
+  SQLite-only code. A failure names the query and prints what it returns now. If you changed
+  that query on purpose: `set UPDATE_GOLDEN=1`, run that test, and check that only the
+  queries you meant to change got a new fingerprint.
+- `tests/test_db.py` write flows; `test_migrations.py`; `test_storage.py`; `test_importer.py`;
+  `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture).
+
+## Conventions
+
+- **Logic separate from UI.** Pages never run SQL; they call `NutritionDB` methods. A new
+  number or query is a method in `db.py` (or pure code in `planner.py`) with a test; the page
+  lays it out. Only `main.py`, `ui.py`, `core/theme.py`, `pages/`, `trends/` import NiceGUI.
+- **Every schema change goes through Alembic.** No `CREATE TABLE` / `ALTER TABLE` in app code,
+  never edit a merged migration or `migrations/baseline.py`. See "Add a migration".
+- **SQLite and Postgres must both work.** SQL in `db.py` is plain text with `?` placeholders,
+  run through `self.db.query / query_one / execute / insert`. Stick to SQL both accept; see
+  Pitfalls for the differences that have already bitten.
+- **Rows are dicts**, flags are `0/1` integers (not booleans), days are ISO date strings,
+  `created_at` is a UTC `'YYYY-MM-DD HH:MM:SS'` string that Python fills in (`_now()`).
+- **Several statements that belong together** go in a method decorated with `@_atomic` (one
+  transaction, one commit: it matters over the internet).
+- **Photos go through `storage.photos`** (`save`, `read`, `exists`). One exception: the food
+  form (`pages/library.py`) writes an upload into `config.IMAGES_DIR` so it can be previewed,
+  and `upsert_food` then calls `storage.photos.adopt(name)`, which copies it into the database
+  backend. `foods.image_path` holds a photo name or, when a download failed, the remote URL.
+- **Nutrients**: per 100 g/ml on foods; an entry is a food + grams. Adding one to
+  `nutrients.NUTRIENTS` flows through forms, totals, goals and charts, but it also adds a
+  column to four tables, so it needs a migration.
+- **Theme.** Colours and CSS live in `core/theme.py` (`theme.PRIMARY`, `MUTED`, `LINE`, …;
+  `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`
+  and use `theme.card`, `link_card`, `big_button`, `auto_grid` and the widgets in `ui.py`.
+  Nutrition is the light, green member of the family; hub and padel are dark purple.
+- Jesse's house style: package folder, `pyproject.toml` + `pip install -e .`, `run.bat`,
+  `python -m nutrition.main`, data in git-ignored `data/`, README written for Windows/PyCharm.
+- Work on a branch and open a PR; Jesse merges after testing locally. Don't change features
+  beyond what was asked.
+
+## Add a migration
+
+1. Change the table in `nutrition/schema.py`.
+2. `alembic revision --autogenerate -m "add foods.favourite"` (uses `DATABASE_URL` or the local
+   SQLite file, which must be at the current head: start the app once first).
+3. Open the new file in `nutrition/migrations/versions/`, give it the next number as revision
+   id and file name (`0003`, `0003_add_foods_favourite.py`), and check the operations. Use
+   `op.batch_alter_table` for column changes (SQLite can't ALTER much) and give a
+   `server_default` to a NOT NULL column added to a table that has rows.
+4. `pytest tests/test_migrations.py`, with `TEST_POSTGRES_URL` set if you can: it fails when
+   the migrations and `schema.py` disagree, and checks downgrade + upgrade.
+
+Migrations run at startup (`core/db.upgrade`), so a merged migration reaches Jesse's local
+file and the hosted database by itself. Make them safe to run on real data.
+
+## Add a feature: worked example
+
+"Let me mark foods as favourites and show a star on them in the library."
+
+1. **Schema**: in `schema.py` add to `foods`:
+   `sa.Column("favourite", sa.Integer, server_default="0")`. Create the migration as above; it
+   should contain `with op.batch_alter_table("foods") as b: b.add_column(sa.Column("favourite",
+   sa.Integer(), server_default="0"))`.
+2. **Data layer** in `db.py`: `foods()` and `get_food()` already return every column
+   (`SELECT f.*`). Add a write method:
+   ```python
+   def set_favourite(self, food_id: int, favourite: bool) -> None:
+       self.db.execute("UPDATE foods SET favourite = ? WHERE id = ?", (int(favourite), food_id))
+   ```
+   (If it should be editable in the food form, add `"favourite"` to `cols` and `flag_cols` in
+   `upsert_food` instead.)
+3. **Test** in `tests/test_db.py`: set it, read it back, check the default is 0. Run with
+   `TEST_POSTGRES_URL` too. `SELECT f.*` means full food rows gain a key, so the snapshot
+   fingerprints of `get_food`, `foods_keys` and `popular_foods_full_row` change: regenerate
+   and check those are the only three.
+4. **Page** in `pages/library.py`: in the card for a food, `if food["favourite"]:
+   ui.icon("star").style(f"color:{theme.ACCENT}")`, and a button calling
+   `db.set_favourite(...)` then `grid.refresh()`.
+5. `scripts/migrate_to_cloud.py` copies whole tables from `schema.py`, so it needs nothing.
+
+A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@ui.page` route in
+`main.py`, a way to reach it (`theme._NAV` or a card on Home), and its URL in
+`tests/test_pages.py`.
+
+## Pitfalls
+
+- **Postgres is stricter than SQLite.** Things that work on SQLite and fail (or differ) there:
+  a Python `bool` for an integer column (the wrapper converts params; don't compare
+  `flag = TRUE`); `(x IS NOT NULL) AS flag` gives a bool, use `CASE WHEN … THEN 1 ELSE 0 END`;
+  every selected non-aggregate column must be in `GROUP BY`; `datetime('now')`, `PRAGMA`, `COLLATE NOCASE`, `lastrowid` don't exist
+  (use `_now()`, Alembic, `_nocase()` and `self.db.insert(...)`); text in a number column is
+  an error (`upsert_food._clean` coerces form values).
+- **Sort names in Python, not SQL.** `ORDER BY name` follows each database's collation, so
+  the two disagree. Fetch, then `rows.sort(key=lambda r: _nocase(r["name"]))`; when a `LIMIT`
+  depends on that order, slice in Python too (see `popular_foods`).
+- **Order needs a tiebreak.** Rows logged in the same second share `created_at`; always add
+  `, id` to the `ORDER BY`.
+- **Many small queries.** Several methods call `get_food` per row. Instant on local SQLite,
+  slow over the internet (each query is a round trip to Neon). If a hosted page feels slow,
+  batch the lookups in that method; `expanded_entries` shows the caching pattern.
+- **`?` is always a placeholder.** The wrapper turns each `?` into a bind parameter; a literal
+  question mark inside SQL text would be miscounted. A literal `:word` would be read as a
+  parameter too.
+- **foods and products refer to each other** (`foods.group_id`, `products.default_food_id`).
+  On Postgres the first foreign key is added after both tables exist (see migration 0001);
+  when copying data, products go first without their default food (see the script).
+- **The photo name's extension can lie.** A photo copied to the database keeps its name
+  (`abc.jpg`) but is stored as WebP; the `content_type` column is the truth. Sniff bytes
+  (`storage.sniff_mime`) rather than trusting the extension.
+- **`config.DATA_DIR` / `IMAGES_DIR` are read when used**, and tests monkeypatch them; don't
+  copy them into module-level constants.
+- **`main.py` runs once per test** in page tests (the NiceGUI plugin re-executes it), creating
+  a new `NutritionDB()` from the environment. Keep import-time work there cheap.
+- **Store importers get blocked**, especially from hosted servers. `importer.search` /
+  `import_product` must never raise; return the reason via `_describe`. Open Food Facts is the
+  dependable source.
+- **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
+- **User-fixture tests run no JavaScript**: assert on labels, not on chart contents.
+- **NiceGUI versions.** Tested on 4.0; `pyproject.toml` allows 3.15+.
+- **Startup downloads.** `_localize_remote_images` retries foods whose photo is still a URL at
+  every start; with no network each attempt waits for its timeout.
