@@ -1,0 +1,403 @@
+"""Behaviour of the data layer: food library, meals, products, the log,
+goals and saved plans. Written against the original SQLite-only code and kept
+unchanged, so they double as the safety net for database refactors."""
+from __future__ import annotations
+
+import pytest
+
+from nutrition import db as dbmod
+from nutrition.nutrients import NUTRIENT_KEYS, NUTRIENTS
+from tests.scenario import day, nutrients
+
+
+def names(rows):
+    return [r["name"] for r in rows]
+
+
+# --- first run ----------------------------------------------------------------
+def test_first_run_seeds_examples_and_default_goals(db):
+    assert names(db.foods()) == ["Banana", "Chicken breast", "Greek yoghurt", "Oats", "Whole milk"]
+    goals = db.goals()
+    assert set(goals) == {n.key for n in NUTRIENTS if n.default_thresholds is not None}
+    kcal = goals["energy_kcal"]
+    assert (kcal["unhealthy_low"], kcal["healthy_low"], kcal["ideal"], kcal["healthy_high"],
+            kcal["unhealthy_high"]) == (1400, 1700, 2000, 2300, 2600)
+    assert kcal["enabled"] == 1 and kcal["target"] == 2000 and kcal["direction"] == "target"
+    assert goals["protein_g"]["direction"] == "min"
+
+
+def test_seeding_happens_only_once(db, reopen):
+    for f in db.foods():
+        db.archive_food(f["id"])
+    db.set_goal("energy_kcal", unhealthy_low=1, healthy_low=2, ideal=3, healthy_high=4,
+                unhealthy_high=5, enabled=False)
+    again = reopen()
+    assert again.foods() == []
+    assert len(again.foods(include_archived=True)) == 5
+    assert again.goals()["energy_kcal"]["ideal"] == 3
+    assert again.goals()["energy_kcal"]["enabled"] == 0
+
+
+# --- goals --------------------------------------------------------------------
+def test_set_goal_inserts_and_updates(db):
+    db.set_goal("alcohol_g", unhealthy_low=0, healthy_low=0, ideal=0, healthy_high=10,
+                unhealthy_high=20, enabled=True)
+    assert db.goals()["alcohol_g"]["healthy_high"] == 10
+    db.set_goal("alcohol_g", unhealthy_low=0, healthy_low=0, ideal=0, healthy_high=5,
+                unhealthy_high=20, enabled=False)
+    g = db.goals()["alcohol_g"]
+    assert g["healthy_high"] == 5 and g["enabled"] == 0
+
+
+# --- foods ----------------------------------------------------------------------
+def test_upsert_food_defaults_and_update(db):
+    fid = db.upsert_food({"name": "Rice", **nutrients(energy_kcal=350, carbs_g=78)})
+    f = db.get_food(fid)
+    assert f["name"] == "Rice" and f["brand"] == "" and f["image_path"] == ""
+    assert f["standalone"] == 1 and f["recipe_portions"] == 1 and f["archived"] == 0
+    assert f["group_id"] is None and f["group_name"] is None
+    assert f["is_meal"] == 0 and f["verified"] == 0 and f["price"] == 0
+    assert f["energy_kcal"] == 350 and f["protein_g"] == 0
+
+    same = db.upsert_food({**f, "name": "Basmati", "verified": 1, "price": 2, "price_grams": 1000}, fid)
+    assert same == fid
+    f = db.get_food(fid)
+    assert f["name"] == "Basmati" and f["verified"] == 1
+    assert dbmod.price_per_100g(f) == pytest.approx(0.2)
+
+
+def test_new_ids_keep_counting_up(db):
+    a = db.upsert_food({"name": "A"})
+    b = db.upsert_food({"name": "B"})
+    assert b == a + 1
+
+
+def test_library_order_is_meals_estimates_products_each_case_insensitive(db):
+    db.upsert_food({"name": "apple"})
+    db.upsert_food({"name": "Zucchini"})
+    db.upsert_food({"name": "guess", "is_estimate": 1})
+    db.save_meal("stew", "", [])
+    db.save_meal("Curry", "", [])
+    assert names(db.foods()) == [
+        "Curry", "stew", "guess", "apple", "Banana", "Chicken breast", "Greek yoghurt",
+        "Oats", "Whole milk", "Zucchini"]
+    assert names(db.foods(only="meal")) == ["Curry", "stew"]
+    assert names(db.foods(only="estimate")) == ["guess"]
+    assert "guess" not in names(db.foods(only="product"))
+
+
+def test_archive_hides_a_food(db):
+    fid = db.upsert_food({"name": "Gone"})
+    db.archive_food(fid)
+    assert "Gone" not in names(db.foods())
+    assert "Gone" in names(db.foods(include_archived=True))
+    assert db.get_food(fid)["archived"] == 1
+
+
+def test_set_standalone(db):
+    fid = db.upsert_food({"name": "Onion"})
+    db.set_standalone(fid, False)
+    assert db.get_food(fid)["standalone"] == 0
+    db.set_standalone(fid, True)
+    assert db.get_food(fid)["standalone"] == 1
+
+
+# --- meals ----------------------------------------------------------------------
+@pytest.fixture()
+def pantry(db):
+    a = db.upsert_food({"name": "A", "price": 2, "price_grams": 100,
+                        **nutrients(energy_kcal=100, protein_g=10)})
+    b = db.upsert_food({"name": "B", "price": 1, "price_grams": 200,
+                        **nutrients(energy_kcal=300, protein_g=0, fat_g=20)})
+    c = db.upsert_food({"name": "C", **nutrients(energy_kcal=50)})       # no price
+    return a, b, c
+
+
+def test_save_meal_computes_nutrition_serving_and_price(db, pantry):
+    a, b, _ = pantry
+    mid = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}, {"food_id": b, "grams": 300}],
+                       portions=2)
+    m = db.get_food(mid)
+    assert m["is_meal"] == 1 and m["source"] == "meal"
+    assert m["energy_kcal"] == pytest.approx(250)        # (100 + 900) kcal over 400 g
+    assert m["protein_g"] == pytest.approx(2.5)
+    assert m["serving_grams"] == pytest.approx(200) and m["recipe_portions"] == 2
+    assert m["serving_label"] == "portion"
+    assert m["price"] == pytest.approx(2 + 1.5) and m["price_grams"] == pytest.approx(400)
+    comps = db.meal_components(mid)
+    assert [(c["food_id"], c["grams"], c["name"]) for c in comps] == [(a, 100, "A"), (b, 300, "B")]
+    per_portion = db.meal_portion_breakdown(mid)
+    assert [r["energy_kcal"] for r in per_portion] == [pytest.approx(50), pytest.approx(450)]
+
+
+def test_meal_price_unknown_when_an_ingredient_has_no_price(db, pantry):
+    a, _, c = pantry
+    mid = db.save_meal("Half priced", "", [{"food_id": a, "grams": 100}, {"food_id": c, "grams": 100}])
+    m = db.get_food(mid)
+    assert m["price"] == 0 and m["price_grams"] == 0
+    assert dbmod.price_per_100g(m) is None
+
+
+def test_editing_a_meal_replaces_its_recipe(db, pantry):
+    a, b, _ = pantry
+    mid = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}])
+    assert db.save_meal("Mix 2", "", [{"food_id": b, "grams": 50}], mid) == mid
+    assert [(c["food_id"], c["grams"]) for c in db.meal_components(mid)] == [(b, 50)]
+    assert db.get_food(mid)["name"] == "Mix 2"
+
+
+def test_changing_a_product_marks_its_meals_stale_until_recomputed(db, pantry):
+    a, b, _ = pantry
+    mid = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}, {"food_id": b, "grams": 100}])
+    other = db.save_meal("Other", "", [{"food_id": b, "grams": 100}])
+    assert db.get_food(mid)["stale"] == 0
+
+    db.upsert_food({**db.get_food(a), "name": "A renamed"}, a)      # nutrients unchanged
+    assert db.get_food(mid)["stale"] == 0
+
+    db.upsert_food({**db.get_food(a), "energy_kcal": 200}, a)
+    assert db.get_food(mid)["stale"] == 1
+    assert db.get_food(other)["stale"] == 0
+    assert db.get_food(mid)["energy_kcal"] == pytest.approx(200)    # still the cached value
+
+    db.recompute_meal(mid)
+    m = db.get_food(mid)
+    assert m["stale"] == 0 and m["energy_kcal"] == pytest.approx(250) and m["name"] == "Mix"
+
+
+# --- products with variations -----------------------------------------------------
+def test_products_group_variations_behind_a_default(db):
+    pils = db.upsert_food({"name": "Pils", **nutrients(energy_kcal=43)})
+    gid = db.create_product("Bier", pils)
+    wit = db.add_variation(gid, {"name": "Wit", **nutrients(energy_kcal=45)})
+    assert db.get_product(gid)["default_food_id"] == pils
+    assert db.get_food(wit)["group_id"] == gid and db.get_food(wit)["group_name"] == "Bier"
+
+    row = next(f for f in db.foods() if f["group_id"] == gid)
+    assert row["id"] == pils and row["group_name"] == "Bier" and row["variant_count"] == 2
+    assert dbmod.display_name(row) == "Bier"
+    assert dbmod.variation_label(db.get_food(wit)) == "Bier - Wit"
+    assert "Wit" not in names(db.foods())
+    assert {"Pils", "Wit"} <= set(names(db.foods(include_variations=True)))
+
+    db.set_default_variant(gid, wit)
+    assert next(f for f in db.foods() if f["group_id"] == gid)["id"] == wit
+    assert names(db.product_variations(gid)) == ["Wit", "Pils"]       # default first
+
+    db.rename_product(gid, "Beer")
+    assert db.get_product(gid)["name"] == "Beer"
+
+
+def test_archiving_variations_keeps_the_product_consistent(db):
+    pils = db.upsert_food({"name": "Pils"})
+    gid = db.create_product("Bier", pils)
+    wit = db.add_variation(gid, {"name": "Wit"})
+
+    db.archive_variation(pils)                       # the default: another one is promoted
+    assert db.get_product(gid)["default_food_id"] == wit
+    assert names(db.product_variations(gid)) == ["Wit"]
+    assert names(db.product_variations(gid, include_archived=True)) == ["Wit", "Pils"]
+
+    db.archive_variation(wit)                        # the last one: the product goes too
+    assert db.get_product(gid)["archived"] == 1
+    assert all(f["group_id"] != gid for f in db.foods())
+
+    plain = db.upsert_food({"name": "Plain"})
+    db.archive_variation(plain)                      # ungrouped: same as archive_food
+    assert db.get_food(plain)["archived"] == 1
+
+
+def test_meal_variation_keeps_its_group_when_edited(db, pantry):
+    a, _, _ = pantry
+    first = db.save_meal("Pizza salami", "", [{"food_id": a, "grams": 100}])
+    gid = db.create_product("Pizza", first)
+    second = db.save_meal("Pizza bbq", "", [{"food_id": a, "grams": 200}], group_id=gid)
+    assert db.get_food(second)["group_id"] == gid
+    db.save_meal("Pizza bbq XL", "", [{"food_id": a, "grams": 300}], second)
+    assert db.get_food(second)["group_id"] == gid
+
+
+# --- the log ---------------------------------------------------------------------
+def test_logging_and_day_totals(db, pantry):
+    a, b, _ = pantry
+    e1 = db.add_entry(day(0), a, 150)
+    e2 = db.add_entry(day(0), b, 50)
+    rows = db.entries_for_day(day(0))
+    assert [(r["entry_id"], r["name"], r["grams"]) for r in rows] == [(e1, "A", 150), (e2, "B", 50)]
+    assert rows[0]["energy_kcal"] == pytest.approx(150) and rows[0]["protein_g"] == pytest.approx(15)
+    assert not rows[0]["customized"] and not rows[0]["nutrients_customized"]
+    totals = db.totals_for_day(day(0))
+    assert set(totals) == set(NUTRIENT_KEYS)
+    assert totals["energy_kcal"] == pytest.approx(300) and totals["fat_g"] == pytest.approx(10)
+    assert db.totals_for_day(day(1)) == {k: 0 for k in NUTRIENT_KEYS}
+
+    db.update_entry_grams(e1, 100)
+    assert db.totals_for_day(day(0))["energy_kcal"] == pytest.approx(250)
+    db.delete_entry(e2)
+    assert [r["entry_id"] for r in db.entries_for_day(day(0))] == [e1]
+
+
+def test_planned_entries_do_not_count_until_confirmed(db, pantry):
+    a, _, _ = pantry
+    real = db.add_entry(day(0), a, 100)
+    planned = db.add_entry(day(0), a, 200, planned=True)
+    assert [r["entry_id"] for r in db.entries_for_day(day(0))] == [real]
+    both = db.entries_for_day(day(0), include_planned=True)
+    assert [(r["entry_id"], r["planned"]) for r in both] == [(real, 0), (planned, 1)]
+    assert db.totals_for_day(day(0))["energy_kcal"] == pytest.approx(100)
+    assert db.log_summary(day(0), day(0)) == {"entries": 1, "days": 1}
+
+    db.mark_entry_actual(planned)
+    assert db.totals_for_day(day(0))["energy_kcal"] == pytest.approx(300)
+    assert db.log_summary(day(0), day(0)) == {"entries": 2, "days": 1}
+
+
+def test_meal_entry_with_changed_ingredients(db, pantry):
+    a, b, _ = pantry
+    meal = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}, {"food_id": b, "grams": 100}])
+    eid = db.add_entry_with_components(day(0), meal, [{"food_id": a, "grams": 50}])
+    row = db.entries_for_day(day(0))[0]
+    assert row["customized"] and row["grams"] == 50
+    assert row["energy_kcal"] == pytest.approx(50)
+    assert [(c["food_id"], c["grams"]) for c in db.entry_components(eid)] == [(a, 50)]
+    assert len(db.meal_components(meal)) == 2                     # recipe untouched
+
+    db.update_entry_components(eid, [{"food_id": a, "grams": 50}, {"food_id": b, "grams": 10}])
+    row = db.entries_for_day(day(0))[0]
+    assert row["grams"] == 60 and row["energy_kcal"] == pytest.approx(80)
+
+    db.clear_entry_components(eid)
+    row = db.entries_for_day(day(0))[0]
+    assert not row["customized"] and row["energy_kcal"] == pytest.approx(200 * 60 / 100)
+
+
+def test_product_entry_with_changed_nutrients_and_name(db, pantry):
+    a, _, _ = pantry
+    eid = db.add_entry_with_nutrients(day(0), a, 200, nutrients(energy_kcal=120), name=" Special ")
+    row = db.entries_for_day(day(0))[0]
+    assert row["nutrients_customized"] and row["name"] == "Special"
+    assert row["energy_kcal"] == pytest.approx(240) and row["protein_g"] == 0
+    assert db.entry_nutrients(eid)["energy_kcal"] == 120
+
+    db.set_entry_nutrients(eid, nutrients(energy_kcal=130))      # replaces, name back to default
+    row = db.entries_for_day(day(0))[0]
+    assert row["name"] == "A" and row["energy_kcal"] == pytest.approx(260)
+
+    db.update_entry_grams(eid, 100)
+    assert db.entries_for_day(day(0))[0]["energy_kcal"] == pytest.approx(130)
+    db.clear_entry_nutrients(eid)
+    assert db.entry_nutrients(eid) is None
+    assert db.entries_for_day(day(0))[0]["energy_kcal"] == pytest.approx(100)
+
+
+def test_move_and_copy_carry_the_overrides(db, pantry):
+    a, b, _ = pantry
+    meal = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}, {"food_id": b, "grams": 100}])
+    e_meal = db.add_entry_with_components(day(2), meal, [{"food_id": a, "grams": 70}])
+    e_prod = db.add_entry_with_nutrients(day(2), a, 100, nutrients(energy_kcal=111), name="Odd")
+
+    db.move_entry_to_day(e_meal, day(1))
+    assert [r["entry_id"] for r in db.entries_for_day(day(2))] == [e_prod]
+    assert db.entries_for_day(day(1))[0]["energy_kcal"] == pytest.approx(70)
+
+    c_meal = db.copy_entry_to_day(e_meal, day(0))
+    c_prod = db.copy_entry_to_day(e_prod, day(0))
+    rows = {r["entry_id"]: r for r in db.entries_for_day(day(0))}
+    assert rows[c_meal]["customized"] and rows[c_meal]["energy_kcal"] == pytest.approx(70)
+    assert rows[c_prod]["name"] == "Odd" and rows[c_prod]["energy_kcal"] == pytest.approx(111)
+    assert len(db.entries_for_day(day(1))) == 1 and len(db.entries_for_day(day(2))) == 1
+
+
+def test_deleting_an_entry_removes_its_overrides(db, pantry):
+    a, b, _ = pantry
+    meal = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}])
+    e_meal = db.add_entry_with_components(day(0), meal, [{"food_id": b, "grams": 70}])
+    e_prod = db.add_entry_with_nutrients(day(0), a, 100, nutrients(energy_kcal=111))
+    db.delete_entry(e_meal)
+    db.delete_entry(e_prod)
+    assert db.entry_components(e_meal) == []
+    assert db.entry_nutrients(e_prod) is None
+    assert db.consumption_counts(day(1), day(0)) == []
+
+
+def test_ranges_and_history_helpers(db, pantry):
+    a, b, _ = pantry
+    assert db.first_log_day() is None
+    assert db.logging_streak() == {"current": 0, "logged_today": False, "best": 0}
+    db.add_entry(day(5), a, 100)
+    db.add_entry(day(4), a, 100)
+    db.add_entry(day(4), b, 100)
+    db.add_entry(day(1), b, 100)
+    db.add_entry(day(1), a, 100, planned=True)
+    assert db.first_log_day() == day(5)
+    assert db.recent_log_days(day(0), 2) == [day(1), day(4)]
+    assert db.recent_log_days(day(2), 5) == [day(4), day(5)]
+    assert [(r["day"], r["energy_kcal"]) for r in db.daily_totals_range(day(9), day(0))] == [
+        (day(5), pytest.approx(100)), (day(4), pytest.approx(400)), (day(1), pytest.approx(300))]
+    # Newest day first; within a day in the order logged (entries logged in the
+    # same second have no defined order, so compare those as a set per day).
+    rng = db.entries_for_range(day(9), day(0))
+    assert [r["day"] for r in rng] == [day(1), day(4), day(4), day(5)]
+    assert sorted(r["name"] for r in rng if r["day"] == day(4)) == ["A", "B"]
+    assert db.log_summary(day(9), day(0)) == {"entries": 4, "days": 3}
+    assert db.logging_streak() == {"current": 1, "logged_today": False, "best": 2}
+
+
+# --- saved plans -------------------------------------------------------------------
+def test_saved_plans_roundtrip_and_delete(db, pantry):
+    a, b, _ = pantry
+    meal = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}])
+    pid = db.save_plan("Plan", [
+        {"food_id": a, "grams": 100},
+        {"food_id": meal, "grams": 80, "comps": [{"food_id": b, "grams": 80}]},
+        {"food_id": b, "grams": 50, "nutrients": nutrients(energy_kcal=10)},
+    ], 6.5)
+    low = db.save_plan("Low", [], 2.0)
+    ungraded = db.save_plan("Ungraded", [], None)
+    assert [p["id"] for p in db.saved_plans()] == [pid, low, ungraded]
+    plan = db.get_saved_plan(pid)
+    assert plan["name"] == "Plan" and plan["grade"] == 6.5 and plan["created_at"]
+
+    items = db.saved_plan_items(pid)
+    assert [(i["food_id"], i["grams"], bool(i["customized"]), bool(i["nutrients_customized"]))
+            for i in items] == [(a, 100, False, False), (meal, 80, True, False), (b, 50, False, True)]
+    assert [(c["food_id"], c["grams"]) for c in db.saved_plan_item_components(items[1]["item_id"])] == [(b, 80)]
+    assert db.saved_plan_item_nutrients(items[2]["item_id"])["energy_kcal"] == 10
+    assert db.saved_plan_item_nutrients(items[0]["item_id"]) is None
+    assert [r["food_id"] for r in db.saved_plan_top_kcal(pid, limit=2)] == [b, a]
+
+    db.delete_saved_plan(pid)
+    assert db.get_saved_plan(pid) is None and db.saved_plan_items(pid) == []
+    assert db.saved_plan_item_components(items[1]["item_id"]) == []
+    assert db.saved_plan_item_nutrients(items[2]["item_id"]) is None
+
+
+def test_saved_plan_created_at_is_a_utc_timestamp_string(db):
+    from datetime import datetime, timezone
+    pid = db.save_plan("Now", [], None)
+    stamp = datetime.strptime(db.get_saved_plan(pid)["created_at"], "%Y-%m-%d %H:%M:%S")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    assert abs((now - stamp).total_seconds()) < 120
+
+
+# --- pure helpers --------------------------------------------------------------------
+def test_ranking_helpers():
+    foods = [
+        {"id": 1, "name": "a", "price": 1, "price_grams": 100, "protein_g": 10, "sugar_g": 5},
+        {"id": 2, "name": "b", "price": 1, "price_grams": 200, "protein_g": 20, "sugar_g": 0},
+        {"id": 3, "name": "c", "price": 0, "price_grams": 0, "protein_g": 0, "sugar_g": 50},
+    ]
+    priced = [f for f in foods if dbmod.price_per_100g(f) is not None]
+    assert [f["id"] for f, _ in dbmod.cheapest_ordered(priced)] == [2, 1]
+    assert [f["id"] for f, _ in dbmod.density_ordered(foods, "protein_g")] == [2, 1]
+    assert [(f["id"], v) for f, v in dbmod.value_ordered(priced, "protein_g")] == [(2, 40), (1, 10)]
+    assert dbmod.rank_of(dbmod.density_ordered(foods, "protein_g"), 1) == (2, 2)
+    assert dbmod.rank_of(dbmod.density_ordered(foods, "protein_g"), 3) is None
+    mix = dbmod.mix_ordered(foods, {"protein_g": 1, "sugar_g": -1})
+    assert [(r["food"]["id"], r["grams"], r["net"]) for r in mix] == [(2, 500, 100), (1, 1000, 50)]
+    assert dbmod.mix_ordered(foods, {"sugar_g": -1}) == []
+
+
+def test_local_image_filename():
+    assert dbmod.local_image_filename("http://localhost:8080/food-images/abc.jpg?x=1") == "abc.jpg"
+    assert dbmod.local_image_filename("https://example.com/pic.jpg") is None

@@ -2,8 +2,9 @@
 
 A playful, local nutrition tracker built with [NiceGUI](https://nicegui.io):
 build a food library with photos, log what you eat in a couple of taps, and see
-your macros against fully customizable goals. Everything runs on your own
-machine and stores its data in a local `data/` folder.
+your macros against fully customizable goals. By default everything runs on your
+own machine and stores its data in a local `data/` folder; it can also use an
+online Postgres database (see [Using an online database](#using-an-online-database)).
 
 ---
 
@@ -14,10 +15,12 @@ From the project root, in a terminal:
 ```bat
 python -m venv .venv
 .venv\Scripts\activate
-pip install -e .
+pip install -e .[dev]
 ```
 
-In PyCharm, set the interpreter to `.venv` and you're done.
+In PyCharm, set the interpreter to `.venv` and you're done. (`[dev]` adds pytest;
+leave it out if you only want to run the app.) After pulling a new version, run
+`pip install -e .[dev]` again: it picks up new dependencies.
 
 ## Running
 
@@ -26,7 +29,36 @@ python -m nutrition.main
 ```
 
 Then open http://localhost:8080. Or double-click **`run.bat`**, which also opens
-the browser. Set `NUTRITION_PORT` to use a different port.
+the browser.
+
+| Environment variable | Purpose |
+|---|---|
+| `NUTRITION_PORT` | Port of the web server. Default `8080`. |
+| `NUTRITION_DATA` | Folder for local data. Default `data/` in the project root. |
+| `DATABASE_URL` | SQLAlchemy URL. Default: SQLite at `data/nutrition.db`. A Neon `postgres://…` URL works as is. |
+| `NUTRITION_PHOTOS` | Where new food photos go: `local` (the data folder, default) or `database`. |
+
+None of these need to be set for normal local use.
+
+## Tests
+
+```bat
+pytest
+```
+
+About 100 tests, half a minute: the data layer (food library, logging, meals,
+goals, trends queries), the database migrations, photo storage, the store
+importers, the cloud migration script, and a smoke test that opens every page
+(NiceGUI's `user` fixture, no browser needed). They never touch your `data/`
+folder and never use the internet.
+
+To run everything on Postgres as well, point `TEST_POSTGRES_URL` at an **empty
+scratch database** (it is wiped before every test):
+
+```bat
+set TEST_POSTGRES_URL=postgresql://user:password@localhost:5432/nutrition_test
+pytest
+```
 
 ---
 
@@ -69,8 +101,8 @@ icons (top-right) and the wordmark (top-left → home) as backup.
 ### Food photos
 
 Each food can have a photo. In the food form, **Choose photo** uploads an image
-from your device; it's saved into `data/food_images/` and shown everywhere that
-food appears. Foods without a photo get a coloured initial as a placeholder.
+from your device; it's saved into `data/food_images/` (or into the database,
+see [Photo storage](#photo-storage)) and shown everywhere that food appears. Foods without a photo get a coloured initial as a placeholder.
 Supermarket imports pull in the product photo automatically when one is
 available.
 
@@ -95,6 +127,11 @@ where available. Pick the source in the dialog:
 - **Albert Heijn** — works via its unofficial mobile API.
 - **Jumbo** — unofficial mobile API; Jumbo changes/retires versions often, so it
   may be unavailable (the app auto-detects the version and tells you if it fails).
+
+Albert Heijn and Jumbo sometimes refuse requests, and they do so more often for
+hosted servers than for a home connection. When that happens the search shows
+why ("the store blocked the request (HTTP 403) …") and the rest of the app
+carries on; Open Food Facts keeps working.
 
 All sources need internet access, run off the UI thread with a timeout (a slow or
 unreachable source shows a message instead of freezing), and show whatever comes
@@ -121,21 +158,81 @@ cleanly for a product or two, since these are unofficial endpoints.
 
 ## Where your data lives
 
-Everything personal — the SQLite database and uploaded food photos — lives in
-the git-ignored `data/` folder at the project root. Back it up by copying that
-folder; start fresh by deleting it (the app re-seeds a few example foods on a
-truly empty database). Point it elsewhere with the `NUTRITION_DATA` environment
-variable.
+Everything personal — the SQLite database (`data/nutrition.db`) and uploaded food
+photos (`data/food_images/`) — lives in the git-ignored `data/` folder at the
+project root. Back it up by copying that folder; start fresh by deleting it (the
+app re-seeds a few example foods on a truly empty database). Point it elsewhere
+with the `NUTRITION_DATA` environment variable.
+
+The database schema is managed by [Alembic](https://alembic.sqlalchemy.org).
+Migrations run automatically at startup, on SQLite and Postgres, so there is
+nothing to do by hand. Your existing `data/nutrition.db` is recognised on the
+first start of this version and kept as it is. (Still: copy the `data/` folder
+somewhere before the first run of a new version. It takes five seconds.)
+
+## Using an online database
+
+The app talks to its database through SQLAlchemy, so it runs unchanged on
+Postgres (tested with Postgres 16; Neon works with the URL it gives you):
+
+```bat
+set DATABASE_URL=postgresql://user:password@host/dbname
+set NUTRITION_PHOTOS=database
+python -m nutrition.main
+```
+
+On an empty database the tables are created at startup.
+
+### Photo storage
+
+`NUTRITION_PHOTOS` picks where *new* photos are saved:
+
+- `local` (default): files in `data/food_images/`, exactly as uploaded.
+- `database`: in the database itself, shrunk first (longest side at most 800 px,
+  WebP, about 100 KB), so a small hosted database isn't filled with phone
+  photos. Use this when hosting, where the server's disk doesn't persist.
+
+Photos are always shown from `/food-images/<name>`, whichever backend holds
+them. With `database` selected, photos that only exist in the local folder are
+still found there.
+
+### Copying your local data to the online database
+
+```bat
+python scripts\migrate_to_cloud.py --target postgresql://user:password@host/dbname
+```
+
+This copies every table from `data/nutrition.db` and the photos your foods use
+(shrunk as above) into the target, and prints the row and photo counts before
+and after. Your local data is only read.
+
+- **Safe to run twice.** Rows are matched on their id; what is already there is
+  skipped. Run it again later to send over what you logged locally since.
+- **Use an empty target.** If the target already holds different data under the
+  same ids (for example because the app was started on it first and created its
+  example foods), nothing is written and the script says so. Then run it again
+  with `--overwrite` (your local copy wins) or `--keep-target`.
+- `--dry-run` shows what would happen without saving anything.
 
 ## Project layout
 
 ```
 nutrition/
-├─ nutrition/       the app: main.py, db, importer, planner, ui helpers
-│  ├─ core/         config, theme, SQLite helper, asyncio log quieting
-│  ├─ pages/        home, today, foods, goals, plan, patterns, …
-│  └─ trends/       the interactive trends page
-├─ data/            local SQLite + food photos (git-ignored, made on first run)
-├─ run.bat          Windows double-click launcher
-└─ pyproject.toml   editable install (pip install -e .)
+├─ nutrition/        the app
+│  ├─ main.py        pages and startup
+│  ├─ db.py          the data layer: every query lives here
+│  ├─ schema.py      the tables, as SQLAlchemy objects
+│  ├─ storage.py     where photos are kept (local folder or database)
+│  ├─ migrations/    Alembic migrations (run at startup)
+│  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
+│  ├─ planner.py, highlights.py, nutrients.py, ui.py
+│  ├─ core/          config, theme, database plumbing, asyncio log quieting
+│  ├─ pages/         home, today, foods, goals, plan, patterns, …
+│  └─ trends/        the interactive trends page
+├─ scripts/          migrate_to_cloud.py
+├─ tests/            pytest suite
+├─ data/             local SQLite + food photos (git-ignored, made on first run)
+├─ run.bat           Windows double-click launcher
+├─ CLAUDE.md         guide for AI-assisted work on this repo
+└─ pyproject.toml    editable install (pip install -e .[dev])
 ```
