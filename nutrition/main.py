@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 
+from fastapi import HTTPException, Response
 from nicegui import app, ui
 
 from nutrition.core import asyncio_quiet, config, theme
@@ -20,8 +21,19 @@ PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 
 db = NutritionDB()
 
-# Serve uploaded food photos.
-app.add_static_files("/food-images", str(config.IMAGES_DIR))
+# Serve food photos at /food-images/<name>.
+if db.photos.name == "local":
+    app.add_static_files("/food-images", str(config.IMAGES_DIR))
+else:
+    @app.get("/food-images/{name}")
+    def food_image(name: str) -> Response:
+        found = db.photos.read(name)
+        if not found:
+            raise HTTPException(status_code=404)
+        data, content_type = found
+        # A photo never changes under the same name, so browsers may keep it.
+        return Response(content=data, media_type=content_type,
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @ui.page("/")

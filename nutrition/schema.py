@@ -1,0 +1,165 @@
+"""The current database schema, as SQLAlchemy tables.
+
+The queries in ``db.py`` are hand-written SQL; these table objects exist so
+that Alembic can compare the real database with what the code expects
+(``alembic revision --autogenerate``), so a test can check that the migrations
+and this file agree, and so ``scripts/migrate_to_cloud.py`` can copy any table.
+
+To change the schema: edit this file, then add a migration (see CLAUDE.md).
+The nutrient columns follow ``nutrients.NUTRIENT_KEYS``.
+"""
+from __future__ import annotations
+
+import sqlalchemy as sa
+
+from .nutrients import NUTRIENT_KEYS
+
+metadata = sa.MetaData()
+
+
+def _nutrients() -> list[sa.Column]:
+    return [sa.Column(k, sa.Float, nullable=False, server_default="0") for k in NUTRIENT_KEYS]
+
+
+def _pk() -> sa.Column:
+    return sa.Column("id", sa.Integer, primary_key=True, autoincrement=True)
+
+
+def _fk(column: str, target: str, ondelete: str = "CASCADE", **kw) -> sa.Column:
+    return sa.Column(column, sa.Integer, sa.ForeignKey(target, ondelete=ondelete), **kw)
+
+
+def _created_at() -> sa.Column:
+    return sa.Column("created_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP"))
+
+
+foods = sa.Table(
+    "foods", metadata,
+    _pk(),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("brand", sa.Text, server_default=""),
+    sa.Column("source", sa.Text, server_default="manual"),       # manual | ah | jumbo | off | meal
+    sa.Column("product_id", sa.Text, server_default=""),
+    sa.Column("serving_grams", sa.Float, server_default="100"),  # default portion for quick logging
+    sa.Column("serving_label", sa.Text, server_default=""),      # e.g. "1 slice"
+    sa.Column("image_path", sa.Text, server_default=""),         # photo name, or a remote URL
+    sa.Column("is_meal", sa.Integer, server_default="0"),        # a combination of products
+    sa.Column("is_estimate", sa.Integer, server_default="0"),    # rough guess; kept out of rankings
+    sa.Column("is_custom", sa.Integer, server_default="0"),      # one-off food, always archived
+    sa.Column("verified", sa.Integer, server_default="0"),
+    sa.Column("standalone", sa.Integer, server_default="1"),     # 0 = only ever a meal ingredient
+    sa.Column("archived", sa.Integer, server_default="0"),
+    sa.Column("price", sa.Float, server_default="0"),            # paid for `price_grams` grams
+    sa.Column("price_grams", sa.Float, server_default="0"),      # 0 = price unknown
+    sa.Column("stale", sa.Integer, server_default="0"),          # meal: an ingredient changed
+    sa.Column("recipe_portions", sa.Float, server_default="1"),  # meal: servings in the recipe
+    *_nutrients(),
+    # Which product this food is a variation of; NULL for an ordinary food.
+    sa.Column("group_id", sa.Integer,
+              sa.ForeignKey("products.id", ondelete="SET NULL", use_alter=True,
+                            name="fk_foods_group_id_products")),
+    sa.Index("idx_foods_group", "group_id"),
+)
+
+# A product ("Bier") groups interchangeable foods (its variations).
+# default_food_id is the variation that represents it in the library.
+products = sa.Table(
+    "products", metadata,
+    _pk(),
+    sa.Column("name", sa.Text, nullable=False),
+    _fk("default_food_id", "foods.id", ondelete="SET NULL"),
+    sa.Column("archived", sa.Integer, server_default="0"),
+)
+
+meal_components = sa.Table(
+    "meal_components", metadata,
+    _pk(), _fk("meal_id", "foods.id", nullable=False), _fk("food_id", "foods.id", nullable=False),
+    sa.Column("grams", sa.Float, nullable=False),
+    sa.Index("idx_mc_meal", "meal_id"),
+)
+
+log_entries = sa.Table(
+    "log_entries", metadata,
+    _pk(),
+    sa.Column("day", sa.Text, nullable=False),                   # ISO date
+    _fk("food_id", "foods.id", nullable=False),
+    sa.Column("grams", sa.Float, nullable=False),
+    # 1 = added from a plan, not eaten yet: excluded from every total.
+    sa.Column("planned", sa.Integer, nullable=False, server_default="0"),
+    _created_at(),
+    sa.Index("idx_log_day", "day"),
+)
+
+# Per-entry ingredient amounts for a logged meal ("less tomato today").
+log_entry_components = sa.Table(
+    "log_entry_components", metadata,
+    _pk(), _fk("entry_id", "log_entries.id", nullable=False),
+    _fk("food_id", "foods.id", nullable=False),
+    sa.Column("grams", sa.Float, nullable=False),
+    sa.Index("idx_lec_entry", "entry_id"),
+)
+
+# Per-entry nutrients (per 100 g) and optional name for a logged product.
+log_entry_nutrients = sa.Table(
+    "log_entry_nutrients", metadata,
+    sa.Column("entry_id", sa.Integer, sa.ForeignKey("log_entries.id", ondelete="CASCADE"),
+              primary_key=True, autoincrement=False),
+    sa.Column("name", sa.Text, server_default=""),
+    *_nutrients(),
+)
+
+# unhealthy_low <= healthy_low <= ideal <= healthy_high <= unhealthy_high
+goals = sa.Table(
+    "goals", metadata,
+    sa.Column("nutrient", sa.Text, primary_key=True),
+    sa.Column("enabled", sa.Integer, server_default="1"),
+    sa.Column("unhealthy_low", sa.Float, server_default="0"),
+    sa.Column("healthy_low", sa.Float, server_default="0"),
+    sa.Column("ideal", sa.Float, server_default="0"),
+    sa.Column("healthy_high", sa.Float, server_default="0"),
+    sa.Column("unhealthy_high", sa.Float, server_default="0"),
+)
+
+saved_plans = sa.Table(
+    "saved_plans", metadata,
+    _pk(), sa.Column("name", sa.Text, nullable=False),
+    sa.Column("grade", sa.Float),                                # day grade at save time, or NULL
+    _created_at(),
+)
+
+saved_plan_items = sa.Table(
+    "saved_plan_items", metadata,
+    _pk(), _fk("plan_id", "saved_plans.id", nullable=False),
+    _fk("food_id", "foods.id", nullable=False),
+    sa.Column("grams", sa.Float, nullable=False),
+    sa.Index("idx_spi_plan", "plan_id"),
+)
+
+saved_plan_item_components = sa.Table(
+    "saved_plan_item_components", metadata,
+    _pk(), _fk("item_id", "saved_plan_items.id", nullable=False),
+    _fk("food_id", "foods.id", nullable=False),
+    sa.Column("grams", sa.Float, nullable=False),
+    sa.Index("idx_spic_item", "item_id"),
+)
+
+saved_plan_item_nutrients = sa.Table(
+    "saved_plan_item_nutrients", metadata,
+    sa.Column("item_id", sa.Integer, sa.ForeignKey("saved_plan_items.id", ondelete="CASCADE"),
+              primary_key=True, autoincrement=False),
+    *_nutrients(),
+)
+
+# Photos kept in the database (NUTRITION_PHOTOS=database), already resized.
+food_photos = sa.Table(
+    "food_photos", metadata,
+    sa.Column("name", sa.Text, primary_key=True),                # what foods.image_path holds
+    sa.Column("content_type", sa.Text, nullable=False),
+    sa.Column("data", sa.LargeBinary, nullable=False),
+    _created_at(),
+)
+
+# Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
+COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
+              log_entry_nutrients, goals, saved_plans, saved_plan_items,
+              saved_plan_item_components, saved_plan_item_nutrients]
