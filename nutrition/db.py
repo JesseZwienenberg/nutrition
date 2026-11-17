@@ -3,21 +3,25 @@
 Foods store each nutrient *per 100 g/ml*. A log entry references a food plus an
 amount in grams, so tweaking a portion ("a bit more cheese today") is just
 changing the grams — no need to duplicate the food.
+
+The SQL here runs on both SQLite (the local default) and Postgres, through the
+small ``Database`` wrapper in ``core/db.py``; keep it to what both understand
+(see "Known pitfalls" in CLAUDE.md). The tables themselves are described in
+``schema.py`` and created by the Alembic migrations in ``migrations/``.
 """
 from __future__ import annotations
 
+import functools
 import mimetypes
-from datetime import date, timedelta
-from uuid import uuid4
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
+from nutrition import storage
 from nutrition.core import config
-from nutrition.core.db import Database
+from nutrition.core.db import Database, upgrade
 
 from .nutrients import BY_KEY, DRINKING_DAY_MIN_G, NUTRIENT_KEYS, NUTRIENTS
-
-_nutrient_cols = ",\n    ".join(f"{k} REAL NOT NULL DEFAULT 0" for k in NUTRIENT_KEYS)
 
 _IMAGE_FETCH_TIMEOUT = 8.0
 _IMAGE_UA = "PersonalHub-Nutrition/0.1 (personal project)"
@@ -39,11 +43,11 @@ def local_image_filename(url: str) -> str | None:
 
 
 def _download_image(url: str) -> str | None:
-    """Fetch a remote food photo into IMAGES_DIR and return its local
-    filename, or None if the fetch failed — the caller should keep the
+    """Fetch a remote food photo into photo storage and return its
+    name, or None if the fetch failed — the caller should keep the
     original URL in that case rather than lose the image entirely."""
     local = local_image_filename(url)
-    if local and (config.IMAGES_DIR / local).is_file():
+    if local and storage.photos.exists(local):
         return local
     try:
         r = requests.get(url, timeout=_IMAGE_FETCH_TIMEOUT,
@@ -58,156 +62,23 @@ def _download_image(url: str) -> str | None:
            or ".jpg")
     if ext == ".jpe":
         ext = ".jpg"
-    fname = f"{uuid4().hex}{ext}"
-    (config.IMAGES_DIR / fname).write_bytes(r.content)
-    return fname
+    return storage.photos.save(r.content, ext)
 
-SCHEMA = f"""
-CREATE TABLE IF NOT EXISTS foods (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    brand TEXT DEFAULT '',
-    source TEXT DEFAULT 'manual',        -- manual | ah | jumbo
-    product_id TEXT DEFAULT '',
-    serving_grams REAL DEFAULT 100,      -- default portion size for quick logging
-    serving_label TEXT DEFAULT '',       -- e.g. "1 slice", "1 cup"
-    image_path TEXT DEFAULT '',          -- local filename or remote URL
-    is_meal INTEGER DEFAULT 0,           -- 1 = a meal (combination of products)
-    is_estimate INTEGER DEFAULT 0,       -- 1 = a rough guess at something eaten
-                                          -- elsewhere (exact recipe unknown) —
-                                          -- excluded from leaderboards & rankings
-                                          -- and never suggested in Plan a day
-    is_custom INTEGER DEFAULT 0,         -- 1 = a one-off food typed in on the
-                                          -- spot via "Custom food, just this
-                                          -- once" — always archived, never
-                                          -- shown in the library
-    verified INTEGER DEFAULT 0,          -- 1 = you've manually checked its data
-    standalone INTEGER DEFAULT 1,        -- products only: 0 = never eaten on its
-                                          -- own, only as a meal ingredient — so
-                                          -- Plan a day won't suggest it by itself
-    archived INTEGER DEFAULT 0,
-    price REAL DEFAULT 0,                -- what you paid, for `price_grams` grams
-    price_grams REAL DEFAULT 0,          -- grams the price applies to; 0 = unknown
-    stale INTEGER DEFAULT 0,             -- meals only: 1 = an ingredient changed
-                                          -- since nutrition was last calculated
-    recipe_portions REAL DEFAULT 1,      -- meals only: how many servings the
-                                          -- listed ingredient amounts make —
-                                          -- serving_grams = total grams / this
-    {_nutrient_cols}
-);
 
-CREATE TABLE IF NOT EXISTS meal_components (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    meal_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
-    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
-    grams REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_mc_meal ON meal_components(meal_id);
+def _now() -> str:
+    """The current UTC time as 'YYYY-MM-DD HH:MM:SS' — the text format the
+    ``created_at`` columns have always held."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
-CREATE TABLE IF NOT EXISTS log_entries (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    day TEXT NOT NULL,                    -- ISO date
-    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
-    grams REAL NOT NULL,
-    planned INTEGER NOT NULL DEFAULT 0,   -- 1 = added from a plan but not
-                                          -- actually eaten yet — shown
-                                          -- faded, below a divider, on the
-                                          -- Today page, and excluded from
-                                          -- every totals/streak/pattern
-                                          -- query until confirmed (see
-                                          -- mark_entry_actual)
-    created_at TEXT DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_log_day ON log_entries(day);
 
--- Per-instance ingredient tweaks for a logged meal (e.g. "less tomato today").
--- Only present when this particular entry deviates from the meal's recipe;
--- the recipe itself (meal_components) is untouched.
-CREATE TABLE IF NOT EXISTS log_entry_components (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    entry_id INTEGER NOT NULL REFERENCES log_entries(id) ON DELETE CASCADE,
-    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
-    grams REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_lec_entry ON log_entry_components(entry_id);
+def _nocase(text: str | None) -> str:
+    """Sort key for a case-insensitive A-Z order that is the same on every
+    database: only A-Z are folded, like SQLite's NOCASE. (Sorting names in
+    SQL would follow each database's own collation rules.)"""
+    return (text or "").translate(_ASCII_LOWER)
 
--- Per-instance nutrient tweaks for a logged product (e.g. "this jar's label
--- actually reads a bit different than usual"), stored per 100 g/ml just like
--- foods itself so a later grams edit still scales correctly. Only present
--- when this particular entry deviates from the food's own nutrients. ``name``
--- optionally renames just this entry too (e.g. logging different specific
--- beers under one generic "Beer" product without a library entry each) —
--- '' means "use the food's own name", same as every nutrient column here
--- meaning "use the food's own value" would if left unset.
-CREATE TABLE IF NOT EXISTS log_entry_nutrients (
-    entry_id INTEGER PRIMARY KEY REFERENCES log_entries(id) ON DELETE CASCADE,
-    name TEXT DEFAULT '',
-    {_nutrient_cols}
-);
 
--- Five thresholds per nutrient describing the healthy range, from worst-low
--- to worst-high: unhealthy_low <= healthy_low <= ideal <= healthy_high <=
--- unhealthy_high. Both "low" values are 0 for nutrients with no lower harm
--- (e.g. sugar), collapsing that side of the band to a point.
-CREATE TABLE IF NOT EXISTS goals (
-    nutrient TEXT PRIMARY KEY,
-    enabled INTEGER DEFAULT 1,
-    unhealthy_low REAL DEFAULT 0,
-    healthy_low REAL DEFAULT 0,
-    ideal REAL DEFAULT 0,
-    healthy_high REAL DEFAULT 0,
-    unhealthy_high REAL DEFAULT 0
-);
-
--- A Plan a day draft, saved for later so it can be revisited without
--- rebuilding it. ``grade`` is the day grade (1-10) at save time, or NULL
--- if no goal was enabled to grade it against — used to sort the saved list.
-CREATE TABLE IF NOT EXISTS saved_plans (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    grade REAL,
-    created_at TEXT DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS saved_plan_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    plan_id INTEGER NOT NULL REFERENCES saved_plans(id) ON DELETE CASCADE,
-    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
-    grams REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_spi_plan ON saved_plan_items(plan_id);
-
--- Per-item ingredient tweak (meals only), mirroring log_entry_components —
--- an item's picked ingredient amounts as they stood in the plan at save
--- time, so reloading a saved plan doesn't silently fall back to the meal's
--- standard recipe.
-CREATE TABLE IF NOT EXISTS saved_plan_item_components (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    item_id INTEGER NOT NULL REFERENCES saved_plan_items(id) ON DELETE CASCADE,
-    food_id INTEGER NOT NULL REFERENCES foods(id) ON DELETE CASCADE,
-    grams REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_spic_item ON saved_plan_item_components(item_id);
-
--- Per-item nutrient tweak (products only), mirroring log_entry_nutrients.
-CREATE TABLE IF NOT EXISTS saved_plan_item_nutrients (
-    item_id INTEGER PRIMARY KEY REFERENCES saved_plan_items(id) ON DELETE CASCADE,
-    {_nutrient_cols}
-);
-
--- A product ("Pizza") groups several interchangeable foods.variations
--- (foods.group_id, added in _migrate() since it's a column on an
--- already-existing table) — e.g. "Salami" and "BBQ Chicken", each a normal
--- foods row with its own nutrients/image/price. default_food_id is the
--- single source of truth for which variation represents the product
--- everywhere a plain food would otherwise show (library, search, etc).
-CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    default_food_id INTEGER REFERENCES foods(id) ON DELETE SET NULL,
-    archived INTEGER DEFAULT 0
-);
-"""
+_ASCII_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
 
 
 def display_name(food: dict) -> str:
@@ -320,86 +191,31 @@ def rank_of(ordered: list[tuple[dict, float]], food_id: int) -> tuple[int, int] 
     return (ids.index(food_id) + 1, len(ids)) if food_id in ids else None
 
 
+def _atomic(method):
+    """Run a method that issues several statements as one transaction: all of
+    it is saved or none of it, and a remote database is asked to commit once."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self.db.transaction():
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class NutritionDB:
-    def __init__(self) -> None:
-        self.db = Database(config.db_path("nutrition"))
-        self.db.executescript(SCHEMA)
-        self._migrate()
+    def __init__(self, url: str | None = None) -> None:
+        """Open the database at ``url`` (default: ``DATABASE_URL``, or the
+        local SQLite file in the data folder) and bring its schema up to date."""
+        self.db = Database(url or config.database_url())
+        upgrade(self.db.engine)
+        self.photos = storage.configure(self.db)
         self._seed_goals()
         self._seed_foods()
-
-    def _migrate(self) -> None:
-        """Add columns introduced after the first release, if missing."""
-        cols = {r["name"] for r in self.db.query("PRAGMA table_info(foods)")}
-        if "image_path" not in cols:
-            self.db.execute("ALTER TABLE foods ADD COLUMN image_path TEXT DEFAULT ''")
-        if "is_meal" not in cols:
-            self.db.execute("ALTER TABLE foods ADD COLUMN is_meal INTEGER DEFAULT 0")
-        if "verified" not in cols:
-            self.db.execute("ALTER TABLE foods ADD COLUMN verified INTEGER DEFAULT 0")
-        if "standalone" not in cols:
-            self.db.execute(
-                "ALTER TABLE foods ADD COLUMN standalone INTEGER DEFAULT 1")
-        if "recipe_portions" not in cols:
-            self.db.execute(
-                "ALTER TABLE foods ADD COLUMN recipe_portions REAL DEFAULT 1")
-        if "is_estimate" not in cols:
-            self.db.execute(
-                "ALTER TABLE foods ADD COLUMN is_estimate INTEGER DEFAULT 0")
-        if "is_custom" not in cols:
-            self.db.execute(
-                "ALTER TABLE foods ADD COLUMN is_custom INTEGER DEFAULT 0")
-        if "price" not in cols:
-            self.db.execute("ALTER TABLE foods ADD COLUMN price REAL DEFAULT 0")
-        if "price_grams" not in cols:
-            self.db.execute("ALTER TABLE foods ADD COLUMN price_grams REAL DEFAULT 0")
-        if "stale" not in cols:
-            self.db.execute("ALTER TABLE foods ADD COLUMN stale INTEGER DEFAULT 0")
-        if "alcohol_g" not in cols:
-            self.db.execute(
-                "ALTER TABLE foods ADD COLUMN alcohol_g REAL NOT NULL DEFAULT 0")
-        len_cols = {r["name"] for r in
-                   self.db.query("PRAGMA table_info(log_entry_nutrients)")}
-        if len_cols and "alcohol_g" not in len_cols:
-            self.db.execute("ALTER TABLE log_entry_nutrients ADD COLUMN "
-                            "alcohol_g REAL NOT NULL DEFAULT 0")
-        if len_cols and "name" not in len_cols:
-            self.db.execute(
-                "ALTER TABLE log_entry_nutrients ADD COLUMN name TEXT DEFAULT ''")
-        if "trans_g" in cols:
-            # Trans fat was dropped as a tracked nutrient (everyone's food data
-            # had it at 0 anyway) — drop the column and any goal set for it.
-            self.db.execute("ALTER TABLE foods DROP COLUMN trans_g")
-            self.db.execute("DELETE FROM goals WHERE nutrient = 'trans_g'")
-        log_cols = {r["name"] for r in self.db.query("PRAGMA table_info(log_entries)")}
-        if "planned" not in log_cols:
-            self.db.execute(
-                "ALTER TABLE log_entries ADD COLUMN planned "
-                "INTEGER NOT NULL DEFAULT 0")
-        if "group_id" not in cols:
-            # Which product this food is a variation of (see the `products`
-            # table) — NULL for an ordinary standalone food/meal/estimate.
-            self.db.execute(
-                "ALTER TABLE foods ADD COLUMN group_id "
-                "INTEGER REFERENCES products(id) ON DELETE SET NULL")
-            self.db.execute("CREATE INDEX IF NOT EXISTS idx_foods_group "
-                            "ON foods(group_id)")
-
-        # goals moved from a single target+direction to five threshold columns;
-        # there's no sensible way to derive one from the other, so old goals
-        # are dropped and reseeded with fresh defaults on first run after the
-        # upgrade.
-        goal_cols = {r["name"] for r in self.db.query("PRAGMA table_info(goals)")}
-        if goal_cols and "ideal" not in goal_cols:
-            self.db.execute("DROP TABLE goals")
-            self.db.executescript(SCHEMA)
-
         self._localize_remote_images()
 
     def _localize_remote_images(self) -> None:
         """One-time (well, retried-until-successful) backfill: foods saved
         before images were downloaded automatically still point at a
-        remote URL. Pull each into IMAGES_DIR so the library keeps working
+        remote URL. Pull each into photo storage so the library keeps working
         offline and doesn't break when the URL eventually goes stale. Rows
         that fail (e.g. no network right now) are left as-is and retried
         on the next startup."""
@@ -411,10 +227,11 @@ class NutritionDB:
                 self.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
                                 (local_name, row["id"]))
 
+    @_atomic
     def _seed_foods(self) -> None:
         """A few example foods on first run so the app isn't empty. Delete them
         anytime — they're normal library entries."""
-        if self.db.query_one("SELECT 1 FROM foods LIMIT 1"):
+        if self.db.query_one("SELECT 1 AS x FROM foods LIMIT 1"):
             return
         examples = [
             # name, serving_g, label, kcal, protein, carbs, sugar, fat, sat, fiber, sodium, salt
@@ -432,8 +249,9 @@ class NutritionDB:
             self.upsert_food(data)
 
     # --- goals ---------------------------------------------------------------
+    @_atomic
     def _seed_goals(self) -> None:
-        if self.db.query_one("SELECT 1 FROM goals LIMIT 1"):
+        if self.db.query_one("SELECT 1 AS x FROM goals LIMIT 1"):
             return
         for n in NUTRIENTS:
             if n.default_thresholds is not None:
@@ -492,22 +310,21 @@ class NutritionDB:
             # A grouped food only appears here when it's the product's
             # current default variant — every other variation is excluded.
             clauses.append("(f.group_id IS NULL OR f.id = p.default_food_id)")
-        where = "WHERE " + " AND ".join(clauses)
-        # Meals first, then estimates, then products — each group A-Z, ties
-        # (multiple variations of one product, when included) broken by
-        # each variation's own name.
-        return self.db.query(
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = self.db.query(
             f"""SELECT f.*, p.name AS group_name,
                        (SELECT COUNT(*) FROM foods v WHERE v.group_id = f.group_id
                         AND v.archived = 0) AS variant_count
                 FROM foods f
                 LEFT JOIN products p ON p.id = f.group_id AND p.archived = 0
                 {where}
-                ORDER BY CASE WHEN f.is_meal = 1 THEN 0
-                             WHEN f.is_estimate = 1 THEN 1
-                             ELSE 2 END,
-                        COALESCE(p.name, f.name) COLLATE NOCASE,
-                        f.name COLLATE NOCASE""")
+                ORDER BY f.id""")
+        # Meals first, then estimates, then products — each group A-Z, ties
+        # (multiple variations of one product, when included) broken by
+        # each variation's own name.
+        rows.sort(key=lambda f: (0 if f["is_meal"] == 1 else 1 if f["is_estimate"] == 1 else 2,
+                                 _nocase(f["group_name"] or f["name"]), _nocase(f["name"])))
+        return rows
 
     def get_food(self, food_id: int) -> dict | None:
         """A single food's full row, plus ``group_name`` (see ``foods()``)
@@ -518,18 +335,23 @@ class NutritionDB:
                LEFT JOIN products p ON p.id = f.group_id
                WHERE f.id = ?""", (food_id,))
 
+    @_atomic
     def upsert_food(self, data: dict, food_id: int | None = None) -> int:
         # A remote image URL (search-import, CSV, or a pasted link) would
         # otherwise be fetched live on every page load — dead once the URL
-        # goes stale or there's no network. Pull it into IMAGES_DIR now and
-        # store the local filename instead; if the fetch fails (e.g.
-        # offline right now), keep the URL so the food still saves, and
-        # _migrate() will retry it on a later startup.
+        # goes stale or there's no network. Pull it into photo storage now and
+        # store its name instead; if the fetch fails (e.g. offline right
+        # now), keep the URL so the food still saves, and
+        # _localize_remote_images() will retry it on a later startup.
         image_path = (data.get("image_path") or "").strip()
         if image_path.startswith(("http://", "https://")):
             local_name = _download_image(image_path)
             if local_name:
                 data = {**data, "image_path": local_name}
+        elif image_path:
+            # A photo the food form just wrote to the local folder: hand it
+            # to the photo backend (a no-op unless photos live in the database).
+            storage.photos.adopt(image_path)
 
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
                      "image_path"}
@@ -550,7 +372,21 @@ class NutritionDB:
                 return None
             return defaults.get(col, 0)
 
-        values = [data.get(c, _default_for(c)) for c in cols]
+        def _clean(col: str):
+            """The value as the column's type, so Postgres (which doesn't
+            guess like SQLite does) accepts whatever a form handed over."""
+            v = data.get(col, _default_for(col))
+            if col in text_cols:
+                return "" if v is None else str(v)
+            if col == "group_id":
+                return int(v) if v else None
+            if v is None or v == "":
+                v = _default_for(col)
+            return int(bool(v)) if col in flag_cols else float(v)
+
+        flag_cols = {"is_meal", "is_estimate", "is_custom", "verified",
+                     "standalone", "stale"}
+        values = [_clean(c) for c in cols]
         if food_id:
             # A product's nutrition changing invalidates any meal that uses it
             # as an ingredient — figure that out from the pre-edit values
@@ -565,9 +401,8 @@ class NutritionDB:
                 self._mark_dependent_meals_stale(food_id)
             return food_id
         placeholders = ",".join("?" for _ in cols)
-        cur = self.db.execute(
+        return self.db.insert(
             f"INSERT INTO foods({','.join(cols)}) VALUES({placeholders})", values)
-        return cur.lastrowid
 
     def _mark_dependent_meals_stale(self, product_id: int) -> None:
         self.db.execute(
@@ -608,6 +443,7 @@ class NutritionDB:
             rows.append(row)
         return rows
 
+    @_atomic
     def save_meal(self, name: str, image_path: str, components: list[dict],
                   meal_id: int | None = None, serving_label: str = "portion",
                   portions: float = 1.0, group_id: int | None = None) -> int:
@@ -682,11 +518,11 @@ class NutritionDB:
                         (int(standalone), food_id))
 
     # --- products (grouped variations) ----------------------------------------
+    @_atomic
     def create_product(self, name: str, food_id: int) -> int:
         """Turns an existing standalone food into a product's first
         (default) variation. Returns the new product's id."""
-        cur = self.db.execute("INSERT INTO products(name) VALUES(?)", (name,))
-        group_id = cur.lastrowid
+        group_id = self.db.insert("INSERT INTO products(name) VALUES(?)", (name,))
         self.db.execute("UPDATE foods SET group_id = ? WHERE id = ?",
                         (group_id, food_id))
         self.db.execute("UPDATE products SET default_food_id = ? WHERE id = ?",
@@ -720,10 +556,11 @@ class NutritionDB:
             clauses.append("archived = 0")
         rows = self.db.query(
             f"""SELECT * FROM foods WHERE {' AND '.join(clauses)}
-                ORDER BY name COLLATE NOCASE""", (group_id,))
-        rows.sort(key=lambda r: r["id"] != default_id)
+                ORDER BY id""", (group_id,))
+        rows.sort(key=lambda r: (r["id"] != default_id, _nocase(r["name"])))
         return rows
 
+    @_atomic
     def archive_variation(self, food_id: int) -> None:
         """Archives a food that might be a product's variation, keeping the
         product consistent: promotes another variation to default if the
@@ -747,10 +584,9 @@ class NutritionDB:
     # --- log -----------------------------------------------------------------
     def add_entry(self, day: str, food_id: int, grams: float,
                   planned: bool = False) -> int:
-        cur = self.db.execute(
-            "INSERT INTO log_entries(day,food_id,grams,planned) VALUES(?,?,?,?)",
-            (day, food_id, grams, int(planned)))
-        return cur.lastrowid
+        return self.db.insert(
+            "INSERT INTO log_entries(day,food_id,grams,planned,created_at) "
+            "VALUES(?,?,?,?,?)", (day, food_id, grams, int(planned), _now()))
 
     def mark_entry_actual(self, entry_id: int) -> None:
         """Converts a planned entry into a real one — the food was actually
@@ -759,6 +595,7 @@ class NutritionDB:
         self.db.execute(
             "UPDATE log_entries SET planned = 0 WHERE id = ?", (entry_id,))
 
+    @_atomic
     def add_entry_with_components(self, day: str, food_id: int,
                                    components: list[dict],
                                    planned: bool = False) -> int:
@@ -781,6 +618,7 @@ class NutritionDB:
                LEFT JOIN products p ON p.id = f.group_id
                WHERE lec.entry_id = ? ORDER BY lec.id""", (entry_id,))
 
+    @_atomic
     def update_entry_components(self, entry_id: int, components: list[dict]) -> None:
         total = sum(float(c["grams"]) for c in components)
         self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (total, entry_id))
@@ -797,6 +635,7 @@ class NutritionDB:
     def update_entry_grams(self, entry_id: int, grams: float) -> None:
         self.db.execute("UPDATE log_entries SET grams=? WHERE id=?", (grams, entry_id))
 
+    @_atomic
     def add_entry_with_nutrients(self, day: str, food_id: int, grams: float,
                                  per100: dict[str, float], name: str = "",
                                  planned: bool = False) -> int:
@@ -839,6 +678,7 @@ class NutritionDB:
         same entry_id, so they just come along for free."""
         self.db.execute("UPDATE log_entries SET day=? WHERE id=?", (day, entry_id))
 
+    @_atomic
     def copy_entry_to_day(self, entry_id: int, day: str) -> int:
         """Duplicates an entry onto another day, carrying along any
         per-instance ingredient/nutrient overrides."""
@@ -894,8 +734,10 @@ class NutritionDB:
             f"""{self._override_ctes()}
                 SELECT e.id AS entry_id, e.grams, e.food_id, e.planned, f.is_meal,
                        f.group_id,
-                       (ct.entry_id IS NOT NULL) AS customized,
-                       (nt.entry_id IS NOT NULL) AS nutrients_customized,
+                       CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
+                           AS customized,
+                       CASE WHEN nt.entry_id IS NOT NULL THEN 1 ELSE 0 END
+                           AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
                        f.brand, f.serving_grams, f.serving_label,
                        f.image_path, p.name AS group_name, {coalesced}
@@ -903,7 +745,7 @@ class NutritionDB:
                 LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
-                WHERE e.day = ?{where_extra} ORDER BY e.created_at""",
+                WHERE e.day = ?{where_extra} ORDER BY e.created_at, e.id""",
             (day,))
 
     def entries_for_range(self, start: str, end: str) -> list[dict]:
@@ -917,8 +759,10 @@ class NutritionDB:
             f"""{self._override_ctes()}
                 SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
                        f.is_estimate, f.is_custom, f.group_id,
-                       (ct.entry_id IS NOT NULL) AS customized,
-                       (nt.entry_id IS NOT NULL) AS nutrients_customized,
+                       CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
+                           AS customized,
+                       CASE WHEN nt.entry_id IS NOT NULL THEN 1 ELSE 0 END
+                           AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
                        f.brand, f.serving_grams, f.serving_label,
                        f.image_path, p.name AS group_name, {coalesced}
@@ -927,7 +771,7 @@ class NutritionDB:
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
                 WHERE e.day BETWEEN ? AND ? AND e.planned = 0
-                ORDER BY e.day DESC, e.created_at ASC""",
+                ORDER BY e.day DESC, e.created_at ASC, e.id ASC""",
             (start, end))
 
     def recent_log_days(self, on_or_before: str, limit: int) -> list[str]:
@@ -1028,14 +872,15 @@ class NutritionDB:
         (a food logged several times in one day still only counts once, so
         it can't out-rank foods actually eaten more often)."""
         since = (date.today() - timedelta(days=days)).isoformat()
-        return self.db.query(
+        rows = self.db.query(
             """SELECT f.*, p.name AS group_name, COUNT(DISTINCT e.day) AS log_count
                FROM log_entries e JOIN foods f ON f.id = e.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE e.day >= ? AND e.planned = 0 AND f.archived = 0
-               GROUP BY f.id
-               ORDER BY log_count DESC, f.name COLLATE NOCASE
-               LIMIT ?""", (since, limit))
+               GROUP BY f.id, p.name
+               ORDER BY f.id""", (since,))
+        rows.sort(key=lambda f: (-f["log_count"], _nocase(f["name"])))
+        return rows[:limit]
 
     def food_consumption_grams(self, food_id: int, start: str, end: str) -> float:
         """Total grams of this specific food actually eaten within a day
@@ -1265,9 +1110,10 @@ class NutritionDB:
                 LEFT JOIN products p ON p.id = f.group_id
                 JOIN log_entries e2 ON e2.id = eff.entry_id
                 WHERE f.archived = 0
-                GROUP BY f.id
-                ORDER BY times DESC, f.name COLLATE NOCASE""",
+                GROUP BY f.id, f.name, f.image_path, f.is_meal, p.name
+                ORDER BY f.id""",
             (start, end, start, end, start, end))
+        rows.sort(key=lambda r: (-r["times"], _nocase(r["name"])))
         return rows
 
     def meal_component_pairs(self) -> list[dict]:
@@ -1382,6 +1228,7 @@ class NutritionDB:
         return rows
 
     # --- saved plans -----------------------------------------------------
+    @_atomic
     def save_plan(self, name: str, items: list[dict],
                  grade: float | None) -> int:
         """Save a Plan a day draft ([{food_id, grams, comps?, nutrients?},
@@ -1390,14 +1237,13 @@ class NutritionDB:
         ``nutrients`` (a product's picked per-100g override) is carried
         along per item, same as a logged entry's own tweak, so reloading the
         plan doesn't silently fall back to the food's standard values."""
-        cur = self.db.execute(
-            "INSERT INTO saved_plans(name, grade) VALUES(?,?)", (name, grade))
-        plan_id = cur.lastrowid
+        plan_id = self.db.insert(
+            "INSERT INTO saved_plans(name, grade, created_at) VALUES(?,?,?)",
+            (name, grade, _now()))
         for it in items:
-            item_cur = self.db.execute(
+            item_id = self.db.insert(
                 "INSERT INTO saved_plan_items(plan_id, food_id, grams) "
                 "VALUES(?,?,?)", (plan_id, it["food_id"], float(it["grams"])))
-            item_id = item_cur.lastrowid
             if it.get("comps"):
                 for c in it["comps"]:
                     self.db.execute(
@@ -1419,7 +1265,8 @@ class NutritionDB:
         enabled at save time) sort last, newest first within a tie."""
         return self.db.query(
             """SELECT * FROM saved_plans
-               ORDER BY grade IS NULL, grade DESC, created_at DESC""")
+               ORDER BY CASE WHEN grade IS NULL THEN 1 ELSE 0 END,
+                        grade DESC, created_at DESC, id DESC""")
 
     def get_saved_plan(self, plan_id: int) -> dict | None:
         return self.db.query_one(
@@ -1429,8 +1276,10 @@ class NutritionDB:
         return self.db.query(
             """SELECT spi.id AS item_id, spi.food_id, spi.grams, f.name,
                       f.image_path,
-                      (spic.item_id IS NOT NULL) AS customized,
-                      (spin.item_id IS NOT NULL) AS nutrients_customized
+                      CASE WHEN spic.item_id IS NOT NULL THEN 1 ELSE 0 END
+                          AS customized,
+                      CASE WHEN spin.item_id IS NOT NULL THEN 1 ELSE 0 END
+                          AS nutrients_customized
                FROM saved_plan_items spi JOIN foods f ON f.id = spi.food_id
                LEFT JOIN (SELECT DISTINCT item_id FROM saved_plan_item_components)
                       spic ON spic.item_id = spi.id
@@ -1461,7 +1310,7 @@ class NutritionDB:
                FROM saved_plan_items spi JOIN foods f ON f.id = spi.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE spi.plan_id = ?
-               ORDER BY kcal DESC LIMIT ?""", (plan_id, limit))
+               ORDER BY kcal DESC, spi.id LIMIT ?""", (plan_id, limit))
 
     def delete_saved_plan(self, plan_id: int) -> None:
         self.db.execute("DELETE FROM saved_plans WHERE id = ?", (plan_id,))
