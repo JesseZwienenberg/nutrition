@@ -1,0 +1,55 @@
+"""NiceGUI smoke tests with the built-in ``user`` fixture (no browser needed).
+
+Every page must render, on a fresh database and on the scenario from
+tests/scenario.py, without raising or logging an error.
+"""
+from __future__ import annotations
+
+import pytest
+from nicegui.testing import User
+
+from tests.scenario import day
+
+# url -> a text that page shows when there is data
+PAGES = {
+    "/": "Nutrition",
+    "/today": "Add food",
+    "/library": "Chicken breast",
+    "/trends": "Trends",
+    "/goals": "Goals",
+    "/leaderboards": "Leaderboards",
+    "/compare": "Compare",
+    "/patterns": "Patterns",
+    "/plan": "Plan",
+    "/diary": "Diary",
+    "/alcohol": "Alcohol",
+}
+
+
+@pytest.mark.parametrize("url", PAGES)
+async def test_page_loads_on_a_fresh_database(db, user: User, url):
+    await user.open(url)
+
+
+@pytest.mark.parametrize("url,text", PAGES.items())
+async def test_page_loads_with_data(seeded, user: User, url, text):
+    await user.open(url)
+    await user.should_see(text)
+
+
+async def test_day_pages_load_with_data(seeded, user: User):
+    for url in (f"/today/{day(4)}", f"/today/{day(4)}/insights", f"/today/{day(0)}/insights/planned",
+                f"/plan/{day(0)}", f"/plan/{day(0)}/planned"):
+        await user.open(url)
+
+
+@pytest.mark.parametrize("key", ["chicken", "meal_wrap", "wit", "estimate"])
+async def test_food_detail_pages_load(seeded, user: User, key):
+    _, ids = seeded
+    await user.open(f"/food/{ids[key]}")
+
+
+async def test_today_shows_what_was_logged(seeded, user: User):
+    await user.open(f"/today/{day(4)}")
+    await user.should_see("Chicken wrap")
+    await user.should_see("Hoegaarden")

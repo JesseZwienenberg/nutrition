@@ -1,12 +1,14 @@
-"""Import foods from Albert Heijn / Jumbo via their mobile APIs.
+"""Import foods from Open Food Facts, Albert Heijn and Jumbo.
 
-Uses the `supermarktconnector` package. These are *unofficial* endpoints: they
-can change, rate-limit, or block requests, and not every product exposes full
-nutrition. Everything here is defensive — a failed lookup never breaks the app —
-but unlike before, failures are now reported (with the real reason) instead of
-silently looking like "no results".
+Open Food Facts is an open, stable database and the dependable source.
 
-Only works on a machine with internet access to ah.nl / jumbo.com.
+Albert Heijn and Jumbo go through the `supermarktconnector` package, i.e.
+their *unofficial* mobile APIs: they can change, rate-limit, or block requests
+(hosted servers are blocked more often than a home connection), and not every
+product exposes full nutrition. Everything here is defensive: ``search`` and
+``import_product`` never raise, and a refused request comes back as a clear
+reason ("the store blocked the request…") rather than looking like "no
+results" or breaking the page.
 """
 from __future__ import annotations
 
@@ -79,12 +81,16 @@ _JUMBO_VERSIONS = ["v17", "v18", "v19", "v20", "v21", "v16", "v22", "v23"]
 _JUMBO_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:102.0) "
              "Gecko/20100101 Firefox/102.0")
 _jumbo_version: str | None = None
+# The refusal (403, 429, ...) from the last version probe, if Jumbo answered
+# that way: lets the message say "blocked" rather than "timed out".
+_jumbo_blocked: requests.Response | None = None
 
 
 def _detect_jumbo_version() -> str | None:
-    global _jumbo_version
+    global _jumbo_version, _jumbo_blocked
     if _jumbo_version:
         return _jumbo_version
+    _jumbo_blocked = None
     for v in _JUMBO_VERSIONS:
         try:
             r = requests.get(f"https://mobileapi.jumbo.com/{v}/search",
@@ -98,6 +104,9 @@ def _detect_jumbo_version() -> str | None:
             break
         except Exception:  # noqa: BLE001
             continue
+        if r.status_code in _BLOCKED_STATUSES:
+            _jumbo_blocked = r
+            break                      # refused outright: no version will differ
         if r.status_code == 200:
             _jumbo_version = v
             print(f"[import] jumbo API version detected: {v}")
@@ -115,6 +124,8 @@ def _build_connector(source: str):
         # Don't fall through to a guessed default version — if none of the
         # known versions answered, Jumbo is unreachable right now and a
         # search call would just hang for the full 12s timeout for nothing.
+        if _jumbo_blocked is not None:
+            raise requests.HTTPError("Jumbo refused the request", response=_jumbo_blocked)
         raise requests.Timeout("Jumbo API did not respond on any known version")
     conn = JumboConnector()
     conn.jumbo_api_version = version
@@ -129,13 +140,32 @@ def _connector(source: str):
     return _CONNECTORS[source]
 
 
+# HTTP statuses a store answers with when it refuses us rather than the query.
+_BLOCKED_STATUSES = {401, 403, 407, 429, 451}
+_BLOCKED_HINT = ("these unofficial store APIs refuse some networks, hosted "
+                 "servers in particular; Open Food Facts keeps working")
+
+
 def _describe(exc: Exception) -> str:
+    """A short, human-readable reason for a failed store call. It is shown
+    after "<store> couldn't be searched — ", so it reads as a clause."""
+    if isinstance(exc, ImportError):
+        return ("the supermarktconnector package isn't installed "
+                "(pip install supermarktconnector)")
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
-        return f"store returned HTTP {exc.response.status_code}"
+        status = exc.response.status_code
+        if status in _BLOCKED_STATUSES:
+            return f"the store blocked the request (HTTP {status}): {_BLOCKED_HINT}"
+        return f"store returned HTTP {status}"
     if isinstance(exc, requests.Timeout):
         return "the store timed out"
     if isinstance(exc, requests.ConnectionError):
         return "could not connect to the store"
+    if isinstance(exc, ValueError):
+        # A JSON decode error (requests' is a ValueError): an HTML challenge
+        # or error page came back where data was expected.
+        return ("the store sent a page instead of data, which usually means "
+                f"it is blocking this app: {_BLOCKED_HINT}")
     return f"{type(exc).__name__}: {exc}"
 
 
