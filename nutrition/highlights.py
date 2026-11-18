@@ -39,8 +39,9 @@ def _nutrient_dominance(db: NutritionDB, start: str, end: str) -> Highlight | No
     """The single strongest "this product drives this nutrient" story across
     every tracked nutrient, if any product clears the dominance bar."""
     best = None  # (share, nutrient, food)
+    every = db.product_nutrient_breakdowns(start, end, [n.key for n in DISPLAY_NUTRIENTS])
     for n in DISPLAY_NUTRIENTS:
-        totals = db.product_nutrient_breakdown(start, end, n.key)
+        totals = every[n.key]
         total = sum(v for v in totals.values() if v > 0)
         if total <= 0:
             continue
@@ -117,10 +118,11 @@ def _hidden_ingredient(db: NutritionDB, start: str, end: str) -> Highlight | Non
     if not totals:
         return None
     best_food, best_kcal = None, 0.0
+    found = db.get_foods(totals)                  # one query, not one per product
     for fid, kcal in totals.items():
         if kcal <= best_kcal:
             continue
-        food = db.get_food(fid)
+        food = found.get(fid)
         if not food or food["is_meal"] or food["standalone"]:
             continue
         best_food, best_kcal = food, kcal

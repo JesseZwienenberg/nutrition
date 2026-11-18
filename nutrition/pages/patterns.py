@@ -525,10 +525,11 @@ def render(db: NutritionDB) -> None:
                 totals = db.product_nutrient_breakdown(
                     avg_start, avg_end, n.key)
                 by_key: dict[tuple, dict] = {}
+                found = db.get_foods(totals)          # one query, not one per product
                 for fid, v in totals.items():
                     if v <= 0:
                         continue
-                    f = db.get_food(fid)
+                    f = found[fid]
                     if group_variations and f["group_id"]:
                         key, name = ("group", f["group_id"]), display_name(f)
                     else:

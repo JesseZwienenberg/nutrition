@@ -8,7 +8,7 @@ README.md has the user-facing story.
 ## Folder map
 
 ```
-nutrition/main.py        every @ui.page route; startup: NutritionDB() (migrates), then ui.run
+nutrition/main.py        every page route (@page: one DB connection per page); startup, ui.run
 nutrition/serve.py       online entry point (the container's CMD): idle.install(), then main.main()
 nutrition/db.py          NutritionDB: ALL queries and writes, hand-written SQL     no UI
 nutrition/schema.py      the current tables as SQLAlchemy Core objects (for Alembic and tests)
@@ -56,7 +56,7 @@ What the tests are:
   queries you meant to change got a new fingerprint.
 - `tests/test_db.py` write flows; `test_migrations.py`; `test_storage.py`; `test_importer.py`;
   `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture);
-  `test_idle.py` the online idle safeguard.
+  `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 
 ## Conventions
 
@@ -128,7 +128,7 @@ file and the hosted database by itself. Make them safe to run on real data.
    `db.set_favourite(...)` then `grid.refresh()`.
 5. `scripts/migrate_to_cloud.py` copies whole tables from `schema.py`, so it needs nothing.
 
-A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@ui.page` route in
+A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` or a card on Home), and its URL in
 `tests/test_pages.py`.
 
@@ -145,9 +145,13 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@ui.page` rou
   depends on that order, slice in Python too (see `popular_foods`).
 - **Order needs a tiebreak.** Rows logged in the same second share `created_at`; always add
   `, id` to the `ORDER BY`.
-- **Many small queries.** Several methods call `get_food` per row. Instant on local SQLite,
-  slow over the internet (each query is a round trip to Neon). If a hosted page feels slow,
-  batch the lookups in that method; `expanded_entries` shows the caching pattern.
+- **Every query is a round trip online** (to Neon: about 10 ms from Cloud Run, 20+ from a
+  PC), so a page must ask a fixed number of questions, not one per row. Pages are declared
+  with `@page(...)` in `main.py`, never `@ui.page`: it builds the page over one connection
+  and transaction (otherwise each query costs four round trips). Load in bulk: `get_foods`
+  for several foods, `_meal_parts` for expanding meals, `product_nutrient_breakdowns` for
+  several nutrients. `tests/test_round_trips.py` fails when a page uses more than one
+  connection or when more entries mean more queries.
 - **`?` is always a placeholder.** The wrapper turns each `?` into a bind parameter; a literal
   question mark inside SQL text would be miscounted. A literal `:word` would be read as a
   parameter too.
