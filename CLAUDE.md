@@ -9,6 +9,7 @@ README.md has the user-facing story.
 
 ```
 nutrition/main.py        every @ui.page route; startup: NutritionDB() (migrates), then ui.run
+nutrition/serve.py       online entry point (the container's CMD): idle.install(), then main.main()
 nutrition/db.py          NutritionDB: ALL queries and writes, hand-written SQL     no UI
 nutrition/schema.py      the current tables as SQLAlchemy Core objects (for Alembic and tests)
 nutrition/migrations/    Alembic: env.py, baseline.py (frozen 0001 schema), versions/
@@ -21,10 +22,13 @@ nutrition/highlights.py  home-page highlights                                   
 nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
 nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
 nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
+nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
 nutrition/pages/*.py     one page each, exposing render(db, ...)
 nutrition/trends/        the Trends page, split into sections; data.py loads TrendData once
 scripts/migrate_to_cloud.py   local SQLite + photos -> another database
+Dockerfile, .dockerignore     the Cloud Run container (python -m nutrition.serve, port 8080)
+.github/workflows/deploy.yml  PR: tests (SQLite + Postgres). Merge to main: tests, then deploy
 tests/                   see "Run and test"
 ```
 
@@ -51,7 +55,8 @@ What the tests are:
   that query on purpose: `set UPDATE_GOLDEN=1`, run that test, and check that only the
   queries you meant to change got a new fingerprint.
 - `tests/test_db.py` write flows; `test_migrations.py`; `test_storage.py`; `test_importer.py`;
-  `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture).
+  `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture);
+  `test_idle.py` the online idle safeguard.
 
 ## Conventions
 
@@ -164,3 +169,12 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@ui.page` rou
 - **NiceGUI versions.** Tested on 4.0; `pyproject.toml` allows 3.15+.
 - **Startup downloads.** `_localize_remote_images` retries foods whose photo is still a URL at
   every start; with no network each attempt waits for its timeout.
+- **Merging to `main` deploys.** The workflow puts every merge online (after the tests pass on
+  SQLite and Postgres). Work on a branch; a pull request only runs the tests.
+- **Online, the server's disk is temporary.** Each Cloud Run start begins from the image, so
+  nothing written under `data/` survives a restart: keep everything that matters in the
+  database (that is why `NUTRITION_PHOTOS=database` is set there). The online database is
+  shared by every start, and migrations run at each start, so a migration must be safe to
+  run on a database that already holds real data.
+- **Cold starts.** Online, the first request after a quiet spell starts the app (a few
+  seconds, plus Neon waking up). Import-time work in `main.py` makes that slower.
