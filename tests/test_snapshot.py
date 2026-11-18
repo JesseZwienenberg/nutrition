@@ -30,8 +30,9 @@ VOLATILE = {"created_at"}          # wall-clock timestamps
 def normalise(value, days):
     """JSON-friendly and stable: dates become T-<n>, floats are rounded, and
     flags are 0/1 whether the database returned a bool or an int."""
-    if isinstance(value, dict):
-        return {str(k): normalise(v, days) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
+    if isinstance(value, dict):                  # keys can be dates too
+        return {days.get(str(k), str(k)): normalise(v, days)
+                for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))
                 if k not in VOLATILE}
     if isinstance(value, (set, frozenset)):
         return sorted(normalise(v, days) for v in value)

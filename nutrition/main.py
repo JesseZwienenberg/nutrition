@@ -4,6 +4,7 @@ Run:  python -m nutrition.main   (then open http://localhost:8080)
 """
 from __future__ import annotations
 
+import functools
 import os
 
 from fastapi import HTTPException, Response
@@ -36,103 +37,119 @@ else:
                         headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
-@ui.page("/")
+def page(path: str):
+    """``ui.page`` whose database queries share one connection and transaction.
+
+    Online every query is a round trip to the database; on a fresh connection
+    it is four (check the connection, BEGIN, the query, COMMIT). A page asks a
+    few dozen questions, so this makes it several times faster there. Locally
+    it changes nothing you can notice."""
+    def decorate(func):
+        @functools.wraps(func)
+        def build(*args, **kwargs):
+            with db.db.transaction():
+                return func(*args, **kwargs)
+        return ui.page(path)(build)
+    return decorate
+
+
+@page("/")
 def page_home():
     theme.apply_theme()
     home.render(db)
 
 
-@ui.page("/today")
+@page("/today")
 def page_today():
     theme.apply_theme()
     today.render(db)
 
 
-@ui.page("/today/{day}")
+@page("/today/{day}")
 def page_today_day(day: str):
     theme.apply_theme()
     today.render(db, day)
 
 
-@ui.page("/today/{day}/insights")
+@page("/today/{day}/insights")
 def page_today_insights(day: str):
     theme.apply_theme()
     insights.render(db, day)
 
 
-@ui.page("/today/{day}/insights/planned")
+@page("/today/{day}/insights/planned")
 def page_today_insights_planned(day: str):
     theme.apply_theme()
     insights.render(db, day, planned=True)
 
 
-@ui.page("/library")
+@page("/library")
 def page_library():
     theme.apply_theme()
     library.render(db)
 
 
-@ui.page("/food/{food_id}")
+@page("/food/{food_id}")
 def page_food_detail(food_id: int):
     theme.apply_theme()
     food_detail.render(db, food_id)
 
 
-@ui.page("/trends")
+@page("/trends")
 def page_trends():
     theme.apply_theme()
     trends.render(db)
 
 
-@ui.page("/goals")
+@page("/goals")
 def page_goals():
     theme.apply_theme()
     goals.render(db)
 
 
-@ui.page("/leaderboards")
+@page("/leaderboards")
 def page_leaderboards():
     theme.apply_theme()
     leaderboards.render(db)
 
 
-@ui.page("/compare")
+@page("/compare")
 def page_compare():
     theme.apply_theme()
     compare.render(db)
 
 
-@ui.page("/patterns")
+@page("/patterns")
 def page_patterns():
     theme.apply_theme()
     patterns.render(db)
 
 
-@ui.page("/plan")
+@page("/plan")
 def page_plan():
     theme.apply_theme()
     plan.render(db)
 
 
-@ui.page("/plan/{day}")
+@page("/plan/{day}")
 def page_plan_day(day: str):
     theme.apply_theme()
     plan.render(db, day=day)
 
 
-@ui.page("/plan/{day}/planned")
+@page("/plan/{day}/planned")
 def page_plan_day_planned(day: str):
     theme.apply_theme()
     plan.render(db, day=day, include_planned=True)
 
 
-@ui.page("/diary")
+@page("/diary")
 def page_diary():
     theme.apply_theme()
     diary.render(db)
 
 
-@ui.page("/alcohol")
+@page("/alcohol")
 def page_alcohol():
     theme.apply_theme()
     alcohol.render(db)

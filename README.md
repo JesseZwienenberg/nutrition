@@ -214,22 +214,43 @@ and after. Your local data is only read.
   with `--overwrite` (your local copy wins) or `--keep-target`.
 - `--dry-run` shows what would happen without saving anything.
 
+## The online version
+
+The app also runs online on Google Cloud Run, behind a Google sign-in, with its
+data on Neon. **Every merge into `main` puts the new version online
+automatically**: GitHub runs the tests, builds the container (`Dockerfile`) and
+deploys it (`.github/workflows/deploy.yml`). A pull request only runs the tests.
+The one-time setup is described in the hub repo: `deploy/GO_ONLINE.md`.
+
+Online, the app starts with `python -m nutrition.serve`. That is the same app
+plus one safeguard: a tab left alone for 20 minutes (`IDLE_MINUTES`) moves to a
+small "Paused" page, so a forgotten tab doesn't keep the server running. One
+tap brings you back. On your PC nothing changes: `run.bat` works as before.
+
+To see what the online version does, open the **Actions** tab of the repo on
+GitHub (a red cross means the tests or the deploy failed, and nothing changed
+online), or the `nutrition` service in the Cloud Run console (its **Logs** tab
+shows what the app printed).
+
 ## Project layout
 
 ```
 nutrition/
 ├─ nutrition/        the app
 │  ├─ main.py        pages and startup
+│  ├─ serve.py       startup for the online version (main.py + idle safeguard)
 │  ├─ db.py          the data layer: every query lives here
 │  ├─ schema.py      the tables, as SQLAlchemy objects
 │  ├─ storage.py     where photos are kept (local folder or database)
 │  ├─ migrations/    Alembic migrations (run at startup)
 │  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
 │  ├─ planner.py, highlights.py, nutrients.py, ui.py
-│  ├─ core/          config, theme, database plumbing, asyncio log quieting
+│  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting
 │  ├─ pages/         home, today, foods, goals, plan, patterns, …
 │  └─ trends/        the interactive trends page
 ├─ scripts/          migrate_to_cloud.py
+├─ .github/workflows/deploy.yml   tests every PR; deploys every merge to main
+├─ Dockerfile        the container Cloud Run runs
 ├─ tests/            pytest suite
 ├─ data/             local SQLite + food photos (git-ignored, made on first run)
 ├─ run.bat           Windows double-click launcher

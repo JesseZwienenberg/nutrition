@@ -335,6 +335,18 @@ class NutritionDB:
                LEFT JOIN products p ON p.id = f.group_id
                WHERE f.id = ?""", (food_id,))
 
+    def get_foods(self, food_ids) -> dict[int, dict]:
+        """{id: row} for several foods in one query (rows as ``get_food``);
+        ids that don't exist are left out."""
+        ids = sorted({int(i) for i in food_ids})
+        if not ids:
+            return {}
+        rows = self.db.query(
+            f"""SELECT f.*, p.name AS group_name FROM foods f
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE f.id IN ({','.join('?' * len(ids))})""", ids)
+        return {r["id"]: r for r in rows}
+
     @_atomic
     def upsert_food(self, data: dict, food_id: int | None = None) -> int:
         # A remote image URL (search-import, CSV, or a pasted link) would
@@ -893,19 +905,20 @@ class NutritionDB:
         entries = self.db.query(
             "SELECT id, day, food_id, grams FROM log_entries "
             "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
+        foods, entry_comps, recipes = self._meal_parts(start, end)
         total = 0.0
         for e in entries:
             if e["food_id"] == food_id:
                 total += e["grams"]
                 continue
-            f = self.get_food(e["food_id"])
+            f = foods.get(e["food_id"])
             if not f or not f["is_meal"]:
                 continue
-            overrides = self.entry_components(e["id"])
+            overrides = entry_comps.get(e["id"], [])
             if overrides:
                 comps = [(c["food_id"], c["grams"]) for c in overrides]
             else:
-                recipe = self.meal_components(e["food_id"])
+                recipe = recipes.get(e["food_id"], [])
                 recipe_total = sum(c["grams"] for c in recipe) or 1.0
                 scale = e["grams"] / recipe_total
                 comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
@@ -1122,6 +1135,35 @@ class NutritionDB:
         the whole map at once rather than one meal at a time."""
         return self.db.query("SELECT meal_id, food_id FROM meal_components")
 
+    def _meal_parts(self, start: str, end: str) -> tuple[dict, dict, dict]:
+        """(foods, entry_comps, recipes) for expanding the entries of a day
+        range, in three queries instead of a few per entry: online every
+        query is a round trip (see Pitfalls in CLAUDE.md).
+
+        - foods: {id: the row ``get_food`` returns}
+        - entry_comps: {entry_id: [{food_id, grams}, ...]}, the rows (and
+          order) ``entry_components`` returns, for the range's actual entries
+        - recipes: {meal_id: [{food_id, grams}, ...]}, as ``meal_components``"""
+        foods = {r["id"]: r for r in self.db.query(
+            """SELECT f.*, p.name AS group_name FROM foods f
+               LEFT JOIN products p ON p.id = f.group_id""")}
+        entry_comps: dict[int, list[dict]] = {}
+        for r in self.db.query(
+                """SELECT lec.entry_id, lec.food_id, lec.grams
+                   FROM log_entry_components lec
+                   JOIN log_entries e ON e.id = lec.entry_id
+                   JOIN foods f ON f.id = lec.food_id
+                   WHERE e.day BETWEEN ? AND ? AND e.planned = 0
+                   ORDER BY lec.id""", (start, end)):
+            entry_comps.setdefault(r["entry_id"], []).append(r)
+        recipes: dict[int, list[dict]] = {}
+        for r in self.db.query(
+                """SELECT mc.meal_id, mc.food_id, mc.grams
+                   FROM meal_components mc JOIN foods f ON f.id = mc.food_id
+                   ORDER BY mc.id"""):
+            recipes.setdefault(r["meal_id"], []).append(r)
+        return foods, entry_comps, recipes
+
     def expanded_entries(self, start: str, end: str) -> list[dict]:
         """Every actual log entry in a day range (inclusive), broken down
         into the base products it was made of: one row per (entry,
@@ -1140,12 +1182,8 @@ class NutritionDB:
             """SELECT len.* FROM log_entry_nutrients len
                JOIN log_entries e ON e.id = len.entry_id
                WHERE e.day BETWEEN ? AND ? AND e.planned = 0""", (start, end))}
-        cache: dict[int, dict | None] = {}
-
-        def food(fid: int) -> dict | None:
-            if fid not in cache:
-                cache[fid] = self.get_food(fid)
-            return cache[fid]
+        foods, entry_comps, recipes = self._meal_parts(start, end)
+        food = foods.get
 
         out: list[dict] = []
         for e in entries:
@@ -1159,11 +1197,11 @@ class NutritionDB:
                 out.append({"food": f, "day": e["day"], "meal": None,
                             "grams": e["grams"], "per100": per100})
                 continue
-            comps = self.entry_components(e["id"])
+            comps = entry_comps.get(e["id"], [])
             if comps:
                 parts = [(c["food_id"], c["grams"]) for c in comps]
             else:
-                recipe = self.meal_components(e["food_id"])
+                recipe = recipes.get(e["food_id"], [])
                 recipe_total = sum(c["grams"] for c in recipe) or 1.0
                 scale = e["grams"] / recipe_total
                 parts = [(c["food_id"], c["grams"] * scale) for c in recipe]
@@ -1182,12 +1220,19 @@ class NutritionDB:
         Meals never appear as a key themselves, only the products that make
         them up, so a product's contribution counts whether it was eaten on
         its own or folded into a meal."""
-        totals: dict[int, float] = {}
+        return self.product_nutrient_breakdowns(start, end, [nutrient_key])[nutrient_key]
+
+    def product_nutrient_breakdowns(self, start: str, end: str,
+                                    nutrient_keys) -> dict[str, dict[int, float]]:
+        """``product_nutrient_breakdown`` for several nutrients at once:
+        {nutrient_key: {food_id: amount}}, expanding the entries only once."""
+        out: dict[str, dict[int, float]] = {k: {} for k in nutrient_keys}
         for x in self.expanded_entries(start, end):
             fid = x["food"]["id"]
-            totals[fid] = (totals.get(fid, 0.0) +
-                           (x["per100"][nutrient_key] or 0) * x["grams"] / 100.0)
-        return totals
+            for key, totals in out.items():
+                totals[fid] = (totals.get(fid, 0.0) +
+                               (x["per100"][key] or 0) * x["grams"] / 100.0)
+        return out
 
     def expand_to_products(self, items: list[dict]) -> list[dict]:
         """[{food_id, name, image_path, <nutrient_key>: value, ...}, ...] for
