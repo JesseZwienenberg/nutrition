@@ -116,11 +116,35 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 .ph-grid {{ display:grid; gap:18px;
   grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); }}
 
+/* month calendar dialog (ui.open_day_picker): the close button is pinned to
+   the card's top right corner, so the scrolling body leaves room for it */
+.ph-daypicker-close {{ position:absolute; top:10px; right:10px; z-index:2; }}
+.ph-daypicker-body {{ padding:56px 32px 32px; overflow-y:auto; box-sizing:border-box;
+  max-height:min(92vh, calc(100vh - 48px)); }}
+
 @media (max-width: 640px) {{
   .ph-top {{ padding:16px; flex-wrap:wrap; gap:10px; }}
   .ph-content {{ padding:8px 16px 40px; }}
-  .ph-nav {{ width:100%; }}
-  .ph-navdot {{ width:40px; height:40px; }}
+  /* the page buttons stay on ONE row; when they don't fit, the row scrolls
+     sideways (scrollbar hidden) instead of wrapping onto a second line */
+  .ph-nav {{ width:100%; flex-wrap:nowrap; overflow-x:auto;
+    -webkit-overflow-scrolling:touch; scrollbar-width:none; padding:2px 0; }}
+  .ph-nav::-webkit-scrollbar {{ display:none; }}
+  .ph-navdot {{ width:40px; height:40px; flex:0 0 auto; }}
+}}
+
+/* phone (Quasar's xs, under 600 px; same cut-off as the gt-xs / lt-sm classes):
+   the prev / next arrows stay beside the date or month text, which shrinks a
+   little with the screen instead of pushing an arrow onto the next line */
+@media (max-width: 599px) {{
+  .ph-dayhead {{ flex-wrap:nowrap !important; max-width:100%; }}
+  .ph-dayhead .q-btn {{ font-size:min(15px, 4.2vw) !important; flex:0 0 auto; }}
+  .ph-dayhead .ph-daytitle {{ font-size:min(2.25rem, 7.8vw) !important;
+    white-space:nowrap; min-width:0; }}
+  .ph-daypicker-body {{ padding:52px 14px 16px; }}
+  .ph-daypicker-head {{ flex-wrap:nowrap !important; }}
+  .ph-daypicker-head .ph-daypicker-title {{ font-size:min(1.875rem, 6.6vw) !important;
+    white-space:nowrap; min-width:0; }}
 }}
 """
 
@@ -219,7 +243,7 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
 
 def nav_cluster(active: str = "") -> None:
     """A small cluster of round icon links (backup navigation); on a phone it
-    sits on its own row under the logo and wraps if it has to."""
+    sits on its own row under the logo and scrolls sideways if it has to."""
     with ui.element("div").classes("ph-nav"):
         for key, icon, url in _NAV:
             on = key == active

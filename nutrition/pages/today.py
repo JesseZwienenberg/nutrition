@@ -356,9 +356,11 @@ def _day_header(db, state: dict) -> None:
     def go(delta: int) -> None:
         ui.navigate.to(f"/today/{(d + timedelta(days=delta)).isoformat()}")
 
-    title = "ph-display text-4xl leading-none"
+    title = "ph-display text-4xl leading-none ph-daytitle"
     with ui.column().classes("gap-0").style("margin-bottom:2px"):
-        with ui.row().classes("items-center gap-1"):
+        # no-wrap: the arrows always stay beside the date (see .ph-dayhead in
+        # core/theme.py for how it shrinks to fit on a phone)
+        with ui.row().classes("items-center gap-1 no-wrap ph-dayhead"):
             ui.button(icon="chevron_left", on_click=lambda: go(-1)).props(
                 "flat round color=dark size=xl")
             if is_today:
