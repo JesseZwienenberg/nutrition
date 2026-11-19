@@ -657,11 +657,19 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
     ideal = goal["ideal"] if goal and goal["enabled"] and goal["ideal"] else 2000.0
     state = {"month": sel_date.replace(day=1)}
 
+    # The card itself doesn't scroll: the close button is pinned to its top
+    # right corner and the body inside scrolls (see .ph-daypicker-* in theme.py).
+    # (size and position inline: Quasar's own dialog rules would beat a class)
     with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
-            "padding:32px;width:960px;max-width:94vw;max-height:92vh;"
-            "overflow-y:auto;box-sizing:border-box"):
-        header = ui.row().classes("items-center justify-between w-full")
-        grid_holder = ui.column().classes("w-full")
+            "position:relative;width:960px;max-width:94vw;box-sizing:border-box;"
+            "overflow:hidden"):
+        ui.button(icon="close", on_click=dialog.close).props(
+            "flat round dense color=dark").classes("ph-daypicker-close").mark(
+            "day-picker-close")
+        with ui.element("div").classes("ph-daypicker-body"):
+            header = ui.row().classes(
+                "items-center justify-between w-full no-wrap ph-daypicker-head")
+            grid_holder = ui.column().classes("w-full")
 
         def go_month(delta: int) -> None:
             year, month = state["month"].year, state["month"].month + delta
@@ -687,7 +695,8 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
             with header:
                 ui.button(icon="chevron_left", on_click=lambda: go_month(-1)).props(
                     "flat round dense color=dark size=lg")
-                ui.label(f"{month:%B %Y}").classes("ph-display text-3xl")
+                ui.label(f"{month:%B %Y}").classes(
+                    "ph-display text-3xl ph-daypicker-title")
                 ui.button(icon="chevron_right", on_click=lambda: go_month(1)).props(
                     "flat round dense color=dark size=lg")
 
