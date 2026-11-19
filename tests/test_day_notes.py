@@ -48,6 +48,14 @@ async def test_today_page_shows_the_saved_note(db, user: User):
     day_notes.set_note(db, day(1), "Half a pizza at the party")
     await user.open(f"/today/{day(1)}")
     await user.should_see("Half a pizza at the party")
+    await user.should_see("Note for this day")
+    await user.should_not_see("Add note")
+
+
+async def test_a_day_without_a_note_offers_add_note(db, user: User):
+    await user.open(f"/today/{day(1)}")
+    await user.should_see("Add note")
+    await user.should_not_see("Note for this day")
 
 
 async def test_a_note_can_be_written_on_the_today_page(db, reopen, user: User):
@@ -56,3 +64,4 @@ async def test_a_note_can_be_written_on_the_today_page(db, reopen, user: User):
     user.find(marker="save-day-note").click()
     assert day_notes.get_note(reopen(), day(1)) == "Bought a croissant, add later"
     assert day_notes.get_note(reopen(), day(0)) == ""          # another day is untouched
+    await user.should_see("Note for this day")                 # and it moved up under the buttons
