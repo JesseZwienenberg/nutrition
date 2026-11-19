@@ -3,9 +3,13 @@
 Nutrition uses ``page_shell`` — a rich but calm green backdrop, no menu rail;
 you navigate by clicking the visuals (see ``link_card``), with a small cluster
 of scattered icons as backup (``nav_cluster``).
+
+Every page also has a button back to the hub (``hub_button``); see ``go_to_hub``
+for where it goes.
 """
 from __future__ import annotations
 
+import os
 from contextlib import contextmanager
 
 from nicegui import ui
@@ -111,6 +115,52 @@ def apply_theme() -> None:
 
 
 # -----------------------------------------------------------------------------
+# Back to the hub
+# -----------------------------------------------------------------------------
+def hub_url() -> str:
+    """``HUB_URL`` if it is set, otherwise ``""``."""
+    return os.environ.get("HUB_URL", "").strip().rstrip("/")
+
+
+def _hub_script(port: str) -> str:
+    """JavaScript that opens the hub, built from the address this app was opened
+    with: on Cloud Run (``<service>-<project number>.<region>.run.app``) the hub
+    is the ``hub`` service in the same project and region; anywhere else it is the
+    same host on ``port``, which also works from a phone on the local network."""
+    return (
+        "(function () {"
+        " var h = window.location.hostname;"
+        " if (/\\.run\\.app$/.test(h)) {"
+        " window.location.href = window.location.protocol + '//'"
+        " + h.replace(/^.+?(?=-\\d+\\.)/, 'hub') + '/';"
+        " } else {"
+        f" window.location.href = window.location.protocol + '//' + h + ':{port}/';"
+        " } })();")
+
+
+def go_to_hub() -> None:
+    """Open the hub in this window, from any page and however many pages deep
+    (browser back only walks the history one page at a time).
+
+    ``HUB_URL`` decides where it goes when it is set; otherwise see
+    ``_hub_script`` (``HUB_PORT``, default 8000, is the local hub's port)."""
+    url = hub_url()
+    if url:
+        ui.navigate.to(url)
+        return
+    port = os.environ.get("HUB_PORT", "8000").strip() or "8000"
+    ui.run_javascript(_hub_script(port))
+
+
+def hub_button() -> None:
+    # color=None: otherwise Quasar's primary colour classes win over the style.
+    ui.button(icon="apps", color=None, on_click=go_to_hub).props(
+        "round flat").classes("ph-navdot").style(
+        f"background:{PRIMARY_SOFT};color:{PRIMARY}").tooltip(
+        "Back to the hub").mark("hub-link")
+
+
+# -----------------------------------------------------------------------------
 # Nutrition page shell: rich calm backdrop, wordmark home, scattered icon nav
 # -----------------------------------------------------------------------------
 _NAV = [("home", "home", "/"), ("today", "wb_sunny", "/today"),
@@ -125,11 +175,13 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
                show_title: bool = True):
     with ui.element("div").classes("ph-page"):
         with ui.element("div").classes("ph-top"):
-            with ui.row().classes("items-center gap-3").style("cursor:pointer").on(
-                    "click", lambda: ui.navigate.to("/")):
-                ui.element("div").style(
-                    f"width:12px;height:30px;border-radius:5px;background:{ACCENT}")
-                ui.label("Nutrition").classes("ph-display text-xl")
+            with ui.row().classes("items-center gap-3 no-wrap"):
+                hub_button()
+                with ui.row().classes("items-center gap-3").style("cursor:pointer").on(
+                        "click", lambda: ui.navigate.to("/")):
+                    ui.element("div").style(
+                        f"width:12px;height:30px;border-radius:5px;background:{ACCENT}")
+                    ui.label("Nutrition").classes("ph-display text-xl")
             nav_cluster(active)
         with ui.element("div").classes("ph-content"):
             with ui.column().classes("w-full gap-5"):
