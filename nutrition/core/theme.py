@@ -60,7 +60,7 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 .ph-muted {{ color:var(--ph-muted); }}
 
 /* rich, calm nutrition backdrop */
-.ph-page {{ min-height:100vh; width:100%;
+.ph-page {{ min-height:100vh; width:100%; overflow-x:clip;
   background:
     radial-gradient(1000px 560px at 10% -10%, #e6f2ea 0%, transparent 55%),
     radial-gradient(860px 520px at 104% -4%, #fceede 0%, transparent 52%),
@@ -70,6 +70,21 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 .ph-top {{ display:flex; align-items:center; justify-content:space-between;
   padding:22px 34px 6px; }}
 .ph-content {{ padding:10px 34px 54px; max-width:min(1800px,96vw); margin:0 auto; }}
+/* flex children may shrink below their content, so a long name wraps or gets
+   an ellipsis instead of pushing the page wider than the screen */
+.ph-content .nicegui-column, .ph-content .nicegui-row {{ min-width:0; }}
+
+/* logo: icon badge + name side by side, never stacked */
+.ph-brand {{ display:flex; flex-direction:row; flex-wrap:nowrap;
+  align-items:center; gap:12px; min-width:0; }}
+.ph-logo {{ display:flex; flex-direction:row; flex-wrap:nowrap;
+  align-items:center; gap:10px; cursor:pointer; }}
+.ph-logo-badge {{ width:36px; height:36px; border-radius:12px; flex:0 0 auto;
+  display:flex; align-items:center; justify-content:center; color:#fff;
+  background:linear-gradient(135deg,#f0a35a 0%,{ACCENT} 100%);
+  box-shadow:0 3px 10px rgba(224,138,60,.35); }}
+.ph-logo-name {{ font-size:1.4rem; line-height:1; white-space:nowrap; }}
+.ph-nav {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }}
 
 /* cards + tiles */
 .ph-card {{ background:var(--ph-surface); border:1px solid var(--ph-line);
@@ -102,7 +117,10 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
   grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); }}
 
 @media (max-width: 640px) {{
-  .ph-top {{ padding:16px; }} .ph-content {{ padding:8px 16px 40px; }}
+  .ph-top {{ padding:16px; flex-wrap:wrap; gap:10px; }}
+  .ph-content {{ padding:8px 16px 40px; }}
+  .ph-nav {{ width:100%; }}
+  .ph-navdot {{ width:40px; height:40px; }}
 }}
 """
 
@@ -170,18 +188,23 @@ _NAV = [("home", "home", "/"), ("today", "wb_sunny", "/today"),
         ("alcohol", "wine_bar", "/alcohol")]
 
 
+def logo() -> None:
+    """The app logo: a rounded icon badge with the name right next to it."""
+    with ui.element("div").classes("ph-logo").on(
+            "click", lambda: ui.navigate.to("/")).mark("logo"):
+        with ui.element("div").classes("ph-logo-badge"):
+            ui.icon("restaurant").classes("text-xl")
+        ui.label("Nutrition").classes("ph-display ph-logo-name")
+
+
 @contextmanager
 def page_shell(title: str, *, subtitle: str = "", active: str = "",
                show_title: bool = True):
     with ui.element("div").classes("ph-page"):
         with ui.element("div").classes("ph-top"):
-            with ui.row().classes("items-center gap-3 no-wrap"):
+            with ui.element("div").classes("ph-brand"):
                 hub_button()
-                with ui.row().classes("items-center gap-3").style("cursor:pointer").on(
-                        "click", lambda: ui.navigate.to("/")):
-                    ui.element("div").style(
-                        f"width:12px;height:30px;border-radius:5px;background:{ACCENT}")
-                    ui.label("Nutrition").classes("ph-display text-xl")
+                logo()
             nav_cluster(active)
         with ui.element("div").classes("ph-content"):
             with ui.column().classes("w-full gap-5"):
@@ -195,8 +218,9 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
 
 
 def nav_cluster(active: str = "") -> None:
-    """A small, scattered cluster of round icon links (backup navigation)."""
-    with ui.row().classes("items-center gap-2"):
+    """A small cluster of round icon links (backup navigation); on a phone it
+    sits on its own row under the logo and wraps if it has to."""
+    with ui.element("div").classes("ph-nav"):
         for key, icon, url in _NAV:
             on = key == active
             b = ui.button(icon=icon, on_click=lambda u=url: ui.navigate.to(u)).props(
