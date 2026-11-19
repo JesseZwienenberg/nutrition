@@ -39,3 +39,18 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 2. Logging with a confirm step.
 3. Creating products (the riskiest, so last).
 4. Day notes to entries, and photos.
+
+## Phone fixes
+
+All of these are about the app on a phone.
+
+### 3. Pie charts
+- Tapping a slice shows a text, but the text is sometimes not fully on screen. Keep it inside the screen.
+- On the Patterns page the pie chart's legend is not under the chart but in the middle of it. Put it underneath.
+- Images on the left of the chart often show as just a vertical white line. They should show the picture (or a sensible fallback).
+
+### 4. Patterns page: long food names
+A food with a long name in the "most eaten" list runs out of its frame and makes the whole page wider, so the page scrolls sideways. Long names should wrap or be cut with an ellipsis, and the page must not get wider than the screen.
+
+### 5. App logo at the top
+The "logo" at the top is a red bar with the text "Nutrition" underneath. Make it a proper logo: an icon and the name next to each other, nicely aligned.
