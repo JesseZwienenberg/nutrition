@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import calendar as _calendar
+import json
 import mimetypes
 from datetime import date, timedelta
 
@@ -235,6 +236,19 @@ def nutrient_breakdown(rows: list[dict], nutrient_key: str,
     return head
 
 
+# Narrower than this (a phone) the legend goes under the pie: beside it, it sits
+# on top of the pie.
+PIE_NARROW_PX = 560
+
+
+def _by_width(narrow, wide) -> str:
+    """A JavaScript expression, for a ``":key"`` chart option (NiceGUI evaluates
+    those in the browser), that gives ``narrow`` in a phone-sized window and
+    ``wide`` otherwise."""
+    return (f"(window.innerWidth < {PIE_NARROW_PX} ? "
+            f"{json.dumps(narrow)} : {json.dumps(wide)})")
+
+
 def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
     """Renders into the current container a donut breakdown of ``data`` (as
     returned by ``nutrient_breakdown``) for nutrient ``n`` — an empty-state
@@ -253,23 +267,32 @@ def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
     points = [{"name": d["name"], "value": round(d["value"], 1),
               "label": pie_slice_label(d["value"], grand_total, d["image_path"])}
              for d in data]
+    legend_text = {"fontSize": 12}
     ui.echart({
         "tooltip": {"trigger": "item",
                    "formatter": "{b}: " + "{c}" + f' {n.unit}'
                                  " ({d}%)"},
-        "legend": {"orient": "vertical", "right": 8,
-                  "top": "middle", "type": "scroll",
-                  "textStyle": {"fontSize": 12}},
+        # Wide: a scrolling legend on the right. Phone: a plain legend under the
+        # pie that wraps onto as many lines as it needs, with the pie above it.
+        ":legend": _by_width(
+            {"type": "plain", "orient": "horizontal", "left": "center",
+             "bottom": 0, "width": "92%", "textStyle": legend_text},
+            {"type": "scroll", "orient": "vertical", "right": 8,
+             "top": "middle", "textStyle": legend_text}),
         "color": colors,
         "series": [{
-            "type": "pie", "radius": ["20%", "62%"],
-            "center": ["42%", "50%"],
+            "type": "pie",
+            ":radius": _by_width(["20%", "56%"], ["20%", "62%"]),
+            ":center": _by_width(["50%", "38%"], ["42%", "50%"]),
             "avoidLabelOverlap": True,
             "itemStyle": {"borderColor": theme.SURFACE, "borderWidth": 2},
             "labelLine": {"length": 10, "length2": 8},
             "data": points,
         }],
-    }).classes("w-full").style("height:750px;max-width:1200px")
+    }).classes("w-full").style(
+        # 750px on a wide screen; on a phone about 1.3x its width, which leaves
+        # room for the legend under the pie without a mile of empty space.
+        "height:min(750px,max(480px,130vw));max-width:1200px")
 
 
 def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:

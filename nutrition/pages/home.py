@@ -173,14 +173,19 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
             "label": {"show": False}, "startAngle": 90,
             "data": [{"value": max(total, 1), "itemStyle": {"color": theme.ACCENT}}],
         })
-    ui.echart({
-        "series": series,
-        "title": {"text": f"{total:.0f}", "subtext": subtext, "left": "center",
-                  "top": "38%",
-                  "textStyle": {"fontSize": 42, "fontFamily": "IBM Plex Mono",
-                                "color": theme.INK},
-                  "subtextStyle": {"fontSize": 13, "color": theme.MUTED}},
-    }).classes("w-full ph-echart").style("height:250px")
+    # The number and its caption are HTML on top of the chart, not ECharts title
+    # text. Canvas content isn't touched by a phone browser's dark mode, which
+    # does darken the white card behind it: the dark ink ended up on a dark
+    # card. HTML text is adjusted together with the card, so it reads either way.
+    with ui.element("div").classes("w-full").style(
+            "position:relative;height:250px"):
+        ui.echart({"series": series}).classes("w-full ph-echart").style(
+            "height:250px")
+        with ui.column().classes("items-center gap-0").style(
+                "position:absolute;left:0;right:0;top:38%;pointer-events:none"):
+            ui.label(f"{total:.0f}").classes("ph-num").style(
+                f"font-size:42px;line-height:1.15;color:{theme.INK}")
+            ui.label(subtext).style(f"font-size:13px;color:{theme.MUTED}")
 
 
 _COLD_FLAME = "#6ab9e8"  # streak intact but today not logged yet — flame "gone cold"
