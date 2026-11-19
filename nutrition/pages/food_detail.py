@@ -11,6 +11,7 @@ from nutrition.core import theme
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered)
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
+from ..photo_crop import open_crop_dialog
 from ..ui import (confirm_dialog, fmt, fmt_price, food_square, food_thumb,
                   nutrient_breakdown, nutrient_pie_chart, rank_color,
                   serving_text)
@@ -111,7 +112,8 @@ def _macro_pie(food: dict) -> None:
     points = [{"name": BY_KEY[k].label, "value": round(v, 1)}
              for k, v in kcal.items()]
     ui.echart({
-        "tooltip": {"trigger": "item", "formatter": "{b}: {d}%"},
+        "tooltip": {"trigger": "item", "formatter": "{b}: {d}%",
+                   "confine": True},
         "legend": {"bottom": 0, "textStyle": {"fontSize": 12}},
         "color": [BY_KEY[k].color for k in MACRO_KCAL_PER_G],
         "series": [{
@@ -136,7 +138,7 @@ def _ingredient_pie(db: NutritionDB, meal_id: int) -> None:
         nutrient_list = ui.column().classes("gap-1").style(
             "flex:0 0 170px;min-width:150px")
         chart_holder = ui.column().classes("items-center").style(
-            "flex:1 1 400px;min-width:320px")
+            "flex:1 1 400px;min-width:0")
 
     def select_nutrient(key: str) -> None:
         state["nutrient"] = key
@@ -518,8 +520,24 @@ def render(db: NutritionDB, food_id: int) -> None:
             "margin-bottom:6px;padding-left:0")
 
         with ui.row().classes("items-start gap-5 w-full").style("flex-wrap:wrap"):
-            with ui.element("div").style("width:140px;flex:0 0 auto"):
-                food_square(food, radius=18)
+            if food.get("image_path"):
+                # Tap the picture to crop it.
+                with ui.element("div").style(
+                        "width:140px;flex:0 0 auto;position:relative;"
+                        "cursor:pointer").on(
+                        "click", lambda: open_crop_dialog(
+                            db, food, lambda: ui.navigate.reload())).mark(
+                        "food-photo"):
+                    food_square(food, radius=18)
+                    with ui.element("div").style(
+                            "position:absolute;right:6px;bottom:6px;width:28px;"
+                            "height:28px;border-radius:50%;background:rgba(0,0,0,.55);"
+                            "color:#fff;display:flex;align-items:center;"
+                            "justify-content:center"):
+                        ui.icon("crop").classes("text-base")
+            else:
+                with ui.element("div").style("width:140px;flex:0 0 auto"):
+                    food_square(food, radius=18)
 
             with ui.column().classes("gap-2").style("flex:1 1 280px"):
                 with ui.row().classes("items-center gap-2"):
