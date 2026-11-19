@@ -14,8 +14,8 @@ from nutrition.core import theme
 from .. import highlights, planner
 from ..db import NutritionDB, display_name, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import (fmt, food_thumb, grade_band, jitter, pie_slice_label,
-                  threshold_bar)
+from ..ui import (fmt, food_thumb, grade_band, jitter, pie_responsive,
+                  pie_slice_label, pie_tooltip, threshold_bar)
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -125,7 +125,7 @@ def render(db: NutritionDB) -> None:
                 dist_nutrient_list = ui.column().classes("gap-1").style(
                     "flex:0 0 170px;min-width:150px")
                 dist_chart_holder = ui.column().classes("items-center").style(
-                    "flex:1 1 400px;min-width:320px")
+                    "flex:1 1 400px;min-width:0")
 
         ui.label("Day records").classes(
             "ph-display text-xl").style("margin-top:22px")
@@ -149,8 +149,10 @@ def render(db: NutritionDB) -> None:
                     "flex-wrap:wrap"):
                 nutrient_list = ui.column().classes("gap-1").style(
                     "flex:0 0 170px;min-width:150px")
+                # min-width:0 (not 320px): on a phone the card is narrower than
+                # that, and a fixed minimum made the whole page scroll sideways.
                 pie_holder = ui.column().classes("items-center").style(
-                    "flex:1 1 400px;min-width:320px")
+                    "flex:1 1 400px;min-width:0")
 
         ui.label("Calories by day of week").classes(
             "ph-display text-xl").style("margin-top:22px")
@@ -214,20 +216,25 @@ def render(db: NutritionDB) -> None:
                             "click", lambda fid=f["id"]: ui.navigate.to(
                                 f"/food/{fid}")):
                         ui.label(f"{i}").classes("ph-num text-sm ph-muted").style(
-                            "width:20px")
+                            "width:20px;flex:0 0 auto")
                         food_thumb(f, size=36)
-                        with ui.column().classes("gap-0 grow"):
+                        # min-width:0 lets this column shrink below the length
+                        # of a long name, so the name gets an ellipsis instead
+                        # of pushing the row (and the page) wider.
+                        with ui.column().classes("gap-0 grow").style(
+                                "min-width:0;flex:1 1 0"):
                             ui.label(variation_label(f)).classes(
                                 "text-sm font-medium").style(
-                                "overflow:hidden;text-overflow:ellipsis;"
-                                "white-space:nowrap")
+                                "max-width:100%;overflow:hidden;"
+                                "text-overflow:ellipsis;white-space:nowrap")
                             if f["is_meal"]:
                                 ui.label("Meal").classes("ph-muted text-xs")
                         ui.label(f'{f["times"]}×').classes(
                             "ph-num text-sm font-semibold").style(
-                            f"color:{theme.PRIMARY}")
+                            f"color:{theme.PRIMARY};flex:0 0 auto")
                         ui.label(_relative_day(f["last_day"])).classes(
-                            "ph-muted text-xs").style("width:90px;text-align:right")
+                            "ph-muted text-xs").style(
+                            "width:84px;flex:0 0 auto;text-align:right")
 
         def draw_avg_thresholds() -> None:
             avg_holder.clear()
@@ -354,7 +361,8 @@ def render(db: NutritionDB) -> None:
                 if mark_areas:
                     series["markArea"] = {"silent": True, "data": mark_areas}
                 ui.echart({
-                    "tooltip": {"trigger": "item", "formatter": "{b}"},
+                    "tooltip": {"trigger": "item", "formatter": "{b}",
+                               "confine": True},
                     "grid": {"left": 12, "right": 20, "top": 20, "bottom": 30,
                             "containLabel": True},
                     "xAxis": {"type": "value", "name": n.unit, "nameGap": 4,
@@ -586,23 +594,24 @@ def render(db: NutritionDB) -> None:
                           "label": pie_slice_label(it["value"], grand_total,
                                                    it["image_path"])}
                          for it in items]
+                # Same layout as every other donut: legend on the right on a
+                # wide screen, underneath the (smaller) pie on a phone.
+                chart_extra, series_extra = pie_responsive()
                 ui.echart({
-                    "tooltip": {"trigger": "item",
-                               "formatter": "{b}: " + "{c}" + f' {n.unit}/day'
-                                             " ({d}%)"},
-                    "legend": {"orient": "vertical", "right": 8, "top": "middle",
-                              "type": "scroll", "textStyle": {"fontSize": 12}},
+                    "tooltip": pie_tooltip(
+                        "{b}: {c}" + f' {n.unit}/day' " ({d}%)"),
+                    **chart_extra,
                     "color": colors,
                     "series": [{
-                        "type": "pie", "radius": ["30%", "68%"],
-                        "center": ["38%", "50%"],
+                        "type": "pie",
                         "avoidLabelOverlap": True,
                         "itemStyle": {"borderColor": theme.SURFACE,
                                      "borderWidth": 2},
-                        "labelLine": {"length": 10, "length2": 8},
                         "data": points,
+                        **series_extra,
                     }],
-                }).classes("grow").style("height:360px;min-width:320px")
+                }).classes("w-full").style(
+                    "height:min(560px,max(480px,130vw));max-width:1200px")
 
         def draw_weekday() -> None:
             weekday_holder.clear()
@@ -648,7 +657,7 @@ def render(db: NutritionDB) -> None:
                                      "width": 1.5},
                     })
                 ui.echart({
-                    "tooltip": {"trigger": "axis"},
+                    "tooltip": {"trigger": "axis", "confine": True},
                     "grid": {"left": 6, "right": 64, "top": 16, "bottom": 24,
                             "containLabel": True},
                     "xAxis": {"type": "category", "data": _WEEKDAY_LABELS,
