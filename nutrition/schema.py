@@ -159,7 +159,15 @@ food_photos = sa.Table(
     _created_at(),
 )
 
+# A free-text note per day (Today page); see day_notes.py.
+day_notes = sa.Table(
+    "day_notes", metadata,
+    sa.Column("day", sa.Text, primary_key=True),                 # ISO date
+    sa.Column("note", sa.Text, nullable=False),
+    sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
+)
+
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
 COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
-              saved_plan_item_components, saved_plan_item_nutrients]
+              saved_plan_item_components, saved_plan_item_nutrients, day_notes]

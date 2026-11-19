@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import planner
+from .. import day_notes, planner
 from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
@@ -90,6 +90,32 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
+def _day_note_card(db: NutritionDB, state: dict) -> None:
+    """A note for this day, under the add buttons: a quick way to write down
+    something eaten that isn't in the library yet (and there's no time to look
+    up its nutrition values), to add properly later. Saving an empty note
+    removes it."""
+    with theme.card(pad=18, cls="w-full"):
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            ui.icon("sticky_note_2").style(f"color:{theme.MUTED}")
+            ui.label("Note for this day").classes("ph-muted text-sm")
+        area = ui.textarea(
+            value=day_notes.get_note(db, state["day"]),
+            placeholder="E.g. had a Snickers around 15:00 — add it later",
+        ).props(f'outlined autogrow maxlength={day_notes.MAX_LENGTH}').classes(
+            "w-full").style("margin-top:6px").mark("day-note-input")
+
+        def save() -> None:
+            stored = day_notes.set_note(db, state["day"], area.value or "")
+            area.value = stored
+            ui.notify("Note saved" if stored else "Note removed",
+                      type="positive" if stored else "info")
+
+        ui.button("Save note", icon="check", on_click=save).props(
+            "unelevated no-caps color=primary").style(
+            "margin-top:6px").mark("save-day-note")
+
+
 def render(db: NutritionDB, day: str | None = None) -> None:
     state = {"day": _valid_day(day)}
 
@@ -128,6 +154,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         "flex:1 1 200px").tooltip(
                         "Same, but also includes this day's planned "
                         "(not-yet-eaten) foods")
+
+                _day_note_card(db, state)
 
                 def entry_tile(r: dict, *, planned: bool = False,
                                solo: bool = False) -> None:

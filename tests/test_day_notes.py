@@ -1,0 +1,58 @@
+"""The note you can attach to a day on the Today page."""
+from __future__ import annotations
+
+from nicegui.testing import User
+
+from nutrition import day_notes
+from tests.scenario import day
+
+
+def test_a_day_without_a_note_has_an_empty_one(db):
+    assert day_notes.get_note(db, day(2)) == ""
+
+
+def test_a_note_is_saved_per_day(db):
+    day_notes.set_note(db, day(1), "Snickers around 15:00")
+    day_notes.set_note(db, day(2), "Dinner at Marco's")
+    assert day_notes.get_note(db, day(1)) == "Snickers around 15:00"
+    assert day_notes.get_note(db, day(2)) == "Dinner at Marco's"
+    assert day_notes.get_note(db, day(3)) == ""
+
+
+def test_saving_again_replaces_the_note(db):
+    day_notes.set_note(db, day(1), "first")
+    day_notes.set_note(db, day(1), "second")
+    assert day_notes.get_note(db, day(1)) == "second"
+    assert db.db.query_one("SELECT COUNT(*) AS n FROM day_notes")["n"] == 1
+
+
+def test_an_empty_note_removes_it(db):
+    day_notes.set_note(db, day(1), "something")
+    assert day_notes.set_note(db, day(1), "   \n ") == ""
+    assert day_notes.get_note(db, day(1)) == ""
+    assert db.db.query_one("SELECT COUNT(*) AS n FROM day_notes")["n"] == 0
+
+
+def test_the_note_is_trimmed_and_capped(db):
+    assert day_notes.set_note(db, day(1), "  hello  \n") == "hello"
+    stored = day_notes.set_note(db, day(1), "x" * (day_notes.MAX_LENGTH + 500))
+    assert len(stored) == day_notes.MAX_LENGTH
+
+
+def test_the_note_survives_a_restart(db, reopen):
+    day_notes.set_note(db, day(1), "remember the yoghurt")
+    assert day_notes.get_note(reopen(), day(1)) == "remember the yoghurt"
+
+
+async def test_today_page_shows_the_saved_note(db, user: User):
+    day_notes.set_note(db, day(1), "Half a pizza at the party")
+    await user.open(f"/today/{day(1)}")
+    await user.should_see("Half a pizza at the party")
+
+
+async def test_a_note_can_be_written_on_the_today_page(db, reopen, user: User):
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note-input").type("Bought a croissant, add later")
+    user.find(marker="save-day-note").click()
+    assert day_notes.get_note(reopen(), day(1)) == "Bought a croissant, add later"
+    assert day_notes.get_note(reopen(), day(0)) == ""          # another day is untouched
