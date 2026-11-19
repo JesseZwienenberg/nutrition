@@ -148,7 +148,8 @@ def icon_data_uri(image_path: str) -> str | None:
 
 
 # A slice gets a photo once it's this big; the photo then grows linearly with
-# the slice's share, capped at 2x size once the slice reaches _ICON_MAX_SHARE.
+# the slice's share, up to 1.6x its base size once the slice reaches
+# _ICON_MAX_SHARE (kept modest so it still fits beside the pie on a phone).
 _ICON_MIN_SHARE = 0.05
 _ICON_MAX_SHARE = 0.10
 _ICON_BASE_SIZE = 28
@@ -162,7 +163,11 @@ def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
     image blocked for a non-browser fetch, even though it displays fine as
     a plain <img> elsewhere in the app) falls back to its name instead of a
     bare, anonymous percentage — otherwise a large slice with no photo is
-    indistinguishable from any other at a glance."""
+    indistinguishable from any other at a glance.
+
+    The photo has no border: when ECharts squeezes a label that doesn't fit
+    beside the pie, the picture can shrink to almost nothing, and a white
+    border around it then showed up as a lone vertical white line."""
     share = value / grand_total if grand_total else 0.0
     if share < _ICON_MIN_SHARE:
         return {"show": False}
@@ -171,13 +176,12 @@ def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
     if uri:
         t = min(max((share - _ICON_MIN_SHARE) /
                     (_ICON_MAX_SHARE - _ICON_MIN_SHARE), 0.0), 1.0)
-        size = round(_ICON_BASE_SIZE * (1 + t))
+        size = round(_ICON_BASE_SIZE * (1 + 0.6 * t))
         return {
             "show": True, "position": "outside", "formatter": "{img|}\n{d}%",
             "fontSize": 11, "color": theme.MUTED, "align": "center",
             "rich": {"img": {"height": size, "width": size,
                              "borderRadius": round(size * 0.24),
-                             "borderColor": theme.SURFACE, "borderWidth": 2,
                              "backgroundColor": {"image": uri},
                              "align": "center"}},
         }
@@ -249,6 +253,36 @@ def _by_width(narrow, wide) -> str:
             f"{json.dumps(narrow)} : {json.dumps(wide)})")
 
 
+def pie_tooltip(formatter: str) -> dict:
+    """The tap/hover tooltip of a pie slice. ``confine`` keeps it inside the
+    chart (which is never wider than the screen), and the extra CSS lets a long
+    food name wrap instead of running off the edge of the screen."""
+    return {"trigger": "item", "formatter": formatter, "confine": True,
+            "extraCssText": "max-width:70vw;white-space:normal;"
+                            "word-break:break-word;"}
+
+
+def pie_responsive() -> tuple[dict, dict]:
+    """``(chart_options, series_options)`` to merge into a donut's options so
+    every donut lays out the same way: on a wide screen a scrolling legend on
+    the right of a big pie; on a phone a smaller pie (so the photos beside it
+    fit and aren't squeezed) with the legend underneath it, wrapping onto as
+    many lines as it needs."""
+    legend_text = {"fontSize": 12}
+    chart = {":legend": _by_width(
+        {"type": "plain", "orient": "horizontal", "left": "center",
+         "bottom": 0, "width": "92%", "textStyle": legend_text},
+        {"type": "scroll", "orient": "vertical", "right": 8,
+         "top": "middle", "textStyle": legend_text})}
+    series = {
+        ":radius": _by_width(["16%", "38%"], ["20%", "62%"]),
+        ":center": _by_width(["50%", "34%"], ["42%", "50%"]),
+        ":labelLine": _by_width({"length": 6, "length2": 4},
+                              {"length": 10, "length2": 8}),
+    }
+    return chart, series
+
+
 def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
     """Renders into the current container a donut breakdown of ``data`` (as
     returned by ``nutrient_breakdown``) for nutrient ``n`` — an empty-state
@@ -267,27 +301,17 @@ def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
     points = [{"name": d["name"], "value": round(d["value"], 1),
               "label": pie_slice_label(d["value"], grand_total, d["image_path"])}
              for d in data]
-    legend_text = {"fontSize": 12}
+    chart_extra, series_extra = pie_responsive()
     ui.echart({
-        "tooltip": {"trigger": "item",
-                   "formatter": "{b}: " + "{c}" + f' {n.unit}'
-                                 " ({d}%)"},
-        # Wide: a scrolling legend on the right. Phone: a plain legend under the
-        # pie that wraps onto as many lines as it needs, with the pie above it.
-        ":legend": _by_width(
-            {"type": "plain", "orient": "horizontal", "left": "center",
-             "bottom": 0, "width": "92%", "textStyle": legend_text},
-            {"type": "scroll", "orient": "vertical", "right": 8,
-             "top": "middle", "textStyle": legend_text}),
+        "tooltip": pie_tooltip("{b}: {c}" + f" {n.unit}" " ({d}%)"),
+        **chart_extra,
         "color": colors,
         "series": [{
             "type": "pie",
-            ":radius": _by_width(["20%", "56%"], ["20%", "62%"]),
-            ":center": _by_width(["50%", "38%"], ["42%", "50%"]),
             "avoidLabelOverlap": True,
             "itemStyle": {"borderColor": theme.SURFACE, "borderWidth": 2},
-            "labelLine": {"length": 10, "length2": 8},
             "data": points,
+            **series_extra,
         }],
     }).classes("w-full").style(
         # 750px on a wide screen; on a phone about 1.3x its width, which leaves
