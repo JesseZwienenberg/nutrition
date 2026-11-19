@@ -90,30 +90,48 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
-def _day_note_card(db: NutritionDB, state: dict) -> None:
-    """A note for this day, under the add buttons: a quick way to write down
-    something eaten that isn't in the library yet (and there's no time to look
-    up its nutrition values), to add properly later. Saving an empty note
-    removes it."""
-    with theme.card(pad=18, cls="w-full"):
-        with ui.row().classes("items-center gap-2 no-wrap"):
-            ui.icon("sticky_note_2").style(f"color:{theme.MUTED}")
-            ui.label("Note for this day").classes("ph-muted text-sm")
-        area = ui.textarea(
-            value=day_notes.get_note(db, state["day"]),
-            placeholder="E.g. had a Snickers around 15:00 — add it later",
-        ).props(f'outlined autogrow maxlength={day_notes.MAX_LENGTH}').classes(
-            "w-full").style("margin-top:6px").mark("day-note-input")
+def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
+    """The note for this day, for jotting down something eaten that isn't in
+    the library yet, to add properly later. Saving an empty note removes it.
 
-        def save() -> None:
-            stored = day_notes.set_note(db, state["day"], area.value or "")
-            area.value = stored
-            ui.notify("Note saved" if stored else "Note removed",
-                      type="positive" if stored else "info")
+    Without a note it is a plain "Add note" card at the bottom of the page, out
+    of the way. Once there is a note it moves up to ``top`` (under the add
+    buttons), where it is hard to miss. ``top`` and ``bottom`` are the two
+    containers laid out by the page."""
+    note = {"text": day_notes.get_note(db, state["day"])}
 
-        ui.button("Save note", icon="check", on_click=save).props(
-            "unelevated no-caps color=primary").style(
-            "margin-top:6px").mark("save-day-note")
+    def draw() -> None:
+        top.clear()
+        bottom.clear()
+        has_note = bool(note["text"])
+        top.set_visibility(has_note)
+        bottom.set_visibility(not has_note)
+        with (top if has_note else bottom):
+            with theme.card(pad=18, cls="w-full"):
+                with ui.row().classes("items-center gap-2 no-wrap"):
+                    ui.icon("sticky_note_2").style(f"color:{theme.MUTED}")
+                    ui.label("Note for this day" if has_note else "Add note"
+                             ).classes("ph-muted text-sm")
+                area = ui.textarea(value=note["text"]).props(
+                    f"outlined autogrow maxlength={day_notes.MAX_LENGTH}").classes(
+                    "w-full").style("margin-top:6px").mark("day-note-input")
+
+                def save() -> None:
+                    stored = day_notes.set_note(db, state["day"], area.value or "")
+                    ui.notify("Note saved" if stored else "Note removed",
+                              type="positive" if stored else "info")
+                    moved = bool(stored) != has_note
+                    note["text"] = stored
+                    if moved:
+                        draw()          # empty <-> written: switch place
+                    else:
+                        area.value = stored
+
+                ui.button("Save note", icon="check", on_click=save).props(
+                    "unelevated no-caps color=primary").style(
+                    "margin-top:6px").mark("save-day-note")
+
+    draw()
 
 
 def render(db: NutritionDB, day: str | None = None) -> None:
@@ -155,7 +173,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         "Same, but also includes this day's planned "
                         "(not-yet-eaten) foods")
 
-                _day_note_card(db, state)
+                note_top = ui.column().classes("w-full gap-0")   # a written note
 
                 def entry_tile(r: dict, *, planned: bool = False,
                                solo: bool = False) -> None:
@@ -302,6 +320,10 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                                     goals.get(k),
                                                     compact=True)
                 summary()
+
+        # No note yet: the "Add note" card sits at the very bottom of the page.
+        note_bottom = ui.column().classes("w-full gap-0")
+        _day_note(db, state, note_top, note_bottom)
 
 
 def _relative_label(d: date) -> str:
