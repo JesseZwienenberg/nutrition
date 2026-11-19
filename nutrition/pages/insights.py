@@ -127,8 +127,10 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                         "flex-wrap:wrap"):
                     nutrient_list = ui.column().classes("gap-1").style(
                         "flex:0 0 170px;min-width:150px")
+                    # min(380px, 100%): 380px wide on a desktop, but never wider
+                    # than the card on a phone (that pushed the chart off-screen).
                     chart_holder = ui.column().classes("items-center").style(
-                        "flex:1 1 600px;min-width:380px")
+                        "flex:1 1 600px;min-width:min(380px,100%)")
 
                 def select_nutrient(key: str) -> None:
                     state["nutrient"] = key
