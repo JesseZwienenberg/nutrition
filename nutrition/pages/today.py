@@ -81,6 +81,20 @@ def _nice_date(iso: str) -> str:
     return f"{d:%A} {d.day} {d:%b}"
 
 
+def _short_date(iso: str) -> str:
+    """'Mon 19 Nov' — the phone version of ``_nice_date``."""
+    d = datetime.fromisoformat(iso)
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def _date_label(iso: str, classes: str, style: str = "") -> None:
+    """A date as text: 'Monday 19 Nov' normally, 'Mon 19 Nov' on a phone (under
+    600 px wide), where the long form is sometimes too wide. Both are on the
+    page and Quasar's ``gt-xs`` / ``lt-sm`` classes show the right one."""
+    ui.label(_nice_date(iso)).classes(f"{classes} gt-xs").style(style)
+    ui.label(_short_date(iso)).classes(f"{classes} lt-sm").style(style)
+
+
 def _valid_day(day: str | None) -> str:
     if day:
         try:
@@ -342,20 +356,26 @@ def _day_header(db, state: dict) -> None:
     def go(delta: int) -> None:
         ui.navigate.to(f"/today/{(d + timedelta(days=delta)).isoformat()}")
 
+    title = "ph-display text-4xl leading-none"
     with ui.column().classes("gap-0").style("margin-bottom:2px"):
         with ui.row().classes("items-center gap-1"):
             ui.button(icon="chevron_left", on_click=lambda: go(-1)).props(
                 "flat round color=dark size=xl")
-            ui.label("Today" if is_today else _nice_date(state["day"])).classes(
-                "ph-display text-4xl leading-none")
+            if is_today:
+                ui.label("Today").classes(title)
+            else:
+                _date_label(state["day"], title)
             ui.button(icon="chevron_right", on_click=lambda: go(1)).props(
                 "flat round color=dark size=xl")
             ui.button(icon="calendar_month",
                       on_click=lambda: open_day_picker(db, state["day"])).props(
                 "flat round dense color=dark").style("margin-left:4px")
-        subtitle = _nice_date(state["day"]) if is_today else _relative_label(d)
-        ui.label(subtitle).classes("ph-muted text-sm").style(
-            "margin-top:6px;margin-left:4px")
+        subtitle_style = "margin-top:6px;margin-left:4px"
+        if is_today:
+            _date_label(state["day"], "ph-muted text-sm", subtitle_style)
+        else:
+            ui.label(_relative_label(d)).classes("ph-muted text-sm").style(
+                subtitle_style)
 
 
 # --- add sheet (bottom-sheet food picker) ------------------------------------
