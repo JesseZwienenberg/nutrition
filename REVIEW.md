@@ -33,8 +33,8 @@ On the big question (nothing is fixed): **keep NiceGUI.** The reload after backg
 | 6 | Put calories left and the grade at the top of Today (I2) | They sit about 1,400 px down, below the entries. |
 | 7 | A real dark theme (I5) | You use dark mode a lot; today the browser guesses, and the charts don't follow. |
 | 8 | Make the insights say true and non-obvious things (I4, A7) | The default relation ("more sugar, lower grade", r = −0.58) is circular and blames the wrong nutrient. |
-| 9 | Assistant, phase 1: read-only questions (N1) | Your top wish, and `db.py` already is the tool layer. You typed "borrelplankje" as a new one-off food six times; this is what it's for. |
-| 10 | Page the long lists (F17) | The Diary is 56,800 px tall after 97 days and grows every day. |
+| 9 | Assistant, phase 1: read-only questions (N1) | Your top wish, and `db.py` already is the tool layer. Start with the cheap, safe part. |
+| 10 | A labelled bottom bar for phone navigation (F14) | Eight unlabeled icons, the last one cut off, and Plan, Diary and Compare are not in the nav at all. |
 
 ---
 
@@ -200,12 +200,11 @@ The Alcohol icon is half off-screen with no hint that the row scrolls. Plan, Dia
 - **Leaderboards:** card titles use two different styles on one page, and rows aren't on a shared grid, so thumbnails shift. Confirmed. S.
 - **README is out of date:** says "No menu", has the import section twice, and doesn't mention Patterns, Plan, Diary, Alcohol or Compare. S.
 
-#### F17. Long pages that grow forever
-- **Diary** renders every logged day: 56,800 px tall with your 97 days, and 1.5 s to load locally. It grows daily.
-- **Foods** is 15,800 px tall on your phone.
-- **Proposal:** Diary by month with "older" loading on demand; Foods with search (I7) and a compact list mode.
-- **Where:** `nutrition/pages/diary.py`, `nutrition/pages/library.py`.
-- **Effort S–M · Impact medium · Confirmed** on your data.
+#### F17. Foods is a very long page on a phone
+The Foods page is 15,800 px tall with your library, and has no search (I7).
+- **Where:** `nutrition/pages/library.py`. Search plus a compact list mode.
+- **Effort S–M · Impact low–medium · Confirmed** on your data.
+- **Correction:** an earlier version of this review said the Diary renders every day at once. That was wrong. The Diary already loads days in batches as you scroll (`pages/diary.py`, `load_more`); my test script scrolled to the bottom until everything was loaded and I misread the result. The infinite scroll is fine as it is, and there is no need to unload days at the top.
 
 #### F18. A failed photo download is retried at every start
 One of your foods still has a web address as its photo (a miljuschka.nl image). `_localize_remote_images` tries to download it at every start, with an 8-second timeout. If that site is slow or refuses the server, every cold start waits for it.
@@ -318,7 +317,6 @@ The page ranks your library by nutrient per 100 g and per euro. It only changes 
 #### A1. Log again
 - **Your data:** 37% of a day's foods were also eaten the day before, and 32% on the same weekday a week earlier. So copying a whole day would be wrong more often than right; a good recents list (I1) covers more.
 - **Proposal:** keep it small. In the add sheet, a "Yesterday" row that expands to yesterday's entries with checkboxes and one "Add selected". `copy_entry_to_day` already carries ingredient and nutrient overrides along (`db.py:694`); it needs a batch version in one transaction.
-- **Also:** you entered "borrelplankje" as a new one-off food six times, and three other one-offs twice. Offer earlier one-offs by name in the custom-food form, with a "keep in library" switch.
 - **Effort S–M · Impact medium.**
 
 #### A2. Unfinished and partial days
@@ -326,6 +324,10 @@ The page ranks your library by nutrient per 100 g and per euro. It only changes 
 - **Proposal:** a per-day flag "not fully logged", suggested automatically when a day ends far under your unhealthy-low calories. Flagged days stay in the diary but are left out of records, averages and correlations.
 - **Where:** a column on `day_notes` or a small `day_flags` table; `trends/data.py` (`TrendData.load`), `pages/patterns.py`.
 - **Effort S–M · Impact low–medium.**
+
+#### A2b. Jump to a date in the Diary
+The Diary's infinite scroll works well, but the only way to reach a day three months back is to scroll there. Add the calendar button from Today to the Diary header; picking a day restarts the feed from that date (`state["cursor"]` in `pages/diary.py` already supports starting anywhere). It depends on the day picker fix (F1).
+- **Effort S · Impact low–medium.**
 
 #### A3. Notes that don't get forgotten
 Day notes exist for "add properly later", but nothing brings you back. Show "3 days have notes to enter" on Home with links, and clear it when the note is deleted or the day is marked partial. Later this is the assistant's best input (N1).
