@@ -933,11 +933,14 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     with grid_holder:
                         for n in DISPLAY_NUTRIENTS:
                             val = food[n.key] * state["grams"] / 100.0
+                            # no-wrap: the value stays on the label's line
+                            # ("Saturated fat" used to push it to the next row)
                             with ui.row().classes(
-                                    "items-baseline justify-between w-full"):
+                                    "items-baseline justify-between w-full "
+                                    "no-wrap gap-2"):
                                 ui.label(n.label).classes("text-sm ph-muted")
                                 ui.label(f'{fmt(val, n.unit)} {n.unit}').classes(
-                                    "ph-num text-sm")
+                                    "ph-num text-sm").style("white-space:nowrap")
                 redraw()
 
                 # Guards against a rounding round-trip overwriting a typed
