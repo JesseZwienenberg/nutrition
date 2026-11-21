@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-3 items so far, in the order they were done. Before is on the left, after on the right.
+4 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -29,6 +29,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412, 360: nothing clipped (was 88 clipped elements at 360).
 
 ![F7 before and after, 360 px](overnight-screenshots/F7-ba0.jpg)
+
+### F6. Plan a day fits a phone
+
+- **What changed:** Columns and dialogs no longer force 320 to 400 px; they shrink to the screen. Plan now highlights Today in the navigation (it opened under Foods).
+- **Commit:** `0017038`
+- **Checked:** Browser at 1440, 412, 360: nothing clipped (was 53 clipped elements at 360, 2 at 412).
+
+![F6 before and after, 360 px](overnight-screenshots/F6-ba0.jpg)
 
 ## 2. Test on my phone
 
