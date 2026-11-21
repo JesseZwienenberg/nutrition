@@ -1,6 +1,8 @@
 """Settings: the few choices that change how the whole app behaves."""
 from __future__ import annotations
 
+from datetime import date
+
 from nicegui import ui
 
 from nutrition.core import theme
@@ -65,6 +67,17 @@ def _choice(db: NutritionDB, key: str, options: dict[str, tuple[str, str]],
         rows()
 
 
+def _last_backup(day: str) -> str:
+    if not day:
+        return "No backup downloaded yet."
+    try:
+        age = (date.today() - date.fromisoformat(day)).days
+    except ValueError:
+        return "No backup downloaded yet."
+    when = "today" if age == 0 else "yesterday" if age == 1 else f"{age} days ago"
+    return f"Last backup: {when}."
+
+
 def render(db: NutritionDB) -> None:
     with theme.page_shell("Settings", subtitle="How the app behaves",
                           active="settings"):
@@ -86,3 +99,20 @@ def render(db: NutritionDB) -> None:
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "grade_formula", _FORMULA_TEXT,
                         on_change=planner.set_formula)
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Backup").classes("ph-display text-xl")
+                ui.label("One file with everything: foods, photos, every day "
+                         "you logged, goals, weigh-ins and settings. Keep it "
+                         "somewhere outside this app.").classes(
+                    "ph-muted text-sm")
+                last = settings.get_text(db, "last_backup")
+                ui.label(_last_backup(last)).classes("text-sm").style(
+                    "margin:10px 0").mark("last-backup")
+                ui.button("Download backup", icon="download",
+                          on_click=lambda: ui.download("/backup/download"),
+                          color=None).props("unelevated no-caps").style(
+                    f"background:{theme.PRIMARY};color:white;border-radius:14px;"
+                    "padding:8px 18px").mark("download-backup")
+                ui.label("The file is a complete nutrition database. Putting "
+                         "one back is described in README.md under Backups."
+                         ).classes("ph-muted text-xs").style("margin-top:10px")

@@ -57,3 +57,26 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
         (key, value, now, value, now))
     db._settings_cache = None
     return value
+
+
+# --- free text ----------------------------------------------------------------
+# A few facts the app keeps for itself, in the same table. Not choices, so
+# ``get_all`` leaves them out.
+TEXT_KEYS = ("last_backup", "assistant_usage")
+
+
+def get_text(db: NutritionDB, key: str, default: str = "") -> str:
+    if key not in TEXT_KEYS:
+        raise ValueError(f"unknown text setting {key!r}")
+    row = db.db.query_one("SELECT value FROM settings WHERE key = ?", (key,))
+    return row["value"] if row and row["value"] is not None else default
+
+
+def set_text(db: NutritionDB, key: str, value: str) -> None:
+    if key not in TEXT_KEYS:
+        raise ValueError(f"unknown text setting {key!r}")
+    now = _now()
+    db.db.execute(
+        "INSERT INTO settings(key, value, updated_at) VALUES(?,?,?) "
+        "ON CONFLICT(key) DO UPDATE SET value=?, updated_at=?",
+        (key, value, now, value, now))

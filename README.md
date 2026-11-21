@@ -171,6 +171,35 @@ confirmation.
 
 ---
 
+## Backups
+
+**Settings → Download backup** gives you one file, `nutrition-backup-<date>.db`,
+with everything: foods, photos, every day you logged, goals, weigh-ins and
+settings. It works the same locally and online. Keep the file somewhere else
+(another disk, a cloud drive). Settings shows when you last made one.
+
+The file is a complete nutrition database. Photos in it are the app's shrunk
+versions (at most 800 px); locally your originals stay in `data/food_images`.
+
+**Putting a backup back**
+
+- *On your PC:* stop the app, move the current `data\nutrition.db` aside, copy
+  the backup to `data\nutrition.db`, and start the app with
+  `set NUTRITION_PHOTOS=database` so it reads the photos from the file.
+- *Online (or any other database):* create an **empty** database and run
+
+  ```bat
+  python scripts\migrate_to_cloud.py --source sqlite:///nutrition-backup-2026-11-21.db --target "<DATABASE_URL of the empty database>"
+  ```
+
+  It prints the row counts before and after. Then point the app at that
+  database (the `nutrition-database-url` secret).
+
+Both ways are covered by a test (`tests/test_backup.py`), but try one yourself
+once, so you know it works before you need it.
+
+---
+
 ## Where your data lives
 
 Everything personal — the SQLite database (`data/nutrition.db`) and uploaded food

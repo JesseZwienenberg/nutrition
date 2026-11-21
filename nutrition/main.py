@@ -6,22 +6,25 @@ from __future__ import annotations
 
 import functools
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 from fastapi import HTTPException, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.background import BackgroundTask
 from nicegui import app, ui
 
 from nutrition.core import asyncio_quiet, config, theme
 
-from nutrition.db import NutritionDB
+from nutrition.db import NutritionDB, today_iso
 from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
                              home, insights, leaderboards, library,
                              patterns, plan, today)
 from nutrition.pages import settings as settings_page
 from nutrition.pages import week as week_page
 from nutrition.pages import weight as weight_page
-from nutrition import planner, settings, trends
+from nutrition import backup, planner, settings, trends
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 # How long the server keeps a page alive after its connection drops. NiceGUI's
@@ -57,6 +60,25 @@ MANIFEST = {
 @app.get("/manifest.webmanifest", include_in_schema=False)
 def manifest() -> JSONResponse:
     return JSONResponse(MANIFEST, media_type="application/manifest+json")
+
+
+@app.get("/backup/download", include_in_schema=False)
+def backup_download() -> FileResponse:
+    """Everything (all tables, all photos) as one SQLite file. Built in a
+    temporary folder that is removed once the file has been sent. Online this
+    sits behind the same sign-in as every page."""
+    folder = Path(tempfile.mkdtemp(prefix="nutrition-backup-"))
+    name = f"nutrition-backup-{today_iso()}.db"
+    try:
+        backup.export_file(db.db, folder / name)
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    settings.set_text(db, "last_backup", today_iso())
+    return FileResponse(folder / name, filename=name,
+                        media_type="application/octet-stream",
+                        background=BackgroundTask(shutil.rmtree, folder,
+                                                  ignore_errors=True))
 
 
 # Serve food photos at /food-images/<name>.
