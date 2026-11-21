@@ -258,26 +258,24 @@ def render(db: NutritionDB) -> None:
                       for k in NUTRIENT_KEYS}
                 grade = planner.day_grade(avg, goals)
                 if grade is not None:
-                    # The headline is your typical day: the median of the
-                    # grades of the days themselves. The grade of the
-                    # *average* day (which this card used to lead with) is
-                    # kinder, because averaging first hides every bad day.
+                    # The headline grades the average intake of the
+                    # period (a low day and a high day can cancel out, as
+                    # they do in the body); the line under it gives the
+                    # grades of the single days for comparison.
                     daily = [g.score for r in avg_rows
                              if (g := planner.day_grade(r, goals)) is not None]
-                    typical = statistics.median(daily)
-                    label, color = grade_band(typical)
+                    label, color = grade_band(grade.score)
                     with ui.row().classes("items-baseline gap-2"):
-                        ui.label(f"{typical:.1f}").classes(
+                        ui.label(f"{grade.score:.1f}").classes(
                             "ph-display text-3xl leading-none").style(
                             f"color:{color}")
                         ui.label("/ 10").classes("ph-muted text-sm")
-                        ui.label(f"{label} · a typical day").classes(
+                        ui.label(f"{label} · your average intake").classes(
                             "text-sm font-medium").style(
                             f"color:{color};margin-left:4px")
-                    ui.label(f"The middle of your {len(daily)} daily grades. Their "
-                             f"average is {statistics.fmean(daily):.1f}; one day with "
-                             f"your average intake would score {grade.score:.1f}, "
-                             "because averaging first hides the bad days.").classes(
+                    ui.label(f"Daily grades: mean {statistics.fmean(daily):.1f}, "
+                             f"median {statistics.median(daily):.1f} "
+                             f"({len(daily)} days).").classes(
                         "ph-muted text-xs").style("margin-top:4px").mark(
                         "typical-grade")
                     ui.label(f'On average mainly held back by '
