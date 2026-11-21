@@ -401,3 +401,29 @@ def test_ranking_helpers():
 def test_local_image_filename():
     assert dbmod.local_image_filename("http://localhost:8080/food-images/abc.jpg?x=1") == "abc.jpg"
     assert dbmod.local_image_filename("https://example.com/pic.jpg") is None
+
+
+def test_startup_does_not_wait_for_a_remote_photo(db, reopen, monkeypatch):
+    """A food whose photo is still a web address is fetched in the background:
+    opening the database returns at once, and the photo arrives later."""
+    import threading
+
+    import nutrition.db as dbmod
+
+    food = db.upsert_food({"name": "Web photo", **{k: 1.0 for k in dbmod.NUTRIENT_KEYS}})
+    db.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
+                  ("https://example.test/pic.jpg", food))
+    release = threading.Event()
+
+    def slow_download(url):
+        release.wait(timeout=10)
+        return "pic.jpg"
+
+    monkeypatch.setattr(dbmod, "_download_image", slow_download)
+    again = reopen()                       # would hang here if it waited
+    assert again.get_food(food)["image_path"].startswith("https://")
+    release.set()
+    for t in threading.enumerate():
+        if t.name == "photo-backfill":
+            t.join(timeout=10)
+    assert again.get_food(food)["image_path"] == "pic.jpg"

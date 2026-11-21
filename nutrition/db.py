@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import mimetypes
+import threading
 from datetime import date, datetime, timedelta, timezone
 
 import requests
@@ -221,11 +222,24 @@ class NutritionDB:
         on the next startup."""
         remote = self.db.query(
             "SELECT id, image_path FROM foods WHERE image_path LIKE 'http%'")
-        for row in remote:
-            local_name = _download_image(row["image_path"])
-            if local_name:
-                self.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
-                                (local_name, row["id"]))
+        if not remote:
+            return
+
+        def fetch() -> None:
+            for row in remote:
+                try:
+                    local_name = _download_image(row["image_path"])
+                    if local_name:
+                        self.db.execute(
+                            "UPDATE foods SET image_path = ? WHERE id = ?",
+                            (local_name, row["id"]))
+                except Exception as exc:  # never let a photo stop the app
+                    print(f"[nutrition] photo backfill failed: {exc}")
+
+        # In the background: a slow or unreachable site (each attempt may wait
+        # for its full timeout) must not hold up startup, which online is the
+        # cold start the first visitor waits for.
+        threading.Thread(target=fetch, name="photo-backfill", daemon=True).start()
 
     @_atomic
     def _seed_foods(self) -> None:
