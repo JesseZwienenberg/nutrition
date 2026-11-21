@@ -134,7 +134,7 @@ def render(db: NutritionDB, day: str | None = None,
                    }}
 
     with theme.page_shell("Plan a day", subtitle="Build a day around your goals",
-                          active="foods"):
+                          active="today"):
         if not all_foods:
             with theme.card(pad=40):
                 with ui.column().classes("items-center w-full gap-2"):
@@ -151,7 +151,7 @@ def render(db: NutritionDB, day: str | None = None,
             # left: saved plans, a persistent sidebar rather than a section
             # you have to scroll all the way down to reach
             with ui.column().classes("gap-2").style(
-                    "flex:1 1 280px;min-width:260px"):
+                    "flex:1 1 280px;min-width:min(260px,100%)"):
                 ui.label("Saved plans").classes("ph-display text-xl")
                 ui.label("Best-graded first, so your best-planned days are "
                          "easy to find again.").classes("ph-muted text-sm")
@@ -160,7 +160,7 @@ def render(db: NutritionDB, day: str | None = None,
 
             # right: everything about the plan you're currently building
             with ui.column().classes("gap-5").style(
-                    "flex:2 1 600px;min-width:380px"):
+                    "flex:2 1 600px;min-width:min(380px,100%)"):
                 ui.label("What do you want to eat today?").classes(
                     "ph-display text-xl")
                 with ui.row().classes(
@@ -216,7 +216,7 @@ def render(db: NutritionDB, day: str | None = None,
                             "flex:0 0 170px;min-width:150px")
                         chart_holder = ui.column().classes(
                             "items-center").style(
-                            "flex:1 1 600px;min-width:380px")
+                            "flex:1 1 600px;min-width:min(380px,100%)")
 
         def current_totals() -> dict[str, float]:
             items = []
@@ -637,7 +637,7 @@ def render(db: NutritionDB, day: str | None = None,
         def open_weights_dialog() -> None:
             weights = state["compute"]["custom_weights"]
             with ui.dialog() as wdialog, ui.card().style(
-                    "padding:20px;min-width:360px;max-width:90vw;"
+                    "padding:20px;min-width:min(360px,90vw);max-width:90vw;"
                     "max-height:85vh;overflow-y:auto"):
                 ui.label("Custom nutrient weights").classes(
                     "ph-display text-xl")
@@ -694,7 +694,7 @@ def render(db: NutritionDB, day: str | None = None,
                 return
             cs = state["compute"]
             with ui.dialog() as dialog, ui.card().style(
-                    "padding:20px;min-width:400px;max-width:90vw"):
+                    "padding:20px;min-width:min(400px,90vw);max-width:90vw"):
                 ui.label("Compute best planning").classes("ph-display text-xl")
                 ui.label("Adds foods to your plan, choosing whichever amount "
                          "gets you as close as possible to every goal.").classes(
@@ -965,7 +965,7 @@ def render(db: NutritionDB, day: str | None = None,
             grade = (planner.day_grade(current_totals(), goals)
                     if any_goals else None)
             with ui.dialog() as dialog, ui.card().style(
-                    "padding:20px;min-width:320px;max-width:90vw"):
+                    "padding:20px;min-width:min(320px,90vw);max-width:90vw"):
                 ui.label("Save this plan").classes("ph-display text-xl")
                 name_input = ui.input(
                     "Name", placeholder="e.g. High-protein day").props(
