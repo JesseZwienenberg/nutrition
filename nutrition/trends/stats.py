@@ -157,3 +157,27 @@ def median(values: Iterable[float | None]) -> float | None:
         return None
     mid = len(vals) // 2
     return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+
+
+def goal_status(value: float | None, goal: dict | None) -> tuple[str, float] | None:
+    """Where ``value`` sits against a goal, as ``(kind, distance)``:
+
+    - ``("ok", 0)`` inside the healthy range;
+    - ``("under", d)`` / ``("over", d)`` outside the healthy range but not past
+      the unhealthy mark, ``d`` from the edge of the healthy range;
+    - ``("short", d)`` / ``("limit", d)`` past the unhealthy mark, ``d`` from
+      that mark ("28 g over your limit").
+
+    None without an enabled goal. This replaces "312% of ideal", which for a
+    stay-under nutrient compares with the wrong number."""
+    if value is None or not goal or not goal.get("enabled"):
+        return None
+    if value > goal["unhealthy_high"]:
+        return "limit", value - goal["unhealthy_high"]
+    if value > goal["healthy_high"]:
+        return "over", value - goal["healthy_high"]
+    if value < goal["unhealthy_low"]:
+        return "short", goal["unhealthy_low"] - value
+    if value < goal["healthy_low"]:
+        return "under", goal["healthy_low"] - value
+    return "ok", 0.0

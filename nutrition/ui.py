@@ -872,6 +872,22 @@ def _pct_of_ideal(value: float, goal: dict | None) -> str | None:
     return f'{round(value / goal["ideal"] * 100)}%'
 
 
+def goal_phrase(value: float, goal: dict | None, unit: str) -> str | None:
+    """A goal status in words: "in range", "28 g over your limit", "12 g to
+    go". None without an enabled goal."""
+    from .trends.stats import goal_status
+    status = goal_status(value, goal)
+    if status is None:
+        return None
+    kind, distance = status
+    amount = f"{fmt(distance, unit)} {unit}"
+    return {"ok": "in range",
+            "over": f"{amount} over the healthy range",
+            "limit": f"{amount} over your limit",
+            "under": f"{amount} to go",
+            "short": f"{amount} under your minimum"}[kind]
+
+
 def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None,
                     *, compact: bool = False) -> None:
     """A minimal version of threshold_bar: just a solid bar (no threshold
@@ -922,19 +938,19 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm")
+            # The number in ink (colour is for the bar and the status), and
+            # the status in words rather than a percentage of "ideal".
             if previewing:
-                pct_before, pct_after = _pct_of_ideal(total, goal), _pct_of_ideal(
-                    preview_total, goal)
-                pct_text = (f' · {pct_before} → {pct_after}'
-                           if pct_before and pct_after else "")
                 ui.label(f'{fmt(total, n.unit)} → {fmt(preview_total, n.unit)}'
-                         f' {n.unit}{pct_text}').classes("ph-num text-sm").style(
-                    f"color:{n.color}")
+                         f' {n.unit}').classes("ph-num text-sm")
             else:
-                pct = _pct_of_ideal(total, goal)
-                pct_text = f' · {pct}' if pct else ""
-                ui.label(f'{fmt(total, n.unit)} {n.unit}{pct_text}').classes(
-                    "ph-num text-sm").style(f"color:{n.color}")
+                ui.label(f'{fmt(total, n.unit)} {n.unit}').classes("ph-num text-sm")
+        shown = preview_total if previewing else total
+        phrase = goal_phrase(shown, goal, n.unit)
+        if phrase:
+            ui.label(phrase).classes("text-xs").style(
+                f"color:{theme.MUTED if phrase == 'in range' else theme.INK};"
+                "align-self:flex-end;margin-top:-4px").mark(f"status-{nutrient_key}")
         if not goal or not goal["enabled"]:
             ui.label("No goal set").classes("ph-muted text-xs")
             return
@@ -949,7 +965,7 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
         with ui.element("div").classes("w-full").style(
                 f"height:12px;border-radius:6px;background:{theme.TRACK};"
                 f"border:1px solid {theme.LINE};"
-                "position:relative;margin:22px 0 10px"):
+                "position:relative;margin:14px 0 10px"):
             if previewing:
                 ui.element("div").tooltip(
                     f'Without this food: {fmt(total, n.unit)} {n.unit}').style(

@@ -39,3 +39,18 @@ def test_median_skips_gaps():
     assert stats.median([3, None, 1, 2]) == 2
     assert stats.median([1, 2, 3, 4]) == 2.5
     assert stats.median([None]) is None
+
+
+def test_goal_status_says_how_far_from_which_edge():
+    from nutrition.trends import stats
+    goal = {"enabled": 1, "unhealthy_low": 0, "healthy_low": 0, "ideal": 25,
+            "healthy_high": 40, "unhealthy_high": 50}
+    assert stats.goal_status(30, goal) == ("ok", 0.0)
+    assert stats.goal_status(46, goal) == ("over", 6)
+    assert stats.goal_status(78, goal) == ("limit", 28)          # not "312%"
+    protein = {"enabled": 1, "unhealthy_low": 80, "healthy_low": 120, "ideal": 150,
+               "healthy_high": 200, "unhealthy_high": 260}
+    assert stats.goal_status(100, protein) == ("under", 20)
+    assert stats.goal_status(60, protein) == ("short", 20)
+    assert stats.goal_status(60, {**protein, "enabled": 0}) is None
+    assert stats.goal_status(None, protein) is None and stats.goal_status(5, None) is None
