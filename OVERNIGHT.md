@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-4 items so far, in the order they were done. Before is on the left, after on the right.
+5 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -37,6 +37,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412, 360: nothing clipped (was 53 clipped elements at 360, 2 at 412).
 
 ![F6 before and after, 360 px](overnight-screenshots/F6-ba0.jpg)
+
+### F16a. Entry dialog: values stay on their line; 0 g is refused
+
+- **What changed:** In the entry dialog 'Saturated fat' no longer pushes its value to the next row. Logging or saving 0 g (or more than 10 kg) now shows a warning instead of creating an entry.
+- **Commit:** `a5e290e`
+- **Checked:** Browser at 412 and 360. New unit test for the amount rule; 163 tests pass.
+
+![F16a, entry dialog at 412 px](overnight-screenshots/F16a-img0.jpg)
 
 ## 2. Test on my phone
 
