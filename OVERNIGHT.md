@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-9 items so far, in the order they were done. Before is on the left, after on the right.
+10 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -71,6 +71,12 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **What changed:** The 'next food' suggestion in Plan a day tries 1 or 2 portions of a food, not up to 6 (it suggested 1,740 g of one dinner). 'Compute best planning' is unchanged.
 - **Commit:** `5670adc`
 - **Checked:** New test in tests/test_planner.py. To undo: set `_MAX_SUGGESTED_PORTIONS` in planner.py back to 6.
+
+### F18. Startup no longer waits for a photo download
+
+- **What changed:** Foods whose photo is still a web address are fetched in a background thread after startup. Before, each start waited up to 8 seconds per such food (you have one).
+- **Commit:** `7ca14d7`
+- **Checked:** New test in tests/test_db.py; passes on SQLite and Postgres.
 
 ## 2. Test on my phone
 
