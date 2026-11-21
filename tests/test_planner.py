@@ -99,3 +99,13 @@ def test_classic_ignores_unfinished():
     lunch = {k: v * 0.4 for k, v in _ideal_day().items()}
     assert (planner.day_grade(lunch, goals, unfinished=True).score
             == planner.day_grade(lunch, goals).score)
+
+
+def test_equal_thresholds_do_not_collapse_the_grade():
+    goals = _goals()
+    goals["sugar_g"] = {**goals["sugar_g"], "healthy_high": 50, "unhealthy_high": 50}
+    just_over = planner.day_grade(_ideal_day(sugar_g=51), goals).score
+    far_over = planner.day_grade(_ideal_day(sugar_g=100), goals).score
+    assert 7.5 < just_over < 9          # one band lost, not the whole scale
+    assert far_over < just_over
+    assert planner.day_grade(_ideal_day(sugar_g=50), goals).score == 10.0

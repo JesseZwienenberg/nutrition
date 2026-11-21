@@ -85,10 +85,23 @@ def _penalty(value: float, goal: dict, low_weight: float = 1.0,
     ul, uh = goal["unhealthy_low"], goal["unhealthy_high"]
 
     if value < hl:
-        return max(0.0, (hl - value) / max(hl - ul, 1e-6)) * low_weight
+        return _miss(hl - value, hl - ul, hl) * low_weight
     if value > hh:
-        return max(0.0, (value - hh) / max(uh - hh, 1e-6)) * high_weight
+        return _miss(value - hh, uh - hh, hh) * high_weight
     return 0.0
+
+
+def _miss(distance: float, band: float, edge: float) -> float:
+    """How far past the healthy edge, in bands (1 = at the unhealthy edge).
+
+    Normally ``distance / band``. When the healthy and unhealthy thresholds
+    are the same number there is no band to measure with: leaving the healthy
+    range is then unhealthy at once (1), growing by a quarter of the edge
+    value per further band. (This used to divide by a millionth, so one gram
+    over such a limit dropped the whole day to a 1.)"""
+    if band > 0:
+        return distance / band
+    return 1.0 + distance / max(abs(edge) * 0.25, 1e-6)
 
 
 def nutrient_penalties(totals: dict[str, float], goals: dict[str, dict],
