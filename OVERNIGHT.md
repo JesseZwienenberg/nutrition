@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-15 items so far, in the order they were done. Before is on the left, after on the right.
+16 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -125,6 +125,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![F9, 412 px: Insights, Patterns; 360 px: Insights; 1440 px: Insights](overnight-screenshots/F9-img0.jpg)
 
 ![F9, the same area before, 412 px](overnight-screenshots/F9-img1.jpg)
+
+### F10. Trends calendar and food flow on a phone
+
+- **What changed:** The calendar now opens scrolled to the newest weeks (the script that should do this never found its element), and its colour legend is the breakdown under it instead of a strip inside the chart that scrolled out of view. In the food flow, long names are cut with an ellipsis instead of running across the links. Both charts still scroll sideways on a phone, and now say so.
+- **Commit:** `84240ff`
+- **Checked:** Browser at 1440, 412, 360. The flow cannot fit three labelled columns in 412 px, so it is a scroll with a hint, not a fit.
+
+![F10, 412 px, before and after: calendar (left pair), food flow (right pair)](overnight-screenshots/F10-img0.jpg)
 
 ## 2. Test on my phone
 
