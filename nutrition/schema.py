@@ -87,6 +87,9 @@ log_entries = sa.Table(
     # 1 = added from a plan, not eaten yet: excluded from every total.
     sa.Column("planned", sa.Integer, nullable=False, server_default="0"),
     _created_at(),
+    # When it was eaten, "HH:MM" local time. NULL = not known (entries from
+    # before this existed, and entries added to another day than today).
+    sa.Column("eaten_at", sa.Text),
     sa.Index("idx_log_day", "day"),
 )
 

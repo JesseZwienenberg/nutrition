@@ -13,7 +13,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import highlights, planner
+from .. import highlights, mealtimes, planner
 from ..db import NutritionDB, display_name, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (fmt, food_thumb, grade_band, jitter, pie_responsive,
@@ -161,6 +161,11 @@ def render(db: NutritionDB) -> None:
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
             weekday_holder = ui.column().classes("w-full")
+
+        ui.label("When you eat").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        with theme.card(pad=16, cls="w-full"):
+            when_holder = ui.column().classes("w-full gap-2")
 
         def draw_stats() -> None:
             stats_holder.clear()
@@ -668,6 +673,67 @@ def render(db: NutritionDB) -> None:
                          "entries.").classes(
                     "ph-muted text-xs").style("margin-top:4px")
 
+        def draw_when() -> None:
+            """Calories by hour of the day, from the entries that have a time
+            (what was logged on the day itself, since times are recorded)."""
+            when_holder.clear()
+            summary = mealtimes.summarize(
+                db.entries_for_range(state["start"], state["end"]))
+            with when_holder:
+                if not summary.enough:
+                    ui.label(
+                        "Not enough to show yet. From now on, what you log on "
+                        "the day itself gets the time you logged it; the time "
+                        "of an entry can be changed by tapping it on Today."
+                        ).classes("ph-muted text-sm")
+                    ui.label(f"{summary.days} of the {mealtimes.MIN_DAYS} days "
+                             "needed have times.").classes("ph-muted text-xs").mark(
+                        "when-waiting")
+                    return
+                with ui.row().classes("w-full").style("flex-wrap:wrap;gap:6px 0"):
+                    for label, value in (
+                            ("First bite (median)", summary.first),
+                            ("Last bite (median)", summary.last),
+                            ("Eating window (median)",
+                             f"{summary.window_hours:.1f} h"),
+                            ("Days with times", str(summary.days))):
+                        with ui.column().classes("gap-0").style(
+                                "flex:1 1 130px;padding:6px 4px"):
+                            ui.label(value).classes("ph-num text-xl font-medium")
+                            ui.label(label).classes("ph-muted text-xs")
+                ui.echart({
+                    "tooltip": {"trigger": "axis"},
+                    "grid": {"left": 6, "right": 10, "top": 14, "bottom": 4,
+                             "containLabel": True},
+                    "xAxis": {"type": "category",
+                              "data": [f"{h:02d}" for h in range(24)],
+                              "axisLabel": {"fontSize": 10, "color": theme.MUTED,
+                                            "interval": 2}},
+                    "yAxis": {"type": "value",
+                              "axisLabel": {"fontSize": 10, "color": theme.MUTED},
+                              "splitLine": {"lineStyle": {"color": theme.LINE}}},
+                    "series": [{"type": "bar", "name": "kcal per day",
+                                "data": [round(v) for v in summary.by_hour],
+                                "barMaxWidth": 18,
+                                "itemStyle": {"color": theme.PRIMARY,
+                                              "borderRadius": [4, 4, 0, 0]}}],
+                }).classes("w-full").style("height:220px")
+                total = sum(summary.by_part.values()) or 1.0
+                with ui.row().classes("w-full").style("flex-wrap:wrap;gap:6px 0"):
+                    for name, value in summary.by_part.items():
+                        with ui.column().classes("gap-0").style(
+                                "flex:1 1 90px;padding:4px"):
+                            ui.label(f"{value / total * 100:.0f}%").classes(
+                                "ph-num text-base font-medium")
+                            ui.label(f"{name} · {fmt(value, 'kcal')} kcal").classes(
+                                "ph-muted text-xs")
+                starts = [mealtimes.clock(start) for _, start in mealtimes.PARTS]
+                ui.label(
+                    "Calories per day by hour, over the days that have times. "
+                    f"Entries with a time cover {summary.coverage * 100:.0f}% of "
+                    "the calories on those days. Parts of the day start at "
+                    + ", ".join(starts) + ".").classes("ph-muted text-xs")
+
         def draw_all() -> None:
             start, end = _range_bounds(state["days"])
             state["start"], state["end"] = start, end
@@ -680,6 +746,7 @@ def render(db: NutritionDB) -> None:
             draw_ideal_days()
             draw_pie()
             draw_weekday()
+            draw_when()
 
         def draw_range_chips() -> None:
             range_chips.clear()

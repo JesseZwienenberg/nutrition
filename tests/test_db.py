@@ -562,3 +562,44 @@ def test_recent_foods_lists_a_product_once_whatever_variation_was_logged(seeded)
     chicken = next(f for f in recent if f["id"] == ids["chicken"])
     assert chicken["variations_logged"] == 1
     assert beer[0]["recency"] > chicken["recency"]       # two logs against one
+
+
+def test_when_an_entry_was_eaten(seeded, monkeypatch):
+    from datetime import date, timedelta
+    from nutrition import db as db_module
+    db, ids = seeded
+    monkeypatch.setattr(db_module, "_clock", lambda: "12:34")
+    today = date.today().isoformat()
+    other = (date.today() - timedelta(days=400)).isoformat()
+
+    def time_of(entry_id: int, day: str):
+        rows = db.entries_for_day(day, include_planned=True)
+        return next(r["eaten_at"] for r in rows if r["entry_id"] == entry_id)
+
+    now = db.add_entry(today, ids["chicken"], 100)
+    assert time_of(now, today) == "12:34"                    # eaten today: now
+    back = db.add_entry(other, ids["chicken"], 100)
+    assert time_of(back, other) is None                      # another day: not known
+    planned = db.add_entry(today, ids["chicken"], 100, planned=True)
+    assert time_of(planned, today) is None                   # not eaten yet
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:05")
+    db.mark_entry_actual(planned)
+    assert time_of(planned, today) == "18:05"                # eaten when ticked off
+    db.mark_entry_actual(now)
+    assert time_of(now, today) == "12:34"                    # already eaten: untouched
+
+    db.set_entry_time(back, "7:5")
+    assert time_of(back, other) == "07:05"
+    db.set_entry_time(back, None)
+    assert time_of(back, other) is None
+    for bad in ("25:00", "noon", "12:60", "12"):
+        with pytest.raises(ValueError):
+            db.set_entry_time(back, bad)
+
+    # undo of a delete brings the time back; a planned copy has none
+    snapshot = db.entry_snapshot(now)
+    db.delete_entry(now)
+    assert time_of(db.restore_entry(snapshot), today) == "12:34"
+    copy = db.copy_entries_to_day([planned], today, planned=True)[0]
+    assert time_of(copy, today) is None
+    assert {"12:34", "18:05"} <= {r["eaten_at"] for r in db.entries_for_range(today, today)}

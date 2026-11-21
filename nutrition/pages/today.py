@@ -8,7 +8,8 @@ from nicegui import ui
 from nutrition.core import theme
 
 from .. import day_notes, foodsearch, planner
-from ..db import NutritionDB, display_name, today_iso, variation_label
+from ..db import (NutritionDB, clean_time, display_name, today_iso,
+                  variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
 from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
@@ -383,6 +384,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                  f'{fmt(portions, "x")}x').classes(
                             "ph-muted text-xs ph-num")
                         ui.label(f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal'
+                                 + (f' · {r["eaten_at"]}' if r.get("eaten_at")
+                                    and not planned else "")
                                  ).classes("text-xs ph-num")
 
                 @ui.refreshable
@@ -1440,6 +1443,13 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
             draw_simple()
 
         def save() -> None:
+            eaten_at = None
+            if time_input is not None:
+                try:
+                    eaten_at = clean_time(time_input.value)
+                except ValueError:
+                    ui.notify("That is not a time of day", type="warning")
+                    return
             if state["customize"]:
                 sync_comps(state["refs"])
                 comps = [c for c in state["comps"] if c["grams"] > 0]
@@ -1468,6 +1478,8 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                 db.clear_entry_components(row["entry_id"])
                 db.clear_entry_nutrients(row["entry_id"])
                 db.update_entry_grams(row["entry_id"], state["grams"])
+            if time_input is not None:
+                db.set_entry_time(row["entry_id"], eaten_at)
             dialog.close()
             refresh_all()
 
@@ -1483,6 +1495,18 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                 ui.notify(f'{"Moved" if mode == "move" else "Copied"} to {when}',
                          type="positive")
             open_day_picker(db, day, on_pick=on_pick)
+
+        # When it was eaten: filled in by itself for what you log today,
+        # empty for anything added afterwards. Not for planned entries.
+        time_input = None
+        if not row.get("planned"):
+            with ui.row().classes("items-center gap-3 w-full no-wrap").style(
+                    "margin-top:12px"):
+                time_input = ui.input("Eaten at", value=row.get("eaten_at") or "").props(
+                    "type=time outlined dense clearable stack-label").style(
+                    "flex:0 1 170px").mark("entry-time")
+                ui.label("for the when-you-eat chart on Patterns").classes(
+                    "ph-muted text-xs")
 
         with ui.row().classes("justify-between w-full no-wrap gap-2").style(
                 "margin-top:14px"):
