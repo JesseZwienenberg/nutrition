@@ -186,7 +186,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ### F17/I7. Foods page: search and a compact phone layout
 
-- **What changed:** The Foods page has a search field (same matching as the add sheet: accents ignored, every word must match). On a phone the seven large action tiles are replaced by one 'Add product' button and a menu with the other six actions, and food tiles are three across instead of two. The page went from 15,819 px to about 10,000 px tall at 412 px, and the first foods are on the first screen. Wider screens keep the tiles.
+- **What changed:** The Foods page has a search field (same matching as the add sheet: accents ignored, every word must match). On a phone the seven large action tiles are replaced by one 'Add product' button and a menu with the other six actions, and food tiles are three across instead of two. The page went from 15,819 px to 8,622 px tall at 412 px, and the first foods are on the first screen. Wider screens keep the tiles.
 - **Commit:** `d4c2724`
 - **Checked:** Browser at 1440, 412, 360: nothing clipped; searched 'kaas' (3 results, normal-sized tiles); opened the menu. Tests pass.
 
