@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import chat, planner, settings
+from .. import chat, daytypes, planner, settings
 from ..db import NutritionDB
 
 _FORMULA_TEXT = {
@@ -114,6 +114,24 @@ def render(db: NutritionDB) -> None:
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "grade_formula", _FORMULA_TEXT,
                         on_change=planner.set_formula)
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Kinds of day").classes("ph-display text-xl")
+                ui.label("The labels you can give a day on Today, to compare "
+                         "days by on Patterns. A label does not change goals "
+                         "or grades. Separate them with commas; at most "
+                         f"{daytypes.MAX_KINDS}.").classes("ph-muted text-sm")
+                kinds_box = ui.input(value=", ".join(daytypes.kinds(db))).props(
+                    'outlined dense aria-label="Kinds of day"').classes(
+                    "w-full").style("margin-top:10px").mark("kinds-box")
+
+                def save_kinds() -> None:
+                    saved = daytypes.set_kinds(db, (kinds_box.value or "").split(","))
+                    kinds_box.value = ", ".join(saved or daytypes.kinds(db))
+                    ui.notify("Saved", type="positive")
+
+                ui.button("Save", on_click=save_kinds).props(
+                    "flat no-caps dense color=primary").style(
+                    "margin:4px 0 0 -6px").mark("kinds-save")
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Assistant").classes("ph-display text-xl")
                 ui.label("Which Claude model answers in the Ask panel. Prices "

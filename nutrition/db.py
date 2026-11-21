@@ -950,6 +950,28 @@ class NutritionDB:
             "ON CONFLICT(day) DO UPDATE SET partial=?, updated_at=?",
             (day, int(partial), now, int(partial), now))
 
+    # --- the kind of day ------------------------------------------------------
+    def day_kinds(self, start: str | None = None, end: str | None = None) -> dict[str, str]:
+        """``{day: kind}`` for the days that have a label, optionally in a range."""
+        return {r["day"]: r["kind"] for r in self.db.query(
+            "SELECT day, kind FROM day_flags WHERE kind IS NOT NULL "
+            "AND day >= ? AND day <= ?",
+            (start or "0000-00-00", end or "9999-99-99"))}
+
+    def day_kind(self, day: str) -> str | None:
+        row = self.db.query_one("SELECT kind FROM day_flags WHERE day = ?", (day,))
+        return row["kind"] if row else None
+
+    def set_day_kind(self, day: str, kind: str | None) -> None:
+        """Label a day, or take the label off with None. The not-fully-logged
+        flag of the day is left as it is."""
+        kind = (kind or "").strip() or None
+        now = _now()
+        self.db.execute(
+            "INSERT INTO day_flags(day, partial, kind, updated_at) VALUES(?,0,?,?) "
+            "ON CONFLICT(day) DO UPDATE SET kind=?, updated_at=?",
+            (day, kind, now, kind, now))
+
     def daily_totals_range(self, start: str, end: str,
                            include_partial: bool = False) -> list[dict]:
         """Totals per logged day. Days marked "not fully logged" are left out

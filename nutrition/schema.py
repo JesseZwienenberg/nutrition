@@ -178,13 +178,16 @@ settings = sa.Table(
     sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
 )
 
-# Flags per day. ``partial`` = 1: the day was not fully logged, so averages,
+# Flags and a label per day. ``partial`` = 1: the day was not fully logged, so averages,
 # records and correlations leave it out (db.daily_totals_range).
 day_flags = sa.Table(
     "day_flags", metadata,
     sa.Column("day", sa.Text, primary_key=True),                 # ISO date
     sa.Column("partial", sa.Integer, nullable=False, server_default="0"),
     sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
+    # The kind of day ("Training", "Rest", ...): a label to compare days by,
+    # nothing more. NULL = none. The labels on offer are a setting (daytypes.py).
+    sa.Column("kind", sa.Text),
 )
 
 # Body weight, one value per day (see body.py and pages/weight.py).
