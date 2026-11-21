@@ -5,6 +5,8 @@ per-day Insights page and the day-by-day Trends charts with a "zoomed out"
 view across a selectable window."""
 from __future__ import annotations
 
+import statistics
+
 from datetime import date, timedelta
 
 from nicegui import ui
@@ -256,21 +258,34 @@ def render(db: NutritionDB) -> None:
                       for k in NUTRIENT_KEYS}
                 grade = planner.day_grade(avg, goals)
                 if grade is not None:
-                    label, color = grade_band(grade.score)
+                    # The headline is your typical day: the median of the
+                    # grades of the days themselves. The grade of the
+                    # *average* day (which this card used to lead with) is
+                    # kinder, because averaging first hides every bad day.
+                    daily = [g.score for r in avg_rows
+                             if (g := planner.day_grade(r, goals)) is not None]
+                    typical = statistics.median(daily)
+                    label, color = grade_band(typical)
                     with ui.row().classes("items-baseline gap-2"):
-                        ui.label(f"{grade.score:.1f}").classes(
+                        ui.label(f"{typical:.1f}").classes(
                             "ph-display text-3xl leading-none").style(
                             f"color:{color}")
                         ui.label("/ 10").classes("ph-muted text-sm")
-                        ui.label(label).classes(
+                        ui.label(f"{label} · a typical day").classes(
                             "text-sm font-medium").style(
                             f"color:{color};margin-left:4px")
-                    ui.label(f'Mainly held back by '
+                    ui.label(f"The middle of your {len(daily)} daily grades. Their "
+                             f"average is {statistics.fmean(daily):.1f}; one day with "
+                             f"your average intake would score {grade.score:.1f}, "
+                             "because averaging first hides the bad days.").classes(
+                        "ph-muted text-xs").style("margin-top:4px").mark(
+                        "typical-grade")
+                    ui.label(f'On average mainly held back by '
                              f'{", ".join(grade.reasons).lower()}.'
                              if grade.reasons else
                              "Every tracked goal is on the healthy side, "
                              "on average.").classes(
-                        "ph-muted text-xs").style("margin-top:4px;margin-bottom:10px")
+                        "ph-muted text-xs").style("margin-top:2px;margin-bottom:10px")
                 ui.label(f'Averaged over {n_days} day{"s" if n_days != 1 else ""} '
                          f'with food logged in {_range_word(state["days"])} '
                          "(today not included).").classes(

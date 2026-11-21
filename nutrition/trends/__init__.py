@@ -5,7 +5,8 @@ History is loaded once per page (``TrendData``); one page-wide date range
 re-slices that data in memory when the range changes.
 
 Sections, top to bottom: headline cards, the explorer (explorer.py), the
-calendar (calendar.py), relationships (relations.py), composition
+calendar (calendar.py), relationships (relations.py), what moves your
+grade (drivers.py), composition
 (composition.py) and the top-foods race (race.py, all of history)."""
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from . import headlines
 from .data import TrendData, shift_days
 from .calendar import Calendar
 from .composition import Composition
+from .drivers import Drivers
 from .explorer import Explorer
 from .race import Race
 from .relations import Relations
@@ -118,16 +120,19 @@ def render(db: NutritionDB) -> None:
         cal = Calendar(td, rs)
         rel = Relations(td, rs)
         comp = Composition(td, rs, db)
+        drivers = Drivers(td, rs, db)
         rs.subscribe(chips.refresh)
         rs.subscribe(headline_section.refresh)
         rs.subscribe(explorer.on_range)
         rs.subscribe(cal.on_range)
         rs.subscribe(rel.on_range)
         rs.subscribe(comp.on_range)
+        rs.subscribe(drivers.on_range)
         chips()
         headline_section()
         explorer.render()
         cal.render()
         rel.render()
+        drivers.render()
         comp.render()
         Race(td, db).render()

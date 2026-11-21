@@ -53,11 +53,35 @@ def _describe(r: float | None, x: str, y: str) -> str:
     return f"{label}: on days with {more}, {yl} tends to be {trend} {rtxt}"
 
 
+def _how_sure(r: float | None, n: int) -> str:
+    """The sample size and the 95% interval of the correlation, in words."""
+    span = stats.pearson_interval(r, n)
+    if span is None:
+        return f"{n} days"
+    text = f"{n} days · with this many, r could be anywhere from {span[0]:.2f} to {span[1]:.2f}"
+    return text.replace("-", "−")
+
+
+def _built_in(td: TrendData, x: str, y: str) -> str | None:
+    """A warning when one side is the day grade and the other is a nutrient the
+    grade is calculated from: that link exists by construction."""
+    if "grade" not in (x, y) or x == y:
+        return None
+    other = y if x == "grade" else x
+    goal = td.goals.get(other)
+    if not goal or not goal.get("enabled"):
+        return None
+    return (f"The day grade is calculated from {METRICS[other].label.lower()} "
+            "(among others), so part of this link is built in.")
+
+
 class Relations:
     def __init__(self, td: TrendData, rs) -> None:
         self._animate = True
         self.td, self.rs = td, rs
-        self.x, self.y = "sugar_g", "grade"
+        # Two things that are measured separately. (The old default, sugar
+        # against the day grade, is circular: sugar is part of the grade.)
+        self.x, self.y = "energy_kcal", "saturated_g"
 
     def render(self) -> None:
         with ui.element("div").classes("ph-grid w-full").style(
@@ -132,6 +156,10 @@ class Relations:
 
         ui.label(_describe(r, x, y)).classes("text-sm").style(
             f"color:{theme.INK};font-weight:600;margin:2px 0")
+        ui.label(_how_sure(r, len(days))).classes("text-xs ph-muted")
+        built_in = _built_in(td, x, y)
+        if built_in:
+            ui.label(built_in).classes("text-xs").style(f"color:{theme.NOTE}")
         with ui.row().classes("items-center gap-x-4 gap-y-1"):
             for _, color, label in GRADE_DOTS:
                 with ui.row().classes("items-center gap-1 no-wrap"):
