@@ -88,6 +88,11 @@ everything else.
   kinds of day.
 - **Foods** — your library as a photo grid, with a search field. Add a food
   with its own picture and per-100 g values, or import from a supermarket.
+  **Scan barcode** (here, and at the bottom of the add sheet on Today) reads
+  a product's barcode with your phone's camera and fills in what Open Food
+  Facts knows about it; a product you scanned before is found in your library
+  at once. The camera needs the online version (https) and Chrome on Android;
+  anywhere else you can type the number under the barcode.
 - **Trends** — your history, interactive. It opens on all of history; pick a
   shorter range (7 / 30 / 90 days, a year) or drag the explorer's slider, and every section follows:
   - **Headlines** — what changed, best and toughest days, streaks.

@@ -240,6 +240,11 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   copy them into module-level constants.
 - **`main.py` runs once per test** in page tests (the NiceGUI plugin re-executes it), creating
   a new `NutritionDB()` from the environment. Keep import-time work there cheap.
+- **The barcode scanner cannot be tested here.** `ui.barcode_dialog` uses the browser's
+  `BarcodeDetector` and the camera: Chrome on Android over https only. Desktop Chrome and
+  the test browser take the "type the number" path, which is what the tests cover
+  (`tests/test_scan.py`). A food is recognised later by `foods.source = 'off'` and
+  `foods.product_id` = the barcode (`db.food_by_product_id`).
 - **Store importers get blocked**, especially from hosted servers. `importer.search` /
   `import_product` must never raise; return the reason via `_describe`. Open Food Facts is the
   dependable source.

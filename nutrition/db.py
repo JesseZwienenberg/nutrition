@@ -349,6 +349,18 @@ class NutritionDB:
                LEFT JOIN products p ON p.id = f.group_id
                WHERE f.id = ?""", (food_id,))
 
+    def food_by_product_id(self, source: str, product_id: str) -> dict | None:
+        """The food imported from ``source`` under this product id (a barcode,
+        for Open Food Facts), as ``get_food`` returns it; the newest when
+        there are several, never an archived one."""
+        if not product_id:
+            return None
+        return self.db.query_one(
+            """SELECT f.*, p.name AS group_name FROM foods f
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE f.source = ? AND f.product_id = ? AND f.archived = 0
+               ORDER BY f.id DESC LIMIT 1""", (source, product_id))
+
     def get_foods(self, food_ids) -> dict[int, dict]:
         """{id: row} for several foods in one query (rows as ``get_food``);
         ids that don't exist are left out."""

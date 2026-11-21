@@ -402,3 +402,30 @@ def _off_import(code: str, title: str = "", brand: str = "",
         result.warnings.append(
             "No nutrition on file for this product — please fill it in.")
     return result
+
+
+# --- barcodes -----------------------------------------------------------------
+def clean_barcode(text) -> str | None:
+    """The digits of a product barcode (EAN-13, EAN-8, UPC-A or a 14-digit
+    case code) when its check digit is right, else None. Spaces and dashes
+    are ignored, so a number typed from the pack works too."""
+    digits = "".join(ch for ch in str(text or "") if ch.isdigit())
+    if any(not (ch.isdigit() or ch in " -") for ch in str(text or "").strip()):
+        return None
+    if len(digits) not in (8, 12, 13, 14):
+        return None
+    # every such code: weights 3,1,3,1... counted from the digit before the last
+    total = sum(int(ch) * (3 if i % 2 == 0 else 1)
+                for i, ch in enumerate(reversed(digits[:-1])))
+    return digits if (10 - total % 10) % 10 == int(digits[-1]) else None
+
+
+def barcode_lookup(code: str) -> ImportResult:
+    """The product behind a barcode, from Open Food Facts. Never raises: an
+    unknown code comes back as an empty result with a warning that says so."""
+    result = _off_import(code)
+    if not result.name and not any(result.values.values()) and not any(
+            "Couldn't fetch" in w for w in result.warnings):
+        result.warnings.insert(
+            0, f"Open Food Facts has no product with barcode {code}.")
+    return result

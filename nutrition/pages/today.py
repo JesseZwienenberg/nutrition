@@ -16,7 +16,8 @@ from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
                   undo_bar, variation_picker, zone_color)
-from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
+from .library import (_abv_input, _nutrient_inputs, _photo_picker, abv_grams,
+                      parse_decimal, scan_flow)
 
 
 GRADE_COUNTS_FROM_HOUR = 20
@@ -758,11 +759,15 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                                             draw())).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
                     "margin-top:0").mark("sheet-browse-all")
+            ui.button("Scan a barcode", icon="qr_code_scanner",
+                      on_click=lambda: scan_flow(db, pick)).props(
+                "flat no-caps dense color=primary").classes("w-full").style(
+                "margin-top:4px").mark("sheet-scan")
             ui.button("Custom food, just this once", icon="edit_note",
                       on_click=lambda: (sheet_state.update(mode="custom"),
                                         body.refresh())).props(
                 "flat no-caps dense color=primary").classes("w-full").style(
-                "margin-top:4px")
+                "margin-top:0")
     draw()
     search.on_value_change(lambda e: draw(e.value))
     # With a keyboard and mouse, start in the search field. Not on a touch

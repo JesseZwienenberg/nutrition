@@ -139,3 +139,46 @@ def test_open_food_facts_still_works_while_the_stores_block(monkeypatch):
     assert "blocked" in importer.search("ah", "kwark")["error"]
     assert "blocked" in importer.search("jumbo", "kwark")["error"]
     assert [h["title"] for h in importer.search("off", "kwark")["hits"]] == ["Kwark"]
+
+
+def test_barcodes_are_checked_by_their_last_digit():
+    assert importer.clean_barcode("8710400280507") == "8710400280507"      # EAN-13
+    assert importer.clean_barcode(" 87104 0028-0507 ") == "8710400280507"
+    assert importer.clean_barcode("8710400280508") is None                 # wrong check digit
+    assert importer.clean_barcode("96385074") == "96385074"                # EAN-8
+    assert importer.clean_barcode("036000291452") == "036000291452"        # UPC-A
+    for bad in ("", None, "12345", "abc", "87104002805O7", "1" * 20):
+        assert importer.clean_barcode(bad) is None, bad
+
+
+def test_barcode_lookup_fills_in_what_open_food_facts_knows(monkeypatch):
+    class Answer:
+        def __init__(self, data): self.data = data
+        def raise_for_status(self): pass
+        def json(self): return self.data
+
+    seen = {}
+
+    def get(url, **kwargs):
+        seen["url"] = url
+        return Answer({"status": 1, "product": {
+            "product_name": "Kwark", "brands": "Milbona",
+            "nutriments": {"energy-kcal_100g": 55, "proteins_100g": 9.5}}})
+    monkeypatch.setattr(importer.requests, "get", get)
+    found = importer.barcode_lookup("8710400280507")
+    assert "8710400280507" in seen["url"]
+    assert (found.name, found.brand, found.source, found.product_id) == (
+        "Kwark", "Milbona", "off", "8710400280507")
+    assert found.values["energy_kcal"] == 55 and found.values["protein_g"] == 9.5
+
+    monkeypatch.setattr(importer.requests, "get",
+                        lambda url, **k: Answer({"status": 0}))
+    unknown = importer.barcode_lookup("96385074")
+    assert unknown.name == "" and "no product with barcode 96385074" in unknown.warnings[0]
+
+    def broken(url, **k):
+        raise ConnectionError("offline")
+    monkeypatch.setattr(importer.requests, "get", broken)
+    offline = importer.barcode_lookup("96385074")                 # never raises
+    assert offline.product_id == "96385074" and "Couldn't fetch" in offline.warnings[0]
+    assert len(offline.warnings) == 1
