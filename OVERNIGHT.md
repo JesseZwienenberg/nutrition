@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-14 items so far, in the order they were done. Before is on the left, after on the right.
+15 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -115,6 +115,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412, 360: nothing clipped (was 12 clipped cells at 412, 28 at 360).
 
 ![F8, food detail tables at 412 px, before (left) and after (right)](overnight-screenshots/F8-img0.jpg)
+
+### F9. Pie charts on a phone
+
+- **What changed:** On every page with a pie (Insights, Patterns, food detail, Plan, Alcohol): the nutrient picker is a row of chips instead of an eight-line list, the pie is about twice as large, and the legend is a plain list under the chart with each slice's name, amount and share. Long names wrap; nothing overlaps the photos or is cut off. Desktop is unchanged. This closes your TODO 3.
+- **Commit:** `0623375`
+- **Checked:** Browser at 1440, 412, 360 on Insights, Patterns, a meal page and Alcohol: nothing clipped, no label over the legend. Tests pass.
+
+![F9, 412 px: Insights, Patterns; 360 px: Insights; 1440 px: Insights](overnight-screenshots/F9-img0.jpg)
+
+![F9, the same area before, 412 px](overnight-screenshots/F9-img1.jpg)
 
 ## 2. Test on my phone
 
