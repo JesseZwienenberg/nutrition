@@ -112,9 +112,9 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 - **What changed:** Both tables keep every value on one line. Ranks read '#19/40' instead of '#19 of 40' over three lines. A table that is still wider than the card scrolls sideways inside it, with the row label pinned and a 'swipe' hint on phones. The 'Average intake' headers are two short lines.
 - **Commit:** `b1fd15e`
-- **Checked:** Browser at 1440, 412, 360: nothing clipped (was 12 clipped cells at 412, 28 at 360); page 480 px shorter at 412.
+- **Checked:** Browser at 1440, 412, 360: nothing clipped (was 12 clipped cells at 412, 28 at 360).
 
-![F8 before and after, food detail at 412 px](overnight-screenshots/F8-ba0.jpg)
+![F8, food detail tables at 412 px, before (left) and after (right)](overnight-screenshots/F8-img0.jpg)
 
 ## 2. Test on my phone
 
