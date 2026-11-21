@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-5 items so far, in the order they were done. Before is on the left, after on the right.
+9 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -45,6 +45,32 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 412 and 360. New unit test for the amount rule; 163 tests pass.
 
 ![F16a, entry dialog at 412 px](overnight-screenshots/F16a-img0.jpg)
+
+### F9a. Whole percentages on pie charts
+
+- **What changed:** Pie labels and tooltips show 11% instead of 10.78%.
+- **Commit:** `5670adc`
+- **Checked:** Browser at 412 px on the Insights page.
+
+### F15a. Readable yellow badges
+
+- **What changed:** PRELIMINARY and ESTIMATE badges use dark text on yellow; white on yellow had a contrast of 2.1:1, the new pair is about 7:1.
+- **Commit:** `5670adc`
+- **Checked:** Browser at 412 px.
+
+![F15a, Today at 412 px](overnight-screenshots/F15a-img0.jpg)
+
+### I4a. Weekday highlight needs 3 logged days
+
+- **What changed:** 'You eat about X% more on Fridays' is only shown when that weekday was logged at least 3 times in the range, so one odd day can't create a habit.
+- **Commit:** `5670adc`
+- **Checked:** Two new tests in tests/test_highlights.py.
+
+### I8. Planner suggests at most 2 portions
+
+- **What changed:** The 'next food' suggestion in Plan a day tries 1 or 2 portions of a food, not up to 6 (it suggested 1,740 g of one dinner). 'Compute best planning' is unchanged.
+- **Commit:** `5670adc`
+- **Checked:** New test in tests/test_planner.py. To undo: set `_MAX_SUGGESTED_PORTIONS` in planner.py back to 6.
 
 ## 2. Test on my phone
 
