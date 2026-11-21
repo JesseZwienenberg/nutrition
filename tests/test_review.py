@@ -52,6 +52,14 @@ def test_a_week_against_the_week_before():
     assert (protein.in_range, protein.in_range_before) == (7, 0)
     assert protein.now == pytest.approx(120) and protein.before == pytest.approx(60)
     assert r.went_well is protein                          # 7 days gained
+    assert protein.moved == "closer" and set(protein.days.values()) == {"ok"}
+    sugar = next(w for w in r.nutrients if w.key == "sugar_g")
+    assert sugar.days[_d(2)] == "limit" and sugar.days[_d(0)] == "ok"
+    assert sugar.moved == "same"            # 46 g on average: still inside the range
+    # the week as a whole: one day with the average intake, graded
+    assert r.whole is not None and r.whole_before is not None
+    assert r.whole > r.grade                # averaging hides the one bad day
+    assert r.median == pytest.approx(sorted(r.grades.values())[3])
     assert r.to_watch.key == "sugar_g" and r.to_watch.in_range == 6
 
 
@@ -64,8 +72,20 @@ def test_without_a_week_before_and_with_nothing_logged():
     assert empty.days == 0 and empty.grade is None and empty.best_day is None
     assert empty.went_well is None and empty.to_watch is None
     assert all(w.now is None for w in empty.nutrients)
+    assert empty.whole is None and empty.median is None
+    assert all(w.moved is None and w.days == {} for w in empty.nutrients)
 
 
 def test_a_perfect_week_has_nothing_to_watch():
     r = review.build({_d(i): _day() for i in range(7)}, GOALS, _d(0), _d(6))
     assert r.to_watch is None and r.went_well is not None
+
+
+def test_low_days_and_high_days_cancel_in_the_whole_week_grade_only():
+    # 1,400 and 3,000 kcal alternate: every day is off, the average is 2,200
+    totals = {_d(i): _day(kcal=1400 if i % 2 else 3000) for i in range(6)}
+    r = review.build(totals, GOALS, _d(0), _d(6))
+    assert r.whole == pytest.approx(10.0)
+    assert r.grade < r.whole and r.median < r.whole
+    energy = next(w for w in r.nutrients if w.key == "energy_kcal")
+    assert energy.in_range == 0 and set(energy.days.values()) == {"short", "over"}

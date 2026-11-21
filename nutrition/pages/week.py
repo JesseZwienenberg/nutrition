@@ -12,8 +12,7 @@ from .. import body, day_notes, levers, review
 from ..db import NutritionDB
 from ..ui import fmt, grade_band
 
-LEVER_DAYS = 28          # levers need more than one week of days to say anything
-LEVERS_SHOWN = 2
+LEVERS_SHOWN = 3
 _WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
@@ -49,20 +48,27 @@ def _valid_monday(value: str | None) -> tuple[str, str]:
 
 
 def _headline(r: review.Review) -> None:
+    """The week as a whole (its average intake, graded) leads; the grades of
+    the single days are the line under it."""
     with theme.card(pad=22, cls="w-full"):
-        if r.grade is None:
+        if r.whole is None:
             ui.label("Nothing fully logged this week." if not r.days else
                      "Set some goals to grade the week.").classes("ph-muted")
             return
-        label, color = grade_band(r.grade)
+        label, color = grade_band(r.whole)
         with ui.row().classes("items-baseline gap-2"):
-            ui.label(f"{r.grade:.1f}").classes(
+            ui.label(f"{r.whole:.1f}").classes(
                 "ph-display text-5xl leading-none").style(f"color:{color}").mark(
                 "week-grade")
-            ui.label("/ 10 average day").classes("ph-muted text-sm")
-        note = _delta(r.grade, r.grade_before)
+            ui.label("/ 10 · the week's average intake").classes("ph-muted text-sm")
+        note = _delta(r.whole, r.whole_before)
         ui.label((note[0].upper() + note[1:] + ".") if note else
                  "No week before to compare with.").classes("text-sm")
+        if r.grade is not None:
+            before = (f" (week before: {r.grade_before:.1f})"
+                      if r.grade_before is not None else "")
+            ui.label(f"Daily grades: mean {r.grade:.1f}{before}, "
+                     f"median {r.median:.1f}.").classes("text-sm").mark("week-daily")
         ui.label(f"{r.days} of 7 days fully logged" +
                  (f" · {r.days_before} the week before" if r.days_before else "")
                  ).classes("ph-muted text-xs")
@@ -129,44 +135,82 @@ def _callouts(r: review.Review) -> None:
              f"In range on {w.in_range} of {r.days} days; {how}.")
 
 
+_KIND_COLOR = {"ok": theme.GOOD, "under": theme.GOOD_LIGHT, "short": theme.CAUTION,
+               "over": theme.ACCENT, "limit": theme.WARN}
+_KIND_WORD = {"ok": "in range", "under": "a little low", "short": "too low",
+              "over": "a little high", "limit": "too high"}
+
+
 def _table(r: review.Review) -> None:
+    """Every goal nutrient at a glance: a dot per day (colour = where the day
+    landed against the goal), the week's average, and whether that average
+    moved towards the healthy range or away from it."""
+    monday = date.fromisoformat(r.start)
+    week = [(monday + timedelta(days=i)).isoformat() for i in range(7)]
     with theme.card(pad=18, cls="w-full"):
-        ui.label("Against the week before").classes("ph-display text-xl")
-        ui.label("average per fully logged day").classes("ph-muted text-xs")
-        grid = ("display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,"
-                "minmax(0,1fr));gap:6px 8px;align-items:baseline;width:100%")
-        with ui.element("div").style(grid + ";margin-top:10px"):
-            for head in ("", "This week", "Before", "In range"):
-                ui.label(head).classes("ph-muted text-xs").style(
-                    "text-align:right" if head else "")
-            for w in r.nutrients:
-                ui.label(w.label).classes("text-sm").style(
-                    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
+        ui.label("Against your goals, day by day").classes("ph-display text-xl")
+        strip = ("display:grid;grid-template-columns:repeat(7,minmax(0,1fr));"
+                 "gap:3px;width:100%")
+        with ui.element("div").style(strip + ";margin-top:10px"):
+            for name in _WEEKDAYS:
+                ui.label(name).classes("ph-muted").style(
+                    "text-align:center;font-size:10px")
+        for w in r.nutrients:
+            with ui.row().classes("items-baseline w-full no-wrap").style(
+                    "gap:8px;margin-top:9px"):
+                ui.label(w.label).classes("text-sm grow").style(
+                    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+                    "min-width:0")
                 ui.label("–" if w.now is None else
                          f"{fmt(w.now, w.unit)} {w.unit}").classes(
-                    "ph-num text-sm").style("text-align:right;white-space:nowrap")
-                ui.label("–" if w.before is None else fmt(w.before, w.unit)).classes(
-                    "ph-num text-sm ph-muted").style("text-align:right")
-                ui.label(f"{w.in_range}/{r.days}").classes("ph-num text-sm").style(
-                    "text-align:right;color:" + (
-                        theme.GOOD if r.days and w.in_range == r.days else
-                        theme.INK))
+                    "ph-num text-sm").style("white-space:nowrap")
+                if w.now is not None and w.before:
+                    change = (w.now - w.before) / w.before * 100
+                    arrow = "▲" if change > 0.5 else "▼" if change < -0.5 else "="
+                    color = {"closer": theme.GOOD, "further": theme.WARN}.get(
+                        w.moved, theme.MUTED)
+                    ui.label(f"{arrow}{abs(change):.0f}%").classes(
+                        "ph-num text-xs font-semibold").style(
+                        f"color:{color};white-space:nowrap;width:40px;"
+                        "text-align:right;flex:0 0 auto")
+            with ui.element("div").style(strip + ";margin-top:3px"):
+                for day in week:
+                    kind = w.days.get(day)
+                    cell = ui.element("div").style(
+                        "height:11px;border-radius:4px;"
+                        f"background:{_KIND_COLOR[kind] if kind else theme.TRACK}")
+                    cell.tooltip(f"{_day_name(day)}: "
+                                 f"{_KIND_WORD[kind] if kind else 'not logged'}")
+        with ui.row().classes("items-center w-full").style(
+                "gap:4px 12px;flex-wrap:wrap;margin-top:12px"):
+            for kind in ("short", "under", "ok", "over", "limit"):
+                with ui.row().classes("items-center no-wrap").style("gap:5px"):
+                    ui.element("div").style(
+                        "width:10px;height:10px;border-radius:3px;"
+                        f"background:{_KIND_COLOR[kind]}")
+                    ui.label(_KIND_WORD[kind]).classes("ph-muted").style(
+                        "font-size:11px")
+        ui.label("Number: the week's average. Arrow: against the week before; "
+                 "green when it moved towards the healthy range, red when away."
+                 ).classes("ph-muted").style("font-size:11px;margin-top:4px")
 
 
 def _levers(db: NutritionDB, r: review.Review, totals: dict[str, dict],
             goals: dict) -> None:
-    start = (date.fromisoformat(r.end) - timedelta(days=LEVER_DAYS - 1)).isoformat()
-    window = {d: t for d, t in totals.items() if start <= d <= r.end}
-    foods = levers.by_food(db.expanded_entries(start, r.end))
-    found = [x for x in levers.levers(window, foods, goals)
+    """What cost most this week: per food, how much higher the mean of this
+    week's daily grades would have been with half as much of it. Exact
+    arithmetic over these seven days, so one evening counts too."""
+    week = {d: t for d, t in totals.items() if r.start <= d <= r.end}
+    foods = levers.by_food(db.expanded_entries(r.start, r.end))
+    found = [x for x in levers.levers(week, foods, goals, min_days=1)
              if x.gain >= 0.05][:LEVERS_SHOWN]
     with theme.card(pad=18, cls="w-full"):
-        ui.label("Your two biggest levers").classes("ph-display text-xl")
-        ui.label(f"over the {LEVER_DAYS} days up to this week: how much your "
-                 "average grade would rise with half as much of one food"
-                 ).classes("ph-muted text-xs")
+        ui.label("What cost most this week").classes("ph-display text-xl")
+        ui.label("how much higher the mean of this week's daily grades would "
+                 "have been with half as much of one food").classes(
+            "ph-muted text-xs")
         if not found:
-            ui.label("No single food would have moved the grade by 0.05 or more."
+            ui.label("No single food would have moved it by 0.05 or more."
                      ).classes("ph-muted text-sm").style("margin-top:10px")
         for x in found:
             with ui.row().classes("items-center w-full no-wrap gap-3 ph-lift").style(
@@ -175,11 +219,12 @@ def _levers(db: NutritionDB, r: review.Review, totals: dict[str, dict],
                     "click", lambda fid=x.food_id: ui.navigate.to(f"/food/{fid}")):
                 with ui.column().classes("gap-0 grow").style("min-width:0"):
                     ui.label(x.name).classes("text-sm ph-clamp2")
-                    ui.label(f"eaten on {x.days} days").classes("ph-muted text-xs")
+                    ui.label(f"eaten on {x.days} day{'s' if x.days != 1 else ''} "
+                             "this week").classes("ph-muted text-xs")
                 ui.label(f"+{x.gain:.2f}").classes(
                     "ph-num text-base font-semibold").style(
                     f"color:{theme.GOOD};flex:0 0 auto")
-        ui.link("More in Trends", "/trends").classes("text-xs").style(
+        ui.link("Over a longer period: Trends", "/trends").classes("text-xs").style(
             f"color:{theme.PRIMARY};margin-top:8px;display:inline-block")
 
 
@@ -237,9 +282,7 @@ def render(db: NutritionDB, week: str | None = None) -> None:
                           ).props("flat no-caps dense color=primary "
                                   "icon-right=chevron_right").mark("week-next")
         goals = db.goals()
-        first = min(review.week_before(start)[0],
-                    (date.fromisoformat(end)
-                     - timedelta(days=LEVER_DAYS - 1)).isoformat())
+        first = review.week_before(start)[0]
         totals = {row["day"]: row for row in db.daily_totals_range(first, end)}
         r = review.build(totals, goals, start, end)
         with ui.element("div").classes("ph-grid w-full").style(

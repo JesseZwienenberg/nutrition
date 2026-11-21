@@ -39,6 +39,10 @@ class NutrientWeek:
     in_range: int                # days inside the healthy range, this week
     in_range_before: int
     status: tuple[str, float] | None   # stats.goal_status of this week's average
+    days: dict[str, str] = field(default_factory=dict)
+    #   day -> "ok" | "under" | "short" | "over" | "limit" (stats.goal_status)
+    moved: str | None = None     # "closer" | "further" | "same": the average
+    #   against the healthy range, compared with the week before
 
 
 @dataclass
@@ -47,8 +51,11 @@ class Review:
     end: str
     days: int                    # fully logged days this week
     days_before: int
-    grade: float | None          # average day grade
+    grade: float | None          # mean of the daily grades
     grade_before: float | None
+    whole: float | None = None   # grade of the week's average intake
+    whole_before: float | None = None
+    median: float | None = None  # median of the daily grades
     grades: dict[str, float] = field(default_factory=dict)
     best_day: str | None = None
     worst_day: str | None = None
@@ -91,15 +98,45 @@ def build(totals: dict[str, dict], goals: dict, start: str, end: str) -> Review:
         review.worst_reason = losses[0][0] if losses else None
 
     shown = {n.key: n for n in DISPLAY_NUTRIENTS}
+    def whole_grade(days: dict[str, dict]) -> float | None:
+        if not days:
+            return None
+        average = {k: sum(t.get(k) or 0 for t in days.values()) / len(days)
+                   for k in BY_KEY}
+        grade = planner.day_grade(average, goals)
+        return None if grade is None else grade.score
+
+    review.whole, review.whole_before = whole_grade(this), whole_grade(prev)
+    scores = sorted(g.score for g in graded.values())
+    if scores:
+        mid = len(scores) // 2
+        review.median = (scores[mid] if len(scores) % 2
+                         else (scores[mid - 1] + scores[mid]) / 2)
+
+    def outside(value: float | None, goal: dict) -> float | None:
+        """How far a value is from the healthy range (0 inside it)."""
+        if value is None:
+            return None
+        return max(0.0, goal["healthy_low"] - value, value - goal["healthy_high"])
+
     for key, goal in goals.items():
         # sodium repeats salt and alcohol has its own page (DISPLAY_NUTRIENTS)
         if key not in shown or not goal.get("enabled"):
             continue
         n = shown[key]
         now = _mean([t.get(key) or 0 for t in this.values()])
+        before = _mean([t.get(key) or 0 for t in prev.values()])
+        gap, gap_before = outside(now, goal), outside(before, goal)
+        moved = None
+        if gap is not None and gap_before is not None:
+            # a change under 2% of the ideal is no change
+            slack = 0.02 * (goal.get("ideal") or 0)
+            moved = ("closer" if gap < gap_before - slack else
+                     "further" if gap > gap_before + slack else "same")
         review.nutrients.append(NutrientWeek(
-            key=key, label=n.label, unit=n.unit, now=now,
-            before=_mean([t.get(key) or 0 for t in prev.values()]),
+            days={d: stats.goal_status(t.get(key) or 0, goal)[0]
+                  for d, t in this.items()}, moved=moved,
+            key=key, label=n.label, unit=n.unit, now=now, before=before,
             in_range=sum(1 for t in this.values() if stats.in_band(t.get(key) or 0, goal)),
             in_range_before=sum(1 for t in prev.values()
                                 if stats.in_band(t.get(key) or 0, goal)),
