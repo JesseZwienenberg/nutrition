@@ -10,7 +10,7 @@ What I could not check: a real phone. Touch, the keyboard, the status bar, insta
 
 ## 1. Done
 
-35 items so far, in the order they were done. Before is on the left, after on the right.
+36 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -306,6 +306,16 @@ What I could not check: a real phone. Touch, the keyboard, the status bar, insta
 
 ![I9, Desktop](overnight-screenshots/I9-img0.jpg)
 
+### FB. Changes after your feedback (21 Nov, morning)
+
+- **What changed:** (1) Threshold bars show the percentage of ideal again; a small second line with the grams appears only outside the healthy range. (2) Patterns leads with the grade of your average intake again (7.9), with 'Daily grades: mean 6.4, median 7.2' under it and no explanation. (3) Recent foods in the add sheet show a product once; a product with several variations opens the 'which one' step. (4) Weekly review: the headline is the grade of the week's average intake, with mean and median of the daily grades under it; the table became a strip of seven days per nutrient, coloured by where the day landed, with the average and an arrow against the week before; the levers are computed over the week itself ('What cost most this week').
+- **Commit:** `e9897dd`
+- **Checked:** Tests on SQLite and Postgres (436 runs). Browser at 1440, 412, 360 and dark.
+
+![FB, Weekly review after feedback (412)](overnight-screenshots/FB-img0.jpg)
+
+![FB, Add sheet, variant step, bars, Patterns](overnight-screenshots/FB-img1.jpg)
+
 ## 2. Test on my phone
 
 On the hosted site these only work after merging, so test locally first: start the app on your PC (`run.bat`), and open `http://<your PC's address>:8080` on your phone on the same Wi-Fi. Riskiest first.
@@ -330,7 +340,7 @@ You said "go", so the five defaults from the plan apply. Each line says how to u
 |---|---|---|
 | **Day grade: new formula exists, classic stays the default.** | You asked that changes to numbers are easy to bring back. | Nothing to undo. Try it at Settings → Day grade → New; switch back the same way. |
 | **The grade breakdown ("where the points went") shows for both formulas**, and replaces the one-line "Mainly held back by sugar". | It explains the number instead of changing it. | Revert `65ad961` (takes the formula switch with it). |
-| **Patterns headline is the median of your daily grades**, not the grade of your average day (7.9 → 7.2 on all your data; the old number is still shown in the line under it). | The old number graded a day that never happened. | Revert `b74eac6`, or change one line in `pages/patterns.py`. |
+| ~~Patterns headline is the median of your daily grades~~ **Reversed after your feedback:** the grade of your average intake leads again; mean and median of the daily grades are the line under it. | Your call. | – |
 | **Bottom bar on phones: Today, Foods, Patterns, Trends, More.** Home moved under More and the logo. | Patterns is the page you open most. | Change `theme._TABS` (one line). |
 | **Dark theme follows your device.** | You use dark mode a lot. | Settings → Appearance → Light. |
 | **The page waits 120 s for a lost connection** instead of 3 s. | Switching to the scale app or camera no longer reloads the page. Costs a little server memory per open tab. | Set `NUTRITION_RECONNECT_SECONDS=3`. |
@@ -345,7 +355,7 @@ You said "go", so the five defaults from the plan apply. Each line says how to u
 | **Weekly review is computed when you open it**, for the last full Monday-to-Sunday week. | No scheduled job, nothing stored. | – |
 | **Leaderboards opens on "What you ate"**; the library rankings are one tap away, unchanged. | You said the page was static. | `state["mode"]` default in `pages/leaderboards.py`. |
 | **`ui.button`, `ui.image` and `ui.echart` are replaced app-wide by thin subclasses in `core/theme.py`** (button names for screen readers, alt text, chart colours per theme). | One place instead of 80 call sites. | Remove the three assignments at the bottom of `theme.py`. |
-| **Threshold bars say "22.9 g over your limit" instead of "186%".** | A percentage of "ideal" is the wrong comparison for a stay-under nutrient. | Revert `5af1b53`. |
+| **Threshold bars: the percentage of ideal is back** (your feedback); outside the healthy range a small second line says by how many grams. | Your call. | – |
 
 Two findings from the review turned out differently once I built them, and I changed course:
 
