@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-34 items so far, in the order they were done. Before is on the left, after on the right.
+35 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -291,6 +291,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![N3, Dark](overnight-screenshots/N3-img2.jpg)
 
 ![N3, The row on Home](overnight-screenshots/N3-img3.jpg)
+
+### I9. Leaderboards: rank what changed
+
+- **What changed:** Leaderboards now opens on a new mode, "What you ate": the ten foods that supplied the most of a nutrient in the last 7, 30 or 90 days (meals split into ingredients, variations of one product added together), each with its share and how many places it moved against the same number of days before (▲3, ▼1, NEW), and below it the foods that left the top ten. Tap a row to open the food. The two existing modes (By nutrient, Nutrient mix) are unchanged, one tap away. I did not move the library rankings into Foods as sort options: that would remove something that works. For saturated fat over your last 30 days: chocolate cookies 124 g (9%, up 3), grated cheese 98.7 g, speculaas 98.5 g, M&M's 67.6 g (up 10).
+- **Commit:** `f8e1770`
+- **Checked:** Tests for the ranking (gained, lost, new, dropped, ties, empty) and for merging variations. Page, round-trip and accessibility tests. Browser at 1440, 412, 360 and dark on your data; switched nutrient, period and mode.
+
+![I9 before and after, Leaderboards (412)](overnight-screenshots/I9-ba0.jpg)
+
+![I9, Desktop](overnight-screenshots/I9-img0.jpg)
 
 ## 2. Test on my phone
 
