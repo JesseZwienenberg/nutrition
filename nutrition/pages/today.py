@@ -874,9 +874,7 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
                 **{k: parse_decimal(inputs[k].value) / basis * 100.0
                    for k in inputs},
                 "alcohol_g": abv_grams(abv_input)}
-        food_id = db.upsert_food(data)
-        db.archive_food(food_id)
-        db.add_entry(state["day"], food_id, grams, planned=planned_add)
+        db.add_custom_entry(state["day"], data, grams, planned=planned_add)
         ui.notify(f"Added {name}" + (" as planned" if planned_add else ""),
                  type="positive")
         dialog.close()

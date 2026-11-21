@@ -520,3 +520,24 @@ def test_a_day_marked_not_fully_logged_leaves_the_statistics(seeded):
     db.set_day_partial(target, False)                      # and back
     assert db.daily_totals_range(day(30), day(0)) == before
     assert db.partial_days() == set()
+
+
+def test_a_custom_food_is_logged_in_one_go_or_not_at_all(seeded, monkeypatch):
+    db, ids = seeded
+    data = {"name": "Stroopwafel van de markt", "image_path": "", "serving_grams": 40,
+            "is_meal": 0, "is_estimate": 0, "is_custom": 1,
+            "energy_kcal": 450, "protein_g": 4, "carbs_g": 68, "fat_g": 18}
+    foods_before = len(db.foods(include_archived=True))
+    entry_id = db.add_custom_entry("2031-04-01", data, 40)
+    row = db.entries_for_day("2031-04-01")[0]
+    assert row["entry_id"] == entry_id and row["energy_kcal"] == pytest.approx(180)
+    assert "Stroopwafel van de markt" not in [f["name"] for f in db.foods()]   # not in the library
+    assert len(db.foods(include_archived=True)) == foods_before + 1
+
+    def boom(*_a, **_k):
+        raise RuntimeError("connection lost")
+    monkeypatch.setattr(db, "add_entry", boom)
+    with pytest.raises(RuntimeError):
+        db.add_custom_entry("2031-04-02", {**data, "name": "Half gelukt"}, 40)
+    assert len(db.foods(include_archived=True)) == foods_before + 1           # rolled back
+    assert db.entries_for_day("2031-04-02") == []

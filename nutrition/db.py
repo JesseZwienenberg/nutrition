@@ -762,6 +762,17 @@ class NutritionDB:
         return new_id
 
     @_atomic
+    def add_custom_entry(self, day: str, data: dict, grams: float,
+                         planned: bool = False) -> int:
+        """Log a food typed in just for this once: create it, keep it out of
+        the library (archived) and add the entry, all or nothing, so a dropped
+        connection halfway cannot leave a stray food behind. Returns the
+        entry id."""
+        food_id = self.upsert_food(data)
+        self.archive_food(food_id)
+        return self.add_entry(day, food_id, grams, planned=planned)
+
+    @_atomic
     def copy_entries_to_day(self, entry_ids: list[int], day: str,
                             planned: bool = False) -> list[int]:
         """Log several entries again on ``day`` in one go (e.g. yesterday's
@@ -1031,22 +1042,19 @@ class NutritionDB:
                        key=lambda f: (-f["recency"], _nocase(f["name"]), f["id"]))
         return found[:limit]
 
-    def food_consumption_grams(self, food_id: int, start: str, end: str) -> float:
-        """Total grams of this specific food actually eaten within a day
-        range (inclusive) — counting it whether logged directly, via a
-        meal's per-day override that still includes it, or via a meal's
-        saved recipe scaled to the amount actually logged that day. Same
-        "does this entry really contain the food" expansion as
-        ``product_nutrient_breakdown``, just returning raw grams for one
-        food instead of a nutrient total for every product."""
+    def _food_grams_per_entry(self, food_id: int, start: str,
+                              end: str) -> list[tuple[str, float]]:
+        """``(day, grams of this food)`` for every entry in the range that
+        can contain it: logged directly, via a meal's per-day override, or
+        via a meal's saved recipe scaled to the amount logged."""
         entries = self.db.query(
             "SELECT id, day, food_id, grams FROM log_entries "
             "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
         foods, entry_comps, recipes = self._meal_parts(start, end)
-        total = 0.0
+        out: list[tuple[str, float]] = []
         for e in entries:
             if e["food_id"] == food_id:
-                total += e["grams"]
+                out.append((e["day"], e["grams"]))
                 continue
             f = foods.get(e["food_id"])
             if not f or not f["is_meal"]:
@@ -1059,7 +1067,20 @@ class NutritionDB:
                 recipe_total = sum(c["grams"] for c in recipe) or 1.0
                 scale = e["grams"] / recipe_total
                 comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
-            total += sum(g for cid, g in comps if cid == food_id)
+            out.append((e["day"], sum(g for cid, g in comps if cid == food_id)))
+        return out
+
+    def food_consumption_grams(self, food_id: int, start: str, end: str) -> float:
+        """Total grams of this specific food actually eaten within a day
+        range (inclusive) — counting it whether logged directly, via a
+        meal's per-day override that still includes it, or via a meal's
+        saved recipe scaled to the amount actually logged that day. Same
+        "does this entry really contain the food" expansion as
+        ``product_nutrient_breakdown``, just returning raw grams for one
+        food instead of a nutrient total for every product."""
+        total = 0.0
+        for _day, grams in self._food_grams_per_entry(food_id, start, end):
+            total += grams
         return total
 
     def food_log_stats(self, food_id: int) -> dict:
@@ -1100,46 +1121,48 @@ class NutritionDB:
         )
         params = (food_id, food_id, food_id)
 
+        # Everything below used to be about 25 queries (each period asked
+        # again for its count, its grams and its logged days). Now: one for
+        # the counts, one for the logged days, and one pass over the entries.
+        since = {key: (today - timedelta(days=days)).isoformat()
+                 for key, days in (("week", 7), ("month", 30), ("year", 365))}
+        counts = ", ".join(
+            f"COUNT(DISTINCT CASE WHEN e.day >= ? THEN e.day END) AS {key}"
+            for key in since)
         row = self.db.query_one(
-            f"SELECT MAX(e.day) AS last_day, COUNT(DISTINCT e.day) AS total "
-            f"FROM log_entries e WHERE {match} AND e.planned = 0", params)
+            f"SELECT MAX(e.day) AS last_day, COUNT(DISTINCT e.day) AS total, "
+            f"{counts} FROM log_entries e WHERE {match} AND e.planned = 0",
+            (*since.values(), *params))
 
-        def count_since(days: int) -> int:
-            since = (today - timedelta(days=days)).isoformat()
-            r = self.db.query_one(
-                f"SELECT COUNT(DISTINCT e.day) AS c FROM log_entries e "
-                f"WHERE {match} AND e.planned = 0 AND e.day >= ?",
-                (*params, since))
-            return r["c"] if r else 0
-
-        def grams_since(since: date) -> tuple[float, float]:
-            """(total, average per logged day) for the period from
-            ``since`` through today, inclusive both ends."""
-            end = today.isoformat()
-            total = self.food_consumption_grams(food_id, since.isoformat(), end)
-            logged_days = self.log_summary(since.isoformat(), end)["days"]
-            return total, (total / logged_days if logged_days > 0 else 0.0)
-
-        overall_first = self.db.query_one(
-            "SELECT MIN(day) AS d FROM log_entries WHERE planned = 0")
-        periods = {
-            "week": today - timedelta(days=7),
-            "month": today - timedelta(days=30),
-            "year": today - timedelta(days=365),
-            "all": (date.fromisoformat(overall_first["d"])
-                   if overall_first and overall_first["d"] else None),
-        }
+        logged = [r["day"] for r in self.db.query(
+            "SELECT DISTINCT day FROM log_entries WHERE planned = 0")]
+        end = today.isoformat()
+        starts = dict(since)
+        if logged:
+            starts["all"] = min(logged)
+        eaten = (self._food_grams_per_entry(food_id, min(starts.values()), end)
+                 if logged else [])
         total_grams: dict[str, float] = {}
         avg_grams: dict[str, float] = {}
-        for key, since in periods.items():
-            total_grams[key], avg_grams[key] = (
-                grams_since(since) if since is not None else (0.0, 0.0))
+        for key in ("week", "month", "year", "all"):
+            start = starts.get(key)
+            if start is None:
+                total_grams[key], avg_grams[key] = 0.0, 0.0
+                continue
+            total = 0.0
+            for d, grams in eaten:
+                if start <= d <= end:
+                    total += grams
+            days = sum(1 for d in logged if start <= d <= end)
+            total_grams[key] = total
+            avg_grams[key] = total / days if days > 0 else 0.0
 
         return {
             "last_day": row["last_day"] if row else None,
             "total": row["total"] if row else 0,
-            "week": count_since(7), "month": count_since(30),
-            "year": count_since(365),
+            "week": row["week"] if row else 0,
+            "month": row["month"] if row else 0,
+            "year": row["year"] if row else 0,
             "total_grams": total_grams, "avg_grams": avg_grams,
         }
 
