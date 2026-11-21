@@ -23,7 +23,11 @@ from dataclasses import dataclass
 
 from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS
 
-_MAX_PORTIONS = 6         # never suggest more than this many portions at once
+_MAX_PORTIONS = 6         # "Compute best planning": most portions of one food it tries
+# The single "next food" suggestion stays near what a person would actually
+# eat in one go. With 6 it suggested four dinners at once (1,740 g of one meal)
+# to close a calorie gap. Set it back to _MAX_PORTIONS for the old behaviour.
+_MAX_SUGGESTED_PORTIONS = 2
 _STOP_IMPROVEMENT = 0.02  # stop once the best candidate barely moves the needle
 _MAX_COMPUTE_ITEMS = 12   # never add more than this many foods in one
                           # "compute best planning" run
@@ -172,11 +176,11 @@ def _totals_with(totals: dict[str, float], food: dict, grams: float) -> dict[str
 
 def _best_portions(totals: dict, goals: dict, food: dict,
                    serving_grams: float) -> tuple[int, float]:
-    """The whole number of portions (0.._MAX_PORTIONS) of ``food`` that
-    minimizes total_penalty when added to ``totals``, and the penalty at
+    """The whole number of portions (0.._MAX_SUGGESTED_PORTIONS) of ``food``
+    that minimizes total_penalty when added to ``totals``, and the penalty at
     that amount. 0 means no amount of this food would help at all."""
     best_k, best_p = 0, total_penalty(totals, goals)
-    for k in range(1, _MAX_PORTIONS + 1):
+    for k in range(1, _MAX_SUGGESTED_PORTIONS + 1):
         p = total_penalty(_totals_with(totals, food, serving_grams * k), goals)
         if p < best_p:
             best_p, best_k = p, k
