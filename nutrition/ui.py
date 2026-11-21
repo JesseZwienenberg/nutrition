@@ -715,8 +715,11 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
                 days[0].isoformat(), days[-1].isoformat())}
             with grid_holder:
                 with ui.element("div").style(
-                        "display:grid;grid-template-columns:repeat(7,1fr);"
-                        "gap:8px;margin-top:16px"):
+                        # minmax(0,1fr): the seven columns always share the
+                        # dialog's width, also on a phone (a plain 1fr can't
+                        # shrink below its content).
+                        "display:grid;width:100%;grid-template-columns:repeat(7,minmax(0,1fr));"
+                        "gap:clamp(2px,1vw,8px);margin-top:16px"):
                     for wd in ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"):
                         ui.label(wd).classes("ph-muted text-base text-center").style(
                             "padding:6px 0")
@@ -732,14 +735,18 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
                         else:
                             circle_color = theme.ACCENT
                         with ui.element("div").style(
-                                "aspect-ratio:1;min-height:96px;display:flex;"
+                                "aspect-ratio:1;display:flex;"
                                 "align-items:center;justify-content:center;"
                                 "position:relative;cursor:pointer;border-radius:14px;"
                                 f'background:{theme.PRIMARY_SOFT if selected else "transparent"}'
                                 ).on("click", lambda dd=d: pick_day(dd)):
                             if size:
+                                # At most its share of the cell (64 px = the largest circle), so the
+                                # circles keep their proportions in the small
+                                # cells of a phone.
                                 ui.element("div").style(
-                                    f"position:absolute;width:{size}px;height:{size}px;"
+                                    f"position:absolute;width:min({size}px,"
+                                    f"{size / 64 * 100:.0f}%);aspect-ratio:1;"
                                     f"border-radius:50%;background:{circle_color}")
                             ui.label(str(d.day)).classes("ph-num text-lg").style(
                                 "position:relative;"
