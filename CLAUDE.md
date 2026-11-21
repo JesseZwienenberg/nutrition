@@ -120,6 +120,13 @@ What the tests are:
   icon-only button for screen readers from `theme.ICON_LABELS`; give your own
   `aria-label` in `.props(...)` when the default ("Close", "Next", …) is too vague.
   `ui.image` gets an empty alt text. `tests/test_accessibility.py` checks every page.
+- **The chat is a panel, not a page.** `pages/ask.install(db)` is called by the page
+  wrapper in `main.py` for every page: a round button and a fixed panel (`.ph-chat-fab`,
+  `.ph-chat`). The conversation lives in `app.storage.tab` (server memory per browser
+  tab), so it survives moving between pages and nothing else; it is only reachable once
+  the client is connected, i.e. in event handlers or after `await client.connected()`.
+  An answer is written to that store before the page is touched, because the user may
+  have moved on while waiting.
 - **The assistant only reads.** `chat.ask` gives Claude the tools in `assistant.TOOLS`
   and nothing else. A new look-up is a function in `assistant.py` with a schema and a
   test; `tests/test_assistant.py` fails if that file contains a write. Anything that

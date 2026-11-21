@@ -26,7 +26,6 @@ PAGES = {
     "/settings": "Day grade",
     "/weight": "Weigh in",
     "/week": "Weekly review",
-    "/ask": "Questions about your own data",
 }
 
 

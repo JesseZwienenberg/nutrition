@@ -116,7 +116,7 @@ def render(db: NutritionDB) -> None:
                         on_change=planner.set_formula)
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Assistant").classes("ph-display text-xl")
-                ui.label("Which Claude model answers on the Ask page. Prices "
+                ui.label("Which Claude model answers in the Ask panel. Prices "
                          "are per million tokens in and out; a question with "
                          "a few look-ups uses roughly 10,000 in and 300 out."
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")

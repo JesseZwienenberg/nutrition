@@ -165,6 +165,23 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
     border-radius:999px !important; border:1px solid var(--ph-line); }}
 }}
 /* a name on at most two lines, the rest cut with an ellipsis */
+/* the assistant: a round button on every page, and the panel it opens */
+.ph-chat-fab {{ position:fixed !important; z-index:1900; left:16px;
+  bottom:calc(72px + env(safe-area-inset-bottom)); width:52px; height:52px;
+  background:var(--ph-primary) !important; color:#fff !important;
+  box-shadow:0 6px 18px rgba(0,0,0,.22) !important; }}
+.ph-chat {{ position:fixed; z-index:2100; left:0; right:0; bottom:0;
+  height:min(82dvh, 700px); display:flex; flex-direction:column;
+  background:var(--ph-surface); border:1px solid var(--ph-line);
+  border-radius:22px 22px 0 0; box-shadow:0 -10px 40px rgba(0,0,0,.25); }}
+.ph-chat-thread {{ flex:1 1 auto; min-height:0; overflow-y:auto;
+  padding:14px 16px; overscroll-behavior:contain; }}
+@media (min-width:600px) {{
+  .ph-chat-fab {{ left:auto; right:24px; bottom:24px; }}
+  .ph-chat {{ left:auto; right:24px; bottom:24px; width:430px;
+    height:min(660px, calc(100dvh - 48px)); border-radius:22px;
+    box-shadow:0 12px 44px rgba(0,0,0,.25); }}
+}}
 /* the assistant's answers (Markdown) */
 .ph-answer p {{ margin:0 0 8px; }} .ph-answer p:last-child {{ margin-bottom:0; }}
 .ph-answer ul, .ph-answer ol {{ margin:0 0 8px; padding-left:20px; }}
@@ -430,13 +447,11 @@ _NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
         ("goals", "flag", "/goals", "Goals"),
         ("alcohol", "wine_bar", "/alcohol", "Alcohol"),
         ("weight", "monitor_weight", "/weight", "Weight"),
-        ("ask", "forum", "/ask", "Ask"),
         ("settings", "settings", "/settings", "Settings")]
 # Phones get a bar at the bottom instead: four labelled tabs, and everything
 # else (also the pages that are not in the top row) under "More".
 _TABS = ["today", "foods", "patterns", "trends"]
-_MORE = [("home", "Home", "/"), ("forum", "Ask", "/ask"),
-         ("event_note", "Weekly review", "/week"),
+_MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
          ("menu_book", "Diary", "/diary"),
          ("edit_calendar", "Plan a day", "/plan"),
          ("leaderboard", "Leaderboards", "/leaderboards"),

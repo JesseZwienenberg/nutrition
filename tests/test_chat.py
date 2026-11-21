@@ -162,23 +162,50 @@ def test_a_long_tool_result_is_cut():
     assert chat._result_text({"a": 1}) == '{"a":1}'
 
 
-async def test_the_ask_page_shows_question_answer_and_what_was_looked_up(
+async def test_the_panel_opens_on_any_page_answers_and_survives_moving_on(
         seeded, user, monkeypatch):
     db, _ = seeded
-    await user.open("/ask")
-    await user.should_see("No API key yet")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     client = Scripted(response(use("get_goals", {}), stop="tool_use"),
                       response(text("Your protein goal is 150 g.")))
     monkeypatch.setattr(chat, "_client", lambda: client)
-    await user.open("/ask")
-    await user.should_not_see("No API key yet")
+    await user.open("/library")
+    await user.should_not_see("Ask anything about what you logged")
+    user.find(marker="ask-open").click()
+    await user.should_see("Ask anything about what you logged")
     user.find(marker="ask-box").type("What is my protein goal?")
     user.find(marker="ask-send").click()
     await user.should_see("What is my protein goal?")
     await user.should_see("Your protein goal is 150 g.")
     await user.should_see("Looked up: get goals")
     await user.should_see("1 question,")
+    user.find(marker="ask-close").click()
+    await user.should_not_see("Your protein goal is 150 g.")
+    user.find(marker="ask-open").click()                      # and back
+    await user.should_see("Your protein goal is 150 g.")
+    user.find(marker="ask-new").click()
+    await user.should_not_see("Your protein goal is 150 g.")
+    await user.should_see("Ask anything about what you logged")
+
+
+async def test_without_a_key_the_panel_says_so(seeded, user):
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    await user.should_see("No API key yet")
+
+
+def test_only_answered_questions_are_sent_along():
+    from nutrition.pages import ask
+    messages = [
+        {"role": "user", "text": "q1"},
+        {"role": "assistant", "text": "a1", "error": False, "lookups": [], "cost": 0},
+        {"role": "user", "text": "q2"},
+        {"role": "assistant", "text": "it broke", "error": True, "lookups": [], "cost": 0},
+        {"role": "user", "text": "q3"},
+    ]
+    assert ask._history(messages) == [{"role": "user", "content": "q1"},
+                                      {"role": "assistant", "content": "a1"}]
+    assert ask._history([]) == []
 
 
 async def test_the_model_comes_from_settings_unless_the_environment_says_so(
@@ -194,3 +221,34 @@ async def test_the_model_comes_from_settings_unless_the_environment_says_so(
     monkeypatch.setenv("NUTRITION_ASSISTANT_MODEL", "claude-opus-5-5")
     assert chat.model(db) == "claude-opus-5-5"
     assert set(chat.MODELS.values()) <= set(chat.PRICES)
+
+
+async def test_a_silent_turn_after_the_look_ups_is_asked_once_more(seeded):
+    db, _ = seeded
+    call = response(use("weekday_averages", {"nutrient": "sugar_g"}), stop="tool_use")
+    # 1. silence with no content at all: the nudge joins the tool results
+    client = Scripted(call, response(), response(text("Saturdays.")))
+    reply = await chat.ask(db, [], "Which weekdays?", client=client)
+    assert (reply.text, reply.error) == ("Saturdays.", False)
+    last = client.sent[-1]
+    assert "tools" not in last
+    assert last["messages"][-1]["role"] == "user"
+    assert last["messages"][-1]["content"][-1] == {"type": "text", "text": chat._NUDGE}
+    roles = [m["role"] for m in last["messages"]]
+    assert all(a != b for a, b in zip(roles, roles[1:]))        # still alternating
+    # 2. silence with a non-text block: a new turn asks
+    thinking = response(NS(type="thinking", thinking="…"))
+    client = Scripted(call, thinking, response(text("Sundays.")))
+    assert (await chat.ask(db, [], "Which weekdays?", client=client)).text == "Sundays."
+    assert client.sent[-1]["messages"][-1] == {"role": "user", "content": chat._NUDGE}
+    # 3. still nothing: say so, with why it stopped; only one nudge
+    client = Scripted(call, response(), response(stop="max_tokens"))
+    stuck = await chat.ask(db, [], "Which weekdays?", client=client)
+    assert stuck.error and "max_tokens" in stuck.text and len(client.sent) == 3
+
+
+async def test_an_answer_cut_off_at_the_limit_says_so(seeded):
+    db, _ = seeded
+    reply = await chat.ask(db, [], "Tell me everything",
+                           client=Scripted(response(text("First,"), stop="max_tokens")))
+    assert not reply.error and reply.text.startswith("First,") and "cut off" in reply.text
