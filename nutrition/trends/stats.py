@@ -120,3 +120,20 @@ def streaks(days: Sequence[str], ok: Callable[[str], bool | None]
         else:
             run = 0
     return longest, run
+
+
+def axis_cap(values: list[float | None], at_least: float = 0.0) -> float | None:
+    """Where to end a chart's value axis so that one freak day doesn't flatten
+    all the others, or None when the plain axis is fine.
+
+    The cap is 1.25 x the 95th percentile (and never below ``at_least``, e.g.
+    a goal's unhealthy edge, so the goal bands stay in view). It is only used
+    when the largest value is more than 20% beyond it: an ordinary busy day
+    never triggers it. Values above the cap are meant to be drawn *at* the
+    cap, marked as off the scale, with their real number in the tooltip."""
+    xs = sorted(v for v in values if v is not None)
+    if len(xs) < 10:
+        return None
+    p95 = xs[min(len(xs) - 1, int(round(0.95 * (len(xs) - 1))))]
+    cap = max(p95 * 1.25, at_least)
+    return cap if cap > 0 and xs[-1] > cap * 1.2 else None

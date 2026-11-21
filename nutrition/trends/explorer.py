@@ -281,6 +281,8 @@ class Explorer:
             y["axisLabel"] = {**y["axisLabel"], "formatter": "{value}%"}
         elif self.selected[0] == "grade":
             y.update(min=1, max=10, interval=1)
+        elif (cap := self._cap()) is not None:
+            y.update(max=round(cap))
         zoom = {"startValue": start_i, "endValue": end_i,
                 "minValueSpan": min(6, len(self.days) - 1)}
         return {
@@ -317,21 +319,37 @@ class Explorer:
             "series": series,
         }
 
+    def _cap(self) -> float | None:
+        """The top of the value axis when one day is far above the rest (see
+        ``stats.axis_cap``); None for the usual automatic axis."""
+        k = self.selected[0]
+        goal = self.td.goals.get(k) or {}
+        edge = goal.get("unhealthy_high", 0) if goal.get("enabled") else 0
+        return stats.axis_cap([self.td.value(k, d) for d in self.days],
+                              at_least=(edge or 0) * 1.1)
+
     def _single_series(self) -> list[dict]:
         k = self.selected[0]
         m = METRICS[k]
         raw = [self.td.value(k, d) for d in self.days]
         roll = stats.rolling_mean(raw, ROLLING_DAYS)
+        cap = None if k == "grade" else self._cap()
         dots = []
         for v in raw:
             if v is None:
                 dots.append(None)
                 continue
             b = _band(self.td, k, v)
-            dots.append({"value": round(v, 2), "t": m.fmt(v) + (
+            dot = {"value": round(v, 2), "t": m.fmt(v) + (
                 f" · {BAND_LABEL[b] if k != 'grade' else grade_band(v)[0]}"
                 if b else ""),
-                "itemStyle": {"color": BAND_COLOR.get(b, m.color)}})
+                "itemStyle": {"color": BAND_COLOR.get(b, m.color)}}
+            if cap is not None and v > cap:
+                # Off the scale: pinned to the top edge as an arrow; the
+                # tooltip still gives the real number.
+                dot.update(value=round(cap, 2), symbol="triangle", symbolSize=11,
+                           t=dot["t"] + " · off the scale")
+            dots.append(dot)
         line = {"name": f"{ROLLING_DAYS}-day average", "type": "line",
                 "smooth": .3, "showSymbol": False, "connectNulls": False,
                 "z": 3, "color": m.color, "lineStyle": {"width": 2.5},
