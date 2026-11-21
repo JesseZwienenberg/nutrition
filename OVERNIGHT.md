@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-31 items so far, in the order they were done. Before is on the left, after on the right.
+32 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -261,6 +261,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **What changed:** Two of the four points. (1) Opening a food ran 25 queries for its statistics (each period asked again for its count, grams and logged days); `db.food_log_stats` now loads once and slices in Python: 6 queries. On your data, for five foods, the results are byte-for-byte the same as before, and the snapshot fingerprint is unchanged. (2) Adding a custom food "just this once" was three separate writes; it is now `db.add_custom_entry`, one transaction. Not done: the stale sodium value in the nutrient override (harmless while sodium is hidden) and a "day ends at 04:00" setting (a behaviour change you did not ask for).
 - **Commit:** `13f762d`
 - **Checked:** Old and new statistics compared on your database (identical JSON); snapshot and round-trip tests on SQLite and Postgres; a test that a failure halfway through the custom add leaves no food and no entry behind. Custom add tried in the browser at 412.
+
+### I6. One consistent look (part)
+
+- **What changed:** Three of the listed points. (1) The threshold bars (Insights, Patterns, Plan a day) no longer print a percentage of "ideal"; under the number they say "in range", "1 g over the healthy range", "22.9 g over your limit", "20 g to go" or "under your minimum" (`stats.goal_status`, `ui.goal_phrase`). (2) On those bars the number is in ink; colour is left to the bar (this is the F15 point about nutrient colours on numbers). (3) On Today the totals cards fill the summary column like the grade card instead of stopping at 290 px. Nutrient pickers became chips in F9 and the plan buttons were folded in I2. Not done: the Home grid on desktop is still uneven (it gained a Weight card and lost nothing), and section titles still mix two styles.
+- **Commit:** `5af1b53`
+- **Checked:** Test for `goal_status` at every edge. Browser at 1440, 412 and 360 on Insights, Today, Plan and Patterns; no clipped elements.
+
+![I6 before and after, Insights (412)](overnight-screenshots/I6-ba0.jpg)
+
+![I6, Today on desktop, before (top) and after](overnight-screenshots/I6-img0.jpg)
 
 ## 2. Test on my phone
 
