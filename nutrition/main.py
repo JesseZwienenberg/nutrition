@@ -16,7 +16,8 @@ from nutrition.db import NutritionDB
 from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
                              home, insights, leaderboards, library,
                              patterns, plan, today)
-from nutrition import trends
+from nutrition.pages import settings as settings_page
+from nutrition import planner, settings, trends
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 # How long the server keeps a page alive after its connection drops. NiceGUI's
@@ -53,6 +54,9 @@ def page(path: str):
         @functools.wraps(func)
         def build(*args, **kwargs):
             with db.db.transaction():
+                # the choices from the Settings page (remembered for a few
+                # seconds, so this is rarely a query)
+                planner.set_formula(settings.get(db, "grade_formula"))
                 return func(*args, **kwargs)
         return ui.page(path)(build)
     return decorate
@@ -158,6 +162,12 @@ def page_diary():
 def page_alcohol():
     theme.apply_theme()
     alcohol.render(db)
+
+
+@page("/settings")
+def page_settings():
+    theme.apply_theme()
+    settings_page.render(db)
 
 
 def main() -> None:

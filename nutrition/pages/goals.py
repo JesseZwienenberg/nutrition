@@ -78,3 +78,6 @@ def render(db: NutritionDB) -> None:
                         inp.on("blur", _save)
 
         ui.label("Changes save automatically.").classes("ph-muted text-xs")
+        ui.button("How the day grade is calculated", icon="tune",
+                  on_click=lambda: ui.navigate.to("/settings")).props(
+            "flat no-caps dense color=primary")

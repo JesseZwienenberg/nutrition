@@ -1,6 +1,8 @@
 """Plan-a-day maths that needs no database (nutrition/planner.py)."""
 from __future__ import annotations
 
+import pytest
+
 from nutrition import planner
 from nutrition.nutrients import NUTRIENT_KEYS, NUTRIENTS
 
@@ -23,3 +25,77 @@ def test_a_suggestion_is_at_most_two_portions():
     found = planner.suggest({k: 0.0 for k in NUTRIENT_KEYS}, _goals(), [dinner])
     assert found is not None
     assert found.grams <= planner._MAX_SUGGESTED_PORTIONS * dinner["serving_grams"]
+
+
+# ----------------------------------------------------------------- day grade
+
+@pytest.fixture()
+def v2():
+    planner.set_formula("v2")
+    yield
+    planner.set_formula("classic")
+
+
+def _ideal_day(**changes) -> dict:
+    day = {k: g["ideal"] for k, g in _goals().items()}
+    day.update(changes)
+    return day
+
+
+def test_classic_is_the_default_and_unknown_names_fall_back():
+    assert planner.formula() == "classic"
+    planner.set_formula("nonsense")
+    assert planner.formula() == "classic"
+
+
+def test_a_healthy_day_is_a_ten_in_both_formulas(v2):
+    assert planner.day_grade(_ideal_day(), _goals()).score == 10.0
+    planner.set_formula("classic")
+    assert planner.day_grade(_ideal_day(), _goals()).score == 10.0
+
+
+def test_formulas_agree_up_to_the_unhealthy_edge(v2):
+    goals = _goals()
+    edge = _ideal_day(saturated_g=goals["saturated_g"]["unhealthy_high"])
+    new = planner.day_grade(edge, goals).score
+    planner.set_formula("classic")
+    assert planner.day_grade(edge, goals).score == new
+
+
+def test_v2_keeps_a_bad_day_and_a_terrible_day_apart(v2):
+    goals = _goals()                      # saturated fat: healthy to 20, unhealthy from 30
+    bad = planner.day_grade(_ideal_day(saturated_g=100), goals).score       # 8 bands over
+    terrible = planner.day_grade(_ideal_day(saturated_g=150), goals).score  # 13 bands over
+    assert bad - terrible >= 0.4
+    planner.set_formula("classic")
+    old_bad = planner.day_grade(_ideal_day(saturated_g=100), goals).score
+    old_terrible = planner.day_grade(_ideal_day(saturated_g=150), goals).score
+    assert old_bad - old_terrible < 0.3          # classic: both sit at the floor
+    assert bad > old_bad                         # v2 is the less harsh one past the edge
+
+
+def test_losses_add_up_to_the_points_lost():
+    goals = _goals()
+    grade = planner.day_grade(_ideal_day(saturated_g=28, sugar_g=70), goals)
+    assert [label for label, _ in grade.losses] == ["Saturated fat", "Sugar"]
+    assert sum(points for _, points in grade.losses) == pytest.approx(10 - grade.score, abs=0.11)
+    assert planner.day_grade(_ideal_day(), goals).losses == []
+
+
+def test_an_unfinished_day_is_not_blamed_for_what_is_still_to_come(v2):
+    goals = _goals()
+    lunch = {k: v * 0.4 for k, v in _ideal_day().items()}       # 40% of everything
+    so_far = planner.day_grade(lunch, goals, unfinished=True)
+    assert so_far.score == 10.0
+    assert {"Calories", "Protein", "Fiber"} <= set(so_far.to_go)
+    assert planner.day_grade(lunch, goals).score < 8             # the same day, finished
+    # ...but what can't be undone still counts at lunchtime
+    over = dict(lunch, sugar_g=goals["sugar_g"]["unhealthy_high"])
+    assert planner.day_grade(over, goals, unfinished=True).score < 9
+
+
+def test_classic_ignores_unfinished():
+    goals = _goals()
+    lunch = {k: v * 0.4 for k, v in _ideal_day().items()}
+    assert (planner.day_grade(lunch, goals, unfinished=True).score
+            == planner.day_grade(lunch, goals).score)

@@ -1,0 +1,72 @@
+"""Settings: the few choices that change how the whole app behaves."""
+from __future__ import annotations
+
+from nicegui import ui
+
+from nutrition.core import theme
+
+from .. import planner, settings
+from ..db import NutritionDB
+
+_FORMULA_TEXT = {
+    "classic": ("Classic",
+                "How it has always been. Every miss counts in a straight line, "
+                "so one nutrient far over its limit can use up the whole scale, "
+                "and today is graded as if it were already over."),
+    "v2": ("New",
+           "A miss past the unhealthy edge counts less and less the further "
+           "it goes, so a bad day and a terrible day no longer both read as "
+           "\"about 1\". Until 20:00 today is only graded on what can\'t be "
+           "undone (too much sugar, saturated fat, salt, calories); being "
+           "short of calories or protein at lunchtime costs nothing yet."),
+}
+
+
+def _choice(db: NutritionDB, key: str, options: dict[str, tuple[str, str]],
+            on_change=None) -> None:
+    """A group of radio rows, each with a line of explanation; saves on tap."""
+    current = settings.get(db, key)
+
+    def pick(value: str) -> None:
+        settings.set_value(db, key, value)
+        if on_change:
+            on_change(value)
+        ui.notify("Saved", type="positive")
+        rows.refresh()
+
+    @ui.refreshable
+    def rows() -> None:
+        chosen = settings.get(db, key)
+        for value, (label, text) in options.items():
+            on = value == chosen
+            with ui.row().classes("items-start gap-3 w-full no-wrap").style(
+                    "cursor:pointer;padding:10px 12px;border-radius:14px;"
+                    f"border:1.5px solid {theme.PRIMARY if on else theme.LINE};"
+                    f"background:{theme.PRIMARY_SOFT if on else 'transparent'}"
+                    ).on("click", lambda v=value: pick(v)).mark(
+                    f"setting-{key}-{value}"):
+                ui.icon("radio_button_checked" if on else
+                        "radio_button_unchecked").classes("text-xl").style(
+                    f"color:{theme.PRIMARY if on else theme.MUTED};margin-top:1px")
+                with ui.column().classes("gap-0").style("min-width:0"):
+                    ui.label(label).classes("text-base font-medium")
+                    if text:
+                        ui.label(text).classes("ph-muted text-sm")
+    del current
+    with ui.column().classes("w-full gap-2"):
+        rows()
+
+
+def render(db: NutritionDB) -> None:
+    with theme.page_shell("Settings", subtitle="How the app behaves",
+                          active="settings"):
+        with ui.element("div").classes("ph-grid w-full").style(
+                "grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))"):
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Day grade").classes("ph-display text-xl")
+                ui.label("How the 1 to 10 grade of a day is worked out. It "
+                         "changes every grade in the app, past days included; "
+                         "switch back at any time and the old numbers return."
+                         ).classes("ph-muted text-sm").style("margin-bottom:10px")
+                _choice(db, "grade_formula", _FORMULA_TEXT,
+                        on_change=planner.set_formula)

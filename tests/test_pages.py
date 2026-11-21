@@ -23,6 +23,7 @@ PAGES = {
     "/plan": "Plan",
     "/diary": "Diary",
     "/alcohol": "Alcohol",
+    "/settings": "Day grade",
 }
 
 

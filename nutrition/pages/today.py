@@ -18,8 +18,29 @@ from ..ui import (NAV, base_comps_for, fmt, food_picker_dialog, food_square,
 from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
 
 
+GRADE_COUNTS_FROM_HOUR = 20
+
+
+def _unfinished(day: str) -> bool:
+    """Whether ``day`` is still going on: today before 20:00, or a day yet to
+    come. The new grade formula then only counts what can't be undone (see
+    ``planner.day_grade``); the classic one ignores this."""
+    today = today_iso()
+    return day > today or (day == today
+                           and datetime.now().hour < GRADE_COUNTS_FROM_HOUR)
+
+
+def _grade_losses(grade) -> None:
+    """Where the points went: one line per nutrient, worst first."""
+    for label, points in grade.losses[:4]:
+        with ui.row().classes("items-baseline justify-between w-full no-wrap"):
+            ui.label(label).classes("ph-muted text-xs")
+            ui.label(f"−{points:.1f}").classes("ph-num text-xs")
+
+
 def _grade_card(totals: dict, goals: dict, has_entries: bool,
-                is_today: bool, planned_totals: dict | None = None) -> None:
+                is_today: bool, planned_totals: dict | None = None,
+                unfinished: bool = False) -> None:
     with theme.card(pad=22, cls="w-full"):
         with ui.row().classes("items-center justify-between w-full no-wrap"):
             ui.label("Day grade").classes("ph-muted text-sm")
@@ -34,7 +55,7 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
             ui.label("Log some food to see your grade").classes(
                 "ph-muted text-sm").style("margin-top:8px")
             return
-        grade = planner.day_grade(totals, goals)
+        grade = planner.day_grade(totals, goals, unfinished)
         if grade is None:
             ui.label("Set some goals to grade your day").classes(
                 "ph-muted text-sm").style("margin-top:8px")
@@ -47,13 +68,19 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
             ui.label(f"{grade.score:.1f}").classes(
                 "ph-display text-4xl leading-none").style(f"color:{color}")
             ui.label("/ 10").classes("ph-muted text-sm")
-            ui.label(label).classes("text-sm font-medium").style(
-                f"color:{color};margin-left:4px")
-        if grade.reasons:
-            ui.label(f'Mainly held back by {", ".join(grade.reasons).lower()}.'
-                     ).classes("ph-muted text-xs").style("margin-top:6px")
+            # an unfinished day under the new formula isn't "Excellent" yet
+            ui.label("so far" if grade.to_go else label).classes(
+                "text-sm font-medium").style(f"color:{color};margin-left:4px")
+        if grade.losses:
+            with ui.column().classes("w-full gap-0").style("margin-top:8px"):
+                _grade_losses(grade)
+        if grade.to_go:
+            ui.label(f'So far, so good on what can\'t be undone. Still to come: '
+                     f'{", ".join(grade.to_go).lower()} (they count from '
+                     f'{GRADE_COUNTS_FROM_HOUR}:00).').classes(
+                "ph-muted text-xs").style("margin-top:6px")
         if planned_totals is not None:
-            planned_grade = planner.day_grade(planned_totals, goals)
+            planned_grade = planner.day_grade(planned_totals, goals, unfinished)
             if planned_grade is not None:
                 delta = planned_grade.score - grade.score
                 _, planned_color = grade_band(planned_grade.score)
@@ -190,7 +217,8 @@ def _day_strip(db: NutritionDB, day: str) -> None:
                     line += (f' · protein {fmt(totals["protein_g"], "g")} of '
                              f'{fmt(protein["ideal"], "g")} g')
                 ui.label(line).classes("ph-muted text-xs ph-num")
-            grade = planner.day_grade(totals, goals) if kcal > 0 else None
+            grade = (planner.day_grade(totals, goals, _unfinished(day))
+                     if kcal > 0 else None)
             if grade is not None:
                 _, color = grade_band(grade.score)
                 with ui.column().classes("gap-0 items-end").style(
@@ -364,7 +392,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         for k in NUTRIENT_KEYS} if planned_rows else None
                     with ui.column().classes("w-full gap-5"):
                         _grade_card(totals, goals, has_entries, is_today,
-                                   planned_totals)
+                                   planned_totals, _unfinished(state["day"]))
                         with ui.row().classes("w-full gap-5").style(
                                 "flex-wrap:wrap"):
                             with ui.element("div").style(
