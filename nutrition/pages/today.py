@@ -95,6 +95,21 @@ def _date_label(iso: str, classes: str, style: str = "") -> None:
     ui.label(_short_date(iso)).classes(f"{classes} lt-sm").style(style)
 
 
+MAX_ENTRY_GRAMS = 10_000.0
+
+
+def _amount_problem(grams: float) -> str | None:
+    """Why ``grams`` can't be logged, or None when it is fine. An entry of 0 g
+    adds nothing to any total but does count as "logged that day"; an amount
+    above 10 kg is a typing slip (the largest real entries are whole recipes
+    of a few kilos)."""
+    if grams <= 0:
+        return "Enter an amount above 0 g"
+    if grams > MAX_ENTRY_GRAMS:
+        return f"{grams:,.0f} g looks like a typing slip (the limit is 10 kg)"
+    return None
+
+
 def _valid_day(day: str | None) -> str:
     if day:
         try:
@@ -550,6 +565,9 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
             return
         basis = float(basis_input.value or 0) or 100.0
         grams = float(grams_input.value or 0)
+        if problem := _amount_problem(grams):
+            ui.notify(problem, type="warning")
+            return
         data = {"name": name, "image_path": current["image_path"],
                 "serving_grams": grams or 100, "is_meal": 0, "is_estimate": 0,
                 "is_custom": 1,
@@ -854,8 +872,14 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             if not comps:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
+            if problem := _amount_problem(sum(c["grams"] for c in comps)):
+                ui.notify(problem, type="warning")
+                return
             db.add_entry_with_components(state["day"], food["id"], comps,
                                          planned=planned_add)
+        elif problem := _amount_problem(sheet_state["grams"]):
+            ui.notify(problem, type="warning")
+            return
         elif nutrients_custom["on"]:
             _sync_nutrient_refs(nutrients_custom["per100"],
                                nutrients_custom["basis_input"],
@@ -1102,7 +1126,13 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     ui.notify("Add at least one ingredient, or remove this entry "
                               "instead", type="warning")
                     return
+                if problem := _amount_problem(sum(c["grams"] for c in comps)):
+                    ui.notify(problem, type="warning")
+                    return
                 db.update_entry_components(row["entry_id"], comps)
+            elif problem := _amount_problem(state["grams"]):
+                ui.notify(problem + ", or remove this entry", type="warning")
+                return
             elif state["nutrients_customize"]:
                 _sync_nutrient_refs(state["nutrients_per100"],
                                    state["nutrients_basis_input"],
