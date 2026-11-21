@@ -554,7 +554,7 @@ def render(db: NutritionDB, food_id: int) -> None:
                     if is_estimate:
                         ui.label("ESTIMATE").classes(
                             "text-xs font-semibold").style(
-                            f"background:{theme.CAUTION};color:white;"
+                            f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
                             "border-radius:8px;padding:2px 8px")
                     ui.label(f'{fmt(food["energy_kcal"], "kcal")} kcal / 100 g'
                              ).classes("ph-num text-sm ph-muted")

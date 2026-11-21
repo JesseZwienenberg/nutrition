@@ -31,6 +31,7 @@ GOOD = "#2f8f5b"
 GOOD_LIGHT = "#7fb96b"
 WARN = "#c9603f"
 CAUTION = "#c9b427"
+ON_CAUTION = "#1c2321"   # text on a CAUTION background (white is unreadable on yellow)
 
 def rgba(hex_color: str, alpha: float) -> str:
     """``#1f6f5c`` -> ``rgba(31,111,92,alpha)``, for translucent fills over

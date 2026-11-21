@@ -83,7 +83,7 @@ def render(db: NutritionDB) -> None:
                         elif is_estimate:
                             with ui.element("div").style(
                                     "position:absolute;top:8px;left:8px;"
-                                    f"background:{theme.CAUTION};color:white;"
+                                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
                                     "border-radius:10px;padding:2px 8px;"
                                     "font-size:11px;font-weight:600").tooltip(
                                     "A rough guess — excluded from leaderboards "

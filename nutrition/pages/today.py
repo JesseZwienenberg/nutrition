@@ -26,7 +26,7 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
             if is_today:
                 ui.label("PRELIMINARY").classes(
                     "text-xs font-semibold").style(
-                    f"background:{theme.CAUTION};color:white;"
+                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
                     "border-radius:8px;padding:2px 8px").tooltip(
                     "Today isn't over yet — this will keep changing as "
                     "you log more")
@@ -490,7 +490,7 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                         elif f["is_estimate"]:
                             with ui.element("div").style(
                                     "position:absolute;top:6px;left:6px;"
-                                    f"background:{theme.CAUTION};color:white;"
+                                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
                                     "border-radius:9px;padding:1px 7px;font-size:10px;"
                                     "font-weight:600"):
                                 ui.label("ESTIMATE")
