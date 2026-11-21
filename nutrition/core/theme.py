@@ -421,7 +421,8 @@ _NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
 # Phones get a bar at the bottom instead: four labelled tabs, and everything
 # else (also the pages that are not in the top row) under "More".
 _TABS = ["today", "foods", "patterns", "trends"]
-_MORE = [("home", "Home", "/"), ("menu_book", "Diary", "/diary"),
+_MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
+         ("menu_book", "Diary", "/diary"),
          ("edit_calendar", "Plan a day", "/plan"),
          ("leaderboard", "Leaderboards", "/leaderboards"),
          ("compare_arrows", "Compare foods", "/compare"),

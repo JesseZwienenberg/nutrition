@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, day_notes, planner
+from .. import body, day_notes, planner, review
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
 from ..trends import stats
@@ -19,6 +19,25 @@ from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_
 
 
 NOTES_SHOWN = 4
+
+
+def _week_link() -> None:
+    """A slim row to the review of the last full week."""
+    start, end = review.last_full_week(date.today())
+    s, e = date.fromisoformat(start), date.fromisoformat(end)
+    span = (f"{s.day} to {e.day} {e:%B}" if s.month == e.month
+            else f"{s.day} {s:%b} to {e.day} {e:%b}")
+    with ui.link(target="/week").classes("w-full").style(
+            "text-decoration:none;color:inherit;display:block;margin-bottom:18px"
+            ).mark("link-week"):
+        with ui.row().classes("items-center gap-3 no-wrap ph-card ph-lift").style(
+                "padding:12px 16px"):
+            ui.icon("event_note").style(f"color:{theme.PRIMARY};font-size:22px")
+            with ui.column().classes("gap-0 grow").style("min-width:0"):
+                ui.label("Weekly review").classes("text-sm").style("font-weight:600")
+                ui.label(f"Last week, {span}: what changed and what to try"
+                         ).classes("ph-muted text-xs")
+            ui.icon("chevron_right").style(f"color:{theme.MUTED}")
 
 
 def _notes_reminder(noted: list[dict]) -> None:
@@ -65,6 +84,7 @@ def render(db: NutritionDB) -> None:
 
     with theme.page_shell(_nice_date(day), active="home"):
         _notes_reminder(day_notes.days_with_notes(db))
+        _week_link()
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
             # --- left: big Today ring + diary, then calendar/plan ---
