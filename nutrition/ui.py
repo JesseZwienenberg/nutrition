@@ -938,18 +938,25 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm")
-            # The number in ink (colour is for the bar and the status), and
-            # the status in words rather than a percentage of "ideal".
+            # The number in ink (colour is for the bar), with the
+            # percentage of ideal next to it.
             if previewing:
+                pct_before, pct_after = _pct_of_ideal(total, goal), _pct_of_ideal(
+                    preview_total, goal)
+                pct_text = (f' · {pct_before} → {pct_after}'
+                            if pct_before and pct_after else "")
                 ui.label(f'{fmt(total, n.unit)} → {fmt(preview_total, n.unit)}'
-                         f' {n.unit}').classes("ph-num text-sm")
+                         f' {n.unit}{pct_text}').classes("ph-num text-sm")
             else:
-                ui.label(f'{fmt(total, n.unit)} {n.unit}').classes("ph-num text-sm")
+                pct = _pct_of_ideal(total, goal)
+                ui.label(f'{fmt(total, n.unit)} {n.unit}'
+                         + (f' · {pct}' if pct else "")).classes(
+                    "ph-num text-sm").mark(f"value-{nutrient_key}")
+        # Outside the healthy range, one quiet line says by how much.
         shown = preview_total if previewing else total
         phrase = goal_phrase(shown, goal, n.unit)
-        if phrase:
-            ui.label(phrase).classes("text-xs").style(
-                f"color:{theme.MUTED if phrase == 'in range' else theme.INK};"
+        if phrase and phrase != "in range":
+            ui.label(phrase).classes("ph-muted text-xs").style(
                 "align-self:flex-end;margin-top:-4px").mark(f"status-{nutrient_key}")
         if not goal or not goal["enabled"]:
             ui.label("No goal set").classes("ph-muted text-xs")
