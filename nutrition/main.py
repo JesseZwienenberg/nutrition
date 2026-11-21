@@ -19,6 +19,11 @@ from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
 from nutrition import trends
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
+# How long the server keeps a page alive after its connection drops. NiceGUI's
+# default is 3 seconds: switch to another app for longer than that (the camera,
+# a message, the kitchen scale) and the page reloads, losing a half-filled add
+# sheet. The page only costs a little memory while it waits.
+RECONNECT_SECONDS = float(os.environ.get("NUTRITION_RECONNECT_SECONDS", 120))
 
 db = NutritionDB()
 
@@ -157,7 +162,8 @@ def page_alcohol():
 
 def main() -> None:
     asyncio_quiet.install()
-    ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon="🥗")
+    ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon="🥗",
+           reconnect_timeout=RECONNECT_SECONDS)
 
 
 if __name__ in {"__main__", "__mp_main__"}:

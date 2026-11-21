@@ -55,7 +55,14 @@ def script(minutes: float) -> str:
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(function (e) {{
     window.addEventListener(e, active, {{passive: true, capture: true}});
   }});
-  document.addEventListener('visibilitychange', function () {{ if (!document.hidden) active(); }});
+  document.addEventListener('visibilitychange', function () {{
+    if (document.hidden) return;
+    active();
+    // Back from another app with a dropped connection: reconnect now, instead
+    // of waiting for the next retry (the waits between retries keep growing).
+    var s = window.socket;
+    if (s && !s.connected && window.did_handshake) {{ try {{ s.connect(); }} catch (e) {{}} }}
+  }});
   setInterval(function () {{
     var now = Date.now();
     if (now - last > limit) {{
