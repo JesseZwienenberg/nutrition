@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-29 items so far, in the order they were done. Before is on the left, after on the right.
+30 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -247,6 +247,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **What changed:** No chat and no API key, as agreed. `nutrition/assistant.py` is the layer a model would call later: eight tools (`list_nutrients`, `get_goals`, `search_foods`, `day_summary`, `period_summary`, `daily_values`, `top_contributors`, `weight_log`), a description of each in the JSON-schema shape that tool-calling APIs take (`assistant.TOOLS`), and one entry point `assistant.call(db, name, arguments)` that returns `{"error": ...}` instead of raising on bad input. Nothing in it writes. Example on your data: `top_contributors(saturated_g, last 30 days)` gives grated cheese 8%, speculaas 7%, chocolate cookies 5%, eggs 4%, M&M's 4% of 1,634 g; `day_summary(2026-11-17)` gives 7.2 with sugar −2.6 and saturated fat −0.2.
 - **Commit:** `4f4442b`
 - **Checked:** Tests on SQLite and Postgres: schemas match the function signatures, day totals and entries add up, period averages agree with daily values, flagged days are left out, contributors add up and meals are split, eight kinds of bad input return an error, and the source contains no write call. Not visible in the app.
+
+### N4. Install to the home screen (small part)
+
+- **What changed:** The app now has a web app manifest (`/manifest.webmanifest`: standalone window, opens on Today, shortcuts for Log food and Weigh in), real icons in 192 and 512 px plus a maskable one for Android and an Apple touch icon, and a PNG favicon instead of the emoji. The status bar colour already followed the theme (I5). In Chrome on your phone: menu, "Add to home screen" (or "Install app"). The offline quick-log page (the large part of N4) is not built.
+- **Commit:** `ccc632e`
+- **Checked:** Test that the manifest lists icons that exist in the stated sizes and that the route is registered. On the running app: manifest and icons return 200, every page links the manifest. Installing itself can only be tried on your phone on the hosted site (it needs HTTPS).
+
+![N4, Icon, and the maskable version Android crops](overnight-screenshots/N4-img0.jpg)
 
 ## 2. Test on my phone
 
