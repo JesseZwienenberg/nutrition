@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-32 items so far, in the order they were done. Before is on the left, after on the right.
+33 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -271,6 +271,12 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![I6 before and after, Insights (412)](overnight-screenshots/I6-ba0.jpg)
 
 ![I6, Today on desktop, before (top) and after](overnight-screenshots/I6-img0.jpg)
+
+### F16b. Names for icon buttons, alt text for photos
+
+- **What changed:** The rest of F16. 42 buttons that are only an icon (close, back, previous, next, less, more, delete, ...) had no name for a screen reader. `theme.Button` now gives every icon-only button a default `aria-label` from its icon (`theme.ICON_LABELS`); a label set by the page still wins. Food photos get an empty alt text, because the name is printed next to each one. Nothing changes visually. The 24 px buttons on the Foods cards were already gone after F17/I7: on Today, Foods, a food page and Leaderboards no button is smaller than 32 px.
+- **Commit:** `14c514d`
+- **Checked:** New test opens 13 pages and fails on any icon-only button without a name or photo without alt. In Chrome at 412 on four pages: 0 unnamed buttons, 0 images without alt, 0 targets under 32 px.
 
 ## 2. Test on my phone
 
