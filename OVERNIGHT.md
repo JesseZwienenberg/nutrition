@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-19 items so far, in the order they were done. Before is on the left, after on the right.
+20 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -161,6 +161,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![I5, dark dialogs at 412 px: add sheet, amount, day picker](overnight-screenshots/I5-img1.jpg)
 
 ![I5, Trends in dark at 1440 px](overnight-screenshots/I5-img2.jpg)
+
+### I4/A7. Insights: what moves your grade, honest correlations, a typical day
+
+- **What changed:** **New on Trends, 'What moves your grade'.** Left: for each food you ate on at least 8 days, what your average grade would have been with half as much of it (on your data: chocoladekoekjes +0.24, speculaas +0.20, geraspte kaas +0.19). This is exact arithmetic with the grade's own formula. Right: your average grade on days with a food against days without (druiven 9.3 on 9 days, kip shoarma 9.1 on 12 days; biscuits 3.3, speculaas 4.8). That side is labelled as company, not cause, and ingredients that are always eaten together share one line. Both follow the selected range. **'What moves together'** now opens on calories against saturated fat (r = 0.76 on your data) instead of sugar against the grade, which was circular; it shows the number of days and the 95% interval of r, and warns when you pick the grade against one of its own inputs. **Patterns:** the headline grade is now the median of your daily grades (7.2 on all your data) instead of the grade of your average day (7.9); the old number and the reason it is kinder are in the line under it. The weekday highlight already needs 3 days (I4a).
+- **Commit:** `b74eac6`
+- **Checked:** Browser at 1440, 412, 360 and after switching the range. Tests: tests/test_levers.py (5), interval and median in tests/test_trend_stats.py; 210 pass. The numbers match the ones I calculated by hand for the review. To undo the Patterns headline: revert this commit's change to pages/patterns.py.
+
+![I4/A7, 412 px: the new section; the relation with its interval; the Patterns headline](overnight-screenshots/I4-A7-img0.jpg)
 
 ## 2. Test on my phone
 
