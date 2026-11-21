@@ -885,6 +885,24 @@ class NutritionDB:
                 WHERE e.day = ? AND e.planned = 0""", (day,))
         return {k: (row[k] if row else 0.0) for k in NUTRIENT_KEYS}
 
+    # --- body weight ---------------------------------------------------------
+    def weights(self, start: str | None = None, end: str | None = None) -> list[dict]:
+        """``[{day, weight_kg}]`` oldest first, optionally within a range."""
+        return self.db.query(
+            "SELECT day, weight_kg FROM body_log WHERE day >= ? AND day <= ? "
+            "ORDER BY day", (start or "0000-00-00", end or "9999-99-99"))
+
+    def set_weight(self, day: str, weight_kg: float) -> None:
+        """Save the weight for ``day``; a second value that day replaces it."""
+        now = _now()
+        self.db.execute(
+            "INSERT INTO body_log(day, weight_kg, updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(day) DO UPDATE SET weight_kg=?, updated_at=?",
+            (day, float(weight_kg), now, float(weight_kg), now))
+
+    def delete_weight(self, day: str) -> None:
+        self.db.execute("DELETE FROM body_log WHERE day = ?", (day,))
+
     # --- days that were not fully logged ------------------------------------
     def partial_days(self) -> set[str]:
         """Days marked "not fully logged". They stay in the diary and on

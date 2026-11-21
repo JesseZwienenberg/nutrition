@@ -17,6 +17,7 @@ from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
                              home, insights, leaderboards, library,
                              patterns, plan, today)
 from nutrition.pages import settings as settings_page
+from nutrition.pages import weight as weight_page
 from nutrition import planner, settings, trends
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
@@ -147,6 +148,11 @@ def page_diary():
 @page("/alcohol")
 def page_alcohol():
     alcohol.render(db)
+
+
+@page("/weight")
+def page_weight():
+    weight_page.render(db)
 
 
 @page("/settings")

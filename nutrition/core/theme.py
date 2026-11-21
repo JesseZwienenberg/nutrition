@@ -411,6 +411,7 @@ _NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
         ("leaderboards", "leaderboard", "/leaderboards", "Leaderboards"),
         ("goals", "flag", "/goals", "Goals"),
         ("alcohol", "wine_bar", "/alcohol", "Alcohol"),
+        ("weight", "monitor_weight", "/weight", "Weight"),
         ("settings", "settings", "/settings", "Settings")]
 # Phones get a bar at the bottom instead: four labelled tabs, and everything
 # else (also the pages that are not in the top row) under "More".
@@ -420,6 +421,7 @@ _MORE = [("home", "Home", "/"), ("menu_book", "Diary", "/diary"),
          ("leaderboard", "Leaderboards", "/leaderboards"),
          ("compare_arrows", "Compare foods", "/compare"),
          ("flag", "Goals", "/goals"), ("wine_bar", "Alcohol", "/alcohol"),
+         ("monitor_weight", "Weight", "/weight"),
          ("settings", "Settings", "/settings")]
 
 

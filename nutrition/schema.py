@@ -184,8 +184,16 @@ day_flags = sa.Table(
     sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
 )
 
+# Body weight, one value per day (see body.py and pages/weight.py).
+body_log = sa.Table(
+    "body_log", metadata,
+    sa.Column("day", sa.Text, primary_key=True),                 # ISO date
+    sa.Column("weight_kg", sa.Float, nullable=False),
+    sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
+)
+
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
 COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
-              settings, day_flags]
+              settings, day_flags, body_log]

@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import day_notes, planner
+from .. import body, day_notes, planner
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
 from ..trends import stats
@@ -120,6 +120,17 @@ def render(db: NutritionDB) -> None:
                             ui.label("best per nutrient & value").classes(
                                 "ph-muted text-xs")
                             _leaderboard_mini(db)
+
+                with ui.row().classes("w-full gap-6 items-stretch").style(
+                        "flex-wrap:wrap"):
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/weight", pad=20,
+                                             accent=theme.PRIMARY,
+                                             cls="h-full", mark="link-weight"):
+                            ui.label("Weight").classes("ph-display text-xl")
+                            ui.label("trend & energy use").classes(
+                                "ph-muted text-xs")
+                            _weight_teaser(db)
                     with ui.element("div").style("flex:1 1 190px"):
                         with theme.link_card("/alcohol", pad=20,
                                              accent=BY_KEY["alcohol_g"].color,
@@ -451,6 +462,32 @@ def _leaderboard_mini(db: NutritionDB) -> None:
                         "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
                     ui.label(value).classes("ph-num text-xs").style(
                         f"color:{color};white-space:nowrap")
+
+
+def _weight_teaser(db: NutritionDB) -> None:
+    start = (date.today() - timedelta(days=60)).isoformat()
+    weights = db.weights(start=start)
+    if not weights:
+        ui.label("Weigh in to see what your intake does").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+    trend = body.trend(weights)
+    now = trend[-1]["trend_kg"]
+    week_ago = (date.fromisoformat(weights[-1]["day"])
+                - timedelta(days=7)).isoformat()
+    earlier = [t["trend_kg"] for t in trend if t["day"] <= week_ago]
+    with ui.column().classes("w-full gap-0").style("margin-top:14px"):
+        ui.label(f"{now:.1f} kg").classes("ph-num text-2xl font-medium")
+        if earlier:
+            delta = now - earlier[-1]
+            ui.label(f"{'+' if delta > 0 else '−' if delta < 0 else ''}"
+                     f"{abs(delta):.1f} kg in 7 days · trend").classes(
+                "ph-muted text-xs")
+        else:
+            ui.label("trend").classes("ph-muted text-xs")
+        days = (date.today() - date.fromisoformat(weights[-1]["day"])).days
+        if days >= 3:
+            ui.label(f"last weigh-in {days} days ago").classes("ph-muted text-xs")
 
 
 def _alcohol_teaser(db: NutritionDB) -> None:

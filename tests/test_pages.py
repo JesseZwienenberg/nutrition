@@ -24,6 +24,7 @@ PAGES = {
     "/diary": "Diary",
     "/alcohol": "Alcohol",
     "/settings": "Day grade",
+    "/weight": "Weigh in",
 }
 
 
