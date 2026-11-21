@@ -1,8 +1,12 @@
 # Overnight report
 
-Started on 21 November 2026 after your "go". The code is on the `overnight` branch ([PR #9](https://github.com/JesseZwienenberg/nutrition/pull/9), draft). This file is rewritten after every item, so it is always current.
+Started on 21 November 2026 after your "go". The code is on the `overnight` branch ([PR #9](https://github.com/JesseZwienenberg/nutrition/pull/9), draft, not merged). Nothing touched `main`, so nothing is online yet.
 
-Every change was checked in a headless browser at 1440, 412 and 360 px on a copy of your database (with generated placeholder photos, because your photo folder isn't part of the file). The full test suite ran before every commit, on Postgres as well for changes to the data layer.
+**In short:** 36 review items are done, in 39 commits, each with tests. The test suite grew from 137 to 263 tests (433 runs with Postgres), all green, also on GitHub. Three new tables, all additive: `settings`, `day_flags`, `body_log`. No new dependencies, no paid services, no API keys.
+
+Every visible change was checked in a headless Chrome at 1440, 412 and 360 px, and in the dark theme, on a copy of your database (with generated placeholder photos, because your photo folder isn't part of the file). The full test suite ran before every commit, on Postgres as well for every change to `db.py`, `schema.py` or a migration. At the end I opened all 17 pages once more at the three widths and in dark: no errors and no clipped elements.
+
+What I could not check: a real phone. Touch, the keyboard, the status bar, installing to the home screen and the reconnect after switching apps behave differently there. Section 2 lists what to try, riskiest first.
 
 ## 1. Done
 
@@ -49,13 +53,13 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ### F9a. Whole percentages on pie charts
 
 - **What changed:** Pie labels and tooltips show 11% instead of 10.78%.
-- **Commit:** `5670adc`
+- **Commit:** `d029b49`
 - **Checked:** Browser at 412 px on the Insights page.
 
 ### F15a. Readable yellow badges
 
 - **What changed:** PRELIMINARY and ESTIMATE badges use dark text on yellow; white on yellow had a contrast of 2.1:1, the new pair is about 7:1.
-- **Commit:** `5670adc`
+- **Commit:** `b7dd822`
 - **Checked:** Browser at 412 px.
 
 ![F15a, Today at 412 px](overnight-screenshots/F15a-img0.jpg)
@@ -63,7 +67,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ### I4a. Weekday highlight needs 3 logged days
 
 - **What changed:** 'You eat about X% more on Fridays' is only shown when that weekday was logged at least 3 times in the range, so one odd day can't create a habit.
-- **Commit:** `5670adc`
+- **Commit:** `36f426c`
 - **Checked:** Two new tests in tests/test_highlights.py.
 
 ### I8. Planner suggests at most 2 portions
@@ -304,20 +308,96 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 2. Test on my phone
 
-_Nothing yet._
+On the hosted site these only work after merging, so test locally first: start the app on your PC (`run.bat`), and open `http://<your PC's address>:8080` on your phone on the same Wi-Fi. Riskiest first.
+
+1. **Dark theme (I5).** With your phone in dark mode, open the app in a fresh tab. The first visit may flash light and reload once (it has to learn what your device prefers; after that a cookie remembers). Check: every page is readable, charts have light text, no white boxes. Then Settings → Appearance → Light, and back.
+2. **Switching apps (F3).** Open the add sheet, type half a search, switch to another app for 20 to 60 seconds, come back. Expected: the sheet is still there and works. After more than two minutes the page reloads, as before.
+3. **Bottom bar (F14).** It should sit above the phone's gesture bar, not under it, and the orange + on Today should not cover anything you need. Try More → each page.
+4. **Add sheet (F2/I1, A1).** Add food: recent foods appear at once with the amount of last time; typing searches all 115 foods; "Again from yesterday" lets you tick several and add them in one go. Check that the keyboard does not cover the Add button.
+5. **Undo (F13).** Remove an entry: an Undo bar shows for 7 seconds. Tap it: the entry is back with its tweaks. Same for tapping a planned food by accident.
+6. **Day picker (F1)** on Today and in the Diary ("Go to a date"): seven columns, nothing cut off.
+7. **Not fully logged (A2).** Open 18 November: it suggests the mark. Set it, look at Patterns (the "Least" records should no longer be that day), and unset it if the day was complete.
+8. **Weight (N2).** Type a weight with the phone's number keyboard (comma and point), Save, remove it again.
+9. **Food page tables (F8)**, **pie charts (F9)**, **Trends calendar and flow (F10)**: these still scroll sideways inside their own card where the content is wider than a phone; the page itself should not.
+10. **Weekly review (N3)** and **Leaderboards → What you ate (I9)**: do the numbers match what you remember of last week?
+11. **After merging: install (N4).** In Chrome on the hosted site: menu → Add to home screen. It should get the orange fork-and-knife icon and open without browser bars. I could not test this at all; it needs HTTPS and a real phone. If the Google sign-in blocks the manifest, the app still works, it just won't offer to install.
 
 ## 3. Decisions I made for you, and how to undo each
 
-_Nothing yet._
+You said "go", so the five defaults from the plan apply. Each line says how to undo it.
+
+| Decision | Why | Undo |
+|---|---|---|
+| **Day grade: new formula exists, classic stays the default.** | You asked that changes to numbers are easy to bring back. | Nothing to undo. Try it at Settings → Day grade → New; switch back the same way. |
+| **The grade breakdown ("where the points went") shows for both formulas**, and replaces the one-line "Mainly held back by sugar". | It explains the number instead of changing it. | Revert `65ad961` (takes the formula switch with it). |
+| **Patterns headline is the median of your daily grades**, not the grade of your average day (7.2 → about the same on your data, but it no longer hides bad days behind good ones). | The old number graded a day that never happened. | Revert `b74eac6`, or change one line in `pages/patterns.py`. |
+| **Bottom bar on phones: Today, Foods, Patterns, Trends, More.** Home moved under More and the logo. | Patterns is the page you open most. | Change `theme._TABS` (one line). |
+| **Dark theme follows your device.** | You use dark mode a lot. | Settings → Appearance → Light. |
+| **The page waits 120 s for a lost connection** instead of 3 s. | Switching to the scale app or camera no longer reloads the page. Costs a little server memory per open tab. | Set `NUTRITION_RECONNECT_SECONDS=3`. |
+| **Add sheet opens on recent foods**, not on the whole library; search shows the best 24. | Building 115 photo tiles on every keystroke was the slow part. | "Browse all 115 foods" is at the bottom of the sheet. Constants `SHEET_RESULTS`, `PICKER_RESULTS`. |
+| **Planner suggests at most 2 portions of one food.** | It proposed 1,740 g of one dinner. | `planner._MAX_SUGGESTED_PORTIONS`. |
+| **"Usually on Saturdays" highlights need 3 logged days**, not 1. | One Saturday is not a habit. | `highlights._WEEKDAY_MIN_DAYS`. |
+| **Until 20:00, the new formula grades today only on what can't be undone.** Classic is unaffected. | A 2.4 at lunchtime says nothing. | `today.GRADE_COUNTS_FROM_HOUR`, or stay on classic. |
+| **An entry of 0 g or more than 5,000 g is refused.** | Typos. | `today.MAX_ENTRY_GRAMS`. |
+| **Explorer chart caps its axis** when one day is far above the rest (the bar is cut and labelled). | One 8,000 kcal day flattened every other day. | Revert `5f512fa`. |
+| **Days marked "not fully logged" leave every statistic.** Nothing is marked automatically; the app only suggests it. | Your wish from the review (A2). | Unmark the day, or never use it. |
+| **Energy-use estimate counts 7,700 kcal per kg** and looks at the last 6 weeks. | The usual rule of thumb; the page says so. | `body.KCAL_PER_KG`, `pages/weight.WINDOW_DAYS`. |
+| **Weekly review is computed when you open it**, for the last full Monday-to-Sunday week. | No scheduled job, nothing stored. | – |
+| **Leaderboards opens on "What you ate"**; the library rankings are one tap away, unchanged. | You said the page was static. | `state["mode"]` default in `pages/leaderboards.py`. |
+| **`ui.button`, `ui.image` and `ui.echart` are replaced app-wide by thin subclasses in `core/theme.py`** (button names for screen readers, alt text, chart colours per theme). | One place instead of 80 call sites. | Remove the three assignments at the bottom of `theme.py`. |
+| **Threshold bars say "22.9 g over your limit" instead of "186%".** | A percentage of "ideal" is the wrong comparison for a stay-under nutrient. | Revert `5af1b53`. |
+
+Two findings from the review turned out differently once I built them, and I changed course:
+
+- **F3** said a 2-second drop reloads the page. Partly my test's fault: reconnecting by hand without the message id makes NiceGUI reload. The real cause on a phone is the 3-second limit, which is now 120.
+- **I3** expected the new grade formula to fix the "half your days score under 4" pattern. It doesn't: on your data the mean goes from 6.42 to 6.57, 39 days rise by at most 0.8 and none fall. The low grades come from your saturated-fat band (28 / 40 / 55 g, weight 2.0) against an intake around 50 g. That is a goal you chose, not a formula bug. If the grades feel too harsh, the lever is that band or its weight on the Goals page.
 
 ## 4. Skipped or abandoned
 
-_Nothing yet._
+**Left out on purpose (as agreed in the plan):**
+
+- **Assistant chat (N1).** No API key, no paid service tonight. The read-only tool layer is built and tested, so the chat is the next step, not a rewrite.
+- **Backups (A8).** Not built. Until then: locally your data is `data/nutrition.db` plus `data/food_images/`; copy both. Online, Neon keeps point-in-time history on its own (check the retention of your plan in the Neon console), and `scripts/migrate_to_cloud.py` can copy the hosted database into a local file if you point it the other way.
+- **Barcode scanning (A6).** Needs the camera and a decoding library; a dependency I did not want to pick for you.
+- **Offline quick-log page (N4, large part).** Only the manifest and icons are done.
+- **Time of eating (A4), day types (A5).** New columns you had not approved.
+- **Meal history (F5).** Changing how saved meals relate to past days touches your real data; too risky unattended.
+- **Experiments (N5).** Needs a table that was not on the approved list.
+- **Other users (N6).** The review says: don't build it yet.
+
+**Partly done:**
+
+- **I6 (one consistent look).** Done: bar wording, numbers in ink on those bars, card widths on Today, chips for nutrient pickers (F9), plan buttons (I2). Not done: the Home grid on desktop is still uneven, and section titles still mix a serif and a small grey style.
+- **I10 (code health).** Done: food statistics 25 → 6 queries, custom-food add in one transaction. Not done: the stale sodium value in the per-entry nutrient override (harmless while sodium is hidden) and a "day ends at 04:00" setting.
+- **I3 (grade).** Energy-relative goals not built (agreed).
+- **I9 (leaderboards).** The new period view is there; I did not move the library rankings into Foods.
+- **F15.** Yellow badges are readable and bar numbers are in ink. Nutrient colours are still used for some numbers on Home (the macro pills) and in tables on the food page.
+- **F10.** The Trends calendar and the food flow still scroll sideways on a phone, now starting at the newest end and with a hint.
+
+**Abandoned after trying:** nothing. One approach was dropped on the way: overriding Quasar's text colour for the dark theme with CSS does not work (its rules win), so the theme sets Quasar's own colours instead.
+
+**Found and fixed while building** (not in the review): the weight field silently turned a typo of 804 kg into 400 and saved it; two variations of one product appeared as two rows in the new leaderboard.
 
 ## 5. For you to do before merging
 
-_Nothing yet._
+1. **Test locally first.** `git fetch`, `git checkout overnight`, `pip install -e .[dev]`, `pytest`, then `run.bat`. On first start the app runs three migrations on your local `data/nutrition.db`: `0004` (table `settings`), `0005` (`day_flags`), `0006` (`body_log`). They only create new, empty tables; nothing existing is changed. Still: copy `data/nutrition.db` somewhere first, as you would before any update.
+2. **Walk through section 2** on your phone.
+3. **Merging deploys.** When you merge PR #9 into `main`, GitHub runs the tests and puts it online, and the same three migrations run on the Neon database at the first start. They are safe on real data and were tested on Postgres 16 (up, down and up again).
+4. **No secrets, settings or environment variables are needed.** Optional: `NUTRITION_RECONNECT_SECONDS` (default 120).
+5. **No new dependencies.** `pyproject.toml` changed only to ship the icon files (`static/*`).
+6. **One cookie is new:** `ph_scheme` remembers whether your device is light or dark, so the page is built in the right colours at once.
+7. **The PR is a draft.** Mark it ready when you want to merge. I did not merge and did not push to `main`.
+8. If you don't want one of the items: every item is its own commit with its ID in the message, so `git revert <hash>` takes out just that one. The hashes are in section 1. Later commits build on the settings table (`8cc09d6`) and the theme (`978a042`); revert those two last, if at all.
 
 ## 6. Next time
 
-_Nothing yet._
+In the order I would do them:
+
+1. **The assistant chat (N1).** The tools are there. Needed from you: an API key as a Cloud Run secret and a monthly limit. Start read-only ("why was Friday a 1.7?"), then logging with a confirm step.
+2. **Backups (A8):** one button for a file with everything, and a restore that you have tried once.
+3. **Your saturated-fat goal.** Not code: look at the Goals page with the weekly review next to it and decide whether 28 / 40 / 55 g with weight 2.0 is what you mean. It decides most of your grades.
+4. **Weigh yourself for three weeks**, then look at Weight → Energy use. If the estimate is far from 3,600 kcal, the calorie goal is the next thing to change, and energy-relative goals (I3) become worth building.
+5. **Time of eating (A4)** and **day types (A5)**: one migration each; A5 fits your weekday/weekend difference of 570 kcal.
+6. **Home on desktop (I6 rest):** decide what Home is for now that Today, the weekly review and the bottom bar exist; it could lose half its cards.
+7. **Offline quick-log (N4 large)**, only if opening the app still feels slow after F3 and the installed icon.
+8. **Meal history (F5)**, with you awake, because it touches past days.
