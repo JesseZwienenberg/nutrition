@@ -15,7 +15,7 @@ from nicegui import run, ui
 
 from nutrition.core import config, theme
 
-from .. import importer
+from .. import foodsearch, importer
 from ..db import NutritionDB, display_name, price_per_100g, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
                          NUTRIENT_KEYS, NUTRIENTS)
@@ -25,13 +25,20 @@ _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
 
 def render(db: NutritionDB) -> None:
-    state = {"only": None}  # None | "product" | "meal" | "estimate"
+    state = {"only": None,   # None | "product" | "meal" | "estimate"
+             "term": ""}     # what is typed in the search field
 
     with theme.page_shell("Foods", subtitle="Products & meals", active="foods"):
 
         @ui.refreshable
         def grid() -> None:
             foods = db.foods(only=state["only"])
+            if foods and state["term"].strip():
+                foods, _ = foodsearch.rank(foods, state["term"])
+                if not foods:
+                    ui.label(f'Nothing called “{state["term"].strip()}” here.'
+                             ).classes("ph-muted text-sm").style("padding:12px 2px")
+                    return
             if not foods:
                 with theme.card(pad=40):
                     with ui.column().classes("items-center w-full gap-2"):
@@ -44,8 +51,11 @@ def render(db: NutritionDB) -> None:
                             ui.label("Add a product, build a meal, or import a "
                                      "product.").classes("ph-muted text-xs")
                 return
+            # auto-fill (not auto-fit): a search with two results keeps normal
+            # sized tiles. min(): three across on a phone, wider on a desktop.
             with ui.element("div").classes("ph-grid w-full").style(
-                    "grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"):
+                    "grid-template-columns:repeat(auto-fill,"
+                    "minmax(min(160px,26vw),1fr));gap:clamp(10px,3vw,18px)"):
                 for f in foods:
                     is_meal = bool(f["is_meal"])
                     is_estimate = bool(f["is_estimate"])
@@ -131,7 +141,36 @@ def render(db: NutritionDB) -> None:
                             ui.label(f'{fmt_price(p100)} / 100 g').classes(
                                 "ph-muted text-xs ph-num")
 
-        with ui.row().classes("w-full gap-4").style("flex-wrap:wrap"):
+        actions = [
+            ("Build a meal", "lunch_dining", lambda: _meal_dialog(db, None, grid.refresh)),
+            ("Import product", "shopping_cart", lambda: _import_dialog(db, grid.refresh)),
+            ("Add estimate", "help_outline",
+             lambda: _edit_dialog(db, None, grid.refresh, kind="estimate")),
+            ("Import CSV", "upload_file", lambda: _csv_import_dialog(db, grid.refresh)),
+            ("Compare foods", "compare_arrows", lambda: ui.navigate.to("/compare")),
+            ("Export CSV", "download", lambda: ui.download(
+                _export_foods_csv(db),
+                f'nutrition-foods-{date.today().isoformat()}.csv', "text/csv")),
+        ]
+        # Phone: one "Add product" button and a menu, so the foods themselves
+        # start on the first screen (the seven tiles below took 1,300 px).
+        with ui.row().classes("w-full gap-3 items-stretch no-wrap lt-sm"):
+            theme.big_button("Add product", "add",
+                             lambda: _edit_dialog(db, None, grid.refresh),
+                             sub="A single food", bg=theme.PRIMARY, fg="white",
+                             icon_color="white").style("flex:1 1 auto")
+            with ui.button(icon="more_horiz", color=None).props(
+                    'unelevated aria-label="More actions"').classes("ph-big").style(
+                    f"background:{theme.SURFACE};color:{theme.PRIMARY};"
+                    "flex:0 0 auto;min-width:64px").mark("foods-more"):
+                with ui.menu():
+                    for label, icon, handler in actions:
+                        with ui.menu_item(on_click=handler):
+                            with ui.row().classes("items-center gap-3 no-wrap"):
+                                ui.icon(icon).classes("text-xl").style(
+                                    f"color:{theme.PRIMARY}")
+                                ui.label(label)
+        with ui.row().classes("w-full gap-4 gt-xs").style("flex-wrap:wrap"):
             theme.tile("Add product", "add",
                        lambda: _edit_dialog(db, None, grid.refresh),
                        sub="A single food", bg=theme.PRIMARY).style(
@@ -165,6 +204,11 @@ def render(db: NutritionDB) -> None:
                        sub="Back up your library", bg=theme.GOOD).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-export-csv")
 
+        search = ui.input(placeholder="Search your foods…").props(
+            "outlined dense rounded clearable debounce=200").classes(
+            "w-full").style("max-width:520px").mark("foods-search")
+        search.on_value_change(lambda e: (state.update(term=e.value or ""),
+                                          grid.refresh()))
         chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
 
         def draw_chips() -> None:
