@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-1 items so far, in the order they were done. Before is on the left, after on the right.
+2 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -15,6 +15,12 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412 and 360 px: grid width equals dialog width (894, 334, 282 px). 161 tests pass.
 
 ![F1 before and after, 412 px](overnight-screenshots/F1-ba0.jpg)
+
+### F3. Pages survive a dropped connection
+
+- **What changed:** The server now keeps a page for 2 minutes after its connection drops (NiceGUI's default is 3 seconds; `NUTRITION_RECONNECT_SECONDS` changes it). Online, coming back to the tab reconnects immediately instead of waiting for the next retry.
+- **Commit:** `6c9a023`
+- **Checked:** Opened the add sheet, cut the connection for 8 and for 30 seconds, reconnected. Before: the page reloaded both times and the sheet was gone. After: no reload, the sheet is still open at the same step. This simulates a drop in a desktop browser; switching apps on your phone is on the checklist in section 2.
 
 ## 2. Test on my phone
 
