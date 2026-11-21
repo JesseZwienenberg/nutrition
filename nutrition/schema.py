@@ -167,7 +167,16 @@ day_notes = sa.Table(
     sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
 )
 
+# App settings as key/value text (see settings.py): theme, grade formula.
+settings = sa.Table(
+    "settings", metadata,
+    sa.Column("key", sa.Text, primary_key=True),
+    sa.Column("value", sa.Text, nullable=False),
+    sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
+)
+
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
 COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
-              saved_plan_item_components, saved_plan_item_nutrients, day_notes]
+              saved_plan_item_components, saved_plan_item_nutrients, day_notes,
+              settings]
