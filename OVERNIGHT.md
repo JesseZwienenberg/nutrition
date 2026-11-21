@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-25 items so far, in the order they were done. Before is on the left, after on the right.
+26 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -209,6 +209,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![A1, Tick and add (412)](overnight-screenshots/A1-img0.jpg)
 
 ![A1, Where it sits in the sheet](overnight-screenshots/A1-img1.jpg)
+
+### A3. Notes that don't get forgotten
+
+- **What changed:** Home shows a small amber card when any day still has a note ("2 days with a note still to enter"), with the day and the first line of each note; tapping one opens that day. It disappears when the notes are emptied. You have no notes at the moment, so you will only see it once you write one. New `day_notes.days_with_notes`.
+- **Commit:** `aee521f`
+- **Checked:** Test on SQLite and Postgres (newest first, limit, cleared when emptied). Browser at 1440, 412, 360 and dark, with two sample notes in the scratch copy (removed again afterwards).
+
+![A3, Home, light and dark on a phone, and desktop](overnight-screenshots/A3-img0.jpg)
 
 ## 2. Test on my phone
 
