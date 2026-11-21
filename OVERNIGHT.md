@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-18 items so far, in the order they were done. Before is on the left, after on the right.
+19 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -149,6 +149,18 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412, 360: nothing clipped; the page keeps 96 px of room under the last card so the bar never covers content. Tests pass.
 
 ![F14, 412 px: before, after, and the More menu; below: the top icons at 1440 px](overnight-screenshots/F14-img0.jpg)
+
+### I5. A dark theme
+
+- **What changed:** The app now has a real dark palette. By default it follows your device; Settings has an Appearance choice (follow my device, light, dark) that is saved with your data. Cards, text, lines, the page backdrop, progress-bar tracks and every chart are redrawn in the dark palette; signal colours (green, amber, red, orange) are the same in both. Technically: the neutral colours became CSS variables, and charts, which can't read those, get the real colours swapped in on the server. To know your device's mode the browser stores it in a cookie; the very first visit in dark mode reloads once. The light theme is pixel-for-pixel what it was on the pages I compared (Home, Today, Trends).
+- **Commit:** `978a042`
+- **Checked:** Every page plus the add sheet, amount step and day picker in dark at 412 px, Home and Trends at 1440 px. 13 new tests in tests/test_theme.py, including every palette on three pages. Not checked: your phone's own browser (see section 2).
+
+![I5, dark at 412 px: Home, Today, Trends, Patterns](overnight-screenshots/I5-img0.jpg)
+
+![I5, dark dialogs at 412 px: add sheet, amount, day picker](overnight-screenshots/I5-img1.jpg)
+
+![I5, Trends in dark at 1440 px](overnight-screenshots/I5-img2.jpg)
 
 ## 2. Test on my phone
 
