@@ -646,10 +646,9 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
     boost = {f["id"]: f["recency"] for f in recents}
     # A product is drawn once, as its default variation: let it rank by the
     # variation you actually log.
-    by_group: dict = {}
-    for f in recents:
-        if f["group_id"]:
-            by_group[f["group_id"]] = by_group.get(f["group_id"], 0.0) + f["recency"]
+    by_group = {f["group_id"]: f["recency"] for f in recents if f["group_id"]}
+    # the library's row of each product (it knows how many variations exist)
+    product_row = {f["group_id"]: f for f in foods if f["group_id"]}
     for f in foods:
         if f["group_id"]:
             boost[f["id"]] = max(boost.get(f["id"], 0.0), by_group.get(f["group_id"], 0.0))
@@ -700,10 +699,19 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                 with ui.element("div").classes("ph-grid w-full").style(
                         grid_style.replace("padding-top:10px", "padding-top:6px")):
                     for f in recents:
-                        _sheet_tile(
-                            f, variation_label(f),
-                            f'{fmt(f["last_grams"], "g")} g · {_when(f["last_day"])}',
-                            lambda food=f: pick(food, food["last_grams"]))
+                        product = product_row.get(f["group_id"])
+                        if product and (product.get("variant_count") or 0) > 1:
+                            # a product with several variations is one tile;
+                            # which one it is today is the next tap
+                            _sheet_tile(product, display_name(product),
+                                        f'choose kind · {_when(f["last_day"])}',
+                                        lambda food=product: pick(food))
+                        else:
+                            _sheet_tile(
+                                f, variation_label(f),
+                                f'{fmt(f["last_grams"], "g")} g · '
+                                f'{_when(f["last_day"])}',
+                                lambda food=f: pick(food, food["last_grams"]))
                 ui.button(f'Again from {_when(sheet_state["day_before"])}',
                           icon="replay",
                           on_click=lambda: (sheet_state.update(mode="day_before"),

@@ -541,3 +541,24 @@ def test_a_custom_food_is_logged_in_one_go_or_not_at_all(seeded, monkeypatch):
         db.add_custom_entry("2031-04-02", {**data, "name": "Half gelukt"}, 40)
     assert len(db.foods(include_archived=True)) == foods_before + 1           # rolled back
     assert db.entries_for_day("2031-04-02") == []
+
+
+def test_recent_foods_lists_a_product_once_whatever_variation_was_logged(seeded):
+    from datetime import date, timedelta
+    db, ids = seeded
+    today = date.today()
+    far = (today + timedelta(days=0)).isoformat()
+    for entry in db.entries_for_range((today - timedelta(days=60)).isoformat(), far):
+        db.delete_entry(entry["entry_id"])              # start from an empty window
+    yesterday = (today - timedelta(days=1)).isoformat()
+    db.add_entry((today - timedelta(days=3)).isoformat(), ids["pils"], 330)
+    db.add_entry(yesterday, ids["wit"], 250)
+    db.add_entry(yesterday, ids["chicken"], 120)
+    recent = db.recent_foods()
+    beer = [f for f in recent if f["group_id"] == ids["beer"]]
+    assert len(beer) == 1                                # one row for the product
+    assert beer[0]["id"] == ids["wit"] and beer[0]["last_grams"] == 250
+    assert beer[0]["variations_logged"] == 2
+    chicken = next(f for f in recent if f["id"] == ids["chicken"])
+    assert chicken["variations_logged"] == 1
+    assert beer[0]["recency"] > chicken["recency"]       # two logs against one

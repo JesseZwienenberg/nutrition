@@ -1018,12 +1018,15 @@ class NutritionDB:
 
     def recent_foods(self, limit: int = 18, days: int = 60) -> list[dict]:
         """The foods to offer first when adding: what you logged lately, most
-        likely first. Each row is the food as ``get_food`` returns it (the
-        exact variation that was logged, not its product) plus ``last_grams``
-        and ``last_day`` (the most recent time it was logged) and ``recency``,
-        the score they are ordered by: every time it was logged in the last
-        ``days`` days counts, and counts half as much for every 10 days ago it
-        was. Archived foods (one-off custom foods included) are left out."""
+        likely first. One row per product: the variations of a product count
+        together, and the row is the variation logged most recently, with
+        ``variations_logged`` saying how many different ones were (more than
+        one: let the user choose, see the add sheet). Each row is the food as
+        ``get_food`` returns it plus ``last_grams`` and ``last_day`` (the most
+        recent time) and ``recency``, the score they are ordered by: every
+        time it was logged in the last ``days`` days counts, and counts half
+        as much for every 10 days ago it was. Archived foods (one-off custom
+        foods included) are left out."""
         today = date.today()
         since = (today - timedelta(days=days)).isoformat()
         rows = self.db.query(
@@ -1033,11 +1036,16 @@ class NutritionDB:
                LEFT JOIN products p ON p.id = f.group_id
                WHERE e.day >= ? AND e.day <= ? AND e.planned = 0 AND f.archived = 0
                ORDER BY e.day, e.id""", (since, today.isoformat()))
-        best: dict[int, dict] = {}
+        best: dict = {}
+        seen: dict = {}
         for r in rows:                      # oldest first: the last one wins
+            key = ("product", r["group_id"]) if r["group_id"] else ("food", r["id"])
             age = (today - date.fromisoformat(r["last_day"])).days
-            score = best.get(r["id"], {}).get("recency", 0.0) + 0.5 ** (age / 10)
-            best[r["id"]] = {**r, "recency": score}
+            score = best.get(key, {}).get("recency", 0.0) + 0.5 ** (age / 10)
+            seen.setdefault(key, set()).add(r["id"])
+            best[key] = {**r, "recency": score}
+        for key, row in best.items():
+            row["variations_logged"] = len(seen[key])
         found = sorted(best.values(),
                        key=lambda f: (-f["recency"], _nocase(f["name"]), f["id"]))
         return found[:limit]
