@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-16 items so far, in the order they were done. Before is on the left, after on the right.
+17 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -133,6 +133,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412, 360. The flow cannot fit three labelled columns in 412 px, so it is a scroll with a hint, not a fit.
 
 ![F10, 412 px, before and after: calendar (left pair), food flow (right pair)](overnight-screenshots/F10-img0.jpg)
+
+### F11. Explorer chart survives an extreme day
+
+- **What changed:** When one day is far above the rest, the value axis ends at 1.25 times the 95th percentile (never below the goal's unhealthy edge), and that day is drawn as an arrow on the top edge with its real number in the tooltip. Your own data has no such day (largest 5,941 kcal against a 95th percentile near 5,200), so your charts look the same today.
+- **Commit:** `5f512fa`
+- **Checked:** Unit tests in tests/test_trend_stats.py. Browser check on the synthetic data set from the review, which has an 8,249 kcal day: the axis ends near 4,000 instead of 10,000.
+
+![F11, explorer with a synthetic 8,249 kcal day, 1440 px](overnight-screenshots/F11-img0.jpg)
 
 ## 2. Test on my phone
 
