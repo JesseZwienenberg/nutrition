@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-10 items so far, in the order they were done. Before is on the left, after on the right.
+11 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -77,6 +77,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **What changed:** Foods whose photo is still a web address are fetched in a background thread after startup. Before, each start waited up to 8 seconds per such food (you have one).
 - **Commit:** `7ca14d7`
 - **Checked:** New test in tests/test_db.py; passes on SQLite and Postgres.
+
+### F2/I1. Add sheet opens on recent foods
+
+- **What changed:** The sheet now opens on the 18 foods you logged most recently and often, each with the amount you used last time; one tap goes straight to the amount step with that amount filled in, for the exact variation. Search is accent-insensitive, matches every word, ranks names that start with what you typed first, and draws the best 24. 'Browse all 115 foods' still shows everything. The ingredient picker is capped at 36 tiles the same way.
+- **Commit:** `cd85bfd`
+- **Checked:** On your data at 412 px: opens in 0.45 s (was 1.2 to 1.5 s) and is 1,360 px tall (was 12,792 px). Tapping a recent food opened the amount step at 90 g, the last amount. Tests: tests/test_foodsearch.py (5), recent_foods in tests/test_db.py, all 292 pass on SQLite and Postgres.
+
+![F2/I1 before and after, 412 px, sheet just opened](overnight-screenshots/F2-I1-ba0.jpg)
+
+![F2/I1, search for 'kwa' at 412 px](overnight-screenshots/F2-I1-img0.jpg)
 
 ## 2. Test on my phone
 
