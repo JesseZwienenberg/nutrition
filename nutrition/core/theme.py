@@ -59,6 +59,16 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 .ph-display {{ font-family:'Fraunces',Georgia,serif; letter-spacing:-.02em; }}
 .ph-num {{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums; }}
 .ph-muted {{ color:var(--ph-muted); }}
+/* a donut's legend as a list under it, phones only (ui.pie_legend_list) */
+.ph-pie-legend {{ display:none !important; }}
+@media (max-width:559px) {{ .ph-pie-legend {{ display:flex !important; margin-top:4px; }} }}
+/* nutrient picker beside a chart (ui.nutrient_menu): chips on a phone */
+@media (max-width:760px) {{
+  .ph-nutlist {{ flex-direction:row !important; flex-wrap:wrap !important;
+    flex:1 1 100% !important; min-width:0 !important; gap:6px !important; }}
+  .ph-nutlist .ph-nutitem {{ width:auto !important; padding:5px 12px !important;
+    border-radius:999px !important; border:1px solid var(--ph-line); }}
+}}
 /* a name on at most two lines, the rest cut with an ellipsis */
 .ph-clamp2 {{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
   overflow:hidden; overflow-wrap:anywhere; }}

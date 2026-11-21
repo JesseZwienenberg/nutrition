@@ -11,7 +11,7 @@ from nutrition.core import theme
 from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (nutrient_breakdown, nutrient_pie_chart, portion_inputs,
-                  threshold_bar)
+                  threshold_bar, nutrient_menu)
 
 
 def _nice_date(iso: str) -> str:
@@ -125,8 +125,8 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                         ).props("dense")
                 with ui.row().classes("w-full gap-6 items-start").style(
                         "flex-wrap:wrap"):
-                    nutrient_list = ui.column().classes("gap-1").style(
-                        "flex:0 0 170px;min-width:150px")
+                    nutrient_list = ui.column().classes("gap-1 ph-nutlist").style(
+            "flex:0 0 170px;min-width:150px")
                     # min(380px, 100%): 380px wide on a desktop, but never wider
                     # than the card on a phone (that pushed the chart off-screen).
                     chart_holder = ui.column().classes("items-center").style(
@@ -140,21 +140,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                 def draw_list() -> None:
                     nutrient_list.clear()
                     with nutrient_list:
-                        for n in DISPLAY_NUTRIENTS:
-                            active = n.key == state["nutrient"]
-                            with ui.row().classes(
-                                    "items-center gap-2 w-full no-wrap").style(
-                                    "cursor:pointer;padding:7px 10px;"
-                                    "border-radius:10px;"
-                                    f"background:{theme.PRIMARY_SOFT if active else 'transparent'}"
-                                    ).on("click", lambda k=n.key: select_nutrient(k)):
-                                ui.element("div").style(
-                                    f"width:8px;height:8px;border-radius:50%;"
-                                    f"background:{n.color};flex:0 0 auto")
-                                ui.label(n.label).classes(
-                                    f'text-sm{" font-medium" if active else ""}'
-                                    ).style(
-                                    f"color:{theme.PRIMARY if active else theme.INK}")
+                        nutrient_menu(state["nutrient"], select_nutrient)
 
                 def draw_chart() -> None:
                     chart_holder.clear()

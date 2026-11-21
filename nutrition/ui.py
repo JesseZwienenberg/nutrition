@@ -254,6 +254,27 @@ def _by_width(narrow, wide) -> str:
             f"{json.dumps(narrow)} : {json.dumps(wide)})")
 
 
+def nutrient_menu(active_key: str, on_select, nutrients=None) -> None:
+    """The nutrient picker beside a chart, drawn into the current container
+    (give that container the class ``ph-nutlist``): a vertical list on a wide
+    screen and a row of chips that wraps on a phone, where the list used to
+    fill a whole screen before the chart appeared (see .ph-nutlist in
+    core/theme.py). ``on_select(key)`` is called on a tap."""
+    from .nutrients import DISPLAY_NUTRIENTS
+    for n in (nutrients or DISPLAY_NUTRIENTS):
+        active = n.key == active_key
+        with ui.row().classes("items-center gap-2 w-full no-wrap ph-nutitem").style(
+                "cursor:pointer;padding:7px 10px;border-radius:10px;"
+                f"background:{theme.PRIMARY_SOFT if active else 'transparent'}"
+                ).on("click", lambda k=n.key: on_select(k)):
+            ui.element("div").style(
+                f"width:8px;height:8px;border-radius:50%;"
+                f"background:{n.color};flex:0 0 auto")
+            ui.label(n.label).classes(
+                f'text-sm{" font-medium" if active else ""}').style(
+                f"color:{theme.PRIMARY if active else theme.INK};white-space:nowrap")
+
+
 def pie_tooltip(formatter: str) -> dict:
     """The tap/hover tooltip of a pie slice. ``confine`` keeps it inside the
     chart (which is never wider than the screen), and the extra CSS lets a long
@@ -270,20 +291,45 @@ def pie_responsive() -> tuple[dict, dict]:
     fit and aren't squeezed) with the legend underneath it, wrapping onto as
     many lines as it needs."""
     legend_text = {"fontSize": 12}
+    # On a phone the chart has no legend of its own: ``pie_legend_list`` draws
+    # one under it as ordinary text, which wraps long names and can never
+    # collide with the slice labels.
     chart = {":legend": _by_width(
-        {"type": "plain", "orient": "horizontal", "left": "center",
-         "bottom": 0, "width": "92%", "textStyle": legend_text},
+        {"show": False},
         {"type": "scroll", "orient": "vertical", "right": 8,
          "top": "middle", "textStyle": legend_text})}
     series = {
         # whole percentages: "11%" reads faster than "10.78%" and is as true
         "percentPrecision": 0,
-        ":radius": _by_width(["16%", "38%"], ["20%", "62%"]),
-        ":center": _by_width(["50%", "34%"], ["42%", "50%"]),
+        ":radius": _by_width(["26%", "58%"], ["20%", "62%"]),
+        ":center": _by_width(["50%", "50%"], ["42%", "50%"]),
         ":labelLine": _by_width({"length": 6, "length2": 4},
                               {"length": 10, "length2": 8}),
     }
     return chart, series
+
+
+PIE_HEIGHT = "max(330px,85vw)"    # of a donut on a phone; capped per chart
+
+
+def pie_legend_list(points: list[dict], colors: list[str], unit: str) -> None:
+    """The legend of a donut on a phone (hidden on wider screens, where the
+    chart draws its own): one line per slice with its colour, name, amount
+    and share. ``points`` are the chart's data points (name, value)."""
+    total = sum(p["value"] for p in points) or 1.0
+    with ui.column().classes("w-full gap-1 ph-pie-legend"):
+        for p, color in zip(points, colors):
+            with ui.row().classes("items-baseline w-full no-wrap gap-2"):
+                ui.element("div").style(
+                    f"width:10px;height:10px;border-radius:3px;background:{color};"
+                    "flex:0 0 auto;align-self:center")
+                ui.label(p["name"]).classes("text-sm grow").style(
+                    "min-width:0;overflow-wrap:anywhere")
+                ui.label(f'{fmt(p["value"], unit.split("/")[0])} {unit}').classes(
+                    "ph-num text-xs ph-muted").style("white-space:nowrap")
+                ui.label(f'{p["value"] / total * 100:.0f}%').classes(
+                    "ph-num text-sm").style(
+                    "white-space:nowrap;min-width:38px;text-align:right")
 
 
 def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
@@ -317,9 +363,10 @@ def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
             **series_extra,
         }],
     }).classes("w-full").style(
-        # 750px on a wide screen; on a phone about 1.3x its width, which leaves
-        # room for the legend under the pie without a mile of empty space.
-        "height:min(750px,max(480px,130vw));max-width:1200px")
+        # 750px on a wide screen; on a phone a little less than its width
+        # (the legend is a list under the chart there, see pie_legend_list)
+        f"height:min(750px,{PIE_HEIGHT});max-width:1200px")
+    pie_legend_list(points, colors, n.unit)
 
 
 def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
