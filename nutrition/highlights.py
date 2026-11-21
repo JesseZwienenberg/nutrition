@@ -20,6 +20,7 @@ from .ui import fmt, fmt_price
 
 _DOMINANCE_MIN_SHARE = 0.25   # a product must drive ≥25% of a nutrient to be worth naming
 _WEEKDAY_MIN_DEVIATION = 0.15  # a weekday must be ≥15% off the daily average
+_WEEKDAY_MIN_DAYS = 3          # ...and have been logged this often, or one odd day decides it
 _HABIT_MIN_SHARE = 0.4        # a food must appear on ≥40% of logged days
 _HIDDEN_MIN_KCAL = 50         # a meal-only ingredient must add ≥50 kcal to matter
 _COST_MIN = 5.0               # a single product must have cost ≥ currency 5 to matter
@@ -78,7 +79,7 @@ def _weekday_extreme(db: NutritionDB, start: str, end: str) -> Highlight | None:
         return None
     best_day, best_ratio = None, 0.0
     for i, bucket in enumerate(buckets):
-        if not bucket:
+        if len(bucket) < _WEEKDAY_MIN_DAYS:
             continue
         avg = sum(bucket) / len(bucket)
         ratio = (avg - overall_avg) / overall_avg
