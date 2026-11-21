@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-20 items so far, in the order they were done. Before is on the left, after on the right.
+21 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -169,6 +169,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412, 360 and after switching the range. Tests: tests/test_levers.py (5), interval and median in tests/test_trend_stats.py; 210 pass. The numbers match the ones I calculated by hand for the review. To undo the Patterns headline: revert this commit's change to pages/patterns.py.
 
 ![I4/A7, 412 px: the new section; the relation with its interval; the Patterns headline](overnight-screenshots/I4-A7-img0.jpg)
+
+### F13. Undo for remove and 'mark as eaten'
+
+- **What changed:** Removing an entry, or tapping a planned food (which marks it eaten), now shows a bar for seven seconds: 'Removed M&M's · Undo'. Undo puts the entry back in its old place in the day, with its ingredient or nutrient tweaks, or makes the food planned again. Removing a planned food with the small × goes through the same path.
+- **Commit:** `afa0bcc`
+- **Checked:** Browser at 412 px: removed an entry (12 tiles to 11), tapped Undo (back to 12, same position); marked a planned food eaten and undid it. Two new tests in tests/test_db.py, on SQLite and Postgres.
+
+![F13, the undo bar at 412 px](overnight-screenshots/F13-img0.jpg)
 
 ## 2. Test on my phone
 
