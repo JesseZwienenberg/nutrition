@@ -65,3 +65,13 @@ async def test_a_note_can_be_written_on_the_today_page(db, reopen, user: User):
     assert day_notes.get_note(reopen(), day(1)) == "Bought a croissant, add later"
     assert day_notes.get_note(reopen(), day(0)) == ""          # another day is untouched
     await user.should_see("Note for this day")                 # and it moved up under the buttons
+
+
+def test_days_with_notes_are_listed_newest_first_until_emptied(db):
+    assert day_notes.days_with_notes(db) == []
+    day_notes.set_note(db, day(3), "Pizza at the club")
+    day_notes.set_note(db, day(1), "Borrel, add later")
+    assert [r["day"] for r in day_notes.days_with_notes(db)] == [day(1), day(3)]
+    assert day_notes.days_with_notes(db, limit=1)[0]["note"] == "Borrel, add later"
+    day_notes.set_note(db, day(1), "")
+    assert [r["day"] for r in day_notes.days_with_notes(db)] == [day(3)]

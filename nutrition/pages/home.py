@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import planner
+from .. import day_notes, planner
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
 from ..trends import stats
@@ -16,6 +16,40 @@ from ..trends.explorer import BAND_COLOR, ROLLING_DAYS
 from ..trends.headlines import TONE_COLOR, headlines
 from ..trends.relations import _grade_color
 from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_day_picker
+
+
+NOTES_SHOWN = 4
+
+
+def _notes_reminder(noted: list[dict]) -> None:
+    """Days that still have a note ("add properly later"), so they are not
+    forgotten. Each links to its day; emptying the note there clears it."""
+    if not noted:
+        return
+    n = len(noted)
+    with ui.element("div").classes("w-full").style(
+            f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
+            "border-radius:18px;padding:12px 16px;margin-bottom:18px").mark(
+            "notes-reminder"):
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            ui.icon("sticky_note_2").style(f"color:{theme.NOTE};font-size:20px")
+            ui.label(f"{n} day{'s' if n != 1 else ''} with a note still to enter"
+                     ).classes("text-sm").style("font-weight:600")
+        with ui.column().classes("w-full gap-1").style("margin-top:6px"):
+            for row in noted[:NOTES_SHOWN]:
+                first = row["note"].strip().splitlines()[0]
+                with ui.link(target=f'/today/{row["day"]}').classes(
+                        "w-full").style("text-decoration:none;color:inherit"):
+                    with ui.row().classes("items-baseline gap-2 no-wrap w-full"):
+                        ui.label(_nice_date(row["day"])).classes(
+                            "text-sm").style(
+                            f"color:{theme.PRIMARY};font-weight:600;flex:0 0 auto")
+                        ui.label(first).classes("ph-muted text-sm").style(
+                            "min-width:0;overflow:hidden;text-overflow:ellipsis;"
+                            "white-space:nowrap")
+            if n > NOTES_SHOWN:
+                ui.label(f"and {n - NOTES_SHOWN} more, in the Diary").classes(
+                    "ph-muted text-xs")
 
 
 def _nice_date(iso: str) -> str:
@@ -30,6 +64,7 @@ def render(db: NutritionDB) -> None:
     popular = db.popular_foods(limit=6) or db.foods()[:6]
 
     with theme.page_shell(_nice_date(day), active="home"):
+        _notes_reminder(day_notes.days_with_notes(db))
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
             # --- left: big Today ring + diary, then calendar/plan ---

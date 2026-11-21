@@ -31,3 +31,11 @@ def set_note(db: NutritionDB, day: str, note: str) -> str:
         "ON CONFLICT(day) DO UPDATE SET note=?, updated_at=?",
         (day, note, now, note, now))
     return note
+
+
+def days_with_notes(db: NutritionDB, limit: int = 30) -> list[dict]:
+    """Days that still carry a note, newest first: ``{day, note}``. A note is
+    a reminder to log something properly, so Home lists these until each note
+    is emptied."""
+    return db.db.query(
+        "SELECT day, note FROM day_notes ORDER BY day DESC LIMIT ?", (limit,))
