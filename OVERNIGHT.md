@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-24 items so far, in the order they were done. Before is on the left, after on the right.
+25 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -199,6 +199,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440 and 412: jumped to 15 October, the feed starts there; 'back to today' returns to the top. Tests pass.
 
 ![A2b, Diary after jumping to 15 October, 412 px](overnight-screenshots/A2b-img0.jpg)
+
+### A1. Again from the day before
+
+- **What changed:** The add sheet has a new row under the recent foods: "Again from yesterday" (or from the day before whichever day you are filling in). It lists that day's entries with amount and kcal; tick the ones you are having again and they are added in one go, each with the same grams and the same ingredient or nutrient tweaks. Works for planned entries too. New `db.copy_entries_to_day(ids, day, planned=False)`, one transaction, all or nothing.
+- **Commit:** `37e7a92`
+- **Checked:** Test for the batch copy on SQLite and Postgres (amounts, tweaks kept, source day untouched, planned copies, empty list). In the browser at 412, 360 and 1440: ticked two foods, tiles on the day went from 4 to 6.
+
+![A1, Tick and add (412)](overnight-screenshots/A1-img0.jpg)
+
+![A1, Where it sits in the sheet](overnight-screenshots/A1-img1.jpg)
 
 ## 2. Test on my phone
 
