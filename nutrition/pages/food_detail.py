@@ -39,6 +39,22 @@ def _stat_tile(label: str, value: str) -> None:
         ui.label(label).classes("ph-muted text-xs text-center")
 
 
+# The two tables on this page have up to seven columns. On a phone they keep
+# every value on one line and scroll sideways inside their card, with the row
+# label pinned to the left, instead of wrapping "#19 of 40" over three lines
+# or running off the edge of the card.
+_TABLE_WRAP = "width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch"
+_TABLE_GAP = "gap:2px clamp(10px,3vw,20px)"
+_CELL = "border-top:1px solid var(--ph-line);padding:6px 0;white-space:nowrap"
+_PINNED = "position:sticky;left:0;z-index:1"
+
+
+def _swipe_hint() -> None:
+    """Under a wide table, on a phone only (Quasar's lt-sm: below 600 px)."""
+    ui.label("Swipe the table sideways for more columns").classes(
+        "ph-muted text-xs lt-sm").style("margin-top:6px")
+
+
 def _fmt_portions(value: float) -> str:
     """Average portions/day is usually well under 1 (most foods aren't
     eaten daily), where ``fmt``'s one-decimal rule would round everything
@@ -53,8 +69,9 @@ def _period_row(label: str, times: int, total_grams: float,
                grams_per_day: float, serving_grams: float) -> None:
     total_portions = total_grams / serving_grams if serving_grams else 0.0
     portions_per_day = grams_per_day / serving_grams if serving_grams else 0.0
-    style = "border-top:1px solid var(--ph-line);padding:6px 0"
-    ui.label(label).classes("text-sm").style(style)
+    style = _CELL
+    ui.label(label).classes("text-sm").style(
+        f"{style};{_PINNED};background:{theme.SURFACE};padding-right:8px")
     ui.label(str(times)).classes("ph-num text-sm").style(
         f"{style};text-align:right")
     ui.label(f'{fmt(total_grams, "g")} g').classes("ph-num text-sm").style(
@@ -75,20 +92,16 @@ def _average_intake_table(stats: dict, serving_grams: float) -> None:
     ``NutritionDB.food_log_stats``) — days with nothing logged at all
     don't count against the average, so a week with only a few days
     tracked isn't diluted by the untracked rest of it."""
-    with ui.element("div").style(
+    with ui.element("div").style(_TABLE_WRAP), ui.element("div").style(
             "display:grid;grid-template-columns:1fr auto auto auto auto auto;"
-            "gap:2px 16px;align-items:baseline"):
-        ui.label("").classes("text-xs")
-        ui.label("Times eaten").classes("ph-muted text-xs").style(
-            "text-align:right")
-        ui.label("Total g").classes("ph-muted text-xs").style(
-            "text-align:right")
-        ui.label("Total portions").classes("ph-muted text-xs").style(
-            "text-align:right")
-        ui.label("Avg g/day").classes("ph-muted text-xs").style(
-            "text-align:right")
-        ui.label("Avg portions/day").classes("ph-muted text-xs").style(
-            "text-align:right")
+            f"{_TABLE_GAP};align-items:end;min-width:max-content"):
+        ui.label("").classes("text-xs").style(
+            f"{_PINNED};background:{theme.SURFACE}")
+        # short two-line headers: five numeric columns fit a phone
+        for head in ("Times<br>eaten", "Total<br>g", "Total<br>portions",
+                     "Avg<br>g/day", "Avg<br>portions/day"):
+            ui.html(head).classes("ph-muted text-xs").style(
+                "text-align:right;line-height:1.25;padding-bottom:4px")
         total, avg = stats["total_grams"], stats["avg_grams"]
         _period_row("This week", stats["week"], total["week"], avg["week"],
                     serving_grams)
@@ -98,6 +111,7 @@ def _average_intake_table(stats: dict, serving_grams: float) -> None:
                     serving_grams)
         _period_row("All time", stats["total"], total["all"], avg["all"],
                     serving_grams)
+    _swipe_hint()
 
 
 def _macro_pie(food: dict) -> None:
@@ -178,9 +192,11 @@ def _rank_cell(rank: tuple[int, int] | None, style: str) -> None:
     """A rank colored green->red by how good it is, or a dash when absent."""
     if rank:
         r, total = rank
-        ui.label(f"#{r} of {total}").classes(
-            "ph-num text-sm font-semibold").style(
-            f"{style};text-align:right;color:{rank_color(r, total)}")
+        with ui.element("div").style(f"{style};text-align:right"):
+            ui.label(f"#{r}").classes("ph-num text-sm font-semibold").style(
+                f"display:inline;color:{rank_color(r, total)}")
+            ui.label(f"/{total}").classes("ph-num text-xs ph-muted").style(
+                "display:inline")
     else:
         ui.label("—").classes("ph-muted text-sm").style(
             f"{style};text-align:right")
@@ -202,12 +218,13 @@ def _table_row(label: str, value_text: str, rank100: tuple[int, int] | None,
     library has for this nutrient (independent of whether the value shown
     is per 100 g or per portion, so it stays comparable across foods with
     different portion sizes)."""
-    style = "border-top:1px solid var(--ph-line);padding:6px 0"
-    label_style = f"{style};padding-right:10px"
+    style = _CELL
+    # pinned while the table scrolls sideways, so it needs a solid background
+    label_style = f"{style};padding-right:10px;{_PINNED};background:{theme.SURFACE}"
     if bar_pct > 0:
         label_style += (f";background:linear-gradient(to right,"
                         f"{bar_color} 0%,{bar_color} {bar_pct:.1f}%,"
-                        f"transparent {bar_pct:.1f}%,transparent 100%)")
+                        f"{theme.SURFACE} {bar_pct:.1f}%,{theme.SURFACE} 100%)")
     ui.label(label).classes("text-sm").style(label_style)
     ui.label(value_text).classes("ph-num text-sm").style(
         f"{style};text-align:right")
@@ -652,10 +669,13 @@ def render(db: NutritionDB, food_id: int) -> None:
                 if comparing:
                     col_list += ["auto", "auto"]
                 cols = " ".join(col_list)
-                with ui.element("div").style(
+                with ui.element("div").style(_TABLE_WRAP), ui.element(
+                        "div").style(
                         f"display:grid;grid-template-columns:{cols};"
-                        "gap:2px 20px;align-items:baseline"):
-                    ui.label("").classes("text-xs")
+                        f"{_TABLE_GAP};align-items:baseline;"
+                        "min-width:max-content"):
+                    ui.label("").classes("text-xs").style(
+                        f"{_PINNED};background:{theme.SURFACE}")
                     ui.label(f'Per {fmt(serving_grams, "g")} g' if portion
                              else "Per 100 g").classes(
                         "ph-muted text-xs").style("text-align:right")
@@ -715,6 +735,8 @@ def render(db: NutritionDB, food_id: int) -> None:
                                   rank100, per_euro, rank_euro,
                                   bar_pct=bar_pct, bar_color=bar_color,
                                   avg_diff=avg_diff, avg_delta=avg_delta)
+                if has_price or comparing:
+                    _swipe_hint()
 
         draw_unit_chips()
         draw_table()
