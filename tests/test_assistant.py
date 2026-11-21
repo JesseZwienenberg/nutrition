@@ -98,3 +98,22 @@ def test_the_tools_do_not_write(seeded):
     for verb in ("INSERT", "UPDATE ", "DELETE", "db.set_", "db.add_", "db.delete_",
                  "upsert", "db.execute"):
         assert verb not in source, verb
+
+
+def test_weekday_averages_group_the_daily_values(seeded):
+    from datetime import date
+    db, _ = seeded
+    out = assistant.call(db, "weekday_averages", {
+        "nutrient": "energy_kcal", "start": day(30), "end": day(1)})
+    values = assistant.call(db, "daily_values", {
+        "nutrient": "energy_kcal", "start": day(30), "end": day(1)})["values"]
+    assert out["days"] == len(values) == sum(w["days"] for w in out["weekdays"])
+    assert [w["weekday"] for w in out["weekdays"]][0] == "Monday" and len(out["weekdays"]) == 7
+    assert out["overall_mean"] == pytest.approx(sum(values.values()) / len(values), abs=0.06)
+    for i, w in enumerate(out["weekdays"]):
+        mine = [v for d, v in values.items() if date.fromisoformat(d).weekday() == i]
+        if mine:
+            assert w["mean"] == pytest.approx(sum(mine) / len(mine), abs=0.06)
+        else:
+            assert w["mean"] is None and w["median"] is None and w["days"] == 0
+    assert "error" in assistant.call(db, "weekday_averages", {})
