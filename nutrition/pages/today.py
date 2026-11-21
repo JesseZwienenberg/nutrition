@@ -14,7 +14,7 @@ from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
 from ..ui import (NAV, base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
-                  variation_picker)
+                  variation_picker, zone_color)
 from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
 
 
@@ -163,44 +163,95 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
     draw()
 
 
+def _day_strip(db: NutritionDB, day: str) -> None:
+    """The numbers you log for, right under the date: calories left (or over),
+    protein, and the grade so far. On a phone the full summary sits below the
+    whole list of entries; this keeps the essentials on the first screen.
+    Tapping it opens the day's insights."""
+    totals, goals = db.totals_for_day(day), db.goals()
+    kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
+    has_goal = bool(goal and goal["enabled"] and goal["ideal"])
+    with theme.link_card(f"/today/{day}/insights", pad=14, cls="w-full",
+                         mark="day-strip"):
+        with ui.row().classes("items-center w-full no-wrap gap-3"):
+            with ui.column().classes("gap-1 grow").style("min-width:0"):
+                if has_goal:
+                    left = goal["ideal"] - kcal
+                    ui.label(f'{fmt(abs(left), "kcal")} kcal '
+                             f'{"left" if left >= 0 else "over"}').classes(
+                        "ph-display text-2xl leading-none")
+                    line = f'{fmt(kcal, "kcal")} of {fmt(goal["ideal"], "kcal")} kcal'
+                else:
+                    ui.label(f'{fmt(kcal, "kcal")} kcal').classes(
+                        "ph-display text-2xl leading-none")
+                    line = "eaten"
+                protein = goals.get("protein_g")
+                if protein and protein["enabled"] and protein["ideal"]:
+                    line += (f' · protein {fmt(totals["protein_g"], "g")} of '
+                             f'{fmt(protein["ideal"], "g")} g')
+                ui.label(line).classes("ph-muted text-xs ph-num")
+            grade = planner.day_grade(totals, goals) if kcal > 0 else None
+            if grade is not None:
+                _, color = grade_band(grade.score)
+                with ui.column().classes("gap-0 items-end").style(
+                        "flex:0 0 auto;padding-right:18px"):
+                    ui.label(f"{grade.score:.1f}").classes(
+                        "ph-display text-2xl leading-none").style(f"color:{color}")
+                    ui.label("grade").classes("ph-muted text-xs")
+        if has_goal:
+            with ui.element("div").classes("w-full").style(
+                    f"height:6px;border-radius:3px;background:{theme.LINE};"
+                    "overflow:hidden;margin-top:10px"):
+                ui.element("div").style(
+                    f'height:100%;width:{min(kcal / goal["ideal"], 1.0) * 100:.1f}%;'
+                    f"border-radius:3px;background:{zone_color(kcal, goal)}")
+
+
 def render(db: NutritionDB, day: str | None = None) -> None:
     state = {"day": _valid_day(day)}
 
     with theme.page_shell("", active="today", show_title=False):
         _day_header(db, state)
 
+        # lt-md: only below 1024 px. Wider screens show the summary column
+        # beside the entries, and the strip would repeat it.
+        with ui.element("div").classes("w-full lt-md"):
+            @ui.refreshable
+            def strip() -> None:
+                _day_strip(db, state["day"])
+            strip()
+
         def refresh_all():
+            strip.refresh()
             summary.refresh()
             eaten.refresh()
 
         with ui.row().classes("w-full gap-5 items-start").style("flex-wrap:wrap"):
             # main column
             with ui.column().classes("gap-5").style("flex:2 1 460px;min-width:320px"):
-                with ui.row().classes("gap-3 w-full").style("flex-wrap:wrap"):
+                with ui.row().classes("gap-3 w-full items-stretch no-wrap"):
                     theme.big_button("Add food", "add",
                                      lambda: _open_add_sheet(db, state, refresh_all),
                                      sub="Pick from your foods",
                                      bg=theme.ACCENT, fg="white",
                                      icon_color="white").mark("add-food").style(
-                        "flex:1 1 200px")
-                    theme.big_button("Open in Plan a day", "edit_calendar",
-                                     lambda: ui.navigate.to(
-                                         f'/plan/{state["day"]}'),
-                                     sub="This day's foods",
-                                     bg=theme.SURFACE, fg=theme.ACCENT,
-                                     icon_color=theme.ACCENT).style(
-                        "flex:1 1 200px").tooltip(
-                        "Build a plan starting from this day's logged "
-                        "foods")
-                    theme.big_button("...with planned foods too", "edit_calendar",
-                                     lambda: ui.navigate.to(
-                                         f'/plan/{state["day"]}/planned'),
-                                     sub="+ planned foods",
-                                     bg=theme.SURFACE, fg=theme.ACCENT,
-                                     icon_color=theme.ACCENT).style(
-                        "flex:1 1 200px").tooltip(
-                        "Same, but also includes this day's planned "
-                        "(not-yet-eaten) foods")
+                        "flex:1 1 auto")
+                    # Planning is a few times a week, adding is nine times a
+                    # day: one small button with both plan options behind it.
+                    with ui.button(icon="edit_calendar", color=None).props(
+                            'unelevated aria-label="Plan this day"').classes(
+                            "ph-big").style(
+                            f"background:{theme.SURFACE};color:{theme.PRIMARY};"
+                            "flex:0 0 auto;min-width:64px").mark(
+                            "plan-menu").tooltip("Open this day in Plan a day"):
+                        with ui.menu():
+                            ui.menu_item(
+                                "Plan a day from these foods",
+                                lambda: ui.navigate.to(f'/plan/{state["day"]}'))
+                            ui.menu_item(
+                                "...and the planned foods too",
+                                lambda: ui.navigate.to(
+                                    f'/plan/{state["day"]}/planned'))
 
                 note_top = ui.column().classes("w-full gap-0")   # a written note
 
@@ -245,9 +296,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         ui.label(variation_label(r)).classes(
                             "text-sm font-medium").style("margin-top:6px")
                         portions = r["grams"] / (r["serving_grams"] or 100)
-                        ui.label(f'{fmt(portions, "x")}x, '
-                                 f'{fmt(r["grams"], "g")}g').classes(
+                        ui.label(f'{fmt(r["grams"], "g")} g · '
+                                 f'{fmt(portions, "x")}x').classes(
                             "ph-muted text-xs ph-num")
+                        ui.label(f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal'
+                                 ).classes("text-xs ph-num")
 
                 @ui.refreshable
                 def eaten() -> None:
@@ -815,6 +868,18 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                                    min=0, step=0.25).props("outlined dense").classes(
             "w-28 ph-num")
 
+    # What this amount comes to, updated as the amount changes (the food's
+    # standard values: a customized entry is totalled when it is saved).
+    amount_line = ui.label().classes("ph-num text-sm w-full text-center").style(
+        "margin-top:6px").mark("amount-line")
+
+    def show_amount_line() -> None:
+        g = sheet_state["grams"] / 100.0
+        amount_line.set_text(
+            f'{fmt((food["energy_kcal"] or 0) * g, "kcal")} kcal · '
+            f'protein {fmt((food["protein_g"] or 0) * g, "g")} g')
+    show_amount_line()
+
     # Guards against a rounding round-trip: setting portions_input.value
     # below fires ITS on_value_change too, which would otherwise recompute
     # grams from the rounded portions and overwrite what was actually typed
@@ -831,6 +896,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         if sync_portions:
             portions_input.value = round(sheet_state["grams"] / serving, 2)
         grams_guard["active"] = False
+        show_amount_line()
 
     # Synced live (on_value_change), not on "blur"/"change": a deferred
     # commit event fires at essentially the same moment as clicking "Add"
@@ -884,6 +950,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         turning_off = custom["on"]
         custom["on"] = not custom["on"]
         simple_controls.set_visibility(not custom["on"])
+        amount_line.set_visibility(not custom["on"])
         set_amount_enabled(not custom["on"])
         if custom["on"]:
             custom["comps"] = base_comps_for(db, food["id"], sheet_state["grams"])
@@ -918,6 +985,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         # summing per-ingredient amounts, so the top-level field is rightly
         # disabled), a nutrient tweak doesn't touch how much you're actually
         # logging — the amount controls stay live so you can still change it.
+        amount_line.set_visibility(not nutrients_custom["on"])
         nutrients_toggle_btn.text = (
             "Use standard nutrients instead" if nutrients_custom["on"]
             else "Customize nutrients")

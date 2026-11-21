@@ -781,6 +781,11 @@ def macro_line(row: dict) -> str:
             f'F {fmt(row["fat_g"], "g")}')
 
 
+def zone_color(total: float, goal: dict) -> str:
+    """The colour for ``total`` against a goal's bands (see ``_zone_color``)."""
+    return _zone_color(total, goal)
+
+
 def _zone_color(total: float, goal: dict) -> str:
     """Yellow if severely too little, light green if mildly too little, red
     if severely too much, amber if mildly too much, green if within the
