@@ -505,7 +505,8 @@ def _day_header(db, state: dict) -> None:
 def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
     foods = db.foods()
     sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned,
-                   "recents": db.recent_foods(), "show_all": False}
+                   "recents": db.recent_foods(), "show_all": False,
+                   "day_before": _day_before(state["day"])}
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -519,6 +520,8 @@ def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
                 _sheet_variant(db, sheet_state, body, dialog)
             elif sheet_state["mode"] == "custom":
                 _sheet_custom(db, state, sheet_state, body, dialog, refresh_all)
+            elif sheet_state["mode"] == "day_before":
+                _sheet_day_before(db, state, sheet_state, body, dialog, refresh_all)
             else:
                 _sheet_amount(db, state, sheet_state, body, dialog, refresh_all)
         body()
@@ -661,11 +664,17 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                             f, variation_label(f),
                             f'{fmt(f["last_grams"], "g")} g · {_when(f["last_day"])}',
                             lambda food=f: pick(food, food["last_grams"]))
+                ui.button(f'Again from {_when(sheet_state["day_before"])}',
+                          icon="replay",
+                          on_click=lambda: (sheet_state.update(mode="day_before"),
+                                            body.refresh())).props(
+                    "flat no-caps dense color=primary").classes("w-full").style(
+                    "margin-top:10px").mark("sheet-day-before")
                 ui.button(f"Browse all {len(foods)} foods", icon="apps",
                           on_click=lambda: (sheet_state.update(show_all=True),
                                             draw())).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
-                    "margin-top:10px").mark("sheet-browse-all")
+                    "margin-top:0").mark("sheet-browse-all")
             ui.button("Custom food, just this once", icon="edit_note",
                       on_click=lambda: (sheet_state.update(mode="custom"),
                                         body.refresh())).props(
@@ -679,6 +688,78 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
         "if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) "
         f"setTimeout(() => getHtmlElement({search.id})?.querySelector('input')"
         "?.focus(), 150);")
+
+
+def _day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+
+
+def _sheet_day_before(db, state, sheet_state, body, dialog, refresh_all) -> None:
+    """Tick what you had the day before and add it again in one go, each with
+    the same amount and the same tweaks. For the breakfast that repeats."""
+    source = sheet_state["day_before"]
+    rows = db.entries_for_day(source)
+    picked: set[int] = set()
+    planned_add = bool(sheet_state["planned"])
+    with ui.row().classes("items-center gap-2 w-full no-wrap"):
+        ui.button(icon="arrow_back_ios_new",
+                  on_click=lambda: (sheet_state.update(mode="list"),
+                                    body.refresh())).props("flat round dense color=dark")
+        ui.label(f"Again from {_when(source)}").classes("ph-display text-2xl")
+    if not rows:
+        ui.label(f"Nothing was logged on {_short_date(source)}.").classes(
+            "ph-muted text-sm").style("padding:18px 4px")
+        return
+    ui.label("Tick what you are having again.").classes("ph-muted text-xs")
+
+    def add() -> None:
+        if not picked:
+            ui.notify("Tick at least one food", type="warning")
+            return
+        chosen = [r["entry_id"] for r in rows if r["entry_id"] in picked]
+        db.copy_entries_to_day(chosen, state["day"], planned=planned_add)
+        ui.notify(f"Added {len(chosen)} food{'s' if len(chosen) != 1 else ''}"
+                  + (" as planned" if planned_add else ""), type="positive")
+        dialog.close()
+        refresh_all()
+
+    @ui.refreshable
+    def listing() -> None:
+        for r in rows:
+            on = r["entry_id"] in picked
+            with ui.row().classes("items-center gap-3 w-full no-wrap").style(
+                    "cursor:pointer;padding:6px 4px;border-radius:14px;"
+                    f"background:{theme.PRIMARY_SOFT if on else 'transparent'}").on(
+                    "click", lambda rid=r["entry_id"]: (
+                        picked.symmetric_difference_update({rid}),
+                        listing.refresh(), button.refresh())).mark(
+                    f'again-{r["entry_id"]}'):
+                ui.icon("check_circle" if on else "radio_button_unchecked").classes(
+                    "text-2xl").style(
+                    f"color:{theme.PRIMARY if on else theme.MUTED};flex:0 0 auto")
+                food_thumb(r, size=44, radius=12)
+                with ui.column().classes("gap-0 grow").style("min-width:0"):
+                    ui.label(variation_label(r)).classes("text-sm ph-clamp2")
+                    ui.label(f'{fmt(r["grams"], "g")} g · '
+                             f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal').classes(
+                        "ph-muted text-xs ph-num")
+
+    @ui.refreshable
+    def button() -> None:
+        n = len(picked)
+        label = (f"Add {n} food{'s' if n != 1 else ''}" if n else "Add")
+        theme.big_button(label + (" as planned" if planned_add and n else ""),
+                         "check", add, bg=theme.PRIMARY, fg="white",
+                         icon_color="white").mark("confirm-again").style(
+            "margin-top:10px" + ("" if n else ";opacity:.5"))
+
+    with ui.column().classes("w-full gap-1").style("margin-top:6px"):
+        listing()
+    with ui.row().classes("w-full items-center justify-between"):
+        ui.button("Tick all", on_click=lambda: (
+            picked.update(r["entry_id"] for r in rows), listing.refresh(),
+            button.refresh())).props("flat no-caps dense color=primary")
+        button()
 
 
 def _sheet_variant(db, sheet_state, body, dialog) -> None:

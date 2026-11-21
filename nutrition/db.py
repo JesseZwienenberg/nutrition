@@ -761,6 +761,21 @@ class NutritionDB:
             self.set_entry_nutrients(new_id, nutrients, nutrients.get("name") or "")
         return new_id
 
+    @_atomic
+    def copy_entries_to_day(self, entry_ids: list[int], day: str,
+                            planned: bool = False) -> list[int]:
+        """Log several entries again on ``day`` in one go (e.g. yesterday's
+        breakfast, ticked in the add sheet), each with its ingredient or
+        nutrient tweaks. All or nothing. The copies are real entries, or
+        planned ones with ``planned=True``, whatever the originals were."""
+        new_ids = []
+        for entry_id in entry_ids:
+            new_id = self.copy_entry_to_day(entry_id, day)
+            self.db.execute("UPDATE log_entries SET planned = ? WHERE id = ?",
+                            (int(planned), new_id))
+            new_ids.append(new_id)
+        return new_ids
+
     @staticmethod
     def _override_ctes() -> str:
         """CTEs totalling each entry's per-instance overrides (if any) — a

@@ -483,3 +483,23 @@ def test_marking_a_planned_entry_eaten_can_be_undone(db):
     db.mark_entry_planned(entry)
     assert db.entries_for_day("2026-01-05") == []
     assert db.entries_for_day("2026-01-05", include_planned=True)[0]["planned"] == 1
+
+
+def test_copying_several_entries_to_another_day(seeded):
+    from tests.scenario import day
+    db, ids = seeded
+    a = db.add_entry(day(1), ids["chicken"], 120)
+    b = db.add_entry_with_components(day(1), ids["meal_wrap"], [
+        {"food_id": ids["chicken"], "grams": 80}, {"food_id": ids["lettuce"], "grams": 15}])
+    before_source = db.totals_for_day(day(1))
+    target = "2031-03-04"
+    new = db.copy_entries_to_day([a, b], target)
+    assert len(new) == 2 and not set(new) & {a, b}
+    rows = db.entries_for_day(target)
+    assert sorted(r["grams"] for r in rows) == [95, 120]
+    assert [r["customized"] for r in rows if r["food_id"] == ids["meal_wrap"]] == [1]
+    assert db.totals_for_day(day(1)) == pytest.approx(before_source)      # source untouched
+    planned = db.copy_entries_to_day([a], "2031-03-05", planned=True)
+    assert db.entries_for_day("2031-03-05") == []
+    assert db.entries_for_day("2031-03-05", include_planned=True)[0]["entry_id"] == planned[0]
+    assert db.copy_entries_to_day([], target) == []
