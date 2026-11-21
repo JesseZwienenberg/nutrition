@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-11 items so far, in the order they were done. Before is on the left, after on the right.
+12 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -87,6 +87,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![F2/I1 before and after, 412 px, sheet just opened](overnight-screenshots/F2-I1-ba0.jpg)
 
 ![F2/I1, search for 'kwa' at 412 px](overnight-screenshots/F2-I1-img0.jpg)
+
+### I2. Today: the numbers you log for are on the first screen
+
+- **What changed:** Under the date there is now a strip with calories left (or over), protein so far and the grade so far; tap it for the day's insights. It shows below 1,024 px, where the summary used to sit under all entries. Entry tiles show their calories. The amount step shows calories and protein for the chosen amount and updates as you change it. The two large 'Open in Plan a day' buttons became one small calendar button with both options in a menu.
+- **Commit:** `1705975`
+- **Checked:** Browser at 1440, 412, 360 on 17 November: nothing clipped. Tests pass, including the query-count test for Today.
+
+![I2 before and after, Today at 412 px](overnight-screenshots/I2-ba0.jpg)
+
+![I2, amount step at 412 px](overnight-screenshots/I2-img0.jpg)
 
 ## 2. Test on my phone
 
