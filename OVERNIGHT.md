@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-2 items so far, in the order they were done. Before is on the left, after on the right.
+3 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -21,6 +21,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **What changed:** The server now keeps a page for 2 minutes after its connection drops (NiceGUI's default is 3 seconds; `NUTRITION_RECONNECT_SECONDS` changes it). Online, coming back to the tab reconnects immediately instead of waiting for the next retry.
 - **Commit:** `6c9a023`
 - **Checked:** Opened the add sheet, cut the connection for 8 and for 30 seconds, reconnected. Before: the page reloaded both times and the sheet was gone. After: no reload, the sheet is still open at the same step. This simulates a drop in a desktop browser; switching apps on your phone is on the checklist in section 2.
+
+### F7. Goals fits narrow screens
+
+- **What changed:** Cards no longer force a 360 px width, and each threshold field is wide enough for its label (was cut to 'Unhealthy l…').
+- **Commit:** `4c19328`
+- **Checked:** Browser at 1440, 412, 360: nothing clipped (was 88 clipped elements at 360).
+
+![F7 before and after, 360 px](overnight-screenshots/F7-ba0.jpg)
 
 ## 2. Test on my phone
 
