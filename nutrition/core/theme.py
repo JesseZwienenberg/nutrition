@@ -117,6 +117,28 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 /* scattered round icon nav */
 .ph-navdot {{ width:44px; height:44px; border-radius:50%; }}
 
+/* phone navigation: a labelled bar at the bottom (theme.tab_bar) */
+.ph-tabbar {{ display:none; }}
+@media (max-width:599px) {{
+  .ph-nav {{ display:none !important; }}
+  .ph-tabbar {{ display:flex; position:fixed; left:0; right:0; bottom:0; z-index:2000;
+    background:var(--ph-surface); border-top:1px solid var(--ph-line);
+    padding:4px 6px calc(4px + env(safe-area-inset-bottom));
+    box-shadow:0 -4px 18px rgba(28,45,38,.06); }}
+  .ph-tab {{ flex:1 1 0; min-width:0; min-height:52px; display:flex;
+    flex-direction:column; align-items:center; justify-content:center; gap:1px;
+    border-radius:14px; cursor:pointer; color:var(--ph-muted); font-size:11px;
+    -webkit-tap-highlight-color:transparent; }}
+  .ph-tab .q-icon {{ font-size:24px; }}
+  .ph-tab.on {{ color:var(--ph-primary); font-weight:600; }}
+  .ph-tab.on .q-icon {{ background:{PRIMARY_SOFT}; border-radius:12px; padding:2px 14px; }}
+  /* room for the bar under the last card, and for a floating add button */
+  .ph-content {{ padding-bottom:calc(96px + env(safe-area-inset-bottom)) !important; }}
+  .ph-fab {{ position:fixed !important; right:16px; z-index:1900;
+    bottom:calc(72px + env(safe-area-inset-bottom)); }}
+}}
+@media (min-width:600px) {{ .ph-fab {{ display:none !important; }} }}
+
 .ph-big {{ border-radius:18px !important; padding:15px 20px !important;
   box-shadow:none !important; }}
 .ph-tile {{ border-radius:24px !important; padding:22px !important;
@@ -219,11 +241,24 @@ def hub_button() -> None:
 # -----------------------------------------------------------------------------
 # Nutrition page shell: rich calm backdrop, wordmark home, scattered icon nav
 # -----------------------------------------------------------------------------
-_NAV = [("home", "home", "/"), ("today", "wb_sunny", "/today"),
-        ("foods", "photo_library", "/library"), ("trends", "show_chart", "/trends"),
-        ("patterns", "insights", "/patterns"),
-        ("leaderboards", "leaderboard", "/leaderboards"), ("goals", "flag", "/goals"),
-        ("alcohol", "wine_bar", "/alcohol")]
+# (key, icon, url, label). The key is what a page passes as ``active``.
+_NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
+        ("foods", "photo_library", "/library", "Foods"),
+        ("trends", "show_chart", "/trends", "Trends"),
+        ("patterns", "insights", "/patterns", "Patterns"),
+        ("leaderboards", "leaderboard", "/leaderboards", "Leaderboards"),
+        ("goals", "flag", "/goals", "Goals"),
+        ("alcohol", "wine_bar", "/alcohol", "Alcohol"),
+        ("settings", "settings", "/settings", "Settings")]
+# Phones get a bar at the bottom instead: four labelled tabs, and everything
+# else (also the pages that are not in the top row) under "More".
+_TABS = ["today", "foods", "patterns", "trends"]
+_MORE = [("home", "Home", "/"), ("menu_book", "Diary", "/diary"),
+         ("edit_calendar", "Plan a day", "/plan"),
+         ("leaderboard", "Leaderboards", "/leaderboards"),
+         ("compare_arrows", "Compare foods", "/compare"),
+         ("flag", "Goals", "/goals"), ("wine_bar", "Alcohol", "/alcohol"),
+         ("settings", "Settings", "/settings")]
 
 
 def logo() -> None:
@@ -244,6 +279,7 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
                 hub_button()
                 logo()
             nav_cluster(active)
+        tab_bar(active)
         with ui.element("div").classes("ph-content"):
             with ui.column().classes("w-full gap-5"):
                 if show_title and title:
@@ -256,17 +292,45 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
 
 
 def nav_cluster(active: str = "") -> None:
-    """A small cluster of round icon links (backup navigation); on a phone it
-    sits on its own row under the logo and scrolls sideways if it has to."""
+    """The round icon links at the top right, each with its name as a tooltip
+    and for screen readers. Hidden on a phone, which has ``tab_bar``."""
     with ui.element("div").classes("ph-nav"):
-        for key, icon, url in _NAV:
+        for key, icon, url, label in _NAV:
             on = key == active
             b = ui.button(icon=icon, on_click=lambda u=url: ui.navigate.to(u)).props(
-                "round flat").classes("ph-navdot")
+                f'round flat aria-label="{label}"').classes("ph-navdot").tooltip(label)
             if on:
                 b.style(f"background:{PRIMARY_SOFT};color:{PRIMARY}")
             else:
                 b.style(f"color:{MUTED}")
+
+
+def tab_bar(active: str = "") -> None:
+    """Phone navigation: a bar fixed to the bottom of the screen, under the
+    thumb, with a label under every icon (see .ph-tabbar; shown below 600 px).
+    Pages without a tab of their own light up "More"."""
+    by_key = {key: (icon, url, label) for key, icon, url, label in _NAV}
+
+    def tab(icon: str, label: str, on: bool, mark: str):
+        el = ui.element("div").classes(f'ph-tab{" on" if on else ""}').props(
+            'role="link" tabindex="0"').mark(mark)
+        with el:
+            ui.icon(icon)
+            ui.label(label)
+        return el
+
+    with ui.element("nav").classes("ph-tabbar").props('aria-label="Pages"'):
+        for key in _TABS:
+            icon, url, label = by_key[key]
+            tab(icon, label, key == active, f"tab-{key}").on(
+                "click", lambda u=url: ui.navigate.to(u))
+        with tab("more_horiz", "More", active not in _TABS, "tab-more"):
+            with ui.menu().props('anchor="top right" self="bottom right"'):
+                for icon, label, url in _MORE:
+                    with ui.menu_item(on_click=lambda u=url: ui.navigate.to(u)):
+                        with ui.row().classes("items-center gap-3 no-wrap"):
+                            ui.icon(icon).classes("text-xl").style(f"color:{PRIMARY}")
+                            ui.label(label)
 
 
 # -----------------------------------------------------------------------------

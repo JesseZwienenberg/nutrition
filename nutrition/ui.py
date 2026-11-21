@@ -17,15 +17,6 @@ from . import foodsearch
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
 
-# Bottom tab bar for the whole app.
-NAV = [
-    ("home", "Home", "space_dashboard", "/"),
-    ("today", "Today", "wb_sunny", "/today"),
-    ("foods", "Foods", "photo_library", "/library"),
-    ("trends", "Trends", "show_chart", "/trends"),
-    ("leaderboards", "Leaderboards", "leaderboard", "/leaderboards"),
-]
-
 _PLACEHOLDER_COLORS = ["#1f6f5c", "#e08a3c", "#2d7dd2", "#7768ae", "#c9603f",
                        "#4c9f70", "#5a7d7c", "#d64550"]
 

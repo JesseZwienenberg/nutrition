@@ -11,7 +11,7 @@ from .. import day_notes, foodsearch, planner
 from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
-from ..ui import (NAV, base_comps_for, fmt, food_picker_dialog, food_square,
+from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
                   variation_picker, zone_color)
@@ -430,6 +430,13 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                                     goals.get(k),
                                                     compact=True)
                 summary()
+
+        # On a phone the big "Add food" button scrolls away with the list; this
+        # one stays under the thumb (see .ph-fab: phones only).
+        ui.button(icon="add", color=None,
+                  on_click=lambda: _open_add_sheet(db, state, refresh_all)).props(
+            'fab aria-label="Add food"').classes("ph-fab").style(
+            f"background:{theme.ACCENT};color:white").mark("add-food-fab")
 
         # No note yet: the "Add note" card sits at the very bottom of the page.
         note_bottom = ui.column().classes("w-full gap-0")
