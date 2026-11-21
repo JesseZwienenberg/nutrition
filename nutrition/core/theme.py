@@ -604,3 +604,45 @@ class Chart(ui.echart):
 # Every chart in the app is made with ``ui.echart(...)``; from here on that
 # is ``Chart``. (theme is imported by every module that draws anything.)
 ui.echart = Chart
+
+
+# -----------------------------------------------------------------------------
+# Buttons and photos that say what they are
+# -----------------------------------------------------------------------------
+# What a screen reader says for a button that is only an icon. A button built
+# with its own ``aria-label`` in ``.props(...)`` keeps that one.
+ICON_LABELS = {
+    "close": "Close", "arrow_back_ios_new": "Back", "arrow_back": "Back",
+    "chevron_left": "Previous", "chevron_right": "Next",
+    "remove": "Less", "add": "More", "delete": "Delete",
+    "calendar_month": "Pick a day", "tune": "Adjust", "link": "Use this link",
+    "swap_horiz": "Swap", "apps": "All apps", "more_vert": "More actions",
+    "drive_file_move": "Move to another day",
+    "content_copy": "Copy to another day", "edit": "Edit", "search": "Search",
+}
+
+
+class Button(ui.button):
+    """``ui.button`` that gives an icon-only button a spoken name."""
+
+    def __init__(self, text: str = "", *args, **kwargs) -> None:
+        super().__init__(text, *args, **kwargs)
+        icon = kwargs.get("icon")
+        if not text and icon:
+            self.props["aria-label"] = ICON_LABELS.get(
+                icon, icon.replace("_", " ").capitalize())
+
+
+class Image(ui.image):
+    """``ui.image`` with an (empty) alt text by default: the food photos sit
+    next to the food's name, so a screen reader should skip them rather than
+    read out a file name. Pass ``.props('alt="..."')`` where a photo stands
+    alone."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.props["alt"] = ""
+
+
+ui.button = Button
+ui.image = Image
