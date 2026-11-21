@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-27 items so far, in the order they were done. Before is on the left, after on the right.
+28 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -227,6 +227,20 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![A2, Suggestion, and after marking (412)](overnight-screenshots/A2-img0.jpg)
 
 ![A2, Patterns before and after flagging 18 Nov](overnight-screenshots/A2-img1.jpg)
+
+### N2. Body weight and energy use
+
+- **What changed:** New page Weight (top bar, More on a phone, and a card on Home): type your weight, Save. It shows the weigh-ins, a trend line (a running average over about a week) and the change in 7 and 30 days. From six weigh-ins across two weeks it estimates how much energy you use per day: your average logged intake minus what the weight slope says you stored or lost (7,700 kcal per kg), with a 95% interval from the slope's standard error (t-distribution), and it compares that with your calorie goal. Days marked not fully logged and today are left out of the intake. New table `body_log` (migration 0006, additive); maths in `nutrition/body.py`. The screenshots use invented weigh-ins, removed again afterwards; your database has none yet.
+- **Commit:** `dd1fcce`
+- **Checked:** Tests for storage (SQLite + Postgres), trend, slope and error, the estimate on a known steady loss, interval widening with noise, and the too-little-data messages. Browser at 1440, 412, 360 and dark: saved 80.4 kg, removed it; a typo of 804 is refused (it was first silently clamped to 400 and saved; fixed before commit).
+
+![N2, Weight on a phone](overnight-screenshots/N2-img0.jpg)
+
+![N2, Weight on desktop](overnight-screenshots/N2-img1.jpg)
+
+![N2, Dark](overnight-screenshots/N2-img2.jpg)
+
+![N2, Empty state](overnight-screenshots/N2-img3.jpg)
 
 ## 2. Test on my phone
 
