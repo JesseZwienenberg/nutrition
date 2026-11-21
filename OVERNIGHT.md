@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-33 items so far, in the order they were done. Before is on the left, after on the right.
+34 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -277,6 +277,20 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **What changed:** The rest of F16. 42 buttons that are only an icon (close, back, previous, next, less, more, delete, ...) had no name for a screen reader. `theme.Button` now gives every icon-only button a default `aria-label` from its icon (`theme.ICON_LABELS`); a label set by the page still wins. Food photos get an empty alt text, because the name is printed next to each one. Nothing changes visually. The 24 px buttons on the Foods cards were already gone after F17/I7: on Today, Foods, a food page and Leaderboards no button is smaller than 32 px.
 - **Commit:** `14c514d`
 - **Checked:** New test opens 13 pages and fails on any icon-only button without a name or photo without alt. In Chrome at 412 on four pages: 0 unnamed buttons, 0 images without alt, 0 targets under 32 px.
+
+### N3. A weekly review
+
+- **What changed:** New page Weekly review (a row at the top of Home, and under More on a phone; `/week`). For the last full Monday-to-Sunday week: the average day grade against the week before, a tile per day with its grade (tap to open the day), the best and the hardest day with the nutrient that cost most, one thing that went well (most days gained inside the healthy range), one thing to watch, a table of every goal nutrient against the week before with days in range, your two biggest levers over the last four weeks (from A7), and loose ends: days marked not fully logged, notes still to enter, the weight trend. "Week before" steps back through history. For 9 to 15 November it reads: 5.4, 1.0 down; best Tuesday (9.7), hardest Friday (1.7, saturated fat); sugar in range on 2 of 7 days; levers chocolate cookies +0.38 and speculaas +0.30. Logic in `nutrition/review.py`; nothing is stored, it is computed when opened, so there is no Monday job.
+- **Commit:** `5117ae2`
+- **Checked:** Tests for the week boundaries, a week against the week before, no earlier week, an empty week and a perfect week. Page, round-trip (fixed number of queries) and accessibility tests include `/week`. Browser at 1440, 412, 360 and dark on your data, including an early week in August.
+
+![N3, Weekly review (412)](overnight-screenshots/N3-img0.jpg)
+
+![N3, Desktop](overnight-screenshots/N3-img1.jpg)
+
+![N3, Dark](overnight-screenshots/N3-img2.jpg)
+
+![N3, The row on Home](overnight-screenshots/N3-img3.jpg)
 
 ## 2. Test on my phone
 
