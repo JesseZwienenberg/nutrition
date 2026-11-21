@@ -275,6 +275,8 @@ def pie_responsive() -> tuple[dict, dict]:
         {"type": "scroll", "orient": "vertical", "right": 8,
          "top": "middle", "textStyle": legend_text})}
     series = {
+        # whole percentages: "11%" reads faster than "10.78%" and is as true
+        "percentPrecision": 0,
         ":radius": _by_width(["16%", "38%"], ["20%", "62%"]),
         ":center": _by_width(["50%", "34%"], ["42%", "50%"]),
         ":labelLine": _by_width({"length": 6, "length2": 4},

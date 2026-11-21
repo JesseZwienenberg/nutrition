@@ -117,7 +117,7 @@ def _macro_pie(food: dict) -> None:
         "legend": {"bottom": 0, "textStyle": {"fontSize": 12}},
         "color": [BY_KEY[k].color for k in MACRO_KCAL_PER_G],
         "series": [{
-            "type": "pie", "radius": ["42%", "72%"],
+            "type": "pie", "radius": ["42%", "72%"], "percentPrecision": 0,
             "avoidLabelOverlap": True,
             "itemStyle": {"borderColor": theme.SURFACE, "borderWidth": 2},
             "label": {"formatter": "{d}%", "fontSize": 11, "color": theme.MUTED},
