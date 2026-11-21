@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-23 items so far, in the order they were done. Before is on the left, after on the right.
+24 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -191,6 +191,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 1440, 412, 360: nothing clipped; searched 'kaas' (3 results, normal-sized tiles); opened the menu. Tests pass.
 
 ![F17/I7, 412 px: before, after, a search, the actions menu](overnight-screenshots/F17-I7-img0.jpg)
+
+### A2b. Diary: jump to a date
+
+- **What changed:** The Diary has a 'Go to a date' button that opens the month calendar; picking a day restarts the feed at that day and keeps scrolling back from there, with a 'back to today' link. The infinite scroll itself is unchanged.
+- **Commit:** `a75662e`
+- **Checked:** Browser at 1440 and 412: jumped to 15 October, the feed starts there; 'back to today' returns to the top. Tests pass.
+
+![A2b, Diary after jumping to 15 October, 412 px](overnight-screenshots/A2b-img0.jpg)
 
 ## 2. Test on my phone
 
