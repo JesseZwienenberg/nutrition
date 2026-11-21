@@ -15,7 +15,7 @@ from nicegui import run, ui
 
 from nutrition.core import config, theme
 
-from .. import importer
+from .. import foodsearch, importer
 from ..db import NutritionDB, display_name, price_per_100g, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
                          NUTRIENT_KEYS, NUTRIENTS)
@@ -25,13 +25,20 @@ _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
 
 def render(db: NutritionDB) -> None:
-    state = {"only": None}  # None | "product" | "meal" | "estimate"
+    state = {"only": None,   # None | "product" | "meal" | "estimate"
+             "term": ""}     # what is typed in the search field
 
     with theme.page_shell("Foods", subtitle="Products & meals", active="foods"):
 
         @ui.refreshable
         def grid() -> None:
             foods = db.foods(only=state["only"])
+            if foods and state["term"].strip():
+                foods, _ = foodsearch.rank(foods, state["term"])
+                if not foods:
+                    ui.label(f'Nothing called “{state["term"].strip()}” here.'
+                             ).classes("ph-muted text-sm").style("padding:12px 2px")
+                    return
             if not foods:
                 with theme.card(pad=40):
                     with ui.column().classes("items-center w-full gap-2"):
@@ -44,8 +51,11 @@ def render(db: NutritionDB) -> None:
                             ui.label("Add a product, build a meal, or import a "
                                      "product.").classes("ph-muted text-xs")
                 return
+            # auto-fill (not auto-fit): a search with two results keeps normal
+            # sized tiles. min(): three across on a phone, wider on a desktop.
             with ui.element("div").classes("ph-grid w-full").style(
-                    "grid-template-columns:repeat(auto-fit,minmax(160px,1fr))"):
+                    "grid-template-columns:repeat(auto-fill,"
+                    "minmax(min(160px,26vw),1fr));gap:clamp(10px,3vw,18px)"):
                 for f in foods:
                     is_meal = bool(f["is_meal"])
                     is_estimate = bool(f["is_estimate"])
@@ -69,7 +79,7 @@ def render(db: NutritionDB) -> None:
                                     grid.refresh()
                                 with ui.element("div").style(
                                         "position:absolute;top:8px;right:8px;"
-                                        "background:#fff3e0;border-radius:14px;"
+                                        f"background:{theme.NOTE_SOFT};border-radius:14px;"
                                         "padding:3px 8px;display:flex;"
                                         "align-items:center;gap:3px;cursor:pointer;"
                                         "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
@@ -83,7 +93,7 @@ def render(db: NutritionDB) -> None:
                         elif is_estimate:
                             with ui.element("div").style(
                                     "position:absolute;top:8px;left:8px;"
-                                    f"background:{theme.CAUTION};color:white;"
+                                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
                                     "border-radius:10px;padding:2px 8px;"
                                     "font-size:11px;font-weight:600").tooltip(
                                     "A rough guess — excluded from leaderboards "
@@ -99,7 +109,7 @@ def render(db: NutritionDB) -> None:
                                 grid.refresh()
                             with ui.element("div").style(
                                     "position:absolute;top:8px;left:8px;"
-                                    "background:white;border-radius:50%;width:24px;"
+                                    f"background:{theme.SURFACE};border-radius:50%;width:24px;"
                                     "height:24px;display:flex;align-items:center;"
                                     "justify-content:center;cursor:pointer;"
                                     "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
@@ -113,7 +123,7 @@ def render(db: NutritionDB) -> None:
                                     "font-size:16px")
                             with ui.element("div").style(
                                     "position:absolute;top:8px;right:8px;"
-                                    "background:white;border-radius:50%;width:24px;"
+                                    f"background:{theme.SURFACE};border-radius:50%;width:24px;"
                                     "height:24px;display:flex;align-items:center;"
                                     "justify-content:center;"
                                     "box-shadow:0 1px 3px rgba(0,0,0,.25)").tooltip(
@@ -131,7 +141,36 @@ def render(db: NutritionDB) -> None:
                             ui.label(f'{fmt_price(p100)} / 100 g').classes(
                                 "ph-muted text-xs ph-num")
 
-        with ui.row().classes("w-full gap-4").style("flex-wrap:wrap"):
+        actions = [
+            ("Build a meal", "lunch_dining", lambda: _meal_dialog(db, None, grid.refresh)),
+            ("Import product", "shopping_cart", lambda: _import_dialog(db, grid.refresh)),
+            ("Add estimate", "help_outline",
+             lambda: _edit_dialog(db, None, grid.refresh, kind="estimate")),
+            ("Import CSV", "upload_file", lambda: _csv_import_dialog(db, grid.refresh)),
+            ("Compare foods", "compare_arrows", lambda: ui.navigate.to("/compare")),
+            ("Export CSV", "download", lambda: ui.download(
+                _export_foods_csv(db),
+                f'nutrition-foods-{date.today().isoformat()}.csv', "text/csv")),
+        ]
+        # Phone: one "Add product" button and a menu, so the foods themselves
+        # start on the first screen (the seven tiles below took 1,300 px).
+        with ui.row().classes("w-full gap-3 items-stretch no-wrap lt-sm"):
+            theme.big_button("Add product", "add",
+                             lambda: _edit_dialog(db, None, grid.refresh),
+                             sub="A single food", bg=theme.PRIMARY, fg="white",
+                             icon_color="white").style("flex:1 1 auto")
+            with ui.button(icon="more_horiz", color=None).props(
+                    'unelevated aria-label="More actions"').classes("ph-big").style(
+                    f"background:{theme.SURFACE};color:{theme.PRIMARY};"
+                    "flex:0 0 auto;min-width:64px").mark("foods-more"):
+                with ui.menu():
+                    for label, icon, handler in actions:
+                        with ui.menu_item(on_click=handler):
+                            with ui.row().classes("items-center gap-3 no-wrap"):
+                                ui.icon(icon).classes("text-xl").style(
+                                    f"color:{theme.PRIMARY}")
+                                ui.label(label)
+        with ui.row().classes("w-full gap-4 gt-xs").style("flex-wrap:wrap"):
             theme.tile("Add product", "add",
                        lambda: _edit_dialog(db, None, grid.refresh),
                        sub="A single food", bg=theme.PRIMARY).style(
@@ -165,6 +204,11 @@ def render(db: NutritionDB) -> None:
                        sub="Back up your library", bg=theme.GOOD).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-export-csv")
 
+        search = ui.input(placeholder="Search your foods…").props(
+            "outlined dense rounded clearable debounce=200").classes(
+            "w-full").style("max-width:520px").mark("foods-search")
+        search.on_value_change(lambda e: (state.update(term=e.value or ""),
+                                          grid.refresh()))
         chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
 
         def draw_chips() -> None:
@@ -301,7 +345,7 @@ def _photo_picker(current: dict):
                                 "text-sm")
                             ui.label("This photo couldn't be saved to your "
                                      "library automatically.").classes(
-                                "text-xs").style("color:#9a6b00")
+                                "text-xs").style(f"color:{theme.NOTE}")
                         ui.button("Save a local copy",
                                  on_click=retry_via_browser).props(
                             "flat no-caps dense color=primary")
@@ -474,7 +518,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                 for msg in msgs:
                     with ui.row().classes("items-center gap-1 no-wrap"):
                         ui.icon("warning", color="amber-8").classes("text-sm")
-                        ui.label(msg).classes("text-xs").style("color:#9a6b00")
+                        ui.label(msg).classes("text-xs").style(f"color:{theme.NOTE}")
         abv_input.on("blur", lambda _e: refresh_warnings())
 
         def sync_salt_sodium(changed: str) -> None:
@@ -640,12 +684,12 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
 
         if meal.get("stale"):
             with ui.row().classes("items-center gap-2 w-full no-wrap").style(
-                    "background:#fff3e0;border-radius:12px;padding:8px 10px;"
+                    f"background:{theme.NOTE_SOFT};border-radius:12px;padding:8px 10px;"
                     "margin-top:6px"):
                 ui.icon("warning", color="amber-9").classes("text-lg")
                 ui.label("An ingredient has changed since this meal's nutrition "
                          "was last calculated.").classes("text-xs grow").style(
-                    "color:#8a5a00")
+                    f"color:{theme.NOTE}")
                 ui.button("Recompute", icon="refresh", on_click=lambda: (
                     db.recompute_meal(meal_id),
                     ui.notify("Nutrition recomputed", type="positive"),

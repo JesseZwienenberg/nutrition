@@ -21,9 +21,10 @@ from .explorer import METRICS, _day_label
 MIN_CELL, MAX_CELL = 20, 34   # px per day square, incl. its 2px border gap
 TARGET_WIDTH = 1000     # px the squares aim to fill (short histories get
                         # bigger squares; a full year gets the minimum)
-MIN_WIDTH = 600         # px, so the colour legend above always fits
 BLOCK_GAP = 46          # px between year blocks (room for month labels)
-TOP = 44                # px above the first block, for the legend
+TOP = 8                 # px above the first block (the colours are explained
+                        # by the breakdown beside or under the chart, which
+                        # doesn't scroll away with the squares on a phone)
 OUT_OF_RANGE_OPACITY = .3
 
 # Grade pieces mirror ui._GRADE_BANDS, light → dark within each status hue
@@ -112,8 +113,7 @@ class Calendar:
     def _build(self) -> None:
         years = _years(self.td)
         cell = _cell(years)
-        width = max(MIN_WIDTH,
-                    max(_weeks(s, e) for s, e in years) * cell + 60)
+        width = max(_weeks(s, e) for s, e in years) * cell + 60
         height = TOP + len(years) * (7 * cell + BLOCK_GAP)
         with ui.row().classes("w-full gap-6 items-start"):
             # A full year is ~53 weeks wide: on a narrow screen scroll
@@ -124,13 +124,19 @@ class Calendar:
                 self.chart = ui.echart(self._options(years, cell),
                                        on_point_click=self._open).style(
                     f"width:{width}px;height:{height}px")
-            # Start scrolled to the newest weeks (the right-hand end).
+            # Start scrolled to the newest weeks (the right-hand end), once
+            # the chart has its width.
             ui.run_javascript(
-                f"const s = document.getElementById('c{scroller.id}');"
-                "if (s) s.scrollLeft = s.scrollWidth;")
+                "setTimeout(() => {"
+                f" const s = getHtmlElement({scroller.id});"
+                " if (s) s.scrollLeft = s.scrollWidth; }, 250);")
+            if width > 330:      # wider than a phone's card: it scrolls there
+                ui.label("Newest weeks shown · swipe right for earlier ones"
+                         ).classes("ph-muted text-xs lt-sm w-full").style(
+                    "margin-top:-14px")
             with ui.column().classes("gap-2").style(
                     "flex:1 1 220px;min-width:220px;max-width:340px;"
-                    f"padding-top:{TOP}px"):
+                    "padding-top:18px"):
                 self._breakdown()
 
     def _pieces(self) -> list[dict]:
@@ -221,8 +227,10 @@ class Calendar:
                         "textStyle": {"color": theme.INK, "fontSize": 12},
                         ":formatter": "p => p.data && p.data.t"},
             # inverse: list best-first, matching the breakdown panel.
+            # Not drawn: it only maps values to colours. The breakdown panel
+            # is the legend.
             "visualMap": {"type": "piecewise", "orient": "horizontal",
-                          "inverse": True,
+                          "inverse": True, "show": False,
                           "top": 0, "left": 36, "itemWidth": 12,
                           "itemHeight": 12, "itemGap": 14,
                           "textStyle": {"color": theme.MUTED, "fontSize": 11},

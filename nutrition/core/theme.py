@@ -10,33 +10,127 @@ for where it goes.
 from __future__ import annotations
 
 import os
+import re
 from contextlib import contextmanager
 
 from nicegui import ui
 
 # --- palette -----------------------------------------------------------------
-INK = "#1c2321"
-PAPER = "#f2f6f0"
-SURFACE = "#ffffff"
-PRIMARY = "#1f6f5c"
-PRIMARY_DEEP = "#175544"
-PRIMARY_SOFT = "#e3efe9"
+# Two palettes, light and dark. The neutral colours below (ink, paper, surface,
+# lines, the primary green) are CSS variables, so the same inline style works
+# in both: write ``f"color:{theme.INK}"`` and never a literal ``#1c2321`` or
+# ``white`` for a neutral. The signal colours (ACCENT, GOOD, WARN, ...) are the
+# same in both palettes and stay plain hex.
+#
+# A chart is drawn on a canvas and can't read CSS variables. ``Chart`` (which
+# replaces ``ui.echart``, see the end of this file) swaps every variable in a
+# chart's options for the real colour of the page's palette.
+LIGHT = {
+    "ink": "#1c2321", "paper": "#f2f6f0", "surface": "#ffffff",
+    "primary": "#1f6f5c", "primary-deep": "#175544", "primary-soft": "#e3efe9",
+    "muted": "#6b7671", "line": "#e2e8de", "track": "#d9e0d2",
+    # the page backdrop: three soft glows over a vertical gradient
+    "glow-1": "#e6f2ea", "glow-2": "#fceede", "glow-3": "#e7f1e6",
+    "back-1": "#f3f7f1", "back-2": "#eef3ec",
+    "note": "#8a5a00", "note-soft": "#fff3e0",
+    "calories": "#2f4858",      # the Calories series colour (nutrients.py)
+}
+DARK = {
+    "ink": "#e6ece8", "paper": "#101513", "surface": "#19201d",
+    "primary": "#2f9a7f", "primary-deep": "#267f68", "primary-soft": "#21342d",
+    "muted": "#9aa8a1", "line": "#2a3430", "track": "#323d38",
+    "glow-1": "#16241e", "glow-2": "#241c14", "glow-3": "#15211c",
+    "back-1": "#111715", "back-2": "#0e1311",
+    "note": "#e3b45c", "note-soft": "#33291a",
+    "calories": "#9db9cc",      # dark navy would vanish on a dark card
+}
+PALETTES = {"light": LIGHT, "dark": DARK}
+INK = "var(--ph-ink)"
+PAPER = "var(--ph-paper)"
+SURFACE = "var(--ph-surface)"
+PRIMARY = "var(--ph-primary)"
+PRIMARY_DEEP = "var(--ph-primary-deep)"
+PRIMARY_SOFT = "var(--ph-primary-soft)"
+MUTED = "var(--ph-muted)"
+LINE = "var(--ph-line)"
+TRACK = "var(--ph-track)"   # the empty part of a progress bar
+NOTE = "var(--ph-note)"     # amber text of a gentle warning
+NOTE_SOFT = "var(--ph-note-soft)"   # ...and the background behind one
 ACCENT = "#e08a3c"
 BLUE = "#2d7dd2"
 PURPLE = "#7768ae"
 BERRY = "#c65b7c"
-MUTED = "#6b7671"
-LINE = "#e2e8de"
 GOOD = "#2f8f5b"
 GOOD_LIGHT = "#7fb96b"
 WARN = "#c9603f"
 CAUTION = "#c9b427"
+ON_CAUTION = "#1c2321"   # text on a CAUTION background (white is unreadable on yellow)
 
-def rgba(hex_color: str, alpha: float) -> str:
-    """``#1f6f5c`` -> ``rgba(31,111,92,alpha)``, for translucent fills over
-    arbitrary backgrounds (chart bands, overlays) that a flat hex can't do."""
+_VAR = re.compile(r"var\(--ph-([a-z0-9-]+)\)")
+_MIX = re.compile(r"color-mix\(in srgb, ?var\(--ph-([a-z0-9-]+)\) ([0-9.]+)%, ?transparent\)")
+
+
+def _hex_rgba(hex_color: str, alpha: float) -> str:
     r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
-    return f"rgba({r},{g},{b},{alpha})"
+    return f"rgba({r},{g},{b},{alpha:g})"
+
+
+def rgba(color: str, alpha: float) -> str:
+    """``color`` at ``alpha`` opacity, for translucent fills over arbitrary
+    backgrounds (chart bands, overlays). A hex colour gives ``rgba(...)``; one
+    of the palette variables gives a ``color-mix`` that follows the palette
+    (and that ``Chart`` turns into a real ``rgba`` for a canvas)."""
+    if color.startswith("#"):
+        return _hex_rgba(color, alpha)
+    return f"color-mix(in srgb, {color} {alpha * 100:g}%, transparent)"
+
+
+def scheme() -> str:
+    """"light" or "dark": the palette of the page being built or updated."""
+    try:
+        return getattr(ui.context.client, "ph_scheme", "light")
+    except Exception:           # no page (a test of a pure function, startup)
+        return "light"
+
+
+def resolve(value, palette_name: str | None = None):
+    """``value`` with every palette variable replaced by its real colour, for
+    places that can't read CSS variables (a chart's options). Works through
+    dicts and lists in place and returns the result."""
+    name = palette_name or scheme()
+    palette = PALETTES[name]
+
+    def text(v: str) -> str:
+        if "--ph-" in v:
+            v = _MIX.sub(lambda m: _hex_rgba(palette[m.group(1)],
+                                             float(m.group(2)) / 100), v)
+            v = _VAR.sub(lambda m: palette[m.group(1)], v)
+        return v
+
+    def walk(v):
+        if isinstance(v, str):
+            return text(v)
+        # Only strings are replaced, and only when they change: a chart's
+        # options notify the chart on every assignment.
+        if isinstance(v, dict):
+            for k, item in list(v.items()):
+                if isinstance(item, str):
+                    new = text(item)
+                    if new != item:
+                        v[k] = new
+                else:
+                    walk(item)
+        elif isinstance(v, list):
+            for i, item in enumerate(v):
+                if isinstance(item, str):
+                    new = text(item)
+                    if new != item:
+                        v[i] = new
+                else:
+                    walk(item)
+        return v
+
+    return walk(value)
 
 
 _FONTS = (
@@ -47,25 +141,40 @@ _FONTS = (
 )
 
 _CSS = f"""
-:root {{
-  --ph-ink:{INK}; --ph-paper:{PAPER}; --ph-surface:{SURFACE};
-  --ph-primary:{PRIMARY}; --ph-accent:{ACCENT}; --ph-muted:{MUTED}; --ph-line:{LINE};
-}}
-html, body {{ background:var(--ph-paper); color:var(--ph-ink);
+:root {{ --ph-accent:{ACCENT}; }}
+html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   font-family:'Inter',system-ui,sans-serif; }}
+/* Quasar paints its dark-mode menus and cards with its "dark" colour, which
+   here is the ink (see apply_theme): give them the card colour instead. */
+.q-menu, .q-menu--dark, .q-card--dark, .q-list--dark, .q-dark {{
+  background:var(--ph-surface); color:var(--ph-ink); }}
+.q-field--outlined .q-field__control:before {{ border-color:var(--ph-line); }}
 .nicegui-content {{ padding:0 !important; gap:0 !important; max-width:none !important; }}
 .q-page {{ background:transparent; }}
 .ph-display {{ font-family:'Fraunces',Georgia,serif; letter-spacing:-.02em; }}
 .ph-num {{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums; }}
 .ph-muted {{ color:var(--ph-muted); }}
+/* a donut's legend as a list under it, phones only (ui.pie_legend_list) */
+.ph-pie-legend {{ display:none !important; }}
+@media (max-width:559px) {{ .ph-pie-legend {{ display:flex !important; margin-top:4px; }} }}
+/* nutrient picker beside a chart (ui.nutrient_menu): chips on a phone */
+@media (max-width:760px) {{
+  .ph-nutlist {{ flex-direction:row !important; flex-wrap:wrap !important;
+    flex:1 1 100% !important; min-width:0 !important; gap:6px !important; }}
+  .ph-nutlist .ph-nutitem {{ width:auto !important; padding:5px 12px !important;
+    border-radius:999px !important; border:1px solid var(--ph-line); }}
+}}
+/* a name on at most two lines, the rest cut with an ellipsis */
+.ph-clamp2 {{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; overflow-wrap:anywhere; }}
 
 /* rich, calm nutrition backdrop */
 .ph-page {{ min-height:100vh; width:100%; overflow-x:clip;
   background:
-    radial-gradient(1000px 560px at 10% -10%, #e6f2ea 0%, transparent 55%),
-    radial-gradient(860px 520px at 104% -4%, #fceede 0%, transparent 52%),
-    radial-gradient(760px 760px at 88% 116%, #e7f1e6 0%, transparent 55%),
-    linear-gradient(180deg, #f3f7f1 0%, #eef3ec 100%);
+    radial-gradient(1000px 560px at 10% -10%, var(--ph-glow-1) 0%, transparent 55%),
+    radial-gradient(860px 520px at 104% -4%, var(--ph-glow-2) 0%, transparent 52%),
+    radial-gradient(760px 760px at 88% 116%, var(--ph-glow-3) 0%, transparent 55%),
+    linear-gradient(180deg, var(--ph-back-1) 0%, var(--ph-back-2) 100%);
 }}
 .ph-top {{ display:flex; align-items:center; justify-content:space-between;
   padding:22px 34px 6px; }}
@@ -102,6 +211,38 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 
 /* scattered round icon nav */
 .ph-navdot {{ width:44px; height:44px; border-radius:50%; }}
+
+/* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar */
+.ph-undo {{ position:fixed; left:50%; transform:translateX(-50%); bottom:24px;
+  z-index:7000; display:flex; align-items:center; gap:14px; max-width:min(92vw,460px);
+  padding:10px 10px 10px 18px; border-radius:16px; background:var(--ph-ink);
+  color:var(--ph-paper); box-shadow:0 10px 30px rgba(0,0,0,.25); }}
+.ph-undo .ph-undo-btn {{ color:var(--ph-paper) !important; font-weight:700;
+  border:1px solid color-mix(in srgb, var(--ph-paper) 35%, transparent);
+  border-radius:10px; padding:2px 12px; flex:0 0 auto; }}
+@media (max-width:599px) {{ .ph-undo {{ bottom:calc(76px + env(safe-area-inset-bottom)); }} }}
+
+/* phone navigation: a labelled bar at the bottom (theme.tab_bar) */
+.ph-tabbar {{ display:none; }}
+@media (max-width:599px) {{
+  .ph-nav {{ display:none !important; }}
+  .ph-tabbar {{ display:flex; position:fixed; left:0; right:0; bottom:0; z-index:2000;
+    background:var(--ph-surface); border-top:1px solid var(--ph-line);
+    padding:4px 6px calc(4px + env(safe-area-inset-bottom));
+    box-shadow:0 -4px 18px rgba(28,45,38,.06); }}
+  .ph-tab {{ flex:1 1 0; min-width:0; min-height:52px; display:flex;
+    flex-direction:column; align-items:center; justify-content:center; gap:1px;
+    border-radius:14px; cursor:pointer; color:var(--ph-muted); font-size:11px;
+    -webkit-tap-highlight-color:transparent; }}
+  .ph-tab .q-icon {{ font-size:24px; }}
+  .ph-tab.on {{ color:var(--ph-primary); font-weight:600; }}
+  .ph-tab.on .q-icon {{ background:{PRIMARY_SOFT}; border-radius:12px; padding:2px 14px; }}
+  /* room for the bar under the last card, and for a floating add button */
+  .ph-content {{ padding-bottom:calc(96px + env(safe-area-inset-bottom)) !important; }}
+  .ph-fab {{ position:fixed !important; right:16px; z-index:1900;
+    bottom:calc(72px + env(safe-area-inset-bottom)); }}
+}}
+@media (min-width:600px) {{ .ph-fab {{ display:none !important; }} }}
 
 .ph-big {{ border-radius:18px !important; padding:15px 20px !important;
   box-shadow:none !important; }}
@@ -149,11 +290,73 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 """
 
 
-def apply_theme() -> None:
-    ui.add_head_html(f'<link rel="stylesheet" href="{_FONTS}">')
-    ui.add_css(_CSS)
-    ui.colors(primary=PRIMARY, secondary=INK, accent=ACCENT,
-              positive=GOOD, negative=WARN, dark=INK)
+SCHEME_COOKIE = "ph_scheme"
+
+
+def _device_scheme() -> str | None:
+    """What the device asked for on its last visit (a cookie written by
+    ``_SCHEME_SCRIPT``), or None on a first visit."""
+    try:
+        value = ui.context.client.request.cookies.get(SCHEME_COOKIE)
+    except Exception:
+        return None
+    return value if value in PALETTES else None
+
+
+# "auto" only. The server has to know the palette while it builds the page
+# (charts get real colours, not CSS variables), but only the browser knows
+# whether the device is in dark mode. So the browser writes it in a cookie,
+# and reloads once when the page it got was built for the other palette (a
+# first visit, or the device just switched). sessionStorage stops a reload
+# loop when cookies are blocked.
+_SCHEME_SCRIPT = """<script>
+(function () {{
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  function sync() {{
+    var want = mq.matches ? 'dark' : 'light';
+    document.cookie = '{cookie}=' + want + ';path=/;max-age=31536000;samesite=lax';
+    if (want === '{built}') {{ try {{ sessionStorage.removeItem('ph_scheme_try'); }} catch (e) {{}} return; }}
+    try {{
+      if (sessionStorage.getItem('ph_scheme_try') === want) return;
+      sessionStorage.setItem('ph_scheme_try', want);
+    }} catch (e) {{ return; }}
+    location.reload();
+  }}
+  sync();
+  if (mq.addEventListener) mq.addEventListener('change', sync);
+}})();
+</script>"""
+
+
+def apply_theme(choice: str = "auto") -> str:
+    """Style the page being built. ``choice`` is the Appearance setting:
+    "light", "dark", or "auto" to follow the device. Returns the palette used."""
+    name = choice if choice in PALETTES else (_device_scheme() or "light")
+    try:
+        ui.context.client.ph_scheme = name
+    except Exception:
+        pass
+    palette = PALETTES[name]
+    variables = "".join(f"--ph-{key}:{value};" for key, value in palette.items())
+    ui.add_head_html(
+        f'<meta name="color-scheme" content="{name}">'
+        f'<meta name="theme-color" content="{palette["back-1"]}">'
+        # use-credentials: the manifest sits behind the same sign-in as the app
+        '<link rel="manifest" href="/manifest.webmanifest" '
+        'crossorigin="use-credentials">'
+        '<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">'
+        '<meta name="mobile-web-app-capable" content="yes">'
+        f'<link rel="stylesheet" href="{_FONTS}">')
+    if choice not in PALETTES:
+        ui.add_head_html(_SCHEME_SCRIPT.format(cookie=SCHEME_COOKIE, built=name))
+    ui.add_css(f":root {{ {variables} }}\n" + _CSS)
+    # Quasar's own colours need real values. Its "dark" is used for text all
+    # over the app (``color=dark`` buttons), so it is the ink of the palette:
+    # nearly black on light, nearly white on dark.
+    ui.colors(primary=palette["primary"], secondary=palette["ink"], accent=ACCENT,
+              positive=GOOD, negative=WARN, dark=palette["ink"])
+    ui.dark_mode(name == "dark")
+    return name
 
 
 # -----------------------------------------------------------------------------
@@ -205,11 +408,27 @@ def hub_button() -> None:
 # -----------------------------------------------------------------------------
 # Nutrition page shell: rich calm backdrop, wordmark home, scattered icon nav
 # -----------------------------------------------------------------------------
-_NAV = [("home", "home", "/"), ("today", "wb_sunny", "/today"),
-        ("foods", "photo_library", "/library"), ("trends", "show_chart", "/trends"),
-        ("patterns", "insights", "/patterns"),
-        ("leaderboards", "leaderboard", "/leaderboards"), ("goals", "flag", "/goals"),
-        ("alcohol", "wine_bar", "/alcohol")]
+# (key, icon, url, label). The key is what a page passes as ``active``.
+_NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
+        ("foods", "photo_library", "/library", "Foods"),
+        ("trends", "show_chart", "/trends", "Trends"),
+        ("patterns", "insights", "/patterns", "Patterns"),
+        ("leaderboards", "leaderboard", "/leaderboards", "Leaderboards"),
+        ("goals", "flag", "/goals", "Goals"),
+        ("alcohol", "wine_bar", "/alcohol", "Alcohol"),
+        ("weight", "monitor_weight", "/weight", "Weight"),
+        ("settings", "settings", "/settings", "Settings")]
+# Phones get a bar at the bottom instead: four labelled tabs, and everything
+# else (also the pages that are not in the top row) under "More".
+_TABS = ["today", "foods", "patterns", "trends"]
+_MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
+         ("menu_book", "Diary", "/diary"),
+         ("edit_calendar", "Plan a day", "/plan"),
+         ("leaderboard", "Leaderboards", "/leaderboards"),
+         ("compare_arrows", "Compare foods", "/compare"),
+         ("flag", "Goals", "/goals"), ("wine_bar", "Alcohol", "/alcohol"),
+         ("monitor_weight", "Weight", "/weight"),
+         ("settings", "Settings", "/settings")]
 
 
 def logo() -> None:
@@ -230,6 +449,7 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
                 hub_button()
                 logo()
             nav_cluster(active)
+        tab_bar(active)
         with ui.element("div").classes("ph-content"):
             with ui.column().classes("w-full gap-5"):
                 if show_title and title:
@@ -242,17 +462,45 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
 
 
 def nav_cluster(active: str = "") -> None:
-    """A small cluster of round icon links (backup navigation); on a phone it
-    sits on its own row under the logo and scrolls sideways if it has to."""
+    """The round icon links at the top right, each with its name as a tooltip
+    and for screen readers. Hidden on a phone, which has ``tab_bar``."""
     with ui.element("div").classes("ph-nav"):
-        for key, icon, url in _NAV:
+        for key, icon, url, label in _NAV:
             on = key == active
             b = ui.button(icon=icon, on_click=lambda u=url: ui.navigate.to(u)).props(
-                "round flat").classes("ph-navdot")
+                f'round flat aria-label="{label}"').classes("ph-navdot").tooltip(label)
             if on:
                 b.style(f"background:{PRIMARY_SOFT};color:{PRIMARY}")
             else:
                 b.style(f"color:{MUTED}")
+
+
+def tab_bar(active: str = "") -> None:
+    """Phone navigation: a bar fixed to the bottom of the screen, under the
+    thumb, with a label under every icon (see .ph-tabbar; shown below 600 px).
+    Pages without a tab of their own light up "More"."""
+    by_key = {key: (icon, url, label) for key, icon, url, label in _NAV}
+
+    def tab(icon: str, label: str, on: bool, mark: str):
+        el = ui.element("div").classes(f'ph-tab{" on" if on else ""}').props(
+            'role="link" tabindex="0"').mark(mark)
+        with el:
+            ui.icon(icon)
+            ui.label(label)
+        return el
+
+    with ui.element("nav").classes("ph-tabbar").props('aria-label="Pages"'):
+        for key in _TABS:
+            icon, url, label = by_key[key]
+            tab(icon, label, key == active, f"tab-{key}").on(
+                "click", lambda u=url: ui.navigate.to(u))
+        with tab("more_horiz", "More", active not in _TABS, "tab-more"):
+            with ui.menu().props('anchor="top right" self="bottom right"'):
+                for icon, label, url in _MORE:
+                    with ui.menu_item(on_click=lambda u=url: ui.navigate.to(u)):
+                        with ui.row().classes("items-center gap-3 no-wrap"):
+                            ui.icon(icon).classes("text-xl").style(f"color:{PRIMARY}")
+                            ui.label(label)
 
 
 # -----------------------------------------------------------------------------
@@ -329,3 +577,73 @@ def auto_grid(min_px: int = 260, gap: int = 18):
     with ui.element("div").classes("ph-grid w-full").style(
             f"grid-template-columns:repeat(auto-fit,minmax({min_px}px,1fr));gap:{gap}px"):
         yield
+
+
+# -----------------------------------------------------------------------------
+# Charts
+# -----------------------------------------------------------------------------
+class Chart(ui.echart):
+    """``ui.echart`` whose options may use the palette variables (theme.INK,
+    theme.SURFACE, theme.rgba(theme.LINE, .5), ...) like any other style. A
+    canvas can't read CSS variables, so they are replaced by the real colours
+    of the page's palette before the options go to the browser."""
+
+    def __init__(self, options: dict, *args, **kwargs) -> None:
+        super().__init__(resolve(options), *args, **kwargs)
+
+    def update(self) -> None:
+        # resolve() may assign into the options, which calls update() again
+        if not getattr(self, "_resolving", False):
+            self._resolving = True
+            try:
+                resolve(self.options)
+            finally:
+                self._resolving = False
+        super().update()
+
+
+# Every chart in the app is made with ``ui.echart(...)``; from here on that
+# is ``Chart``. (theme is imported by every module that draws anything.)
+ui.echart = Chart
+
+
+# -----------------------------------------------------------------------------
+# Buttons and photos that say what they are
+# -----------------------------------------------------------------------------
+# What a screen reader says for a button that is only an icon. A button built
+# with its own ``aria-label`` in ``.props(...)`` keeps that one.
+ICON_LABELS = {
+    "close": "Close", "arrow_back_ios_new": "Back", "arrow_back": "Back",
+    "chevron_left": "Previous", "chevron_right": "Next",
+    "remove": "Less", "add": "More", "delete": "Delete",
+    "calendar_month": "Pick a day", "tune": "Adjust", "link": "Use this link",
+    "swap_horiz": "Swap", "apps": "All apps", "more_vert": "More actions",
+    "drive_file_move": "Move to another day",
+    "content_copy": "Copy to another day", "edit": "Edit", "search": "Search",
+}
+
+
+class Button(ui.button):
+    """``ui.button`` that gives an icon-only button a spoken name."""
+
+    def __init__(self, text: str = "", *args, **kwargs) -> None:
+        super().__init__(text, *args, **kwargs)
+        icon = kwargs.get("icon")
+        if not text and icon:
+            self.props["aria-label"] = ICON_LABELS.get(
+                icon, icon.replace("_", " ").capitalize())
+
+
+class Image(ui.image):
+    """``ui.image`` with an (empty) alt text by default: the food photos sit
+    next to the food's name, so a screen reader should skip them rather than
+    read out a file name. Pass ``.props('alt="..."')`` where a photo stands
+    alone."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.props["alt"] = ""
+
+
+ui.button = Button
+ui.image = Image

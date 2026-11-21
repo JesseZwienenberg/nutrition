@@ -13,17 +13,9 @@ from nicegui import ui
 from nutrition import storage
 from nutrition.core import theme
 
+from . import foodsearch
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
-
-# Bottom tab bar for the whole app.
-NAV = [
-    ("home", "Home", "space_dashboard", "/"),
-    ("today", "Today", "wb_sunny", "/today"),
-    ("foods", "Foods", "photo_library", "/library"),
-    ("trends", "Trends", "show_chart", "/trends"),
-    ("leaderboards", "Leaderboards", "leaderboard", "/leaderboards"),
-]
 
 _PLACEHOLDER_COLORS = ["#1f6f5c", "#e08a3c", "#2d7dd2", "#7768ae", "#c9603f",
                        "#4c9f70", "#5a7d7c", "#d64550"]
@@ -253,6 +245,27 @@ def _by_width(narrow, wide) -> str:
             f"{json.dumps(narrow)} : {json.dumps(wide)})")
 
 
+def nutrient_menu(active_key: str, on_select, nutrients=None) -> None:
+    """The nutrient picker beside a chart, drawn into the current container
+    (give that container the class ``ph-nutlist``): a vertical list on a wide
+    screen and a row of chips that wraps on a phone, where the list used to
+    fill a whole screen before the chart appeared (see .ph-nutlist in
+    core/theme.py). ``on_select(key)`` is called on a tap."""
+    from .nutrients import DISPLAY_NUTRIENTS
+    for n in (nutrients or DISPLAY_NUTRIENTS):
+        active = n.key == active_key
+        with ui.row().classes("items-center gap-2 w-full no-wrap ph-nutitem").style(
+                "cursor:pointer;padding:7px 10px;border-radius:10px;"
+                f"background:{theme.PRIMARY_SOFT if active else 'transparent'}"
+                ).on("click", lambda k=n.key: on_select(k)):
+            ui.element("div").style(
+                f"width:8px;height:8px;border-radius:50%;"
+                f"background:{n.color};flex:0 0 auto")
+            ui.label(n.label).classes(
+                f'text-sm{" font-medium" if active else ""}').style(
+                f"color:{theme.PRIMARY if active else theme.INK};white-space:nowrap")
+
+
 def pie_tooltip(formatter: str) -> dict:
     """The tap/hover tooltip of a pie slice. ``confine`` keeps it inside the
     chart (which is never wider than the screen), and the extra CSS lets a long
@@ -269,18 +282,45 @@ def pie_responsive() -> tuple[dict, dict]:
     fit and aren't squeezed) with the legend underneath it, wrapping onto as
     many lines as it needs."""
     legend_text = {"fontSize": 12}
+    # On a phone the chart has no legend of its own: ``pie_legend_list`` draws
+    # one under it as ordinary text, which wraps long names and can never
+    # collide with the slice labels.
     chart = {":legend": _by_width(
-        {"type": "plain", "orient": "horizontal", "left": "center",
-         "bottom": 0, "width": "92%", "textStyle": legend_text},
+        {"show": False},
         {"type": "scroll", "orient": "vertical", "right": 8,
          "top": "middle", "textStyle": legend_text})}
     series = {
-        ":radius": _by_width(["16%", "38%"], ["20%", "62%"]),
-        ":center": _by_width(["50%", "34%"], ["42%", "50%"]),
+        # whole percentages: "11%" reads faster than "10.78%" and is as true
+        "percentPrecision": 0,
+        ":radius": _by_width(["26%", "58%"], ["20%", "62%"]),
+        ":center": _by_width(["50%", "50%"], ["42%", "50%"]),
         ":labelLine": _by_width({"length": 6, "length2": 4},
                               {"length": 10, "length2": 8}),
     }
     return chart, series
+
+
+PIE_HEIGHT = "max(330px,85vw)"    # of a donut on a phone; capped per chart
+
+
+def pie_legend_list(points: list[dict], colors: list[str], unit: str) -> None:
+    """The legend of a donut on a phone (hidden on wider screens, where the
+    chart draws its own): one line per slice with its colour, name, amount
+    and share. ``points`` are the chart's data points (name, value)."""
+    total = sum(p["value"] for p in points) or 1.0
+    with ui.column().classes("w-full gap-1 ph-pie-legend"):
+        for p, color in zip(points, colors):
+            with ui.row().classes("items-baseline w-full no-wrap gap-2"):
+                ui.element("div").style(
+                    f"width:10px;height:10px;border-radius:3px;background:{color};"
+                    "flex:0 0 auto;align-self:center")
+                ui.label(p["name"]).classes("text-sm grow").style(
+                    "min-width:0;overflow-wrap:anywhere")
+                ui.label(f'{fmt(p["value"], unit.split("/")[0])} {unit}').classes(
+                    "ph-num text-xs ph-muted").style("white-space:nowrap")
+                ui.label(f'{p["value"] / total * 100:.0f}%').classes(
+                    "ph-num text-sm").style(
+                    "white-space:nowrap;min-width:38px;text-align:right")
 
 
 def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
@@ -314,9 +354,10 @@ def nutrient_pie_chart(data: list[dict], n, empty_message: str) -> None:
             **series_extra,
         }],
     }).classes("w-full").style(
-        # 750px on a wide screen; on a phone about 1.3x its width, which leaves
-        # room for the legend under the pie without a mile of empty space.
-        "height:min(750px,max(480px,130vw));max-width:1200px")
+        # 750px on a wide screen; on a phone a little less than its width
+        # (the legend is a list under the chart there, see pie_legend_list)
+        f"height:min(750px,{PIE_HEIGHT});max-width:1200px")
+    pie_legend_list(points, colors, n.unit)
 
 
 def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
@@ -385,6 +426,9 @@ def food_picker_dialog(db, foods: list[dict], on_pick, *,
     dialog.open()
 
 
+PICKER_RESULTS = 36     # tiles drawn at once in a food picker
+
+
 def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
     with ui.row().classes("items-center justify-between w-full"):
         ui.label(title).classes("ph-display text-2xl")
@@ -395,15 +439,20 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
             ui.label("No foods yet").classes("ph-muted")
         return
 
-    search = ui.input(placeholder="Search…").props(
-        "outlined dense rounded clearable").classes("w-full")
+    search = ui.input(placeholder=f"Search {len(foods)} foods…").props(
+        "outlined dense rounded clearable debounce=200").classes("w-full")
     grid_holder = ui.element("div").classes("w-full")
 
     def draw(term: str = "") -> None:
         grid_holder.clear()
-        term = (term or "").lower()
-        shown = [f for f in foods if term in display_name(f).lower()]
+        # A tile for every food made the dialog slow to open in a big library:
+        # draw the best PICKER_RESULTS and let typing (or "Show all") do the rest.
+        limit = None if state.get("show_all") else PICKER_RESULTS
+        shown, total = foodsearch.rank(foods, term, limit)
         with grid_holder:
+            if not shown:
+                ui.label("Nothing by that name.").classes(
+                    "ph-muted text-sm").style("padding:18px 4px 6px")
             with ui.element("div").classes("ph-grid w-full").style(
                     "grid-template-columns:repeat(auto-fit,minmax(130px,1fr));"
                     "padding-top:10px"):
@@ -430,7 +479,7 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
                         elif f["is_estimate"]:
                             with ui.element("div").style(
                                     "position:absolute;top:6px;left:6px;"
-                                    f"background:{theme.CAUTION};color:white;"
+                                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
                                     "border-radius:9px;padding:1px 7px;font-size:10px;"
                                     "font-weight:600"):
                                 ui.label("ESTIMATE")
@@ -438,6 +487,14 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
                             "text-sm font-medium").style("margin-top:6px")
                         ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
                             "ph-muted text-xs")
+            if total > len(shown):
+                with ui.row().classes("items-center justify-between w-full").style(
+                        "padding:10px 4px 0"):
+                    ui.label(f"Showing {len(shown)} of {total}. Type to find "
+                             "a food.").classes("ph-muted text-xs")
+                    ui.button("Show all", on_click=lambda: (
+                        state.update(show_all=True), draw(search.value))).props(
+                        "flat no-caps dense color=primary")
     draw()
     search.on_value_change(lambda e: draw(e.value))
 
@@ -712,11 +769,14 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
             while len(days) < 42:
                 days.append(days[-1] + timedelta(days=1))
             totals = {r["day"]: r["energy_kcal"] for r in db.daily_totals_range(
-                days[0].isoformat(), days[-1].isoformat())}
+                days[0].isoformat(), days[-1].isoformat(), include_partial=True)}
             with grid_holder:
                 with ui.element("div").style(
-                        "display:grid;grid-template-columns:repeat(7,1fr);"
-                        "gap:8px;margin-top:16px"):
+                        # minmax(0,1fr): the seven columns always share the
+                        # dialog's width, also on a phone (a plain 1fr can't
+                        # shrink below its content).
+                        "display:grid;width:100%;grid-template-columns:repeat(7,minmax(0,1fr));"
+                        "gap:clamp(2px,1vw,8px);margin-top:16px"):
                     for wd in ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"):
                         ui.label(wd).classes("ph-muted text-base text-center").style(
                             "padding:6px 0")
@@ -732,14 +792,18 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
                         else:
                             circle_color = theme.ACCENT
                         with ui.element("div").style(
-                                "aspect-ratio:1;min-height:96px;display:flex;"
+                                "aspect-ratio:1;display:flex;"
                                 "align-items:center;justify-content:center;"
                                 "position:relative;cursor:pointer;border-radius:14px;"
                                 f'background:{theme.PRIMARY_SOFT if selected else "transparent"}'
                                 ).on("click", lambda dd=d: pick_day(dd)):
                             if size:
+                                # At most its share of the cell (64 px = the largest circle), so the
+                                # circles keep their proportions in the small
+                                # cells of a phone.
                                 ui.element("div").style(
-                                    f"position:absolute;width:{size}px;height:{size}px;"
+                                    f"position:absolute;width:min({size}px,"
+                                    f"{size / 64 * 100:.0f}%);aspect-ratio:1;"
                                     f"border-radius:50%;background:{circle_color}")
                             ui.label(str(d.day)).classes("ph-num text-lg").style(
                                 "position:relative;"
@@ -749,10 +813,37 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
     dialog.open()
 
 
+def undo_bar(text: str, on_undo, seconds: float = 7.0) -> None:
+    """A short message at the bottom of the screen with an Undo button, gone
+    after ``seconds``. For actions that take effect at once and are easy to
+    hit by accident (removing an entry, marking a planned food as eaten)."""
+    with ui.context.client.content:
+        bar = ui.element("div").classes("ph-undo").mark("undo-bar")
+
+    def gone() -> None:
+        if not bar.is_deleted:
+            bar.delete()
+
+    def undo() -> None:
+        gone()
+        on_undo()
+
+    with bar:
+        ui.label(text).classes("text-sm").style("min-width:0")
+        ui.button("Undo", color=None, on_click=undo).props(
+            "flat dense no-caps").classes("ph-undo-btn").mark("undo")
+        ui.timer(seconds, gone, once=True)
+
+
 def macro_line(row: dict) -> str:
     return (f'{fmt(row["energy_kcal"], "kcal")} kcal · '
             f'P {fmt(row["protein_g"], "g")} · C {fmt(row["carbs_g"], "g")} · '
             f'F {fmt(row["fat_g"], "g")}')
+
+
+def zone_color(total: float, goal: dict) -> str:
+    """The colour for ``total`` against a goal's bands (see ``_zone_color``)."""
+    return _zone_color(total, goal)
 
 
 def _zone_color(total: float, goal: dict) -> str:
@@ -781,6 +872,22 @@ def _pct_of_ideal(value: float, goal: dict | None) -> str | None:
     return f'{round(value / goal["ideal"] * 100)}%'
 
 
+def goal_phrase(value: float, goal: dict | None, unit: str) -> str | None:
+    """A goal status in words: "in range", "28 g over your limit", "12 g to
+    go". None without an enabled goal."""
+    from .trends.stats import goal_status
+    status = goal_status(value, goal)
+    if status is None:
+        return None
+    kind, distance = status
+    amount = f"{fmt(distance, unit)} {unit}"
+    return {"ok": "in range",
+            "over": f"{amount} over the healthy range",
+            "limit": f"{amount} over your limit",
+            "under": f"{amount} to go",
+            "short": f"{amount} under your minimum"}[kind]
+
+
 def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None,
                     *, compact: bool = False) -> None:
     """A minimal version of threshold_bar: just a solid bar (no threshold
@@ -803,12 +910,12 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None,
                 f"ph-num {value_size}").style("white-space:nowrap;flex:0 0 auto")
         if not goal or not goal["enabled"] or not goal["ideal"]:
             with ui.element("div").classes("w-full").style(
-                    "height:8px;border-radius:4px;background:#d9e0d2"):
+                    f"height:8px;border-radius:4px;background:{theme.TRACK}"):
                 pass
             return
         pct_fill = min(total / goal["ideal"], 1.0)
         with ui.element("div").classes("w-full").style(
-                "height:8px;border-radius:4px;background:#d9e0d2;overflow:hidden"):
+                f"height:8px;border-radius:4px;background:{theme.TRACK};overflow:hidden"):
             ui.element("div").style(
                 f"height:100%;width:{pct_fill*100:.1f}%;border-radius:4px;"
                 f"background:{_zone_color(total, goal)};"
@@ -831,19 +938,26 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
     with ui.column().classes("gap-1 w-full"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
             ui.label(n.label).classes("text-sm")
+            # The number in ink (colour is for the bar), with the
+            # percentage of ideal next to it.
             if previewing:
                 pct_before, pct_after = _pct_of_ideal(total, goal), _pct_of_ideal(
                     preview_total, goal)
                 pct_text = (f' · {pct_before} → {pct_after}'
-                           if pct_before and pct_after else "")
+                            if pct_before and pct_after else "")
                 ui.label(f'{fmt(total, n.unit)} → {fmt(preview_total, n.unit)}'
-                         f' {n.unit}{pct_text}').classes("ph-num text-sm").style(
-                    f"color:{n.color}")
+                         f' {n.unit}{pct_text}').classes("ph-num text-sm")
             else:
                 pct = _pct_of_ideal(total, goal)
-                pct_text = f' · {pct}' if pct else ""
-                ui.label(f'{fmt(total, n.unit)} {n.unit}{pct_text}').classes(
-                    "ph-num text-sm").style(f"color:{n.color}")
+                ui.label(f'{fmt(total, n.unit)} {n.unit}'
+                         + (f' · {pct}' if pct else "")).classes(
+                    "ph-num text-sm").mark(f"value-{nutrient_key}")
+        # Outside the healthy range, one quiet line says by how much.
+        shown = preview_total if previewing else total
+        phrase = goal_phrase(shown, goal, n.unit)
+        if phrase and phrase != "in range":
+            ui.label(phrase).classes("ph-muted text-xs").style(
+                "align-self:flex-end;margin-top:-4px").mark(f"status-{nutrient_key}")
         if not goal or not goal["enabled"]:
             ui.label("No goal set").classes("ph-muted text-xs")
             return
@@ -856,9 +970,9 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
             return max(0.0, min(100.0, v / span * 100))
 
         with ui.element("div").classes("w-full").style(
-                "height:12px;border-radius:6px;background:#d9e0d2;"
+                f"height:12px;border-radius:6px;background:{theme.TRACK};"
                 f"border:1px solid {theme.LINE};"
-                "position:relative;margin:22px 0 10px"):
+                "position:relative;margin:14px 0 10px"):
             if previewing:
                 ui.element("div").tooltip(
                     f'Without this food: {fmt(total, n.unit)} {n.unit}').style(
@@ -896,7 +1010,7 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
                         "align-items:center;justify-content:center"):
                     ui.element("div").style(
                         f"width:4px;height:28px;background:{color};"
-                        "border-radius:2px;box-shadow:0 0 0 1.5px white")
+                        f"border-radius:2px;box-shadow:0 0 0 1.5px {theme.SURFACE}")
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
@@ -917,7 +1031,7 @@ def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
             bad = total > goal["target"] and goal["direction"] == "max"
             fill = theme.WARN if bad else n.color
             with ui.element("div").classes("w-full").style(
-                    "height:8px;border-radius:6px;background:#eef0ec;overflow:hidden"):
+                    f"height:8px;border-radius:6px;background:{theme.TRACK};overflow:hidden"):
                 ui.element("div").style(
                     f"height:100%;width:{pct*100:.1f}%;background:{fill};"
                     "border-radius:6px;transition:width .3s ease")

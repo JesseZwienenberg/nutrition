@@ -55,7 +55,22 @@ def script(minutes: float) -> str:
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(function (e) {{
     window.addEventListener(e, active, {{passive: true, capture: true}});
   }});
-  document.addEventListener('visibilitychange', function () {{ if (!document.hidden) active(); }});
+  document.addEventListener('visibilitychange', function () {{
+    if (document.hidden) return;
+    active();
+    // Back from another app with a dropped connection: reconnect now, instead
+    // of waiting for the next retry (the waits between retries keep growing).
+    var s = window.socket;
+    if (s && !s.connected && window.did_handshake) {{
+      try {{
+        // NiceGUI refreshes this before its own retries; a connect() of ours
+        // must do the same, or the server sees a stale message number and
+        // answers with a full reload.
+        s.io.opts.query.next_message_id = window.nextMessageId;
+        s.connect();
+      }} catch (e) {{}}
+    }}
+  }});
   setInterval(function () {{
     var now = Date.now();
     if (now - last > limit) {{

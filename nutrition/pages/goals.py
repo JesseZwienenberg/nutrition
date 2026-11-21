@@ -26,7 +26,7 @@ def render(db: NutritionDB) -> None:
 
         goals = db.goals()
         grid = ui.element("div").classes("ph-grid w-full").style(
-            "grid-template-columns:repeat(auto-fit,minmax(360px,1fr))")
+            "grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))")
         for n in DISPLAY_NUTRIENTS:
             default = dict(zip((k for k, _ in _THRESHOLDS),
                                n.default_thresholds or (0, 0, 0, 0, 0)))
@@ -47,7 +47,7 @@ def render(db: NutritionDB) -> None:
                             inputs[key] = ui.number(
                                 label, value=g.get(key, 0) or 0, step=1).props(
                                 f"outlined dense suffix={n.unit}").classes(
-                                "ph-num").style("flex:1 1 96px")
+                                "ph-num").style("flex:1 1 118px")
 
                     warning = ui.row().classes("items-center gap-1 no-wrap").style(
                         "margin-top:6px;display:none")
@@ -55,7 +55,7 @@ def render(db: NutritionDB) -> None:
                         ui.icon("warning", color="amber-8").classes("text-sm")
                         ui.label("Thresholds work best in order: unhealthy low ≤ "
                                  "healthy low ≤ ideal ≤ healthy high ≤ unhealthy "
-                                 "high.").classes("text-xs").style("color:#9a6b00")
+                                 "high.").classes("text-xs").style(f"color:{theme.NOTE}")
 
                     def values(inputs=inputs) -> dict[str, float]:
                         return {k: float(inp.value or 0) for k, inp in inputs.items()}
@@ -78,3 +78,6 @@ def render(db: NutritionDB) -> None:
                         inp.on("blur", _save)
 
         ui.label("Changes save automatically.").classes("ph-muted text-xs")
+        ui.button("How the day grade is calculated", icon="tune",
+                  on_click=lambda: ui.navigate.to("/settings")).props(
+            "flat no-caps dense color=primary")

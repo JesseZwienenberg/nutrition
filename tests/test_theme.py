@@ -1,0 +1,51 @@
+"""The two palettes (nutrition/core/theme.py)."""
+from __future__ import annotations
+
+import copy
+import re
+
+import pytest
+from nicegui.testing import User
+
+from nutrition import settings
+from nutrition.core import theme
+
+
+def test_both_palettes_define_the_same_colours():
+    assert set(theme.LIGHT) == set(theme.DARK)
+    for palette in theme.PALETTES.values():
+        assert all(re.fullmatch(r"#[0-9a-f]{6}", v) for v in palette.values())
+
+
+def test_every_variable_in_the_module_exists_in_the_palettes():
+    source = open(theme.__file__, encoding="utf-8").read()
+    used = set(re.findall(r"var\(--ph-([a-z0-9-]+)\)", source)) - {"accent"}
+    assert used <= set(theme.LIGHT)
+
+
+def test_rgba_of_a_hex_and_of_a_palette_colour():
+    assert theme.rgba("#1f6f5c", .5) == "rgba(31,111,92,0.5)"
+    assert theme.rgba(theme.LINE, .55) == "color-mix(in srgb, var(--ph-line) 55%, transparent)"
+
+
+def test_resolve_gives_a_chart_real_colours():
+    options = {"color": [theme.INK, "#e08a3c"],
+               "series": [{"itemStyle": {"borderColor": theme.SURFACE,
+                                         "color": theme.rgba(theme.LINE, .5)}}],
+               "formatter": f"p => '<b style=\"color:{theme.MUTED}\">' + p.name"}
+    light = theme.resolve({"x": [copy.deepcopy(options)]}, "light")["x"][0]
+    assert light["color"] == ["#1c2321", "#e08a3c"]
+    dark = theme.resolve(options, "dark")
+    assert dark["color"] == ["#e6ece8", "#e08a3c"]
+    assert dark["series"][0]["itemStyle"] == {"borderColor": "#19201d",
+                                              "color": "rgba(42,52,48,0.5)"}
+    assert "#9aa8a1" in dark["formatter"] and "--ph-" not in str(dark)
+
+
+@pytest.mark.parametrize("choice", ["dark", "light", "auto"])
+@pytest.mark.parametrize("url", ["/", "/trends", "/patterns"])
+async def test_pages_build_in_every_palette(seeded, user: User, choice, url):
+    db, _ = seeded
+    import nutrition.main as main          # the app's own database object
+    settings.set_value(main.db, "theme", choice)
+    await user.open(url)

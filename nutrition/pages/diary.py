@@ -14,7 +14,7 @@ from nutrition.core import theme
 from .. import planner
 from ..db import NutritionDB, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import fmt, food_square, grade_band
+from ..ui import fmt, food_square, grade_band, open_day_picker
 
 _PAGE_DAYS = 14  # days' worth of tiles loaded per scroll batch — see load_more()
 
@@ -57,11 +57,30 @@ def render(db: NutritionDB) -> None:
 
     with theme.page_shell("Diary", subtitle="What you've eaten, day by day",
                           active="today"):
-        with ui.row().classes("w-full items-center justify-end"):
+        def jump_to(day: str) -> None:
+            """Restart the feed at ``day`` (newest first, as always): the way
+            to a day months back without scrolling there."""
+            state.update(cursor=day, exhausted=False, loading=False, any=False)
+            holder.clear()
+            jump_note.set_text(f"Showing {_day_label(day)} and earlier ·")
+            jump_row.set_visibility(day < date.today().isoformat())
+            load_more()
+
+        with ui.row().classes("w-full items-center justify-between no-wrap"):
+            ui.button("Go to a date", icon="calendar_month",
+                      on_click=lambda: open_day_picker(
+                          db, state["cursor"], on_pick=jump_to)).props(
+                "flat no-caps dense color=primary").mark("diary-jump")
             ui.button("Export CSV", icon="download", on_click=lambda: ui.download(
                 _export_csv(db),
                 f'nutrition-log-{date.today().isoformat()}.csv', "text/csv")).props(
                 "flat no-caps dense color=primary")
+        jump_row = ui.row().classes("items-center gap-0 no-wrap")
+        jump_row.set_visibility(False)
+        with jump_row:
+            jump_note = ui.label().classes("ph-muted text-sm")
+            ui.button("back to today", on_click=lambda: jump_to(
+                date.today().isoformat())).props("flat no-caps dense color=primary")
         holder = ui.column().classes("w-full gap-6").style("margin-top:14px")
         # A 1px marker at the end of the feed. An IntersectionObserver (set
         # up once below) watches it and loads the next batch of days
@@ -173,5 +192,6 @@ def _grade_badge(grade) -> None:
 
 def _badge(text: str, color: str) -> None:
     ui.label(text).style(
-        f"position:absolute;top:6px;left:6px;background:{color};color:white;"
+        f"position:absolute;top:6px;left:6px;background:{color};"
+        f"color:{theme.ON_CAUTION if color == theme.CAUTION else 'white'};"
         "font-size:10px;font-weight:600;padding:1px 7px;border-radius:9px")

@@ -401,3 +401,164 @@ def test_ranking_helpers():
 def test_local_image_filename():
     assert dbmod.local_image_filename("http://localhost:8080/food-images/abc.jpg?x=1") == "abc.jpg"
     assert dbmod.local_image_filename("https://example.com/pic.jpg") is None
+
+
+def test_startup_does_not_wait_for_a_remote_photo(db, reopen, monkeypatch):
+    """A food whose photo is still a web address is fetched in the background:
+    opening the database returns at once, and the photo arrives later."""
+    import threading
+
+    import nutrition.db as dbmod
+
+    food = db.upsert_food({"name": "Web photo", **{k: 1.0 for k in dbmod.NUTRIENT_KEYS}})
+    db.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
+                  ("https://example.test/pic.jpg", food))
+    release = threading.Event()
+
+    def slow_download(url):
+        release.wait(timeout=10)
+        return "pic.jpg"
+
+    monkeypatch.setattr(dbmod, "_download_image", slow_download)
+    again = reopen()                       # would hang here if it waited
+    assert again.get_food(food)["image_path"].startswith("https://")
+    release.set()
+    for t in threading.enumerate():
+        if t.name == "photo-backfill":
+            t.join(timeout=10)
+    assert again.get_food(food)["image_path"] == "pic.jpg"
+
+
+def test_recent_foods_puts_what_you_log_lately_first(db):
+    from datetime import date, timedelta
+    foods = {f["name"]: f["id"] for f in db.foods()}
+    day = lambda n: (date.today() - timedelta(days=n)).isoformat()
+    db.add_entry(day(40), foods["Banana"], 100)
+    db.add_entry(day(40), foods["Banana"], 100)
+    db.add_entry(day(1), foods["Oats"], 55)
+    db.add_entry(day(3), foods["Oats"], 40)
+    db.add_entry(day(2), foods["Chicken breast"], 150, planned=True)   # not eaten
+    db.add_entry(day(90), foods["Whole milk"], 200)                    # too long ago
+    gone = db.upsert_food({"name": "One-off", "is_custom": 1})
+    db.archive_food(gone)
+    db.add_entry(day(0), gone, 100)                                    # archived
+    recent = db.recent_foods()
+    assert [f["name"] for f in recent] == ["Oats", "Banana"]
+    assert recent[0]["last_grams"] == 55 and recent[0]["last_day"] == day(1)
+    assert recent[0]["recency"] > recent[1]["recency"]
+    assert [f["name"] for f in db.recent_foods(limit=1)] == ["Oats"]
+
+
+def test_a_deleted_entry_can_be_put_back_with_its_overrides(seeded):
+    from tests.scenario import day
+    db, ids = seeded
+    plain = db.add_entry(day(2), ids["chicken"], 120)
+    tweaked = db.add_entry_with_components(day(2), ids["meal_wrap"], [
+        {"food_id": ids["chicken"], "grams": 80}, {"food_id": ids["lettuce"], "grams": 15}])
+    renamed = db.add_entry_with_nutrients(
+        day(2), ids["chicken"], 90, {k: 2.0 for k in db.get_food(ids["chicken"])
+                                     if k.endswith(("_g", "_mg", "_kcal"))}, "Other chicken")
+    before = db.totals_for_day(day(2))
+    rows_before = sorted((r["food_id"], r["grams"], r["customized"], r["nutrients_customized"])
+                         for r in db.entries_for_day(day(2)))
+    for entry in (plain, tweaked, renamed):
+        snapshot = db.entry_snapshot(entry)
+        db.delete_entry(entry)
+        assert db.entry_snapshot(entry) is None
+        new_id = db.restore_entry(snapshot)
+        assert new_id != entry
+    assert db.totals_for_day(day(2)) == pytest.approx(before)
+    assert sorted((r["food_id"], r["grams"], r["customized"], r["nutrients_customized"])
+                  for r in db.entries_for_day(day(2))) == rows_before
+    names = [db.entry_nutrients(r["entry_id"]).get("name")
+             for r in db.entries_for_day(day(2)) if r["nutrients_customized"]]
+    assert "Other chicken" in names
+
+
+def test_marking_a_planned_entry_eaten_can_be_undone(db):
+    food = next(f["id"] for f in db.foods())
+    entry = db.add_entry("2026-01-05", food, 100, planned=True)
+    db.mark_entry_actual(entry)
+    assert len(db.entries_for_day("2026-01-05")) == 1
+    db.mark_entry_planned(entry)
+    assert db.entries_for_day("2026-01-05") == []
+    assert db.entries_for_day("2026-01-05", include_planned=True)[0]["planned"] == 1
+
+
+def test_copying_several_entries_to_another_day(seeded):
+    from tests.scenario import day
+    db, ids = seeded
+    a = db.add_entry(day(1), ids["chicken"], 120)
+    b = db.add_entry_with_components(day(1), ids["meal_wrap"], [
+        {"food_id": ids["chicken"], "grams": 80}, {"food_id": ids["lettuce"], "grams": 15}])
+    before_source = db.totals_for_day(day(1))
+    target = "2031-03-04"
+    new = db.copy_entries_to_day([a, b], target)
+    assert len(new) == 2 and not set(new) & {a, b}
+    rows = db.entries_for_day(target)
+    assert sorted(r["grams"] for r in rows) == [95, 120]
+    assert [r["customized"] for r in rows if r["food_id"] == ids["meal_wrap"]] == [1]
+    assert db.totals_for_day(day(1)) == pytest.approx(before_source)      # source untouched
+    planned = db.copy_entries_to_day([a], "2031-03-05", planned=True)
+    assert db.entries_for_day("2031-03-05") == []
+    assert db.entries_for_day("2031-03-05", include_planned=True)[0]["entry_id"] == planned[0]
+    assert db.copy_entries_to_day([], target) == []
+
+
+def test_a_day_marked_not_fully_logged_leaves_the_statistics(seeded):
+    from tests.scenario import day
+    db, ids = seeded
+    before = db.daily_totals_range(day(30), day(0))
+    target = before[0]["day"]
+    assert db.partial_days() == set() and not db.is_day_partial(target)
+    db.set_day_partial(target, True)
+    assert db.is_day_partial(target) and db.partial_days() == {target}
+    after = db.daily_totals_range(day(30), day(0))
+    assert [r["day"] for r in after] == [r["day"] for r in before[1:]]
+    assert db.daily_totals_range(day(30), day(0), include_partial=True) == before
+    assert db.entries_for_day(target)                      # still in the log
+    db.set_day_partial(target, False)                      # and back
+    assert db.daily_totals_range(day(30), day(0)) == before
+    assert db.partial_days() == set()
+
+
+def test_a_custom_food_is_logged_in_one_go_or_not_at_all(seeded, monkeypatch):
+    db, ids = seeded
+    data = {"name": "Stroopwafel van de markt", "image_path": "", "serving_grams": 40,
+            "is_meal": 0, "is_estimate": 0, "is_custom": 1,
+            "energy_kcal": 450, "protein_g": 4, "carbs_g": 68, "fat_g": 18}
+    foods_before = len(db.foods(include_archived=True))
+    entry_id = db.add_custom_entry("2031-04-01", data, 40)
+    row = db.entries_for_day("2031-04-01")[0]
+    assert row["entry_id"] == entry_id and row["energy_kcal"] == pytest.approx(180)
+    assert "Stroopwafel van de markt" not in [f["name"] for f in db.foods()]   # not in the library
+    assert len(db.foods(include_archived=True)) == foods_before + 1
+
+    def boom(*_a, **_k):
+        raise RuntimeError("connection lost")
+    monkeypatch.setattr(db, "add_entry", boom)
+    with pytest.raises(RuntimeError):
+        db.add_custom_entry("2031-04-02", {**data, "name": "Half gelukt"}, 40)
+    assert len(db.foods(include_archived=True)) == foods_before + 1           # rolled back
+    assert db.entries_for_day("2031-04-02") == []
+
+
+def test_recent_foods_lists_a_product_once_whatever_variation_was_logged(seeded):
+    from datetime import date, timedelta
+    db, ids = seeded
+    today = date.today()
+    far = (today + timedelta(days=0)).isoformat()
+    for entry in db.entries_for_range((today - timedelta(days=60)).isoformat(), far):
+        db.delete_entry(entry["entry_id"])              # start from an empty window
+    yesterday = (today - timedelta(days=1)).isoformat()
+    db.add_entry((today - timedelta(days=3)).isoformat(), ids["pils"], 330)
+    db.add_entry(yesterday, ids["wit"], 250)
+    db.add_entry(yesterday, ids["chicken"], 120)
+    recent = db.recent_foods()
+    beer = [f for f in recent if f["group_id"] == ids["beer"]]
+    assert len(beer) == 1                                # one row for the product
+    assert beer[0]["id"] == ids["wit"] and beer[0]["last_grams"] == 250
+    assert beer[0]["variations_logged"] == 2
+    chicken = next(f for f in recent if f["id"] == ids["chicken"])
+    assert chicken["variations_logged"] == 1
+    assert beer[0]["recency"] > chicken["recency"]       # two logs against one

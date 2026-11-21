@@ -38,7 +38,9 @@ class Nutrient:
 
 # Order here is the order shown everywhere.
 NUTRIENTS: list[Nutrient] = [
-    Nutrient("energy_kcal", "Calories", "kcal", "#2f4858", "target",
+    # A palette variable, not a hex: dark navy on light, pale blue on dark
+    # (see core/theme.py; charts get the real colour through theme.Chart).
+    Nutrient("energy_kcal", "Calories", "kcal", "var(--ph-calories)", "target",
              (1400, 1700, 2000, 2300, 2600), low_weight=1.0, high_weight=1.0),
     Nutrient("protein_g", "Protein", "g", "#2d7dd2", "min",
              (40, 80, 120, 180, 250), low_weight=0.6, high_weight=0.2),

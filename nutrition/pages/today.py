@@ -7,26 +7,47 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import day_notes, planner
+from .. import day_notes, foodsearch, planner
 from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
-from ..ui import (NAV, base_comps_for, fmt, food_picker_dialog, food_square,
+from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
-                  variation_picker)
+                  undo_bar, variation_picker, zone_color)
 from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
 
 
+GRADE_COUNTS_FROM_HOUR = 20
+
+
+def _unfinished(day: str) -> bool:
+    """Whether ``day`` is still going on: today before 20:00, or a day yet to
+    come. The new grade formula then only counts what can't be undone (see
+    ``planner.day_grade``); the classic one ignores this."""
+    today = today_iso()
+    return day > today or (day == today
+                           and datetime.now().hour < GRADE_COUNTS_FROM_HOUR)
+
+
+def _grade_losses(grade) -> None:
+    """Where the points went: one line per nutrient, worst first."""
+    for label, points in grade.losses[:4]:
+        with ui.row().classes("items-baseline justify-between w-full no-wrap"):
+            ui.label(label).classes("ph-muted text-xs")
+            ui.label(f"−{points:.1f}").classes("ph-num text-xs")
+
+
 def _grade_card(totals: dict, goals: dict, has_entries: bool,
-                is_today: bool, planned_totals: dict | None = None) -> None:
+                is_today: bool, planned_totals: dict | None = None,
+                unfinished: bool = False) -> None:
     with theme.card(pad=22, cls="w-full"):
         with ui.row().classes("items-center justify-between w-full no-wrap"):
             ui.label("Day grade").classes("ph-muted text-sm")
             if is_today:
                 ui.label("PRELIMINARY").classes(
                     "text-xs font-semibold").style(
-                    f"background:{theme.CAUTION};color:white;"
+                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
                     "border-radius:8px;padding:2px 8px").tooltip(
                     "Today isn't over yet — this will keep changing as "
                     "you log more")
@@ -34,7 +55,7 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
             ui.label("Log some food to see your grade").classes(
                 "ph-muted text-sm").style("margin-top:8px")
             return
-        grade = planner.day_grade(totals, goals)
+        grade = planner.day_grade(totals, goals, unfinished)
         if grade is None:
             ui.label("Set some goals to grade your day").classes(
                 "ph-muted text-sm").style("margin-top:8px")
@@ -47,13 +68,19 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
             ui.label(f"{grade.score:.1f}").classes(
                 "ph-display text-4xl leading-none").style(f"color:{color}")
             ui.label("/ 10").classes("ph-muted text-sm")
-            ui.label(label).classes("text-sm font-medium").style(
-                f"color:{color};margin-left:4px")
-        if grade.reasons:
-            ui.label(f'Mainly held back by {", ".join(grade.reasons).lower()}.'
-                     ).classes("ph-muted text-xs").style("margin-top:6px")
+            # an unfinished day under the new formula isn't "Excellent" yet
+            ui.label("so far" if grade.to_go else label).classes(
+                "text-sm font-medium").style(f"color:{color};margin-left:4px")
+        if grade.losses:
+            with ui.column().classes("w-full gap-0").style("margin-top:8px"):
+                _grade_losses(grade)
+        if grade.to_go:
+            ui.label(f'So far, so good on what can\'t be undone. Still to come: '
+                     f'{", ".join(grade.to_go).lower()} (they count from '
+                     f'{GRADE_COUNTS_FROM_HOUR}:00).').classes(
+                "ph-muted text-xs").style("margin-top:6px")
         if planned_totals is not None:
-            planned_grade = planner.day_grade(planned_totals, goals)
+            planned_grade = planner.day_grade(planned_totals, goals, unfinished)
             if planned_grade is not None:
                 delta = planned_grade.score - grade.score
                 _, planned_color = grade_band(planned_grade.score)
@@ -76,6 +103,43 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
                         f"color:{dcolor}")
 
 
+def _partial_day(db: NutritionDB, day: str, totals: dict, goals: dict,
+                 is_today: bool, refresh) -> None:
+    """The "not fully logged" flag: such a day stays visible here and in the
+    Diary, but averages, records and correlations skip it. Offered loudly when
+    a past day ended far under the calorie goal, quietly otherwise."""
+    def flag(value: bool) -> None:
+        db.set_day_partial(day, value)
+        refresh()
+
+    if db.is_day_partial(day):
+        with ui.element("div").classes("w-full").style(
+                f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
+                "border-radius:18px;padding:12px 16px").mark("partial-on"):
+            ui.label("Not fully logged").classes("text-sm").style("font-weight:600")
+            ui.label("Left out of averages, records and correlations in Trends, "
+                     "Patterns and Home.").classes("ph-muted text-xs")
+            ui.button("It is complete after all", on_click=lambda: flag(False)).props(
+                "flat no-caps dense color=primary").style(
+                "margin:4px 0 0 -6px").mark("partial-undo")
+    elif not is_today and planner.looks_partial(totals, goals):
+        with ui.element("div").classes("w-full").style(
+                f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
+                "border-radius:18px;padding:12px 16px").mark("partial-suggest"):
+            ui.label(f'Only {fmt(totals["energy_kcal"], "kcal")} kcal logged'
+                     ).classes("text-sm").style("font-weight:600")
+            ui.label("If this day is missing food, mark it so it does not pull "
+                     "your averages and records down.").classes("ph-muted text-xs")
+            ui.button("Mark as not fully logged", on_click=lambda: flag(True)).props(
+                "flat no-caps dense color=primary").style(
+                "margin:4px 0 0 -6px").mark("partial-set")
+    elif not is_today:
+        ui.button("Mark as not fully logged", icon="hourglass_bottom",
+                  on_click=lambda: flag(True)).props(
+            "flat no-caps dense color=grey-7").classes("self-start").mark(
+            "partial-set")
+
+
 def _nice_date(iso: str) -> str:
     d = datetime.fromisoformat(iso)
     return f"{d:%A} {d.day} {d:%b}"
@@ -93,6 +157,33 @@ def _date_label(iso: str, classes: str, style: str = "") -> None:
     page and Quasar's ``gt-xs`` / ``lt-sm`` classes show the right one."""
     ui.label(_nice_date(iso)).classes(f"{classes} gt-xs").style(style)
     ui.label(_short_date(iso)).classes(f"{classes} lt-sm").style(style)
+
+
+MAX_ENTRY_GRAMS = 10_000.0
+
+
+def _amount_problem(grams: float) -> str | None:
+    """Why ``grams`` can't be logged, or None when it is fine. An entry of 0 g
+    adds nothing to any total but does count as "logged that day"; an amount
+    above 10 kg is a typing slip (the largest real entries are whole recipes
+    of a few kilos)."""
+    if grams <= 0:
+        return "Enter an amount above 0 g"
+    if grams > MAX_ENTRY_GRAMS:
+        return f"{grams:,.0f} g looks like a typing slip (the limit is 10 kg)"
+    return None
+
+
+def _remove_entry(db: NutritionDB, row: dict, refresh_all) -> None:
+    """Delete an entry at once, and offer to put it back for a few seconds
+    (with its ingredient or nutrient tweaks, in its old place in the day)."""
+    snapshot = db.entry_snapshot(row["entry_id"])
+    if snapshot is None:
+        return
+    db.delete_entry(row["entry_id"])
+    refresh_all()
+    undo_bar(f"Removed {variation_label(row)}",
+             lambda: (db.restore_entry(snapshot), refresh_all()))
 
 
 def _valid_day(day: str | None) -> str:
@@ -148,44 +239,96 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
     draw()
 
 
+def _day_strip(db: NutritionDB, day: str) -> None:
+    """The numbers you log for, right under the date: calories left (or over),
+    protein, and the grade so far. On a phone the full summary sits below the
+    whole list of entries; this keeps the essentials on the first screen.
+    Tapping it opens the day's insights."""
+    totals, goals = db.totals_for_day(day), db.goals()
+    kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
+    has_goal = bool(goal and goal["enabled"] and goal["ideal"])
+    with theme.link_card(f"/today/{day}/insights", pad=14, cls="w-full",
+                         mark="day-strip"):
+        with ui.row().classes("items-center w-full no-wrap gap-3"):
+            with ui.column().classes("gap-1 grow").style("min-width:0"):
+                if has_goal:
+                    left = goal["ideal"] - kcal
+                    ui.label(f'{fmt(abs(left), "kcal")} kcal '
+                             f'{"left" if left >= 0 else "over"}').classes(
+                        "ph-display text-2xl leading-none")
+                    line = f'{fmt(kcal, "kcal")} of {fmt(goal["ideal"], "kcal")} kcal'
+                else:
+                    ui.label(f'{fmt(kcal, "kcal")} kcal').classes(
+                        "ph-display text-2xl leading-none")
+                    line = "eaten"
+                protein = goals.get("protein_g")
+                if protein and protein["enabled"] and protein["ideal"]:
+                    line += (f' · protein {fmt(totals["protein_g"], "g")} of '
+                             f'{fmt(protein["ideal"], "g")} g')
+                ui.label(line).classes("ph-muted text-xs ph-num")
+            grade = (planner.day_grade(totals, goals, _unfinished(day))
+                     if kcal > 0 else None)
+            if grade is not None:
+                _, color = grade_band(grade.score)
+                with ui.column().classes("gap-0 items-end").style(
+                        "flex:0 0 auto;padding-right:18px"):
+                    ui.label(f"{grade.score:.1f}").classes(
+                        "ph-display text-2xl leading-none").style(f"color:{color}")
+                    ui.label("grade").classes("ph-muted text-xs")
+        if has_goal:
+            with ui.element("div").classes("w-full").style(
+                    f"height:6px;border-radius:3px;background:{theme.LINE};"
+                    "overflow:hidden;margin-top:10px"):
+                ui.element("div").style(
+                    f'height:100%;width:{min(kcal / goal["ideal"], 1.0) * 100:.1f}%;'
+                    f"border-radius:3px;background:{zone_color(kcal, goal)}")
+
+
 def render(db: NutritionDB, day: str | None = None) -> None:
     state = {"day": _valid_day(day)}
 
     with theme.page_shell("", active="today", show_title=False):
         _day_header(db, state)
 
+        # lt-md: only below 1024 px. Wider screens show the summary column
+        # beside the entries, and the strip would repeat it.
+        with ui.element("div").classes("w-full lt-md"):
+            @ui.refreshable
+            def strip() -> None:
+                _day_strip(db, state["day"])
+            strip()
+
         def refresh_all():
+            strip.refresh()
             summary.refresh()
             eaten.refresh()
 
         with ui.row().classes("w-full gap-5 items-start").style("flex-wrap:wrap"):
             # main column
             with ui.column().classes("gap-5").style("flex:2 1 460px;min-width:320px"):
-                with ui.row().classes("gap-3 w-full").style("flex-wrap:wrap"):
+                with ui.row().classes("gap-3 w-full items-stretch no-wrap"):
                     theme.big_button("Add food", "add",
                                      lambda: _open_add_sheet(db, state, refresh_all),
                                      sub="Pick from your foods",
                                      bg=theme.ACCENT, fg="white",
                                      icon_color="white").mark("add-food").style(
-                        "flex:1 1 200px")
-                    theme.big_button("Open in Plan a day", "edit_calendar",
-                                     lambda: ui.navigate.to(
-                                         f'/plan/{state["day"]}'),
-                                     sub="This day's foods",
-                                     bg=theme.SURFACE, fg=theme.ACCENT,
-                                     icon_color=theme.ACCENT).style(
-                        "flex:1 1 200px").tooltip(
-                        "Build a plan starting from this day's logged "
-                        "foods")
-                    theme.big_button("...with planned foods too", "edit_calendar",
-                                     lambda: ui.navigate.to(
-                                         f'/plan/{state["day"]}/planned'),
-                                     sub="+ planned foods",
-                                     bg=theme.SURFACE, fg=theme.ACCENT,
-                                     icon_color=theme.ACCENT).style(
-                        "flex:1 1 200px").tooltip(
-                        "Same, but also includes this day's planned "
-                        "(not-yet-eaten) foods")
+                        "flex:1 1 auto")
+                    # Planning is a few times a week, adding is nine times a
+                    # day: one small button with both plan options behind it.
+                    with ui.button(icon="edit_calendar", color=None).props(
+                            'unelevated aria-label="Plan this day"').classes(
+                            "ph-big").style(
+                            f"background:{theme.SURFACE};color:{theme.PRIMARY};"
+                            "flex:0 0 auto;min-width:64px").mark(
+                            "plan-menu").tooltip("Open this day in Plan a day"):
+                        with ui.menu():
+                            ui.menu_item(
+                                "Plan a day from these foods",
+                                lambda: ui.navigate.to(f'/plan/{state["day"]}'))
+                            ui.menu_item(
+                                "...and the planned foods too",
+                                lambda: ui.navigate.to(
+                                    f'/plan/{state["day"]}/planned'))
 
                 note_top = ui.column().classes("w-full gap-0")   # a written note
 
@@ -198,8 +341,14 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         # Nothing else in the grid to share the row with, so
                         # it would otherwise stretch to the full row width.
                         style += ";max-width:260px"
-                    on_click = ((lambda rr=r: (db.mark_entry_actual(rr["entry_id"]),
-                                               refresh_all())) if planned else
+                    def eat(rr: dict) -> None:
+                        db.mark_entry_actual(rr["entry_id"])
+                        refresh_all()
+                        undo_bar(f"{variation_label(rr)} marked as eaten",
+                                 lambda: (db.mark_entry_planned(rr["entry_id"]),
+                                          refresh_all()))
+
+                    on_click = ((lambda rr=r: eat(rr)) if planned else
                                (lambda rr=r: _open_detail(
                                    db, rr, refresh_all, state["day"])))
                     with ui.element("div").classes("ph-card ph-lift").style(
@@ -217,22 +366,24 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         if planned:
                             with ui.element("div").style(
                                     "position:absolute;top:8px;right:8px;"
-                                    "background:white;border-radius:50%;"
+                                    f"background:{theme.SURFACE};border-radius:50%;"
                                     "width:24px;height:24px;display:flex;"
                                     "align-items:center;justify-content:center;"
                                     "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
                                     "click.stop",
-                                    lambda rr=r: (db.delete_entry(rr["entry_id"]),
-                                                  refresh_all())).tooltip(
+                                    lambda rr=r: _remove_entry(
+                                        db, rr, refresh_all)).tooltip(
                                     "Remove from plan"):
                                 ui.icon("close").style(
                                     f"font-size:16px;color:{theme.MUTED}")
                         ui.label(variation_label(r)).classes(
                             "text-sm font-medium").style("margin-top:6px")
                         portions = r["grams"] / (r["serving_grams"] or 100)
-                        ui.label(f'{fmt(portions, "x")}x, '
-                                 f'{fmt(r["grams"], "g")}g').classes(
+                        ui.label(f'{fmt(r["grams"], "g")} g · '
+                                 f'{fmt(portions, "x")}x').classes(
                             "ph-muted text-xs ph-num")
+                        ui.label(f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal'
+                                 ).classes("text-xs ph-num")
 
                 @ui.refreshable
                 def eaten() -> None:
@@ -296,11 +447,14 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         for k in NUTRIENT_KEYS} if planned_rows else None
                     with ui.column().classes("w-full gap-5"):
                         _grade_card(totals, goals, has_entries, is_today,
-                                   planned_totals)
+                                   planned_totals, _unfinished(state["day"]))
+                        if has_entries:
+                            _partial_day(db, state["day"], totals, goals,
+                                         is_today, summary.refresh)
                         with ui.row().classes("w-full gap-5").style(
                                 "flex-wrap:wrap"):
                             with ui.element("div").style(
-                                    "flex:0 1 290px;min-width:290px"):
+                                    "flex:1 1 290px;min-width:min(290px,100%)"):
                                 with theme.link_card(
                                         f'/today/{state["day"]}/insights',
                                         pad=22, accent=theme.PRIMARY,
@@ -318,7 +472,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                             if planned_totals is not None:
                                 with_planned = {k: planned_totals[k] for k in keys}
                                 with ui.element("div").style(
-                                        "flex:0 1 290px;min-width:290px"):
+                                        "flex:1 1 290px;min-width:min(290px,100%)"):
                                     with theme.link_card(
                                             f'/today/{state["day"]}/insights/planned',
                                             pad=22, accent=theme.PRIMARY,
@@ -334,6 +488,13 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                                     goals.get(k),
                                                     compact=True)
                 summary()
+
+        # On a phone the big "Add food" button scrolls away with the list; this
+        # one stays under the thumb (see .ph-fab: phones only).
+        ui.button(icon="add", color=None,
+                  on_click=lambda: _open_add_sheet(db, state, refresh_all)).props(
+            'fab aria-label="Add food"').classes("ph-fab").style(
+            f"background:{theme.ACCENT};color:white").mark("add-food-fab")
 
         # No note yet: the "Add note" card sits at the very bottom of the page.
         note_bottom = ui.column().classes("w-full gap-0")
@@ -383,7 +544,9 @@ def _day_header(db, state: dict) -> None:
 # --- add sheet (bottom-sheet food picker) ------------------------------------
 def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
     foods = db.foods()
-    sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned}
+    sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned,
+                   "recents": db.recent_foods(), "show_all": False,
+                   "day_before": _day_before(state["day"])}
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -397,6 +560,8 @@ def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
                 _sheet_variant(db, sheet_state, body, dialog)
             elif sheet_state["mode"] == "custom":
                 _sheet_custom(db, state, sheet_state, body, dialog, refresh_all)
+            elif sheet_state["mode"] == "day_before":
+                _sheet_day_before(db, state, sheet_state, body, dialog, refresh_all)
             else:
                 _sheet_amount(db, state, sheet_state, body, dialog, refresh_all)
         body()
@@ -420,18 +585,55 @@ def _add_planned_tile(db, state, refresh_all) -> None:
             f"margin-top:6px;color:{theme.MUTED}")
 
 
+SHEET_RESULTS = 24      # search results drawn at once; typing more narrows them
+
+
+def _when(day: str) -> str:
+    """'today', 'yesterday', '3 days ago', or the date for anything older."""
+    ago = (date.today() - date.fromisoformat(day)).days
+    if ago <= 0:
+        return "today"
+    if ago == 1:
+        return "yesterday"
+    if ago < 14:
+        return f"{ago} days ago"
+    return f"{date.fromisoformat(day):%d %b}"
+
+
+def _sheet_tile(food: dict, title: str, sub: str, on_click) -> None:
+    """One food in the add sheet: photo, MEAL/ESTIMATE badge, name, a line under it."""
+    with ui.element("div").classes("ph-lift").style(
+            "cursor:pointer;position:relative").on("click", on_click).mark(
+            f'sheettile-{food["id"]}'):
+        food_square(food)
+        if food["is_meal"] or food["is_estimate"]:
+            bg, fg, text = ((theme.PURPLE, "white", "MEAL") if food["is_meal"] else
+                            (theme.CAUTION, theme.ON_CAUTION, "ESTIMATE"))
+            with ui.element("div").style(
+                    f"position:absolute;top:6px;left:6px;background:{bg};color:{fg};"
+                    "border-radius:9px;padding:1px 7px;font-size:10px;"
+                    "font-weight:600"):
+                ui.label(text)
+        ui.label(title).classes("text-sm font-medium ph-clamp2").style(
+            "margin-top:6px")
+        ui.label(sub).classes("ph-muted text-xs")
+
+
 def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
+    """The first step of adding: the foods you logged lately (one tap picks the
+    exact variation, at the amount you had last time), and a search over the
+    whole library. The library itself is only drawn on request: a tile for
+    every food made the sheet slow to open and fourteen screens long."""
     with ui.row().classes("items-center justify-between w-full"):
         ui.label("Add planned food" if sheet_state["planned"] else "Add food").classes(
             "ph-display text-2xl")
         ui.button(icon="close", on_click=dialog.close).props(
             "flat round dense color=dark")
-    ui.button("Custom food, just this once", icon="edit_note",
-             on_click=lambda: (sheet_state.update(mode="custom"),
-                               body.refresh())).props(
-        "flat no-caps dense color=primary").classes("w-full").style(
-        "margin-top:6px")
     if not foods:
+        ui.button("Custom food, just this once", icon="edit_note",
+                  on_click=lambda: (sheet_state.update(mode="custom"),
+                                    body.refresh())).props(
+            "flat no-caps dense color=primary").classes("w-full")
         with ui.column().classes("items-center w-full gap-2").style("padding:24px 0"):
             ui.label("No foods yet").classes("ph-muted")
             ui.button("Add foods", icon="add",
@@ -440,51 +642,172 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                 "unelevated no-caps color=primary")
         return
 
-    search = ui.input(placeholder="Search…").props(
-        "outlined dense rounded clearable").classes("w-full")
-    grid_holder = ui.element("div").classes("w-full")
+    recents = sheet_state["recents"]
+    boost = {f["id"]: f["recency"] for f in recents}
+    # A product is drawn once, as its default variation: let it rank by the
+    # variation you actually log.
+    by_group = {f["group_id"]: f["recency"] for f in recents if f["group_id"]}
+    # the library's row of each product (it knows how many variations exist)
+    product_row = {f["group_id"]: f for f in foods if f["group_id"]}
+    for f in foods:
+        if f["group_id"]:
+            boost[f["id"]] = max(boost.get(f["id"], 0.0), by_group.get(f["group_id"], 0.0))
 
-    def draw(term: str = ""):
-        grid_holder.clear()
-        term = (term or "").lower()
-        shown = [f for f in foods if term in display_name(f).lower()]
-        with grid_holder:
-            with ui.element("div").classes("ph-grid w-full").style(
-                    "grid-template-columns:repeat(auto-fit,minmax(130px,1fr));"
-                    "padding-top:10px"):
-                for f in shown:
-                    def pick(food=f):
-                        sheet_state["food"] = food
-                        sheet_state["grams"] = float(food["serving_grams"] or 100)
-                        if food["group_id"] and (food.get("variant_count") or 0) > 1:
-                            sheet_state["mode"] = "variant"
+    # debounce: one redraw when you pause typing, not one per letter
+    search = ui.input(placeholder=f"Search {len(foods)} foods…").props(
+        "outlined dense rounded clearable debounce=200").classes(
+        "w-full").style("margin-top:6px").mark("sheet-search")
+    holder = ui.element("div").classes("w-full")
+    # three tiles across on a phone, so 18 recent foods are six rows
+    grid_style = ("grid-template-columns:repeat(auto-fill,minmax(96px,1fr));"
+                  "gap:12px;padding-top:10px")
+
+    def pick(food: dict, grams: float | None = None) -> None:
+        sheet_state["food"] = food
+        sheet_state["grams"] = float(grams or food["serving_grams"] or 100)
+        sheet_state["mode"] = ("variant" if grams is None and food["group_id"]
+                               and (food.get("variant_count") or 0) > 1 else "amount")
+        body.refresh()
+
+    def library_tiles(shown: list[dict]) -> None:
+        with ui.element("div").classes("ph-grid w-full").style(grid_style):
+            for f in shown:
+                _sheet_tile(f, display_name(f),
+                            f'per {fmt(f["serving_grams"], "g")} g',
+                            lambda food=f: pick(food))
+
+    def draw(term: str = "") -> None:
+        holder.clear()
+        term = (term or "").strip()
+        with holder:
+            if term:
+                shown, total = foodsearch.rank(foods, term, SHEET_RESULTS, boost)
+                if not shown:
+                    ui.label(f"Nothing called “{term}” in your foods.").classes(
+                        "ph-muted text-sm").style("padding:18px 4px 6px")
+                else:
+                    library_tiles(shown)
+                    if total > len(shown):
+                        ui.label(f"Showing {len(shown)} of {total}. Type more to "
+                                 "narrow it down.").classes(
+                            "ph-muted text-xs").style("padding:10px 4px 0")
+            elif sheet_state["show_all"] or not recents:
+                library_tiles(foods)
+            else:
+                ui.label("Recent").classes("ph-muted text-xs font-medium").style(
+                    "padding:12px 2px 0")
+                with ui.element("div").classes("ph-grid w-full").style(
+                        grid_style.replace("padding-top:10px", "padding-top:6px")):
+                    for f in recents:
+                        product = product_row.get(f["group_id"])
+                        if product and (product.get("variant_count") or 0) > 1:
+                            # a product with several variations is one tile;
+                            # which one it is today is the next tap
+                            _sheet_tile(product, display_name(product),
+                                        f'choose kind · {_when(f["last_day"])}',
+                                        lambda food=product: pick(food))
                         else:
-                            sheet_state["mode"] = "amount"
-                        body.refresh()
-                    with ui.element("div").classes("ph-lift").style(
-                            "cursor:pointer;position:relative").on("click", pick).mark(
-                            f'sheettile-{f["id"]}'):
-                        food_square(f)
-                        if f["is_meal"]:
-                            with ui.element("div").style(
-                                    "position:absolute;top:6px;left:6px;"
-                                    f"background:{theme.PURPLE};color:white;"
-                                    "border-radius:9px;padding:1px 7px;font-size:10px;"
-                                    "font-weight:600"):
-                                ui.label("MEAL")
-                        elif f["is_estimate"]:
-                            with ui.element("div").style(
-                                    "position:absolute;top:6px;left:6px;"
-                                    f"background:{theme.CAUTION};color:white;"
-                                    "border-radius:9px;padding:1px 7px;font-size:10px;"
-                                    "font-weight:600"):
-                                ui.label("ESTIMATE")
-                        ui.label(display_name(f)).classes(
-                            "text-sm font-medium").style("margin-top:6px")
-                        ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
-                            "ph-muted text-xs")
+                            _sheet_tile(
+                                f, variation_label(f),
+                                f'{fmt(f["last_grams"], "g")} g · '
+                                f'{_when(f["last_day"])}',
+                                lambda food=f: pick(food, food["last_grams"]))
+                ui.button(f'Again from {_when(sheet_state["day_before"])}',
+                          icon="replay",
+                          on_click=lambda: (sheet_state.update(mode="day_before"),
+                                            body.refresh())).props(
+                    "flat no-caps dense color=primary").classes("w-full").style(
+                    "margin-top:10px").mark("sheet-day-before")
+                ui.button(f"Browse all {len(foods)} foods", icon="apps",
+                          on_click=lambda: (sheet_state.update(show_all=True),
+                                            draw())).props(
+                    "flat no-caps dense color=primary").classes("w-full").style(
+                    "margin-top:0").mark("sheet-browse-all")
+            ui.button("Custom food, just this once", icon="edit_note",
+                      on_click=lambda: (sheet_state.update(mode="custom"),
+                                        body.refresh())).props(
+                "flat no-caps dense color=primary").classes("w-full").style(
+                "margin-top:4px")
     draw()
     search.on_value_change(lambda e: draw(e.value))
+    # With a keyboard and mouse, start in the search field. Not on a touch
+    # screen: there the keyboard would slide over the recent foods.
+    ui.run_javascript(
+        "if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) "
+        f"setTimeout(() => getHtmlElement({search.id})?.querySelector('input')"
+        "?.focus(), 150);")
+
+
+def _day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+
+
+def _sheet_day_before(db, state, sheet_state, body, dialog, refresh_all) -> None:
+    """Tick what you had the day before and add it again in one go, each with
+    the same amount and the same tweaks. For the breakfast that repeats."""
+    source = sheet_state["day_before"]
+    rows = db.entries_for_day(source)
+    picked: set[int] = set()
+    planned_add = bool(sheet_state["planned"])
+    with ui.row().classes("items-center gap-2 w-full no-wrap"):
+        ui.button(icon="arrow_back_ios_new",
+                  on_click=lambda: (sheet_state.update(mode="list"),
+                                    body.refresh())).props("flat round dense color=dark")
+        ui.label(f"Again from {_when(source)}").classes("ph-display text-2xl")
+    if not rows:
+        ui.label(f"Nothing was logged on {_short_date(source)}.").classes(
+            "ph-muted text-sm").style("padding:18px 4px")
+        return
+    ui.label("Tick what you are having again.").classes("ph-muted text-xs")
+
+    def add() -> None:
+        if not picked:
+            ui.notify("Tick at least one food", type="warning")
+            return
+        chosen = [r["entry_id"] for r in rows if r["entry_id"] in picked]
+        db.copy_entries_to_day(chosen, state["day"], planned=planned_add)
+        ui.notify(f"Added {len(chosen)} food{'s' if len(chosen) != 1 else ''}"
+                  + (" as planned" if planned_add else ""), type="positive")
+        dialog.close()
+        refresh_all()
+
+    @ui.refreshable
+    def listing() -> None:
+        for r in rows:
+            on = r["entry_id"] in picked
+            with ui.row().classes("items-center gap-3 w-full no-wrap").style(
+                    "cursor:pointer;padding:6px 4px;border-radius:14px;"
+                    f"background:{theme.PRIMARY_SOFT if on else 'transparent'}").on(
+                    "click", lambda rid=r["entry_id"]: (
+                        picked.symmetric_difference_update({rid}),
+                        listing.refresh(), button.refresh())).mark(
+                    f'again-{r["entry_id"]}'):
+                ui.icon("check_circle" if on else "radio_button_unchecked").classes(
+                    "text-2xl").style(
+                    f"color:{theme.PRIMARY if on else theme.MUTED};flex:0 0 auto")
+                food_thumb(r, size=44, radius=12)
+                with ui.column().classes("gap-0 grow").style("min-width:0"):
+                    ui.label(variation_label(r)).classes("text-sm ph-clamp2")
+                    ui.label(f'{fmt(r["grams"], "g")} g · '
+                             f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal').classes(
+                        "ph-muted text-xs ph-num")
+
+    @ui.refreshable
+    def button() -> None:
+        n = len(picked)
+        label = (f"Add {n} food{'s' if n != 1 else ''}" if n else "Add")
+        theme.big_button(label + (" as planned" if planned_add and n else ""),
+                         "check", add, bg=theme.PRIMARY, fg="white",
+                         icon_color="white").mark("confirm-again").style(
+            "margin-top:10px" + ("" if n else ";opacity:.5"))
+
+    with ui.column().classes("w-full gap-1").style("margin-top:6px"):
+        listing()
+    with ui.row().classes("w-full items-center justify-between"):
+        ui.button("Tick all", on_click=lambda: (
+            picked.update(r["entry_id"] for r in rows), listing.refresh(),
+            button.refresh())).props("flat no-caps dense color=primary")
+        button()
 
 
 def _sheet_variant(db, sheet_state, body, dialog) -> None:
@@ -550,15 +873,16 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
             return
         basis = float(basis_input.value or 0) or 100.0
         grams = float(grams_input.value or 0)
+        if problem := _amount_problem(grams):
+            ui.notify(problem, type="warning")
+            return
         data = {"name": name, "image_path": current["image_path"],
                 "serving_grams": grams or 100, "is_meal": 0, "is_estimate": 0,
                 "is_custom": 1,
                 **{k: parse_decimal(inputs[k].value) / basis * 100.0
                    for k in inputs},
                 "alcohol_g": abv_grams(abv_input)}
-        food_id = db.upsert_food(data)
-        db.archive_food(food_id)
-        db.add_entry(state["day"], food_id, grams, planned=planned_add)
+        db.add_custom_entry(state["day"], data, grams, planned=planned_add)
         ui.notify(f"Added {name}" + (" as planned" if planned_add else ""),
                  type="positive")
         dialog.close()
@@ -724,6 +1048,18 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                                    min=0, step=0.25).props("outlined dense").classes(
             "w-28 ph-num")
 
+    # What this amount comes to, updated as the amount changes (the food's
+    # standard values: a customized entry is totalled when it is saved).
+    amount_line = ui.label().classes("ph-num text-sm w-full text-center").style(
+        "margin-top:6px").mark("amount-line")
+
+    def show_amount_line() -> None:
+        g = sheet_state["grams"] / 100.0
+        amount_line.set_text(
+            f'{fmt((food["energy_kcal"] or 0) * g, "kcal")} kcal · '
+            f'protein {fmt((food["protein_g"] or 0) * g, "g")} g')
+    show_amount_line()
+
     # Guards against a rounding round-trip: setting portions_input.value
     # below fires ITS on_value_change too, which would otherwise recompute
     # grams from the rounded portions and overwrite what was actually typed
@@ -740,6 +1076,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         if sync_portions:
             portions_input.value = round(sheet_state["grams"] / serving, 2)
         grams_guard["active"] = False
+        show_amount_line()
 
     # Synced live (on_value_change), not on "blur"/"change": a deferred
     # commit event fires at essentially the same moment as clicking "Add"
@@ -793,6 +1130,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         turning_off = custom["on"]
         custom["on"] = not custom["on"]
         simple_controls.set_visibility(not custom["on"])
+        amount_line.set_visibility(not custom["on"])
         set_amount_enabled(not custom["on"])
         if custom["on"]:
             custom["comps"] = base_comps_for(db, food["id"], sheet_state["grams"])
@@ -827,6 +1165,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         # summing per-ingredient amounts, so the top-level field is rightly
         # disabled), a nutrient tweak doesn't touch how much you're actually
         # logging — the amount controls stay live so you can still change it.
+        amount_line.set_visibility(not nutrients_custom["on"])
         nutrients_toggle_btn.text = (
             "Use standard nutrients instead" if nutrients_custom["on"]
             else "Customize nutrients")
@@ -854,8 +1193,14 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             if not comps:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
+            if problem := _amount_problem(sum(c["grams"] for c in comps)):
+                ui.notify(problem, type="warning")
+                return
             db.add_entry_with_components(state["day"], food["id"], comps,
                                          planned=planned_add)
+        elif problem := _amount_problem(sheet_state["grams"]):
+            ui.notify(problem, type="warning")
+            return
         elif nutrients_custom["on"]:
             _sync_nutrient_refs(nutrients_custom["per100"],
                                nutrients_custom["basis_input"],
@@ -933,11 +1278,14 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     with grid_holder:
                         for n in DISPLAY_NUTRIENTS:
                             val = food[n.key] * state["grams"] / 100.0
+                            # no-wrap: the value stays on the label's line
+                            # ("Saturated fat" used to push it to the next row)
                             with ui.row().classes(
-                                    "items-baseline justify-between w-full"):
+                                    "items-baseline justify-between w-full "
+                                    "no-wrap gap-2"):
                                 ui.label(n.label).classes("text-sm ph-muted")
                                 ui.label(f'{fmt(val, n.unit)} {n.unit}').classes(
-                                    "ph-num text-sm")
+                                    "ph-num text-sm").style("white-space:nowrap")
                 redraw()
 
                 # Guards against a rounding round-trip overwriting a typed
@@ -1099,7 +1447,13 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     ui.notify("Add at least one ingredient, or remove this entry "
                               "instead", type="warning")
                     return
+                if problem := _amount_problem(sum(c["grams"] for c in comps)):
+                    ui.notify(problem, type="warning")
+                    return
                 db.update_entry_components(row["entry_id"], comps)
+            elif problem := _amount_problem(state["grams"]):
+                ui.notify(problem + ", or remove this entry", type="warning")
+                return
             elif state["nutrients_customize"]:
                 _sync_nutrient_refs(state["nutrients_per100"],
                                    state["nutrients_basis_input"],
@@ -1134,8 +1488,8 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                 "margin-top:14px"):
             with ui.row().classes("gap-1 no-wrap"):
                 ui.button("Remove", icon="delete",
-                          on_click=lambda: (db.delete_entry(row["entry_id"]),
-                                            dialog.close(), refresh_all())).props(
+                          on_click=lambda: (dialog.close(), _remove_entry(
+                              db, row, refresh_all))).props(
                     "flat no-caps color=negative")
                 ui.button(icon="drive_file_move",
                          on_click=lambda: move_or_copy("move")).props(

@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import planner
+from .. import body, day_notes, planner, review
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
 from ..trends import stats
@@ -16,6 +16,59 @@ from ..trends.explorer import BAND_COLOR, ROLLING_DAYS
 from ..trends.headlines import TONE_COLOR, headlines
 from ..trends.relations import _grade_color
 from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_day_picker
+
+
+NOTES_SHOWN = 4
+
+
+def _week_link() -> None:
+    """A slim row to the review of the last full week."""
+    start, end = review.last_full_week(date.today())
+    s, e = date.fromisoformat(start), date.fromisoformat(end)
+    span = (f"{s.day} to {e.day} {e:%B}" if s.month == e.month
+            else f"{s.day} {s:%b} to {e.day} {e:%b}")
+    with ui.link(target="/week").classes("w-full").style(
+            "text-decoration:none;color:inherit;display:block;margin-bottom:18px"
+            ).mark("link-week"):
+        with ui.row().classes("items-center gap-3 no-wrap ph-card ph-lift").style(
+                "padding:12px 16px"):
+            ui.icon("event_note").style(f"color:{theme.PRIMARY};font-size:22px")
+            with ui.column().classes("gap-0 grow").style("min-width:0"):
+                ui.label("Weekly review").classes("text-sm").style("font-weight:600")
+                ui.label(f"Last week, {span}: what changed and what to try"
+                         ).classes("ph-muted text-xs")
+            ui.icon("chevron_right").style(f"color:{theme.MUTED}")
+
+
+def _notes_reminder(noted: list[dict]) -> None:
+    """Days that still have a note ("add properly later"), so they are not
+    forgotten. Each links to its day; emptying the note there clears it."""
+    if not noted:
+        return
+    n = len(noted)
+    with ui.element("div").classes("w-full").style(
+            f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
+            "border-radius:18px;padding:12px 16px;margin-bottom:18px").mark(
+            "notes-reminder"):
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            ui.icon("sticky_note_2").style(f"color:{theme.NOTE};font-size:20px")
+            ui.label(f"{n} day{'s' if n != 1 else ''} with a note still to enter"
+                     ).classes("text-sm").style("font-weight:600")
+        with ui.column().classes("w-full gap-1").style("margin-top:6px"):
+            for row in noted[:NOTES_SHOWN]:
+                first = row["note"].strip().splitlines()[0]
+                with ui.link(target=f'/today/{row["day"]}').classes(
+                        "w-full").style("text-decoration:none;color:inherit"):
+                    with ui.row().classes("items-baseline gap-2 no-wrap w-full"):
+                        ui.label(_nice_date(row["day"])).classes(
+                            "text-sm").style(
+                            f"color:{theme.PRIMARY};font-weight:600;flex:0 0 auto")
+                        ui.label(first).classes("ph-muted text-sm").style(
+                            "min-width:0;overflow:hidden;text-overflow:ellipsis;"
+                            "white-space:nowrap")
+            if n > NOTES_SHOWN:
+                ui.label(f"and {n - NOTES_SHOWN} more, in the Diary").classes(
+                    "ph-muted text-xs")
 
 
 def _nice_date(iso: str) -> str:
@@ -30,6 +83,8 @@ def render(db: NutritionDB) -> None:
     popular = db.popular_foods(limit=6) or db.foods()[:6]
 
     with theme.page_shell(_nice_date(day), active="home"):
+        _notes_reminder(day_notes.days_with_notes(db))
+        _week_link()
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
             # --- left: big Today ring + diary, then calendar/plan ---
@@ -85,6 +140,17 @@ def render(db: NutritionDB) -> None:
                             ui.label("best per nutrient & value").classes(
                                 "ph-muted text-xs")
                             _leaderboard_mini(db)
+
+                with ui.row().classes("w-full gap-6 items-stretch").style(
+                        "flex-wrap:wrap"):
+                    with ui.element("div").style("flex:1 1 190px"):
+                        with theme.link_card("/weight", pad=20,
+                                             accent=theme.PRIMARY,
+                                             cls="h-full", mark="link-weight"):
+                            ui.label("Weight").classes("ph-display text-xl")
+                            ui.label("trend & energy use").classes(
+                                "ph-muted text-xs")
+                            _weight_teaser(db)
                     with ui.element("div").style("flex:1 1 190px"):
                         with theme.link_card("/alcohol", pad=20,
                                              accent=BY_KEY["alcohol_g"].color,
@@ -151,7 +217,7 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
             "label": {"show": False}, "startAngle": 90,
             "data": [{"value": min(total, target),
                      "itemStyle": {"color": theme.WARN if over else theme.ACCENT}},
-                    {"value": remaining, "itemStyle": {"color": "#edf1ea"}}],
+                    {"value": remaining, "itemStyle": {"color": theme.TRACK}}],
         })
         if over:
             # Inner ring only appears once over goal: how far over, as its
@@ -164,7 +230,7 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
                 "label": {"show": False}, "startAngle": 90,
                 "data": [{"value": over_ratio, "itemStyle": {"color": theme.WARN}},
                         {"value": 1 - over_ratio,
-                         "itemStyle": {"color": "#f6ded4"}}],
+                         "itemStyle": {"color": theme.rgba(theme.WARN, .22)}}],
             })
     else:
         subtext = "kcal today"
@@ -418,6 +484,32 @@ def _leaderboard_mini(db: NutritionDB) -> None:
                         f"color:{color};white-space:nowrap")
 
 
+def _weight_teaser(db: NutritionDB) -> None:
+    start = (date.today() - timedelta(days=60)).isoformat()
+    weights = db.weights(start=start)
+    if not weights:
+        ui.label("Weigh in to see what your intake does").classes(
+            "ph-muted text-sm").style("margin-top:10px")
+        return
+    trend = body.trend(weights)
+    now = trend[-1]["trend_kg"]
+    week_ago = (date.fromisoformat(weights[-1]["day"])
+                - timedelta(days=7)).isoformat()
+    earlier = [t["trend_kg"] for t in trend if t["day"] <= week_ago]
+    with ui.column().classes("w-full gap-0").style("margin-top:14px"):
+        ui.label(f"{now:.1f} kg").classes("ph-num text-2xl font-medium")
+        if earlier:
+            delta = now - earlier[-1]
+            ui.label(f"{'+' if delta > 0 else '−' if delta < 0 else ''}"
+                     f"{abs(delta):.1f} kg in 7 days · trend").classes(
+                "ph-muted text-xs")
+        else:
+            ui.label("trend").classes("ph-muted text-xs")
+        days = (date.today() - date.fromisoformat(weights[-1]["day"])).days
+        if days >= 3:
+            ui.label(f"last weigh-in {days} days ago").classes("ph-muted text-xs")
+
+
 def _alcohol_teaser(db: NutritionDB) -> None:
     end = date.today()
     start = end - timedelta(days=29)
@@ -524,7 +616,7 @@ def _goal_mini(totals: dict, goals: dict) -> None:
                     ui.label(f'{fmt(totals[k], n.unit)}/{fmt(g["target"], n.unit)}'
                              ).classes("ph-num text-xs ph-muted")
                 with ui.element("div").classes("w-full").style(
-                        "height:7px;border-radius:5px;background:#edf1ea;overflow:hidden"):
+                        f"height:7px;border-radius:5px;background:{theme.TRACK};overflow:hidden"):
                     ui.element("div").style(
                         f"height:100%;width:{pct*100:.0f}%;border-radius:5px;"
                         f"background:{theme.WARN if over else n.color}")

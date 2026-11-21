@@ -18,9 +18,18 @@ nutrition/storage.py     photo backends (local folder / database) + shrink()
 nutrition/importer.py    Open Food Facts, Albert Heijn, Jumbo; never raises        no DB, no UI
 nutrition/nutrients.py   NUTRIENTS: the single list of what is tracked
 nutrition/planner.py     day grade and Plan-a-day maths                             pure
+nutrition/settings.py    app settings (theme, grade formula) in the settings table  uses db
+nutrition/foodsearch.py  ranking foods for what was typed                           pure
+nutrition/levers.py      which foods move the day grade                             pure
+nutrition/review.py      the weekly review                                          pure
+nutrition/body.py        weight trend and energy-use estimate                       pure
+nutrition/assistant.py   read-only tools for a future assistant (no chat, no key)   uses db
+nutrition/day_notes.py   the note per day
+nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
 nutrition/highlights.py  home-page highlights                                       uses db
 nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
 nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
+                         (main.py also reads NUTRITION_PORT and NUTRITION_RECONNECT_SECONDS)
 nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
@@ -37,7 +46,7 @@ tests/                   see "Run and test"
 ```bat
 pip install -e .[dev]
 python -m nutrition.main    :: http://localhost:8080  (NUTRITION_PORT)
-pytest                      :: all tests, about 30 s
+pytest                      :: all tests, about a minute
 ```
 
 `set TEST_POSTGRES_URL=postgresql://…/scratch_db` then `pytest` runs **every** test on Postgres
@@ -57,6 +66,10 @@ What the tests are:
 - `tests/test_db.py` write flows; `test_migrations.py`; `test_storage.py`; `test_importer.py`;
   `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture);
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
+- Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
+  `test_review.py`, `test_body.py`, `test_trend_stats.py`, `test_highlights.py`,
+  `test_settings.py`, `test_assistant.py`; `test_theme.py` (both palettes, charts),
+  `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
 
 ## Conventions
 
@@ -83,6 +96,30 @@ What the tests are:
   `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`
   and use `theme.card`, `link_card`, `big_button`, `auto_grid` and the widgets in `ui.py`.
   Nutrition is the light, green member of the family; hub and padel are dark purple.
+- **Light and dark.** There are two palettes (`theme.LIGHT`, `theme.DARK`); the neutral
+  constants (`theme.INK`, `SURFACE`, `MUTED`, `LINE`, `TRACK`, `PRIMARY`, `PRIMARY_SOFT`,
+  `NOTE`, …) are CSS variables, so a page that uses them works in both. Never write a
+  literal neutral (`#fff`, `white` as a background, `#1c2321`, `grey`): use the constant.
+  `white` is fine as text on a coloured button. For a see-through colour use
+  `theme.rgba(theme.LINE, .5)`. Charts are `ui.echart(...)`, which is `theme.Chart`: it
+  swaps the variables for real colours, because a canvas cannot read them. Check a new
+  page in both (`/settings` → Appearance).
+- **Settings** are key/value text in the `settings` table, read through `settings.get` /
+  `get_all` (cached 30 s) and declared in `settings.CHOICES`. The page wrapper in `main.py`
+  applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.
+- **The day grade has two formulas** (`planner.set_formula("classic" | "v2")`, default
+  classic). A change to how the grade is computed must keep classic exactly as it is.
+- **Statistics skip days marked "not fully logged".** `db.daily_totals_range` leaves them
+  out unless `include_partial=True` (the calendar and the Diary want every day).
+- **Navigation** is `theme._NAV` (top bar on wide screens), `theme._TABS` and `_MORE`
+  (bottom bar below 600 px). A new page goes in `_NAV` or `_MORE`, or both.
+- **Icon-only buttons and photos.** `ui.button` is `theme.Button`, which names an
+  icon-only button for screen readers from `theme.ICON_LABELS`; give your own
+  `aria-label` in `.props(...)` when the default ("Close", "Next", …) is too vague.
+  `ui.image` gets an empty alt text. `tests/test_accessibility.py` checks every page.
+- **The add sheet and the pickers show a few foods, not all.** They ask
+  `foodsearch.rank` for the best matches (`SHEET_RESULTS`, `PICKER_RESULTS`); do not go
+  back to building a tile per food.
 - Jesse's house style: package folder, `pyproject.toml` + `pip install -e .`, `run.bat`,
   `python -m nutrition.main`, data in git-ignored `data/`, README written for Windows/PyCharm.
 - Work on a branch and open a PR; Jesse merges after testing locally. Don't change features
@@ -128,9 +165,13 @@ file and the hosted database by itself. Make them safe to run on real data.
    `db.set_favourite(...)` then `grid.refresh()`.
 5. `scripts/migrate_to_cloud.py` copies whole tables from `schema.py`, so it needs nothing.
 
+Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
+0006 `body_log`. All additive.
+
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
-`main.py`, a way to reach it (`theme._NAV` or a card on Home), and its URL in
-`tests/test_pages.py`.
+`main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in
+`tests/test_pages.py`, `tests/test_round_trips.py` (`PAGES`) and
+`tests/test_accessibility.py`.
 
 ## Pitfalls
 
@@ -170,6 +211,13 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   dependable source.
 - **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
 - **User-fixture tests run no JavaScript**: assert on labels, not on chart contents.
+- **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
+  was saved. Validate in Python and show a message instead (see `pages/weight.py`).
+- **Reconnecting by hand needs the message id.** `core/idle.py` reconnects the socket when
+  the tab becomes visible again; it must set `socket.io.opts.query.next_message_id` first,
+  or the server answers "outbox rewind failed" and the page reloads.
+- **CSS `!important` cannot beat Quasar's** (its rules sit in a cascade layer that wins).
+  To recolour Quasar, set its colours with `ui.colors(...)` (see `theme.apply_theme`).
 - **NiceGUI versions.** Tested on 4.0; `pyproject.toml` allows 3.15+.
 - **Startup downloads.** `_localize_remote_images` retries foods whose photo is still a URL at
   every start; with no network each attempt waits for its timeout.

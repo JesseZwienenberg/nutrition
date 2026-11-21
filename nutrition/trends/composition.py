@@ -442,7 +442,9 @@ class Composition:
                     "bottom": 10, "nodeGap": 10, "nodeWidth": 12,
                     "draggable": False, "layoutIterations": 64,
                     "emphasis": {"focus": "adjacency"},
-                    "label": {"color": theme.INK, "fontSize": 11},
+                    # a long food name is cut, not drawn across the links
+                    "label": {"color": theme.INK, "fontSize": 11,
+                              "width": 140, "overflow": "truncate"},
                     "lineStyle": {"color": "source", "opacity": .25,
                                   "curveness": .5},
                     "data": [node(n) for n in sorted(names)],
@@ -451,6 +453,8 @@ class Composition:
                 }],
             }, on_point_click=self._open_food).classes("w-full").style(
                 f"min-width:{FLOW_MIN_WIDTH}px;height:{max(360, n_left * 30)}px")
+        ui.label("Swipe sideways to follow the flow to meals and nutrients"
+                 ).classes("ph-muted text-xs lt-sm").style("margin-top:4px")
 
     def _open_food(self, e) -> None:
         fid = (e.data or {}).get("fid")

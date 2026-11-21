@@ -67,6 +67,8 @@ class TrendData:
         rate = td.price_per_kcal or 0.0
         for r in rows:
             d = r["day"]
+            if d not in td.totals:         # marked "not fully logged"
+                continue
             td.cost_known[d] = r["cost"]
             td.cost_est[d] = r["unpriced_kcal"] * rate
             td.cost[d] = td.cost_known[d] + td.cost_est[d]

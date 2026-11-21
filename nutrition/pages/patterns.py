@@ -5,6 +5,8 @@ per-day Insights page and the day-by-day Trends charts with a "zoomed out"
 view across a selectable window."""
 from __future__ import annotations
 
+import statistics
+
 from datetime import date, timedelta
 
 from nicegui import ui
@@ -15,7 +17,8 @@ from .. import highlights, planner
 from ..db import NutritionDB, display_name, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (fmt, food_thumb, grade_band, jitter, pie_responsive,
-                  pie_slice_label, pie_tooltip, threshold_bar)
+                  pie_slice_label, pie_tooltip, threshold_bar, nutrient_menu,
+                  PIE_HEIGHT, pie_legend_list)
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -122,8 +125,8 @@ def render(db: NutritionDB) -> None:
         with theme.card(pad=20, cls="w-full"):
             with ui.row().classes("w-full gap-6 items-start").style(
                     "flex-wrap:wrap"):
-                dist_nutrient_list = ui.column().classes("gap-1").style(
-                    "flex:0 0 170px;min-width:150px")
+                dist_nutrient_list = ui.column().classes("gap-1 ph-nutlist").style(
+            "flex:0 0 170px;min-width:150px")
                 dist_chart_holder = ui.column().classes("items-center").style(
                     "flex:1 1 400px;min-width:0")
 
@@ -147,8 +150,8 @@ def render(db: NutritionDB) -> None:
                     ).props("dense")
             with ui.row().classes("w-full gap-6 items-start").style(
                     "flex-wrap:wrap"):
-                nutrient_list = ui.column().classes("gap-1").style(
-                    "flex:0 0 170px;min-width:150px")
+                nutrient_list = ui.column().classes("gap-1 ph-nutlist").style(
+            "flex:0 0 170px;min-width:150px")
                 # min-width:0 (not 320px): on a phone the card is narrower than
                 # that, and a fixed minimum made the whole page scroll sideways.
                 pie_holder = ui.column().classes("items-center").style(
@@ -255,21 +258,32 @@ def render(db: NutritionDB) -> None:
                       for k in NUTRIENT_KEYS}
                 grade = planner.day_grade(avg, goals)
                 if grade is not None:
+                    # The headline grades the average intake of the
+                    # period (a low day and a high day can cancel out, as
+                    # they do in the body); the line under it gives the
+                    # grades of the single days for comparison.
+                    daily = [g.score for r in avg_rows
+                             if (g := planner.day_grade(r, goals)) is not None]
                     label, color = grade_band(grade.score)
                     with ui.row().classes("items-baseline gap-2"):
                         ui.label(f"{grade.score:.1f}").classes(
                             "ph-display text-3xl leading-none").style(
                             f"color:{color}")
                         ui.label("/ 10").classes("ph-muted text-sm")
-                        ui.label(label).classes(
+                        ui.label(f"{label} · your average intake").classes(
                             "text-sm font-medium").style(
                             f"color:{color};margin-left:4px")
-                    ui.label(f'Mainly held back by '
+                    ui.label(f"Daily grades: mean {statistics.fmean(daily):.1f}, "
+                             f"median {statistics.median(daily):.1f} "
+                             f"({len(daily)} days).").classes(
+                        "ph-muted text-xs").style("margin-top:4px").mark(
+                        "typical-grade")
+                    ui.label(f'On average mainly held back by '
                              f'{", ".join(grade.reasons).lower()}.'
                              if grade.reasons else
                              "Every tracked goal is on the healthy side, "
                              "on average.").classes(
-                        "ph-muted text-xs").style("margin-top:4px;margin-bottom:10px")
+                        "ph-muted text-xs").style("margin-top:2px;margin-bottom:10px")
                 ui.label(f'Averaged over {n_days} day{"s" if n_days != 1 else ""} '
                          f'with food logged in {_range_word(state["days"])} '
                          "(today not included).").classes(
@@ -285,19 +299,7 @@ def render(db: NutritionDB) -> None:
         def draw_dist_nutrient_list() -> None:
             dist_nutrient_list.clear()
             with dist_nutrient_list:
-                for n in DISPLAY_NUTRIENTS:
-                    active = n.key == state["dist_nutrient"]
-                    with ui.row().classes(
-                            "items-center gap-2 w-full no-wrap").style(
-                            "cursor:pointer;padding:7px 10px;border-radius:10px;"
-                            f'background:{theme.PRIMARY_SOFT if active else "transparent"}'
-                            ).on("click", lambda k=n.key: select_dist_nutrient(k)):
-                        ui.element("div").style(
-                            f"width:8px;height:8px;border-radius:50%;"
-                            f"background:{n.color};flex:0 0 auto")
-                        ui.label(n.label).classes(
-                            f'text-sm{" font-medium" if active else ""}').style(
-                            f"color:{theme.PRIMARY if active else theme.INK}")
+                nutrient_menu(state["dist_nutrient"], select_dist_nutrient)
 
         def draw_distribution() -> None:
             dist_chart_holder.clear()
@@ -505,19 +507,7 @@ def render(db: NutritionDB) -> None:
         def draw_nutrient_list() -> None:
             nutrient_list.clear()
             with nutrient_list:
-                for n in DISPLAY_NUTRIENTS:
-                    active = n.key == state["nutrient"]
-                    with ui.row().classes(
-                            "items-center gap-2 w-full no-wrap").style(
-                            "cursor:pointer;padding:7px 10px;border-radius:10px;"
-                            f'background:{theme.PRIMARY_SOFT if active else "transparent"}'
-                            ).on("click", lambda k=n.key: select_nutrient(k)):
-                        ui.element("div").style(
-                            f"width:8px;height:8px;border-radius:50%;"
-                            f"background:{n.color};flex:0 0 auto")
-                        ui.label(n.label).classes(
-                            f'text-sm{" font-medium" if active else ""}').style(
-                            f"color:{theme.PRIMARY if active else theme.INK}")
+                nutrient_menu(state["nutrient"], select_nutrient)
 
         def draw_pie() -> None:
             pie_holder.clear()
@@ -611,7 +601,8 @@ def render(db: NutritionDB) -> None:
                         **series_extra,
                     }],
                 }).classes("w-full").style(
-                    "height:min(560px,max(480px,130vw));max-width:1200px")
+                    f"height:min(560px,{PIE_HEIGHT});max-width:1200px")
+                pie_legend_list(points, colors, f"{n.unit}/day")
 
         def draw_weekday() -> None:
             weekday_holder.clear()

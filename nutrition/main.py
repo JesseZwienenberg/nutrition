@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import functools
 import os
+from pathlib import Path
 
 from fastapi import HTTPException, Response
+from fastapi.responses import JSONResponse
 from nicegui import app, ui
 
 from nutrition.core import asyncio_quiet, config, theme
@@ -16,11 +18,46 @@ from nutrition.db import NutritionDB
 from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
                              home, insights, leaderboards, library,
                              patterns, plan, today)
-from nutrition import trends
+from nutrition.pages import settings as settings_page
+from nutrition.pages import week as week_page
+from nutrition.pages import weight as weight_page
+from nutrition import planner, settings, trends
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
+# How long the server keeps a page alive after its connection drops. NiceGUI's
+# default is 3 seconds: switch to another app for longer than that (the camera,
+# a message, the kitchen scale) and the page reloads, losing a half-filled add
+# sheet. The page only costs a little memory while it waits.
+RECONNECT_SECONDS = float(os.environ.get("NUTRITION_RECONNECT_SECONDS", 120))
 
 db = NutritionDB()
+
+# Icons and the web app manifest: with these the phone offers "Add to home
+# screen" and then opens the app in its own window, without browser bars.
+STATIC_DIR = Path(__file__).parent / "static"
+app.add_static_files("/static", str(STATIC_DIR), max_cache_age=86400)
+MANIFEST = {
+    "name": "Nutrition", "short_name": "Nutrition",
+    "description": "Food log, goals and trends",
+    "start_url": "/today", "scope": "/", "display": "standalone",
+    # the light page background; the page itself sets the colour of the
+    # status bar per theme (see theme.apply_theme)
+    "background_color": theme.LIGHT["back-1"], "theme_color": theme.LIGHT["back-1"],
+    "icons": [
+        {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+        {"src": "/static/icon-maskable-512.png", "sizes": "512x512",
+         "type": "image/png", "purpose": "maskable"},
+    ],
+    "shortcuts": [{"name": "Log food", "url": "/today"},
+                  {"name": "Weigh in", "url": "/weight"}],
+}
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest() -> JSONResponse:
+    return JSONResponse(MANIFEST, media_type="application/manifest+json")
+
 
 # Serve food photos at /food-images/<name>.
 if db.photos.name == "local":
@@ -48,6 +85,11 @@ def page(path: str):
         @functools.wraps(func)
         def build(*args, **kwargs):
             with db.db.transaction():
+                # the choices from the Settings page (remembered for a few
+                # seconds, so this is rarely a query)
+                chosen = settings.get_all(db)
+                planner.set_formula(chosen["grade_formula"])
+                theme.apply_theme(chosen["theme"])
                 return func(*args, **kwargs)
         return ui.page(path)(build)
     return decorate
@@ -55,109 +97,113 @@ def page(path: str):
 
 @page("/")
 def page_home():
-    theme.apply_theme()
     home.render(db)
 
 
 @page("/today")
 def page_today():
-    theme.apply_theme()
     today.render(db)
 
 
 @page("/today/{day}")
 def page_today_day(day: str):
-    theme.apply_theme()
     today.render(db, day)
 
 
 @page("/today/{day}/insights")
 def page_today_insights(day: str):
-    theme.apply_theme()
     insights.render(db, day)
 
 
 @page("/today/{day}/insights/planned")
 def page_today_insights_planned(day: str):
-    theme.apply_theme()
     insights.render(db, day, planned=True)
 
 
 @page("/library")
 def page_library():
-    theme.apply_theme()
     library.render(db)
 
 
 @page("/food/{food_id}")
 def page_food_detail(food_id: int):
-    theme.apply_theme()
     food_detail.render(db, food_id)
 
 
 @page("/trends")
 def page_trends():
-    theme.apply_theme()
     trends.render(db)
 
 
 @page("/goals")
 def page_goals():
-    theme.apply_theme()
     goals.render(db)
 
 
 @page("/leaderboards")
 def page_leaderboards():
-    theme.apply_theme()
     leaderboards.render(db)
 
 
 @page("/compare")
 def page_compare():
-    theme.apply_theme()
     compare.render(db)
 
 
 @page("/patterns")
 def page_patterns():
-    theme.apply_theme()
     patterns.render(db)
 
 
 @page("/plan")
 def page_plan():
-    theme.apply_theme()
     plan.render(db)
 
 
 @page("/plan/{day}")
 def page_plan_day(day: str):
-    theme.apply_theme()
     plan.render(db, day=day)
 
 
 @page("/plan/{day}/planned")
 def page_plan_day_planned(day: str):
-    theme.apply_theme()
     plan.render(db, day=day, include_planned=True)
 
 
 @page("/diary")
 def page_diary():
-    theme.apply_theme()
     diary.render(db)
 
 
 @page("/alcohol")
 def page_alcohol():
-    theme.apply_theme()
     alcohol.render(db)
+
+
+@page("/week")
+def page_week():
+    week_page.render(db)
+
+
+@page("/week/{monday}")
+def page_week_of(monday: str):
+    week_page.render(db, monday)
+
+
+@page("/weight")
+def page_weight():
+    weight_page.render(db)
+
+
+@page("/settings")
+def page_settings():
+    settings_page.render(db)
 
 
 def main() -> None:
     asyncio_quiet.install()
-    ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon="🥗")
+    ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon=STATIC_DIR / "favicon.png",
+           reconnect_timeout=RECONNECT_SECONDS)
 
 
 if __name__ in {"__main__", "__mp_main__"}:

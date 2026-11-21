@@ -64,20 +64,25 @@ pytest
 
 ## The app
 
-No menu. You move around by clicking the visuals, with a small cluster of round
-icons (top-right) and the wordmark (top-left → home) as backup.
+On a computer you move around with the round icons at the top right (each has
+a tooltip) and the logo at the top left, which goes Home. On a phone there is a
+bar at the bottom instead: **Today, Foods, Patterns, Trends** and **More** for
+everything else.
 
-- **Home** — a bento of live, clickable panels: the **calorie ring** opens
-  today's log, the **trends card** (top headline, two weeks of calories
-  and day grades) opens trends, the **food-photo mosaic** opens
-  your library, and the **goals panel** opens goals. Each lifts and shows a small
-  arrow on hover so you know it's clickable.
-- **Today** — what you ate, as a photo list. Tap **Add food** to open a
-  bottom-sheet picker of your foods (with pictures); tap one, choose the amount
-  with +/– and quick ½× / 1× / 1½× / 2× serving chips, and it's logged. Tap any
-  logged item to see its full nutrient breakdown, adjust the grams, or remove it.
-- **Foods** — your library as a photo grid. Add a food with its own picture
-  (upload from your device) and per-100 g values, or import from a supermarket.
+- **Home** — live, clickable panels: the **calorie ring** opens today's log,
+  the **trends card** opens Trends, the **food-photo mosaic** opens your
+  library, and so on. At the top: a row to the **weekly review**, and a
+  reminder when a day still has a note to enter.
+- **Today** — what you ate, as photo tiles. **Add food** (or the round **+**
+  on a phone) opens a sheet with the foods you logged most recently, each with
+  the amount you used last time; type to search your whole library, or pick
+  **Again from yesterday** to tick several of yesterday's foods at once. Tap a
+  logged item to see its nutrients, change the grams, move, copy or remove it;
+  after removing, **Undo** stays on screen for a few seconds. The grade card
+  shows where the points went. A day can be marked **not fully logged**: it
+  stays in the diary but is left out of averages, records and correlations.
+- **Foods** — your library as a photo grid, with a search field. Add a food
+  with its own picture and per-100 g values, or import from a supermarket.
 - **Trends** — your history, interactive. It opens on all of history; pick a
   shorter range (7 / 30 / 90 days, a year) or drag the explorer's slider, and every section follows:
   - **Headlines** — what changed, best and toughest days, streaks.
@@ -85,18 +90,44 @@ icons (top-right) and the wordmark (top-left → home) as backup.
     goal bands, with a 7-day average; compare up to 4 nutrients as % of ideal.
   - **Calendar** — every day as a square, coloured by grade or by one
     nutrient's goal band.
-  - **What moves together** — a scatter of any two measures with a
-    plain-language read of the link, and a radar of your nutrient shape vs
-    the period before.
+  - **What moves your grade** — per food, what your average grade would have
+    been with half as much of it, and your average grade on days with and
+    without it.
+  - **What moves together** — a scatter of any two measures with the strength
+    of the link and its uncertainty, and a radar of your nutrient shape vs the
+    period before.
   - **Composition** — where your calories come from, what it costs (per day,
     per 1,000 kcal, per 100 g protein), and a food → meal → nutrient flow.
   - **Top-foods race** — an animated replay of which foods brought in the
     most of a nutrient, week by week.
 
   Click any day or food in a chart to open it.
-- **Goals** — switch a goal on for *any* nutrient and choose whether to stay
-  under it, hit around it, or reach at least it. Track everything; set goals only
-  for what matters.
+- **Patterns** — your habits zoomed out: most eaten, averages against your
+  thresholds, what comes from where.
+- **Leaderboards** — opens on **What you ate**: the foods that supplied the
+  most of a nutrient in the last 7, 30 or 90 days, and how each moved against
+  the period before. **By nutrient** and **Nutrient mix** rank your library.
+- **Weekly review** — the last full week against the week before: the average
+  grade, a tile per day, what went well, what to watch, and your two biggest
+  levers.
+- **Weight** — type your weight; see the trend and, after six weigh-ins across
+  two weeks, an estimate of how much energy you use per day (your logged
+  intake minus what your weight says you stored or lost), with its uncertainty.
+- **Diary** — everything you ate, newest first; **Go to a date** jumps back.
+- **Goals** — switch a goal on for *any* nutrient and set its five thresholds.
+  Track everything; set goals only for what matters.
+- **Settings** — **Appearance**: light, dark, or follow your device.
+  **Day grade**: the classic formula or the new one (a miss far past the
+  unhealthy edge counts less and less, and today is only graded on what can't
+  be undone until 20:00). Both are saved with your data, so they are the same
+  on every device, and you can switch back at any time.
+
+### On your phone
+
+Open the online version in Chrome, then menu → **Add to home screen** (or
+**Install app**). It then opens in its own window with its own icon. When you
+switch to another app and come back within two minutes, the page carries on
+where it was (`NUTRITION_RECONNECT_SECONDS`, default 120).
 
 ### Food photos
 
@@ -137,22 +168,6 @@ All sources need internet access, run off the UI thread with a timeout (a slow o
 unreachable source shows a message instead of freezing), and show whatever comes
 back in an editable form before you save — nothing is stored without your
 confirmation.
-
-### Importing from Albert Heijn / Jumbo
-
-Foods → **Import product** searches AH or Jumbo and pulls in nutrition (and a
-photo) where available, via the unofficial mobile APIs in the
-`supermarktconnector` package. So:
-
-- It only works when run on your own machine with internet access.
-- Searches run off the UI thread with a timeout, so a slow or unreachable store
-  shows a friendly message instead of freezing the app.
-- Not every product exposes full nutrition — whatever comes back is shown in an
-  editable form before you save, with missing values left at 0 to fill in.
-  Nothing is saved without your confirmation.
-
-Worth doing once on your machine: run a search and confirm the fields map
-cleanly for a product or two, since these are unofficial endpoints.
 
 ---
 
@@ -244,9 +259,12 @@ nutrition/
 │  ├─ storage.py     where photos are kept (local folder or database)
 │  ├─ migrations/    Alembic migrations (run at startup)
 │  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
-│  ├─ planner.py, highlights.py, nutrients.py, ui.py
+│  ├─ planner.py     day grade and Plan-a-day maths
+│  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py, assistant.py
+│  ├─ highlights.py, nutrients.py, ui.py
+│  ├─ static/        app icons (home-screen install)
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting
-│  ├─ pages/         home, today, foods, goals, plan, patterns, …
+│  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, settings, …
 │  └─ trends/        the interactive trends page
 ├─ scripts/          migrate_to_cloud.py
 ├─ .github/workflows/deploy.yml   tests every PR; deploys every merge to main

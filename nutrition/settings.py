@@ -1,0 +1,59 @@
+"""App settings: a handful of choices kept in the database, so they are the
+same on every device and survive a restart online (where the disk doesn't).
+
+The table is ``settings`` (key, value as text; see ``schema.py``). A setting
+that was never saved has its default, so an empty table means "everything as
+it always was".
+"""
+from __future__ import annotations
+
+import time
+
+from .db import NutritionDB, _now
+
+# key -> (default, allowed values)
+CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
+    # Light or dark. "auto" follows the device.
+    "theme": ("auto", ("auto", "light", "dark")),
+    # How the 1-10 day grade is calculated; see planner.set_formula.
+    "grade_formula": ("classic", ("classic", "v2")),
+}
+
+DEFAULTS = {key: default for key, (default, _) in CHOICES.items()}
+
+# Read on every page, so remembered for a short while. Not forever: online
+# there can be a second copy of the app that changed a setting.
+_CACHE_SECONDS = 30.0
+
+
+def get_all(db: NutritionDB, *, fresh: bool = False) -> dict[str, str]:
+    """Every setting with its current value (the default when never saved)."""
+    hit = getattr(db, "_settings_cache", None)
+    if hit and not fresh and time.monotonic() - hit[0] < _CACHE_SECONDS:
+        return dict(hit[1])
+    values = dict(DEFAULTS)
+    for row in db.db.query("SELECT key, value FROM settings"):
+        default, allowed = CHOICES.get(row["key"], (None, ()))
+        if row["value"] in allowed:           # ignore unknown keys and old values
+            values[row["key"]] = row["value"]
+    db._settings_cache = (time.monotonic(), values)
+    return dict(values)
+
+
+def get(db: NutritionDB, key: str) -> str:
+    return get_all(db)[key]
+
+
+def set_value(db: NutritionDB, key: str, value: str) -> str:
+    """Save one setting. Raises ``ValueError`` for an unknown key or value."""
+    if key not in CHOICES:
+        raise ValueError(f"unknown setting {key!r}")
+    if value not in CHOICES[key][1]:
+        raise ValueError(f"{key} must be one of {CHOICES[key][1]}, not {value!r}")
+    now = _now()
+    db.db.execute(
+        "INSERT INTO settings(key, value, updated_at) VALUES(?,?,?) "
+        "ON CONFLICT(key) DO UPDATE SET value=?, updated_at=?",
+        (key, value, now, value, now))
+    db._settings_cache = None
+    return value

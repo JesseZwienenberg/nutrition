@@ -72,3 +72,30 @@ async def test_every_page_gets_the_script_and_paused_works():
 
         sneaky = await user.http_client.get("/paused", params={"next": "//evil.example"})
         assert 'href="/"' in sneaky.text
+
+
+def test_script_reconnects_when_the_tab_comes_back():
+    code = idle.script(20)
+    # The message number must be refreshed before our own connect(), or NiceGUI
+    # answers the reconnect with a full page reload.
+    assert code.index("next_message_id = window.nextMessageId") < code.index("s.connect()")
+
+
+def test_a_browser_that_left_early_is_not_logged_as_an_error():
+    import logging
+    from nutrition.core import asyncio_quiet
+
+    def record(error: Exception) -> logging.LogRecord:
+        try:
+            raise error
+        except Exception:
+            import sys
+            return logging.LogRecord("uvicorn.error", logging.ERROR, __file__, 1,
+                                     "Exception in ASGI application\n", (), sys.exc_info())
+
+    keep = asyncio_quiet._client_left.filter
+    assert not keep(record(RuntimeError("No response returned.")))
+    assert keep(record(RuntimeError("something else")))        # real errors stay
+    assert keep(record(ValueError("No response returned.")))
+    assert keep(logging.LogRecord("uvicorn.error", logging.INFO, __file__, 1,
+                                  "started", (), None))

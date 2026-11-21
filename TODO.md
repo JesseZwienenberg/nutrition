@@ -34,8 +34,12 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 - Photos of a plate or a label: nice extra, later.
 - Remembering preferences (vegetarian, no pork, ...): needs a small settings table.
 
+### Done so far
+- The read-only tools exist: `nutrition/assistant.py` (search foods, a day, a period, one nutrient day by day, top contributors, goals, weigh-ins), with descriptions in the shape tool-calling APIs take and tests. No chat and no API key yet.
+- A settings table exists (`settings.py`), for preferences later.
+
 ### Order
-1. Read-only questions about your data.
+1. Read-only questions about your data. (Tools done; the chat itself is next.)
 2. Logging with a confirm step.
 3. Creating products (the riskiest, so last).
 4. Day notes to entries, and photos.
@@ -45,12 +49,26 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 All of these are about the app on a phone.
 
 ### 3. Pie charts
-- Tapping a slice shows a text, but the text is sometimes not fully on screen. Keep it inside the screen.
-- On the Patterns page the pie chart's legend is not under the chart but in the middle of it. Put it underneath.
-- Images on the left of the chart often show as just a vertical white line. They should show the picture (or a sensible fallback).
+- Done: the legend is a list under the chart on a phone, percentages are whole numbers, and the chart is larger.
+- Still open: check on your own phone that the text of a tapped slice stays on screen, and that the small pictures show.
 
 ### 4. Patterns page: long food names
-A food with a long name in the "most eaten" list runs out of its frame and makes the whole page wider, so the page scrolls sideways. Long names should wrap or be cut with an ellipsis, and the page must not get wider than the screen.
+Done: long names are cut with an ellipsis and the page no longer scrolls sideways.
 
 ### 5. App logo at the top
 The "logo" at the top is a red bar with the text "Nutrition" underneath. Make it a proper logo: an icon and the name next to each other, nicely aligned.
+
+Done: an icon and the name side by side. The same icon is now the home-screen icon.
+
+## From the review (still open)
+
+See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
+
+- **Backups** (A8): export everything to a file, and restore it.
+- **Barcode scanning** (A6) in the add sheet.
+- **Time of eating** (A4) and **day types** such as training and rest (A5).
+- **Meal history** (F5): editing a meal should not change days already logged.
+- **An offline quick-log page** (N4, large part): open instantly, queue adds.
+- **Experiments** (N5): declare a change, get a before and after.
+- **Energy-relative goals** for the day grade (part of I3).
+- Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.

@@ -120,3 +120,64 @@ def streaks(days: Sequence[str], ok: Callable[[str], bool | None]
         else:
             run = 0
     return longest, run
+
+
+def axis_cap(values: list[float | None], at_least: float = 0.0) -> float | None:
+    """Where to end a chart's value axis so that one freak day doesn't flatten
+    all the others, or None when the plain axis is fine.
+
+    The cap is 1.25 x the 95th percentile (and never below ``at_least``, e.g.
+    a goal's unhealthy edge, so the goal bands stay in view). It is only used
+    when the largest value is more than 20% beyond it: an ordinary busy day
+    never triggers it. Values above the cap are meant to be drawn *at* the
+    cap, marked as off the scale, with their real number in the tooltip."""
+    xs = sorted(v for v in values if v is not None)
+    if len(xs) < 10:
+        return None
+    p95 = xs[min(len(xs) - 1, int(round(0.95 * (len(xs) - 1))))]
+    cap = max(p95 * 1.25, at_least)
+    return cap if cap > 0 and xs[-1] > cap * 1.2 else None
+
+
+def pearson_interval(r: float | None, n: int, z: float = 1.96
+                     ) -> tuple[float, float] | None:
+    """The 95% interval around a correlation of ``r`` measured on ``n`` days
+    (Fisher's z transform), or None when it can't be given (fewer than 4
+    days, or a perfect correlation). With few days the interval is wide: a
+    link of 0.4 over 12 days could be anything from -0.2 to 0.8."""
+    if r is None or n < 4 or abs(r) >= 1:
+        return None
+    centre, spread = math.atanh(r), z / math.sqrt(n - 3)
+    return math.tanh(centre - spread), math.tanh(centre + spread)
+
+
+def median(values: Iterable[float | None]) -> float | None:
+    vals = sorted(_present(values))
+    if not vals:
+        return None
+    mid = len(vals) // 2
+    return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+
+
+def goal_status(value: float | None, goal: dict | None) -> tuple[str, float] | None:
+    """Where ``value`` sits against a goal, as ``(kind, distance)``:
+
+    - ``("ok", 0)`` inside the healthy range;
+    - ``("under", d)`` / ``("over", d)`` outside the healthy range but not past
+      the unhealthy mark, ``d`` from the edge of the healthy range;
+    - ``("short", d)`` / ``("limit", d)`` past the unhealthy mark, ``d`` from
+      that mark ("28 g over your limit").
+
+    None without an enabled goal. This replaces "312% of ideal", which for a
+    stay-under nutrient compares with the wrong number."""
+    if value is None or not goal or not goal.get("enabled"):
+        return None
+    if value > goal["unhealthy_high"]:
+        return "limit", value - goal["unhealthy_high"]
+    if value > goal["healthy_high"]:
+        return "over", value - goal["healthy_high"]
+    if value < goal["unhealthy_low"]:
+        return "short", goal["unhealthy_low"] - value
+    if value < goal["healthy_low"]:
+        return "under", goal["healthy_low"] - value
+    return "ok", 0.0

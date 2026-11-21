@@ -1,17 +1,22 @@
-"""Leaderboards: rank foods by nutrient density, nutrient-per-euro value,
-price, or (in "Nutrient mix" mode) a custom weighted combination of
-nutrients. Pure reads over the library — nothing here is stored, including
-the mix weights, which reset each time the page loads."""
+"""Leaderboards. "What you ate" ranks the foods that supplied the most of a
+nutrient in the last 7, 30 or 90 days, with how each moved against the period
+before (``movers.py``). The other two modes rank the library itself: by
+nutrient density, nutrient-per-euro value and price, or (in "Nutrient mix")
+by a custom weighted combination of nutrients. Pure reads — nothing here is
+stored, including the mix weights, which reset each time the page loads."""
 from __future__ import annotations
+
+from datetime import date, timedelta
 
 from nicegui import ui
 
 from nutrition.core import theme
 
+from .. import movers
 from ..db import (NutritionDB, cheapest_ordered, density_ordered, display_name,
                   mix_ordered, price_per_100g, value_ordered, variation_label)
 from ..nutrients import DISPLAY_NUTRIENTS, BY_KEY
-from ..ui import fmt, fmt_price, food_thumb, rank_color
+from ..ui import fmt, fmt_price, food_thumb, nutrient_menu, rank_color
 
 _LIMIT = 10
 _EDGE = 2    # top/bottom rows always shown
@@ -20,7 +25,9 @@ _RADIUS = 3  # rows shown above/below the highlighted food
 _SCOPES = [("all", "All"), ("product", "Products"), ("meal", "Meals"),
           ("estimate", "Estimates")]
 
-_MODES = [("nutrient", "By nutrient"), ("mix", "Nutrient mix")]
+_MODES = [("eaten", "What you ate"), ("nutrient", "By nutrient"),
+          ("mix", "Nutrient mix")]
+_PERIODS = [(7, "7 days"), (30, "30 days"), (90, "90 days")]
 _WEIGHT_MIN, _WEIGHT_MAX = -3, 3
 _MIX_TARGET = 100.0  # the mix board scales each food so its positively-
                      # weighted nutrients sum to this, then ranks by what's
@@ -44,11 +51,11 @@ def _chip(label: str, on: bool, color: str, on_click) -> None:
 def render(db: NutritionDB) -> None:
     all_foods = db.foods()
     state = {"nutrient": "protein_g", "selected": None, "scope": "all",
-            "mode": "nutrient", "weights": {n.key: 0 for n in DISPLAY_NUTRIENTS},
+            "mode": "eaten", "eaten_nutrient": "energy_kcal", "eaten_days": 30, "weights": {n.key: 0 for n in DISPLAY_NUTRIENTS},
             "mix_page": 0}
 
-    with theme.page_shell("Leaderboards", subtitle="Best foods, ranked",
-                          active="leaderboards"):
+    with theme.page_shell("Leaderboards", subtitle="What you ate, and the best "
+                          "foods in your library", active="leaderboards"):
         if not all_foods:
             with theme.card(pad=40):
                 with ui.column().classes("items-center w-full gap-2"):
@@ -75,6 +82,22 @@ def render(db: NutritionDB) -> None:
             # the product name twice.
             return variation_label(f) if variations_cb.value else display_name(f)
 
+        mode_chips = ui.row().classes("gap-2 w-full").style(
+            "flex-wrap:wrap;margin-bottom:12px")
+
+        eaten_section = ui.column().classes("w-full gap-4")
+        with eaten_section:
+            period_chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
+            with ui.row().classes("w-full gap-5 items-start").style(
+                    "flex-wrap:wrap"):
+                eaten_menu = ui.column().classes("gap-0 ph-nutlist").style(
+                    "flex:0 0 auto")
+                eaten_holder = ui.column().classes("gap-4").style(
+                    "flex:1 1 320px;min-width:0")
+
+        # the three controls below only apply to the library rankings
+        library_controls = ui.column().classes("w-full gap-0")
+        library_controls.__enter__()
         scope_chips = ui.row().classes("gap-2 w-full").style(
             "flex-wrap:wrap;margin-bottom:12px")
 
@@ -88,9 +111,7 @@ def render(db: NutritionDB) -> None:
                            label="Highlight a food", with_input=True,
                            clearable=True).props("outlined dense").classes(
             "w-full").style("max-width:420px;margin-bottom:12px")
-
-        mode_chips = ui.row().classes("gap-2 w-full").style(
-            "flex-wrap:wrap;margin-bottom:12px")
+        library_controls.__exit__(None, None, None)
 
         nutrient_section = ui.column().classes("w-full gap-4")
         with nutrient_section:
@@ -227,12 +248,82 @@ def render(db: NutritionDB) -> None:
                     _chip(label, state["mode"] == key, theme.PRIMARY,
                          lambda k=key: on_mode(k))
 
-        def on_mode(key: str) -> None:
-            state["mode"] = key
+        def show_sections() -> None:
+            key = state["mode"]
+            eaten_section.set_visibility(key == "eaten")
+            library_controls.set_visibility(key != "eaten")
             nutrient_section.set_visibility(key == "nutrient")
             mix_section.set_visibility(key == "mix")
+
+        def on_mode(key: str) -> None:
+            state["mode"] = key
+            show_sections()
             draw_modes()
-            refresh_active()
+            if key == "eaten":
+                draw_eaten()
+            else:
+                refresh_active()
+
+        def draw_eaten() -> None:
+            """Who supplied the most of one nutrient in the period, and how
+            each moved against the same number of days before."""
+            days, key = state["eaten_days"], state["eaten_nutrient"]
+            n = BY_KEY[key]
+            end = date.today()
+            start = end - timedelta(days=days - 1)
+            prev_end = start - timedelta(days=1)
+            prev_start = prev_end - timedelta(days=days - 1)
+            cache = state.setdefault("eaten_cache", {})
+            if days not in cache:           # two reads per period, kept while
+                keys = [x.key for x in DISPLAY_NUTRIENTS]      # the page is open
+                cache[days] = (
+                    db.product_nutrient_breakdowns(
+                        start.isoformat(), end.isoformat(), keys),
+                    db.product_nutrient_breakdowns(
+                        prev_start.isoformat(), prev_end.isoformat(), keys))
+            now, before = cache[days]
+            # every food of both periods, read once, to add variations together
+            foods = cache.setdefault(("foods", days), None) or db.get_foods(
+                sorted(set(now[key]) | set(before[key])))
+            cache[("foods", days)] = foods
+            top, dropped = movers.ranking(movers.by_product(now[key], foods),
+                                          movers.by_product(before[key], foods),
+                                          _LIMIT)
+
+            period_chips.clear()
+            with period_chips:
+                for value, label in _PERIODS:
+                    _chip(label, value == days, theme.PRIMARY,
+                          lambda v=value: (state.update(eaten_days=v), draw_eaten()))
+            eaten_menu.clear()
+            with eaten_menu:
+                nutrient_menu(key, lambda k: (state.update(eaten_nutrient=k),
+                                              draw_eaten()))
+            eaten_holder.clear()
+            with eaten_holder:
+                with theme.card(pad=16, cls="w-full"):
+                    ui.label(f"Most {n.label.lower()}, last {days} days").classes(
+                        "ph-display text-lg")
+                    ui.label(f"meals split into their ingredients · arrows: "
+                             f"places against the {days} days before").classes(
+                        "ph-muted text-xs")
+                    if not top:
+                        ui.label("Nothing logged in this period.").classes(
+                            "ph-muted text-sm").style("padding:18px 0")
+                    for m in top:
+                        if m.food_id in foods:
+                            _mover_row(m, foods[m.food_id], n)
+                if dropped:
+                    with theme.card(pad=16, cls="w-full"):
+                        ui.label(f"Left the top {_LIMIT}").classes(
+                            "ph-display text-lg")
+                        for m in dropped:
+                            if m.food_id not in foods:
+                                continue
+                            now_text = (f"now #{m.rank}, {fmt(m.amount, n.unit)} "
+                                        f"{n.unit}" if m.rank else "not eaten now")
+                            _plain_row(foods[m.food_id],
+                                       f"was #{m.previous_rank} · {now_text}")
 
         def on_scope(key: str) -> None:
             state["scope"] = key
@@ -293,10 +384,10 @@ def render(db: NutritionDB) -> None:
         draw_modes()
         draw_chips()
         draw_weights()
-        nutrient_section.set_visibility(state["mode"] == "nutrient")
-        mix_section.set_visibility(state["mode"] == "mix")
+        show_sections()
         refresh_nutrient_boards()
         refresh_mix()
+        draw_eaten()
 
 
 def _row(rank: int, food: dict, value_text: str, value_color: str, *,
@@ -315,6 +406,44 @@ def _row(rank: int, food: dict, value_text: str, value_color: str, *,
         ui.label(value_text).classes(
             f'ph-num text-sm{" font-semibold" if highlight else " font-medium"}'
             ).style(f"color:{value_color};white-space:nowrap")
+
+
+def _mover_row(m: movers.Mover, food: dict, n) -> None:
+    """One row of "What you ate": place, movement, food, amount and share."""
+    if m.previous_rank is None:
+        move, color = "NEW", theme.BLUE
+    elif m.climbed > 0:
+        move, color = f"▲{m.climbed}", theme.GOOD
+    elif m.climbed < 0:
+        move, color = f"▼{-m.climbed}", theme.WARN
+    else:
+        move, color = "–", theme.MUTED
+    with ui.row().classes("items-center gap-3 w-full no-wrap ph-lift").style(
+            "padding:8px 4px;border-top:1px solid var(--ph-line);cursor:pointer"
+            ).on("click", lambda: ui.navigate.to(f'/food/{food["id"]}')):
+        ui.label(f"{m.rank}").classes("ph-num text-sm ph-muted").style(
+            "width:20px;flex:0 0 auto")
+        ui.label(move).classes("ph-num text-xs font-semibold").style(
+            f"color:{color};width:30px;flex:0 0 auto")
+        food_thumb(food, size=36)
+        ui.label(display_name(food)).classes("text-sm grow").style(
+            "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0")
+        with ui.column().classes("gap-0 items-end").style("flex:0 0 auto"):
+            ui.label(f"{fmt(m.amount, n.unit)} {n.unit}").classes(
+                "ph-num text-sm font-medium").style("white-space:nowrap")
+            ui.label(f"{m.share * 100:.0f}%").classes("ph-num text-xs ph-muted")
+
+
+def _plain_row(food: dict, note: str) -> None:
+    with ui.row().classes("items-center gap-3 w-full no-wrap ph-lift").style(
+            "padding:8px 4px;border-top:1px solid var(--ph-line);cursor:pointer"
+            ).on("click", lambda: ui.navigate.to(f'/food/{food["id"]}')):
+        food_thumb(food, size=36)
+        with ui.column().classes("gap-0 grow").style("min-width:0"):
+            ui.label(display_name(food)).classes("text-sm").style(
+                "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+                "max-width:100%")
+            ui.label(note).classes("ph-muted text-xs")
 
 
 def _gap_row() -> None:

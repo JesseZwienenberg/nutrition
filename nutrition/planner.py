@@ -19,11 +19,15 @@ good enough.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS
 
-_MAX_PORTIONS = 6         # never suggest more than this many portions at once
+_MAX_PORTIONS = 6         # "Compute best planning": most portions of one food it tries
+# The single "next food" suggestion stays near what a person would actually
+# eat in one go. With 6 it suggested four dinners at once (1,740 g of one meal)
+# to close a calorie gap. Set it back to _MAX_PORTIONS for the old behaviour.
+_MAX_SUGGESTED_PORTIONS = 2
 _STOP_IMPROVEMENT = 0.02  # stop once the best candidate barely moves the needle
 _MAX_COMPUTE_ITEMS = 12   # never add more than this many foods in one
                           # "compute best planning" run
@@ -34,6 +38,34 @@ _BEAM_WIDTH = 20          # partial plans "compute best planning" keeps
                           # between rounds — wide enough to meaningfully beat
                           # plain greedy on a few dozen candidate foods,
                           # narrow enough to stay fast (see compute_best_plan)
+
+
+# Which grade formula is in use: "classic" (how it always was) or "v2".
+# A setting (settings.py, key "grade_formula"); main.py applies it on every
+# page. Only the 1-10 day grade listens to it: the planner's own search
+# (total_penalty, suggest, compute_best_plan) always uses the classic penalty.
+FORMULAS = ("classic", "v2")
+_formula = "classic"
+
+
+def set_formula(name: str) -> None:
+    """Choose how ``day_grade`` is calculated from now on. Unknown names mean
+    "classic", so an old or mistyped setting can never break the grade."""
+    global _formula
+    _formula = name if name in FORMULAS else "classic"
+
+
+def formula() -> str:
+    return _formula
+
+
+def _compress(units: float) -> float:
+    """v2 only. A miss measured in "bands" (1 = at the unhealthy edge) counts
+    in full up to that edge and logarithmically past it: 1 -> 1, 2 -> 1.69,
+    4 -> 2.39, 8 -> 3.08. Classic counts it linearly, so one nutrient far past
+    its edge can use up the whole scale by itself and every such day reads
+    as "about 1"; compressed, a bad day and a terrible day stay apart."""
+    return units if units <= 1.0 else 1.0 + math.log(units)
 
 
 def _penalty(value: float, goal: dict, low_weight: float = 1.0,
@@ -53,10 +85,23 @@ def _penalty(value: float, goal: dict, low_weight: float = 1.0,
     ul, uh = goal["unhealthy_low"], goal["unhealthy_high"]
 
     if value < hl:
-        return max(0.0, (hl - value) / max(hl - ul, 1e-6)) * low_weight
+        return _miss(hl - value, hl - ul, hl) * low_weight
     if value > hh:
-        return max(0.0, (value - hh) / max(uh - hh, 1e-6)) * high_weight
+        return _miss(value - hh, uh - hh, hh) * high_weight
     return 0.0
+
+
+def _miss(distance: float, band: float, edge: float) -> float:
+    """How far past the healthy edge, in bands (1 = at the unhealthy edge).
+
+    Normally ``distance / band``. When the healthy and unhealthy thresholds
+    are the same number there is no band to measure with: leaving the healthy
+    range is then unhealthy at once (1), growing by a quarter of the edge
+    value per further band. (This used to divide by a millionth, so one gram
+    over such a limit dropped the whole day to a 1.)"""
+    if band > 0:
+        return distance / band
+    return 1.0 + distance / max(abs(edge) * 0.25, 1e-6)
 
 
 def nutrient_penalties(totals: dict[str, float], goals: dict[str, dict],
@@ -130,30 +175,60 @@ class DayGrade:
     score: float          # 1.0-10.0
     reasons: list[str]    # nutrient labels driving the grade down, worst
                           # first — empty if nothing stood out
+    # (label, points) for every nutrient that cost something, worst first.
+    # The points add up to ``10 - score``: each nutrient's share of the miss.
+    losses: list[tuple[str, float]] = field(default_factory=list)
+    # v2, unfinished day only: nutrients still under their healthy band, which
+    # were left out of the score because the day can still fix them.
+    to_go: list[str] = field(default_factory=list)
 
 
-def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | None:
+def day_grade(totals: dict[str, float], goals: dict[str, dict],
+              unfinished: bool = False) -> DayGrade | None:
     """A single 1-10 grade for a day's totals, weighted by how much each
     nutrient actually matters for health rather than treating every goal
     miss the same — exceeding the saturated fat threshold costs far more
     than falling short on fiber (see Nutrient.low_weight/high_weight).
-    None if no goal is enabled, since there'd be nothing to grade against."""
+    None if no goal is enabled, since there'd be nothing to grade against.
+
+    With the "v2" formula (see ``set_formula``) two things differ: a miss past
+    the unhealthy edge is compressed (``_compress``), and for a day that is
+    still going on (``unfinished=True``) only what can't be undone counts, so
+    being short of calories or protein at lunchtime costs nothing yet and is
+    listed in ``to_go`` instead. Classic ignores ``unfinished``."""
     enabled = [n for n in DISPLAY_NUTRIENTS
               if goals.get(n.key) and goals[n.key]["enabled"]]
     if not enabled:
         return None
+    v2 = _formula == "v2"
     weighted = 0.0
-    offenders = []
+    parts: list[tuple[float, str]] = []
+    to_go: list[str] = []
     for n in enabled:
-        p = _penalty(totals.get(n.key, 0.0), goals[n.key],
-                    n.low_weight, n.high_weight)
+        value, goal = totals.get(n.key, 0.0), goals[n.key]
+        if v2:
+            below = value < goal["healthy_low"]
+            if unfinished and below:
+                if n.low_weight > 0:
+                    to_go.append(n.label)
+                continue
+            units = _penalty(value, goal, 1.0, 1.0)
+            p = _compress(units) * (n.low_weight if below else n.high_weight)
+        else:
+            p = _penalty(value, goal, n.low_weight, n.high_weight)
         weighted += p
-        if p > _GRADE_OFFENDER_MIN:
-            offenders.append((p, n.label))
+        if p > 0:
+            parts.append((p, n.label))
     raw = min(10.0, 10.0 - weighted * _GRADE_SCALE)
-    score = _soften_low_grade(raw)
-    offenders.sort(key=lambda t: t[0], reverse=True)
-    return DayGrade(round(score, 1), [label for _, label in offenders[:3]])
+    score = round(_soften_low_grade(raw), 1)
+    parts.sort(key=lambda t: t[0], reverse=True)
+    lost = 10.0 - score
+    losses = ([(label, round(lost * p / weighted, 1)) for p, label in parts]
+              if weighted > 0 else [])
+    return DayGrade(score,
+                    [label for p, label in parts if p > _GRADE_OFFENDER_MIN][:3],
+                    [(label, pts) for label, pts in losses if pts >= 0.05],
+                    to_go)
 
 
 def plan_totals(items: list[tuple[dict, float]]) -> dict[str, float]:
@@ -172,11 +247,11 @@ def _totals_with(totals: dict[str, float], food: dict, grams: float) -> dict[str
 
 def _best_portions(totals: dict, goals: dict, food: dict,
                    serving_grams: float) -> tuple[int, float]:
-    """The whole number of portions (0.._MAX_PORTIONS) of ``food`` that
-    minimizes total_penalty when added to ``totals``, and the penalty at
+    """The whole number of portions (0.._MAX_SUGGESTED_PORTIONS) of ``food``
+    that minimizes total_penalty when added to ``totals``, and the penalty at
     that amount. 0 means no amount of this food would help at all."""
     best_k, best_p = 0, total_penalty(totals, goals)
-    for k in range(1, _MAX_PORTIONS + 1):
+    for k in range(1, _MAX_SUGGESTED_PORTIONS + 1):
         p = total_penalty(_totals_with(totals, food, serving_grams * k), goals)
         if p < best_p:
             best_p, best_k = p, k
@@ -369,3 +444,13 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
             break
 
     return best.items
+
+
+def looks_partial(totals: dict, goals: dict) -> bool:
+    """A finished day whose calories ended under the "unhealthy low" mark of
+    the calorie goal was most likely not logged completely. Used to suggest
+    the "not fully logged" flag; nothing is flagged automatically."""
+    goal = goals.get("energy_kcal") or {}
+    floor = goal.get("unhealthy_low")
+    kcal = totals.get("energy_kcal") or 0
+    return bool(goal.get("enabled", 1)) and bool(floor) and 0 < kcal < floor
