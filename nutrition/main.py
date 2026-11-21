@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import functools
 import os
+from pathlib import Path
 
 from fastapi import HTTPException, Response
+from fastapi.responses import JSONResponse
 from nicegui import app, ui
 
 from nutrition.core import asyncio_quiet, config, theme
@@ -28,6 +30,33 @@ PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 RECONNECT_SECONDS = float(os.environ.get("NUTRITION_RECONNECT_SECONDS", 120))
 
 db = NutritionDB()
+
+# Icons and the web app manifest: with these the phone offers "Add to home
+# screen" and then opens the app in its own window, without browser bars.
+STATIC_DIR = Path(__file__).parent / "static"
+app.add_static_files("/static", str(STATIC_DIR), max_cache_age=86400)
+MANIFEST = {
+    "name": "Nutrition", "short_name": "Nutrition",
+    "description": "Food log, goals and trends",
+    "start_url": "/today", "scope": "/", "display": "standalone",
+    # the light page background; the page itself sets the colour of the
+    # status bar per theme (see theme.apply_theme)
+    "background_color": theme.LIGHT["back-1"], "theme_color": theme.LIGHT["back-1"],
+    "icons": [
+        {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+        {"src": "/static/icon-maskable-512.png", "sizes": "512x512",
+         "type": "image/png", "purpose": "maskable"},
+    ],
+    "shortcuts": [{"name": "Log food", "url": "/today"},
+                  {"name": "Weigh in", "url": "/weight"}],
+}
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest() -> JSONResponse:
+    return JSONResponse(MANIFEST, media_type="application/manifest+json")
+
 
 # Serve food photos at /food-images/<name>.
 if db.photos.name == "local":
@@ -162,7 +191,7 @@ def page_settings():
 
 def main() -> None:
     asyncio_quiet.install()
-    ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon="🥗",
+    ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon=STATIC_DIR / "favicon.png",
            reconnect_timeout=RECONNECT_SECONDS)
 
 

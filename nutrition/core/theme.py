@@ -341,6 +341,11 @@ def apply_theme(choice: str = "auto") -> str:
     ui.add_head_html(
         f'<meta name="color-scheme" content="{name}">'
         f'<meta name="theme-color" content="{palette["back-1"]}">'
+        # use-credentials: the manifest sits behind the same sign-in as the app
+        '<link rel="manifest" href="/manifest.webmanifest" '
+        'crossorigin="use-credentials">'
+        '<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">'
+        '<meta name="mobile-web-app-capable" content="yes">'
         f'<link rel="stylesheet" href="{_FONTS}">')
     if choice not in PALETTES:
         ui.add_head_html(_SCHEME_SCRIPT.format(cookie=SCHEME_COOKIE, built=name))
