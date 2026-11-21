@@ -59,6 +59,9 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 .ph-display {{ font-family:'Fraunces',Georgia,serif; letter-spacing:-.02em; }}
 .ph-num {{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums; }}
 .ph-muted {{ color:var(--ph-muted); }}
+/* a name on at most two lines, the rest cut with an ellipsis */
+.ph-clamp2 {{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; overflow-wrap:anywhere; }}
 
 /* rich, calm nutrition backdrop */
 .ph-page {{ min-height:100vh; width:100%; overflow-x:clip;

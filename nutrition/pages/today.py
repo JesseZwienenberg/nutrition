@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import day_notes, planner
+from .. import day_notes, foodsearch, planner
 from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
@@ -398,7 +398,8 @@ def _day_header(db, state: dict) -> None:
 # --- add sheet (bottom-sheet food picker) ------------------------------------
 def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
     foods = db.foods()
-    sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned}
+    sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned,
+                   "recents": db.recent_foods(), "show_all": False}
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -435,18 +436,55 @@ def _add_planned_tile(db, state, refresh_all) -> None:
             f"margin-top:6px;color:{theme.MUTED}")
 
 
+SHEET_RESULTS = 24      # search results drawn at once; typing more narrows them
+
+
+def _when(day: str) -> str:
+    """'today', 'yesterday', '3 days ago', or the date for anything older."""
+    ago = (date.today() - date.fromisoformat(day)).days
+    if ago <= 0:
+        return "today"
+    if ago == 1:
+        return "yesterday"
+    if ago < 14:
+        return f"{ago} days ago"
+    return f"{date.fromisoformat(day):%d %b}"
+
+
+def _sheet_tile(food: dict, title: str, sub: str, on_click) -> None:
+    """One food in the add sheet: photo, MEAL/ESTIMATE badge, name, a line under it."""
+    with ui.element("div").classes("ph-lift").style(
+            "cursor:pointer;position:relative").on("click", on_click).mark(
+            f'sheettile-{food["id"]}'):
+        food_square(food)
+        if food["is_meal"] or food["is_estimate"]:
+            bg, fg, text = ((theme.PURPLE, "white", "MEAL") if food["is_meal"] else
+                            (theme.CAUTION, theme.ON_CAUTION, "ESTIMATE"))
+            with ui.element("div").style(
+                    f"position:absolute;top:6px;left:6px;background:{bg};color:{fg};"
+                    "border-radius:9px;padding:1px 7px;font-size:10px;"
+                    "font-weight:600"):
+                ui.label(text)
+        ui.label(title).classes("text-sm font-medium ph-clamp2").style(
+            "margin-top:6px")
+        ui.label(sub).classes("ph-muted text-xs")
+
+
 def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
+    """The first step of adding: the foods you logged lately (one tap picks the
+    exact variation, at the amount you had last time), and a search over the
+    whole library. The library itself is only drawn on request: a tile for
+    every food made the sheet slow to open and fourteen screens long."""
     with ui.row().classes("items-center justify-between w-full"):
         ui.label("Add planned food" if sheet_state["planned"] else "Add food").classes(
             "ph-display text-2xl")
         ui.button(icon="close", on_click=dialog.close).props(
             "flat round dense color=dark")
-    ui.button("Custom food, just this once", icon="edit_note",
-             on_click=lambda: (sheet_state.update(mode="custom"),
-                               body.refresh())).props(
-        "flat no-caps dense color=primary").classes("w-full").style(
-        "margin-top:6px")
     if not foods:
+        ui.button("Custom food, just this once", icon="edit_note",
+                  on_click=lambda: (sheet_state.update(mode="custom"),
+                                    body.refresh())).props(
+            "flat no-caps dense color=primary").classes("w-full")
         with ui.column().classes("items-center w-full gap-2").style("padding:24px 0"):
             ui.label("No foods yet").classes("ph-muted")
             ui.button("Add foods", icon="add",
@@ -455,51 +493,86 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                 "unelevated no-caps color=primary")
         return
 
-    search = ui.input(placeholder="Search…").props(
-        "outlined dense rounded clearable").classes("w-full")
-    grid_holder = ui.element("div").classes("w-full")
+    recents = sheet_state["recents"]
+    boost = {f["id"]: f["recency"] for f in recents}
+    # A product is drawn once, as its default variation: let it rank by the
+    # variation you actually log.
+    by_group: dict = {}
+    for f in recents:
+        if f["group_id"]:
+            by_group[f["group_id"]] = by_group.get(f["group_id"], 0.0) + f["recency"]
+    for f in foods:
+        if f["group_id"]:
+            boost[f["id"]] = max(boost.get(f["id"], 0.0), by_group.get(f["group_id"], 0.0))
 
-    def draw(term: str = ""):
-        grid_holder.clear()
-        term = (term or "").lower()
-        shown = [f for f in foods if term in display_name(f).lower()]
-        with grid_holder:
-            with ui.element("div").classes("ph-grid w-full").style(
-                    "grid-template-columns:repeat(auto-fit,minmax(130px,1fr));"
-                    "padding-top:10px"):
-                for f in shown:
-                    def pick(food=f):
-                        sheet_state["food"] = food
-                        sheet_state["grams"] = float(food["serving_grams"] or 100)
-                        if food["group_id"] and (food.get("variant_count") or 0) > 1:
-                            sheet_state["mode"] = "variant"
-                        else:
-                            sheet_state["mode"] = "amount"
-                        body.refresh()
-                    with ui.element("div").classes("ph-lift").style(
-                            "cursor:pointer;position:relative").on("click", pick).mark(
-                            f'sheettile-{f["id"]}'):
-                        food_square(f)
-                        if f["is_meal"]:
-                            with ui.element("div").style(
-                                    "position:absolute;top:6px;left:6px;"
-                                    f"background:{theme.PURPLE};color:white;"
-                                    "border-radius:9px;padding:1px 7px;font-size:10px;"
-                                    "font-weight:600"):
-                                ui.label("MEAL")
-                        elif f["is_estimate"]:
-                            with ui.element("div").style(
-                                    "position:absolute;top:6px;left:6px;"
-                                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
-                                    "border-radius:9px;padding:1px 7px;font-size:10px;"
-                                    "font-weight:600"):
-                                ui.label("ESTIMATE")
-                        ui.label(display_name(f)).classes(
-                            "text-sm font-medium").style("margin-top:6px")
-                        ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
-                            "ph-muted text-xs")
+    # debounce: one redraw when you pause typing, not one per letter
+    search = ui.input(placeholder=f"Search {len(foods)} foods…").props(
+        "outlined dense rounded clearable debounce=200").classes(
+        "w-full").style("margin-top:6px").mark("sheet-search")
+    holder = ui.element("div").classes("w-full")
+    # three tiles across on a phone, so 18 recent foods are six rows
+    grid_style = ("grid-template-columns:repeat(auto-fill,minmax(96px,1fr));"
+                  "gap:12px;padding-top:10px")
+
+    def pick(food: dict, grams: float | None = None) -> None:
+        sheet_state["food"] = food
+        sheet_state["grams"] = float(grams or food["serving_grams"] or 100)
+        sheet_state["mode"] = ("variant" if grams is None and food["group_id"]
+                               and (food.get("variant_count") or 0) > 1 else "amount")
+        body.refresh()
+
+    def library_tiles(shown: list[dict]) -> None:
+        with ui.element("div").classes("ph-grid w-full").style(grid_style):
+            for f in shown:
+                _sheet_tile(f, display_name(f),
+                            f'per {fmt(f["serving_grams"], "g")} g',
+                            lambda food=f: pick(food))
+
+    def draw(term: str = "") -> None:
+        holder.clear()
+        term = (term or "").strip()
+        with holder:
+            if term:
+                shown, total = foodsearch.rank(foods, term, SHEET_RESULTS, boost)
+                if not shown:
+                    ui.label(f"Nothing called “{term}” in your foods.").classes(
+                        "ph-muted text-sm").style("padding:18px 4px 6px")
+                else:
+                    library_tiles(shown)
+                    if total > len(shown):
+                        ui.label(f"Showing {len(shown)} of {total}. Type more to "
+                                 "narrow it down.").classes(
+                            "ph-muted text-xs").style("padding:10px 4px 0")
+            elif sheet_state["show_all"] or not recents:
+                library_tiles(foods)
+            else:
+                ui.label("Recent").classes("ph-muted text-xs font-medium").style(
+                    "padding:12px 2px 0")
+                with ui.element("div").classes("ph-grid w-full").style(
+                        grid_style.replace("padding-top:10px", "padding-top:6px")):
+                    for f in recents:
+                        _sheet_tile(
+                            f, variation_label(f),
+                            f'{fmt(f["last_grams"], "g")} g · {_when(f["last_day"])}',
+                            lambda food=f: pick(food, food["last_grams"]))
+                ui.button(f"Browse all {len(foods)} foods", icon="apps",
+                          on_click=lambda: (sheet_state.update(show_all=True),
+                                            draw())).props(
+                    "flat no-caps dense color=primary").classes("w-full").style(
+                    "margin-top:10px").mark("sheet-browse-all")
+            ui.button("Custom food, just this once", icon="edit_note",
+                      on_click=lambda: (sheet_state.update(mode="custom"),
+                                        body.refresh())).props(
+                "flat no-caps dense color=primary").classes("w-full").style(
+                "margin-top:4px")
     draw()
     search.on_value_change(lambda e: draw(e.value))
+    # With a keyboard and mouse, start in the search field. Not on a touch
+    # screen: there the keyboard would slide over the recent foods.
+    ui.run_javascript(
+        "if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) "
+        f"setTimeout(() => getHtmlElement({search.id})?.querySelector('input')"
+        "?.focus(), 150);")
 
 
 def _sheet_variant(db, sheet_state, body, dialog) -> None:

@@ -13,6 +13,7 @@ from nicegui import ui
 from nutrition import storage
 from nutrition.core import theme
 
+from . import foodsearch
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
 
@@ -387,6 +388,9 @@ def food_picker_dialog(db, foods: list[dict], on_pick, *,
     dialog.open()
 
 
+PICKER_RESULTS = 36     # tiles drawn at once in a food picker
+
+
 def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
     with ui.row().classes("items-center justify-between w-full"):
         ui.label(title).classes("ph-display text-2xl")
@@ -397,15 +401,20 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
             ui.label("No foods yet").classes("ph-muted")
         return
 
-    search = ui.input(placeholder="Search…").props(
-        "outlined dense rounded clearable").classes("w-full")
+    search = ui.input(placeholder=f"Search {len(foods)} foods…").props(
+        "outlined dense rounded clearable debounce=200").classes("w-full")
     grid_holder = ui.element("div").classes("w-full")
 
     def draw(term: str = "") -> None:
         grid_holder.clear()
-        term = (term or "").lower()
-        shown = [f for f in foods if term in display_name(f).lower()]
+        # A tile for every food made the dialog slow to open in a big library:
+        # draw the best PICKER_RESULTS and let typing (or "Show all") do the rest.
+        limit = None if state.get("show_all") else PICKER_RESULTS
+        shown, total = foodsearch.rank(foods, term, limit)
         with grid_holder:
+            if not shown:
+                ui.label("Nothing by that name.").classes(
+                    "ph-muted text-sm").style("padding:18px 4px 6px")
             with ui.element("div").classes("ph-grid w-full").style(
                     "grid-template-columns:repeat(auto-fit,minmax(130px,1fr));"
                     "padding-top:10px"):
@@ -440,6 +449,14 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
                             "text-sm font-medium").style("margin-top:6px")
                         ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
                             "ph-muted text-xs")
+            if total > len(shown):
+                with ui.row().classes("items-center justify-between w-full").style(
+                        "padding:10px 4px 0"):
+                    ui.label(f"Showing {len(shown)} of {total}. Type to find "
+                             "a food.").classes("ph-muted text-xs")
+                    ui.button("Show all", on_click=lambda: (
+                        state.update(show_all=True), draw(search.value))).props(
+                        "flat no-caps dense color=primary")
     draw()
     search.on_value_change(lambda e: draw(e.value))
 

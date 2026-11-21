@@ -427,3 +427,23 @@ def test_startup_does_not_wait_for_a_remote_photo(db, reopen, monkeypatch):
         if t.name == "photo-backfill":
             t.join(timeout=10)
     assert again.get_food(food)["image_path"] == "pic.jpg"
+
+
+def test_recent_foods_puts_what_you_log_lately_first(db):
+    from datetime import date, timedelta
+    foods = {f["name"]: f["id"] for f in db.foods()}
+    day = lambda n: (date.today() - timedelta(days=n)).isoformat()
+    db.add_entry(day(40), foods["Banana"], 100)
+    db.add_entry(day(40), foods["Banana"], 100)
+    db.add_entry(day(1), foods["Oats"], 55)
+    db.add_entry(day(3), foods["Oats"], 40)
+    db.add_entry(day(2), foods["Chicken breast"], 150, planned=True)   # not eaten
+    db.add_entry(day(90), foods["Whole milk"], 200)                    # too long ago
+    gone = db.upsert_food({"name": "One-off", "is_custom": 1})
+    db.archive_food(gone)
+    db.add_entry(day(0), gone, 100)                                    # archived
+    recent = db.recent_foods()
+    assert [f["name"] for f in recent] == ["Oats", "Banana"]
+    assert recent[0]["last_grams"] == 55 and recent[0]["last_day"] == day(1)
+    assert recent[0]["recency"] > recent[1]["recency"]
+    assert [f["name"] for f in db.recent_foods(limit=1)] == ["Oats"]

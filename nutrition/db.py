@@ -908,6 +908,32 @@ class NutritionDB:
         rows.sort(key=lambda f: (-f["log_count"], _nocase(f["name"])))
         return rows[:limit]
 
+    def recent_foods(self, limit: int = 18, days: int = 60) -> list[dict]:
+        """The foods to offer first when adding: what you logged lately, most
+        likely first. Each row is the food as ``get_food`` returns it (the
+        exact variation that was logged, not its product) plus ``last_grams``
+        and ``last_day`` (the most recent time it was logged) and ``recency``,
+        the score they are ordered by: every time it was logged in the last
+        ``days`` days counts, and counts half as much for every 10 days ago it
+        was. Archived foods (one-off custom foods included) are left out."""
+        today = date.today()
+        since = (today - timedelta(days=days)).isoformat()
+        rows = self.db.query(
+            """SELECT f.*, p.name AS group_name,
+                      e.day AS last_day, e.grams AS last_grams
+               FROM log_entries e JOIN foods f ON f.id = e.food_id
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE e.day >= ? AND e.day <= ? AND e.planned = 0 AND f.archived = 0
+               ORDER BY e.day, e.id""", (since, today.isoformat()))
+        best: dict[int, dict] = {}
+        for r in rows:                      # oldest first: the last one wins
+            age = (today - date.fromisoformat(r["last_day"])).days
+            score = best.get(r["id"], {}).get("recency", 0.0) + 0.5 ** (age / 10)
+            best[r["id"]] = {**r, "recency": score}
+        found = sorted(best.values(),
+                       key=lambda f: (-f["recency"], _nocase(f["name"]), f["id"]))
+        return found[:limit]
+
     def food_consumption_grams(self, food_id: int, start: str, end: str) -> float:
         """Total grams of this specific food actually eaten within a day
         range (inclusive) — counting it whether logged directly, via a
