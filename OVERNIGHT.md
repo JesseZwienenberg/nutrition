@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-17 items so far, in the order they were done. Before is on the left, after on the right.
+18 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -141,6 +141,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Unit tests in tests/test_trend_stats.py. Browser check on the synthetic data set from the review, which has an 8,249 kcal day: the axis ends near 4,000 instead of 10,000.
 
 ![F11, explorer with a synthetic 8,249 kcal day, 1440 px](overnight-screenshots/F11-img0.jpg)
+
+### F14. Bottom navigation bar on phones
+
+- **What changed:** Below 600 px the row of eight unlabeled icons is replaced by a bar fixed to the bottom of the screen: Today, Foods, Patterns, Trends and More. More holds Home, Diary, Plan a day, Leaderboards, Compare foods, Goals, Alcohol and Settings; Diary, Plan and Compare were not reachable from the navigation before. On wider screens the top icons stay, now with their name as a tooltip and for screen readers, plus a Settings icon. Today gets a floating add button on phones, so adding stays under your thumb when the list is long.
+- **Commit:** `8cdfd68`
+- **Checked:** Browser at 1440, 412, 360: nothing clipped; the page keeps 96 px of room under the last card so the bar never covers content. Tests pass.
+
+![F14, 412 px: before, after, and the More menu; below: the top icons at 1440 px](overnight-screenshots/F14-img0.jpg)
 
 ## 2. Test on my phone
 
