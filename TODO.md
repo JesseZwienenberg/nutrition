@@ -69,7 +69,6 @@ See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 - **Time of eating** (A4) and **day types** such as training and rest (A5).
 - **Meal history** (F5): editing a meal should not change days already logged.
 - **An offline quick-log page** (N4, large part): open instantly, queue adds.
-- **Leaderboards over a period** (I9): rank what changed, not what is.
 - **Experiments** (N5): declare a change, get a before and after.
 - **Energy-relative goals** for the day grade (part of I3).
 - Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.

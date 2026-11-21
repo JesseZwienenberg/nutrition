@@ -104,6 +104,9 @@ everything else.
   Click any day or food in a chart to open it.
 - **Patterns** — your habits zoomed out: most eaten, averages against your
   thresholds, what comes from where.
+- **Leaderboards** — opens on **What you ate**: the foods that supplied the
+  most of a nutrient in the last 7, 30 or 90 days, and how each moved against
+  the period before. **By nutrient** and **Nutrient mix** rank your library.
 - **Weekly review** — the last full week against the week before: the average
   grade, a tile per day, what went well, what to watch, and your two biggest
   levers.
