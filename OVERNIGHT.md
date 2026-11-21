@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-22 items so far, in the order they were done. Before is on the left, after on the right.
+23 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -183,6 +183,14 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **What changed:** When a goal's healthy and unhealthy thresholds are the same number, one gram past it used to score the whole day 1.0 (a division by a millionth). Now it costs one band, growing from there. None of your current goals has equal thresholds on a side that counts, so your grades are unchanged; the snapshot of every query confirms it.
 - **Commit:** `7f685f7`
 - **Checked:** New test in tests/test_planner.py; snapshot test unchanged.
+
+### F17/I7. Foods page: search and a compact phone layout
+
+- **What changed:** The Foods page has a search field (same matching as the add sheet: accents ignored, every word must match). On a phone the seven large action tiles are replaced by one 'Add product' button and a menu with the other six actions, and food tiles are three across instead of two. The page went from 15,819 px to about 10,000 px tall at 412 px, and the first foods are on the first screen. Wider screens keep the tiles.
+- **Commit:** `d4c2724`
+- **Checked:** Browser at 1440, 412, 360: nothing clipped; searched 'kaas' (3 results, normal-sized tiles); opened the menu. Tests pass.
+
+![F17/I7, 412 px: before, after, a search, the actions menu](overnight-screenshots/F17-I7-img0.jpg)
 
 ## 2. Test on my phone
 
