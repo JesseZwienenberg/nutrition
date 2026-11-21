@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-12 items so far, in the order they were done. Before is on the left, after on the right.
+13 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -97,6 +97,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 ![I2 before and after, Today at 412 px](overnight-screenshots/I2-ba0.jpg)
 
 ![I2, amount step at 412 px](overnight-screenshots/I2-img0.jpg)
+
+### I3/F4. New day-grade formula behind a setting, plus a breakdown
+
+- **What changed:** A Settings page (linked from Goals) lets you choose the grade formula. **Classic stays the default, so none of your numbers changed.** The new formula does two things: a miss past the unhealthy edge counts logarithmically instead of in a straight line, and before 20:00 today is graded only on what can't be undone (too much sugar, saturated fat, salt, calories), with what is still short listed as 'still to come'. For both formulas the grade card now shows where the points went, per nutrient. **What the new formula changes on your data (96 finished days):** average grade 6.42 to 6.57, median 7.3 to 7.45; 39 days rise, by at most 0.8, none fall; days under 3.5 go from 24 to 22. That is less than I expected in the review: your low days come from several moderate misses added together (mostly the saturated-fat band with its weight of 2.0), not from one nutrient far past its edge, so compression alone does not remove the two modes. The visible difference is during the day: at 1,621 of 3,600 kcal classic says 3.3 'Tough day', the new formula says 10.0 'so far'.
+- **Commit:** `65ad961`
+- **Checked:** Browser at 1440, 412, 360. 11 new tests in tests/test_planner.py (formulas agree up to the unhealthy edge, losses add up to the points lost, classic ignores the unfinished flag); the snapshot of every query is unchanged. To switch: Settings, Day grade. To remove entirely: revert this commit.
+
+![I3/F4 before and after, Today at lunchtime, 412 px: classic (left), new formula (right)](overnight-screenshots/I3-F4-ba0.jpg)
+
+![I3/F4, Settings at 412 px](overnight-screenshots/I3-F4-img0.jpg)
 
 ## 2. Test on my phone
 
