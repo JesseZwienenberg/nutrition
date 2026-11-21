@@ -621,6 +621,12 @@ class NutritionDB:
         self.db.execute(
             "UPDATE log_entries SET planned = 0 WHERE id = ?", (entry_id,))
 
+    def mark_entry_planned(self, entry_id: int) -> None:
+        """The reverse of ``mark_entry_actual``: back to "planned, not eaten
+        yet" (the undo of a mis-tap on a planned food)."""
+        self.db.execute(
+            "UPDATE log_entries SET planned = 1 WHERE id = ?", (entry_id,))
+
     @_atomic
     def add_entry_with_components(self, day: str, food_id: int,
                                    components: list[dict],
@@ -698,6 +704,39 @@ class NutritionDB:
 
     def delete_entry(self, entry_id: int) -> None:
         self.db.execute("DELETE FROM log_entries WHERE id=?", (entry_id,))
+
+    def entry_snapshot(self, entry_id: int) -> dict | None:
+        """Everything needed to put an entry back after it was deleted (see
+        ``restore_entry``): its own row, and its per-instance ingredient and
+        nutrient overrides. None if there is no such entry."""
+        row = self.db.query_one(
+            "SELECT day, food_id, grams, planned, created_at FROM log_entries "
+            "WHERE id = ?", (entry_id,))
+        if row is None:
+            return None
+        return {"entry": row,
+                "components": [{"food_id": c["food_id"], "grams": c["grams"]}
+                               for c in self.entry_components(entry_id)],
+                "nutrients": self.entry_nutrients(entry_id)}
+
+    @_atomic
+    def restore_entry(self, snapshot: dict) -> int:
+        """Undo a delete: log the entry of ``entry_snapshot`` again, with the
+        time it was first logged (so it returns to its place in the day) and
+        its overrides. It gets a new id."""
+        e = snapshot["entry"]
+        new_id = self.db.insert(
+            "INSERT INTO log_entries(day,food_id,grams,planned,created_at) "
+            "VALUES(?,?,?,?,?)",
+            (e["day"], e["food_id"], e["grams"], int(e["planned"]), e["created_at"]))
+        for c in snapshot["components"]:
+            self.db.execute(
+                "INSERT INTO log_entry_components(entry_id, food_id, grams) "
+                "VALUES(?,?,?)", (new_id, c["food_id"], c["grams"]))
+        nutrients = snapshot["nutrients"]
+        if nutrients:
+            self.set_entry_nutrients(new_id, nutrients, nutrients.get("name") or "")
+        return new_id
 
     def move_entry_to_day(self, entry_id: int, day: str) -> None:
         """Re-dates an entry — its components/nutrients stay keyed to the

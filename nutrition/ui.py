@@ -813,6 +813,28 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
     dialog.open()
 
 
+def undo_bar(text: str, on_undo, seconds: float = 7.0) -> None:
+    """A short message at the bottom of the screen with an Undo button, gone
+    after ``seconds``. For actions that take effect at once and are easy to
+    hit by accident (removing an entry, marking a planned food as eaten)."""
+    with ui.context.client.content:
+        bar = ui.element("div").classes("ph-undo").mark("undo-bar")
+
+    def gone() -> None:
+        if not bar.is_deleted:
+            bar.delete()
+
+    def undo() -> None:
+        gone()
+        on_undo()
+
+    with bar:
+        ui.label(text).classes("text-sm").style("min-width:0")
+        ui.button("Undo", color=None, on_click=undo).props(
+            "flat dense no-caps").classes("ph-undo-btn").mark("undo")
+        ui.timer(seconds, gone, once=True)
+
+
 def macro_line(row: dict) -> str:
     return (f'{fmt(row["energy_kcal"], "kcal")} kcal · '
             f'P {fmt(row["protein_g"], "g")} · C {fmt(row["carbs_g"], "g")} · '

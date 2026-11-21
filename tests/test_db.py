@@ -447,3 +447,39 @@ def test_recent_foods_puts_what_you_log_lately_first(db):
     assert recent[0]["last_grams"] == 55 and recent[0]["last_day"] == day(1)
     assert recent[0]["recency"] > recent[1]["recency"]
     assert [f["name"] for f in db.recent_foods(limit=1)] == ["Oats"]
+
+
+def test_a_deleted_entry_can_be_put_back_with_its_overrides(seeded):
+    from tests.scenario import day
+    db, ids = seeded
+    plain = db.add_entry(day(2), ids["chicken"], 120)
+    tweaked = db.add_entry_with_components(day(2), ids["meal_wrap"], [
+        {"food_id": ids["chicken"], "grams": 80}, {"food_id": ids["lettuce"], "grams": 15}])
+    renamed = db.add_entry_with_nutrients(
+        day(2), ids["chicken"], 90, {k: 2.0 for k in db.get_food(ids["chicken"])
+                                     if k.endswith(("_g", "_mg", "_kcal"))}, "Other chicken")
+    before = db.totals_for_day(day(2))
+    rows_before = sorted((r["food_id"], r["grams"], r["customized"], r["nutrients_customized"])
+                         for r in db.entries_for_day(day(2)))
+    for entry in (plain, tweaked, renamed):
+        snapshot = db.entry_snapshot(entry)
+        db.delete_entry(entry)
+        assert db.entry_snapshot(entry) is None
+        new_id = db.restore_entry(snapshot)
+        assert new_id != entry
+    assert db.totals_for_day(day(2)) == pytest.approx(before)
+    assert sorted((r["food_id"], r["grams"], r["customized"], r["nutrients_customized"])
+                  for r in db.entries_for_day(day(2))) == rows_before
+    names = [db.entry_nutrients(r["entry_id"]).get("name")
+             for r in db.entries_for_day(day(2)) if r["nutrients_customized"]]
+    assert "Other chicken" in names
+
+
+def test_marking_a_planned_entry_eaten_can_be_undone(db):
+    food = next(f["id"] for f in db.foods())
+    entry = db.add_entry("2026-01-05", food, 100, planned=True)
+    db.mark_entry_actual(entry)
+    assert len(db.entries_for_day("2026-01-05")) == 1
+    db.mark_entry_planned(entry)
+    assert db.entries_for_day("2026-01-05") == []
+    assert db.entries_for_day("2026-01-05", include_planned=True)[0]["planned"] == 1

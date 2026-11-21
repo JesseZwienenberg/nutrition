@@ -212,6 +212,16 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
 /* scattered round icon nav */
 .ph-navdot {{ width:44px; height:44px; border-radius:50%; }}
 
+/* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar */
+.ph-undo {{ position:fixed; left:50%; transform:translateX(-50%); bottom:24px;
+  z-index:7000; display:flex; align-items:center; gap:14px; max-width:min(92vw,460px);
+  padding:10px 10px 10px 18px; border-radius:16px; background:var(--ph-ink);
+  color:var(--ph-paper); box-shadow:0 10px 30px rgba(0,0,0,.25); }}
+.ph-undo .ph-undo-btn {{ color:var(--ph-paper) !important; font-weight:700;
+  border:1px solid color-mix(in srgb, var(--ph-paper) 35%, transparent);
+  border-radius:10px; padding:2px 12px; flex:0 0 auto; }}
+@media (max-width:599px) {{ .ph-undo {{ bottom:calc(76px + env(safe-area-inset-bottom)); }} }}
+
 /* phone navigation: a labelled bar at the bottom (theme.tab_bar) */
 .ph-tabbar {{ display:none; }}
 @media (max-width:599px) {{

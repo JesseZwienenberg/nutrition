@@ -14,7 +14,7 @@ from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
 from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
-                  variation_picker, zone_color)
+                  undo_bar, variation_picker, zone_color)
 from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
 
 
@@ -135,6 +135,18 @@ def _amount_problem(grams: float) -> str | None:
     if grams > MAX_ENTRY_GRAMS:
         return f"{grams:,.0f} g looks like a typing slip (the limit is 10 kg)"
     return None
+
+
+def _remove_entry(db: NutritionDB, row: dict, refresh_all) -> None:
+    """Delete an entry at once, and offer to put it back for a few seconds
+    (with its ingredient or nutrient tweaks, in its old place in the day)."""
+    snapshot = db.entry_snapshot(row["entry_id"])
+    if snapshot is None:
+        return
+    db.delete_entry(row["entry_id"])
+    refresh_all()
+    undo_bar(f"Removed {variation_label(row)}",
+             lambda: (db.restore_entry(snapshot), refresh_all()))
 
 
 def _valid_day(day: str | None) -> str:
@@ -292,8 +304,14 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         # Nothing else in the grid to share the row with, so
                         # it would otherwise stretch to the full row width.
                         style += ";max-width:260px"
-                    on_click = ((lambda rr=r: (db.mark_entry_actual(rr["entry_id"]),
-                                               refresh_all())) if planned else
+                    def eat(rr: dict) -> None:
+                        db.mark_entry_actual(rr["entry_id"])
+                        refresh_all()
+                        undo_bar(f"{variation_label(rr)} marked as eaten",
+                                 lambda: (db.mark_entry_planned(rr["entry_id"]),
+                                          refresh_all()))
+
+                    on_click = ((lambda rr=r: eat(rr)) if planned else
                                (lambda rr=r: _open_detail(
                                    db, rr, refresh_all, state["day"])))
                     with ui.element("div").classes("ph-card ph-lift").style(
@@ -316,8 +334,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                     "align-items:center;justify-content:center;"
                                     "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
                                     "click.stop",
-                                    lambda rr=r: (db.delete_entry(rr["entry_id"]),
-                                                  refresh_all())).tooltip(
+                                    lambda rr=r: _remove_entry(
+                                        db, rr, refresh_all)).tooltip(
                                     "Remove from plan"):
                                 ui.icon("close").style(
                                     f"font-size:16px;color:{theme.MUTED}")
@@ -1343,8 +1361,8 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                 "margin-top:14px"):
             with ui.row().classes("gap-1 no-wrap"):
                 ui.button("Remove", icon="delete",
-                          on_click=lambda: (db.delete_entry(row["entry_id"]),
-                                            dialog.close(), refresh_all())).props(
+                          on_click=lambda: (dialog.close(), _remove_entry(
+                              db, row, refresh_all))).props(
                     "flat no-caps color=negative")
                 ui.button(icon="drive_file_move",
                          on_click=lambda: move_or_copy("move")).props(
