@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-30 items so far, in the order they were done. Before is on the left, after on the right.
+31 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -255,6 +255,12 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Test that the manifest lists icons that exist in the stated sizes and that the route is registered. On the running app: manifest and icons return 200, every page links the manifest. Installing itself can only be tried on your phone on the hosted site (it needs HTTPS).
 
 ![N4, Icon, and the maskable version Android crops](overnight-screenshots/N4-img0.jpg)
+
+### I10. Code health where it bites
+
+- **What changed:** Two of the four points. (1) Opening a food ran 25 queries for its statistics (each period asked again for its count, grams and logged days); `db.food_log_stats` now loads once and slices in Python: 6 queries. On your data, for five foods, the results are byte-for-byte the same as before, and the snapshot fingerprint is unchanged. (2) Adding a custom food "just this once" was three separate writes; it is now `db.add_custom_entry`, one transaction. Not done: the stale sodium value in the nutrient override (harmless while sodium is hidden) and a "day ends at 04:00" setting (a behaviour change you did not ask for).
+- **Commit:** `13f762d`
+- **Checked:** Old and new statistics compared on your database (identical JSON); snapshot and round-trip tests on SQLite and Postgres; a test that a failure halfway through the custom add leaves no food and no entry behind. Custom add tried in the browser at 412.
 
 ## 2. Test on my phone
 
