@@ -83,6 +83,9 @@ everything else.
   clear its **Eaten at** time. The grade card
   shows where the points went. A day can be marked **not fully logged**: it
   stays in the diary but is left out of averages, records and correlations.
+  Under the date you can give the day a **kind** (Training, Rest, Party; the
+  list is yours in Settings). It is only a label: Patterns compares your
+  kinds of day.
 - **Foods** — your library as a photo grid, with a search field. Add a food
   with its own picture and per-100 g values, or import from a supermarket.
 - **Trends** — your history, interactive. It opens on all of history; pick a
@@ -118,8 +121,15 @@ everything else.
   it again: the conversation stays while you move between pages, until you
   close the tab or start a new one. Answers come from Claude, which gets a
   handful of read-only look-ups into your log and cannot change anything.
+  You can also tell it what you ate ("log 300 g kwark and a banana"): it
+  looks the foods up in your library and shows a list with **Add** and
+  **Cancel**. Nothing is saved until you tap Add.
   Under each answer you see what it looked up and what it cost. Needs an API
   key, see below.
+- **Experiments** — name a change ("no cookies on weekdays"), pick how many
+  days. The page compares those days with the same number of days before:
+  the grade, every nutrient with a goal, and optionally one food, each with
+  the difference and its 95% interval. A running experiment shows on Home.
 - **Weekly review** — the last full week against the week before: the average
   grade, a tile per day, what went well, what to watch, and your two biggest
   levers.
@@ -330,7 +340,8 @@ nutrition/
 │  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
 │  ├─ planner.py     day grade and Plan-a-day maths
 │  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
-│  ├─ assistant.py (the look-ups), chat.py (the conversation), backup.py
+│  ├─ assistant.py (the look-ups), chat.py (the conversation), chat_actions.py
+│  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py
 │  ├─ highlights.py, nutrients.py, ui.py
 │  ├─ static/        app icons (home-screen install)
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting

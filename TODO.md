@@ -65,9 +65,7 @@ Done: an icon and the name side by side. The same icon is now the home-screen ic
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
 - **Barcode scanning** (A6) in the add sheet.
-- **Day types** such as training and rest (A5).
 - **Meal history** (F5): editing a meal should not change days already logged.
 - **An offline quick-log page** (N4, large part): open instantly, queue adds.
-- **Experiments** (N5): declare a change, get a before and after.
 - **Energy-relative goals** for the day grade (part of I3).
 - Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.

@@ -603,3 +603,17 @@ def test_when_an_entry_was_eaten(seeded, monkeypatch):
     copy = db.copy_entries_to_day([planned], today, planned=True)[0]
     assert time_of(copy, today) is None
     assert {"12:34", "18:05"} <= {r["eaten_at"] for r in db.entries_for_range(today, today)}
+
+
+def test_several_foods_are_logged_together_or_not_at_all(seeded, monkeypatch):
+    db, ids = seeded
+    new = db.add_entries("2031-07-01", [(ids["chicken"], 100), (ids["lettuce"], 30)])
+    assert len(new) == 2
+    assert sorted(r["grams"] for r in db.entries_for_day("2031-07-01")) == [30, 100]
+    planned = db.add_entries("2031-07-02", [(ids["chicken"], 50)], planned=True)
+    assert db.entries_for_day("2031-07-02") == [] and len(planned) == 1
+    with pytest.raises(Exception):
+        db.add_entries("2031-07-03", [(ids["chicken"], 100), (999999, 10)])
+    if db.db.dialect == "postgresql":            # SQLite does not check the food id
+        assert db.entries_for_day("2031-07-03") == []
+    assert db.add_entries("2031-07-04", []) == []

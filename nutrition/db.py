@@ -787,6 +787,13 @@ class NutritionDB:
         return self.add_entry(day, food_id, grams, planned=planned)
 
     @_atomic
+    def add_entries(self, day: str, items: list[tuple[int, float]],
+                    planned: bool = False) -> list[int]:
+        """Log several foods (``(food_id, grams)``) on one day, all or nothing."""
+        return [self.add_entry(day, food_id, grams, planned=planned)
+                for food_id, grams in items]
+
+    @_atomic
     def copy_entries_to_day(self, entry_ids: list[int], day: str,
                             planned: bool = False) -> list[int]:
         """Log several entries again on ``day`` in one go (e.g. yesterday's

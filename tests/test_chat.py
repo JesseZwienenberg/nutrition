@@ -3,13 +3,17 @@ client: no network, no key."""
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace as NS
 
 import pytest
 
 from nutrition import chat, settings
 from tests.scenario import day
+
+
+# an empty day within the year a proposal may be for
+SOON = (date.today() + timedelta(days=200)).isoformat()
 
 
 def text(value: str):
@@ -170,9 +174,9 @@ async def test_the_panel_opens_on_any_page_answers_and_survives_moving_on(
                       response(text("Your protein goal is 150 g.")))
     monkeypatch.setattr(chat, "_client", lambda: client)
     await user.open("/library")
-    await user.should_not_see("Ask anything about what you logged")
+    await user.should_not_see("Ask anything about what you logged,")
     user.find(marker="ask-open").click()
-    await user.should_see("Ask anything about what you logged")
+    await user.should_see("Ask anything about what you logged,")
     user.find(marker="ask-box").type("What is my protein goal?")
     user.find(marker="ask-send").click()
     await user.should_see("What is my protein goal?")
@@ -185,7 +189,7 @@ async def test_the_panel_opens_on_any_page_answers_and_survives_moving_on(
     await user.should_see("Your protein goal is 150 g.")
     user.find(marker="ask-new").click()
     await user.should_not_see("Your protein goal is 150 g.")
-    await user.should_see("Ask anything about what you logged")
+    await user.should_see("Ask anything about what you logged,")
 
 
 async def test_without_a_key_the_panel_says_so(seeded, user):
@@ -252,3 +256,98 @@ async def test_an_answer_cut_off_at_the_limit_says_so(seeded):
     reply = await chat.ask(db, [], "Tell me everything",
                            client=Scripted(response(text("First,"), stop="max_tokens")))
     assert not reply.error and reply.text.startswith("First,") and "cut off" in reply.text
+
+
+async def test_a_proposal_to_log_writes_nothing_until_it_is_accepted(seeded):
+    from nutrition import chat_actions
+    db, ids = seeded
+    before = len(db.entries_for_day(SOON, include_planned=True))
+    client = Scripted(
+        response(use("search_foods", {"query": "chick"}), stop="tool_use"),
+        response(use("propose_log", {"day": SOON, "items": [
+            {"food_id": ids["chicken"], "grams": 150}]}, "call_2"), stop="tool_use"),
+        response(text("I put 150 g of chicken in a proposal.")))
+    reply = await chat.ask(db, [], "Log 150 g chicken", client=client)
+    assert not reply.error and reply.text.startswith("I put")
+    assert reply.lookups == [("search_foods", {"query": "chick"})]      # not the proposal
+    p = reply.proposal
+    assert (p["day"], p["planned"], len(p["items"])) == (SOON, False, 1)
+    assert p["items"][0]["food_id"] == ids["chicken"] and p["items"][0]["grams"] == 150
+    assert p["energy_kcal"] == p["items"][0]["energy_kcal"] > 0
+    told = json.loads(client.sent[-1]["messages"][-1]["content"][0]["content"])
+    assert told["saved"] is False and told["shown_to_user"] is True
+    assert chat_actions.PROPOSE_LOG in client.sent[0]["tools"]
+    # nothing was written by the conversation ...
+    assert len(db.entries_for_day(SOON, include_planned=True)) == before
+    # ... only by accepting
+    new = chat_actions.apply(db, p)
+    rows = db.entries_for_day(SOON)
+    assert len(new) == 1 and rows[0]["grams"] == 150 and rows[0]["food_id"] == ids["chicken"]
+
+
+async def test_a_bad_proposal_goes_back_to_the_model_and_is_not_shown(seeded):
+    from nutrition import chat_actions
+    db, ids = seeded
+    ok = {"food_id": ids["chicken"], "grams": 100}
+    for arguments, word in [
+            ({"items": []}, "at least one"),
+            ({"items": [{"food_id": 999999, "grams": 50}]}, "no food with id"),
+            ({"items": [{"food_id": ids["chicken"], "grams": 0}]}, "above 0"),
+            ({"items": [{"food_id": ids["chicken"], "grams": 50000}]}, "at most"),
+            ({"items": [{"food_id": "x"}]}, "food_id"),
+            ({"items": [ok] * 13}, "at most 12"),
+            ({"day": "soon", "items": [ok]}, "ISO date"),
+            ({"day": "2020-01-01", "items": [ok]}, "more than a year")]:
+        assert word in chat_actions.check(db, arguments)["error"], arguments
+    planned = chat_actions.check(db, {"planned": True, "items": [ok]})["proposal"]
+    assert planned["planned"] is True and planned["day"] == date.today().isoformat()
+    client = Scripted(
+        response(use("propose_log", {"items": [{"food_id": 999999, "grams": 50}]}),
+                 stop="tool_use"),
+        response(text("That food is not in your library.")))
+    reply = await chat.ask(db, [], "Log a unicorn", client=client)
+    assert reply.proposal is None and not reply.error
+    assert client.sent[-1]["messages"][-1]["content"][0]["is_error"] is True
+    # a proposal with no words still reaches the user
+    silent = Scripted(response(use("propose_log", {"items": [ok]}), stop="tool_use"),
+                      response())
+    quiet = await chat.ask(db, [], "Log chicken", client=silent)
+    assert quiet.proposal is not None and not quiet.error and quiet.text
+
+
+async def test_the_panel_adds_a_proposal_only_on_add(seeded, user, monkeypatch):
+    db, ids = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    item = {"food_id": ids["chicken"], "grams": 123}
+
+    answers = iter(["Proposed.", "Proposed again."])
+
+    def scripted():
+        return Scripted(response(use("propose_log", {"day": SOON,
+                                                      "items": [item]}), stop="tool_use"),
+                        response(text(next(answers))))
+    monkeypatch.setattr(chat, "_client", scripted)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Log 123 g chicken")
+    user.find(marker="ask-send").click()
+    await user.should_see(f"Add to {SOON}")
+    assert db.entries_for_day(SOON) == []
+    user.find(marker="ask-cancel").click()
+    await user.should_see("Cancelled, nothing was added.")
+    assert db.entries_for_day(SOON) == []
+    user.find(marker="ask-box").type("Again please")
+    user.find(marker="ask-send").click()
+    await user.should_see("Proposed again.")
+    user.find(marker="ask-add").click()
+    await user.should_see("Added")
+    assert [r["grams"] for r in db.entries_for_day(SOON)] == [123]
+
+
+async def test_a_suggestion_can_be_tapped(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(response(text("Because."))))
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    user.find("Why was last Friday graded so low?").click()
+    await user.should_see("Because.")
