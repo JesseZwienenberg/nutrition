@@ -26,7 +26,7 @@ def render(db: NutritionDB) -> None:
 
         goals = db.goals()
         grid = ui.element("div").classes("ph-grid w-full").style(
-            "grid-template-columns:repeat(auto-fit,minmax(360px,1fr))")
+            "grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))")
         for n in DISPLAY_NUTRIENTS:
             default = dict(zip((k for k, _ in _THRESHOLDS),
                                n.default_thresholds or (0, 0, 0, 0, 0)))
@@ -47,7 +47,7 @@ def render(db: NutritionDB) -> None:
                             inputs[key] = ui.number(
                                 label, value=g.get(key, 0) or 0, step=1).props(
                                 f"outlined dense suffix={n.unit}").classes(
-                                "ph-num").style("flex:1 1 96px")
+                                "ph-num").style("flex:1 1 118px")
 
                     warning = ui.row().classes("items-center gap-1 no-wrap").style(
                         "margin-top:6px;display:none")
