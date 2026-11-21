@@ -2,7 +2,7 @@
 
 Started on 21 November 2026 after your "go". The code is on the `overnight` branch ([PR #9](https://github.com/JesseZwienenberg/nutrition/pull/9), draft, not merged). Nothing touched `main`, so nothing is online yet.
 
-**In short:** 36 review items are done, in 39 commits, each with tests. The test suite grew from 137 to 263 tests (433 runs with Postgres), all green, also on GitHub. Three new tables, all additive: `settings`, `day_flags`, `body_log`. No new dependencies, no paid services, no API keys.
+**In short:** 35 entries below cover the review items that are done (some entries cover two IDs, some IDs are split over two entries), in 41 commits. The test suite grew from 161 to 263 tests (433 runs with Postgres), all green, also on GitHub. Three new tables, all additive: `settings`, `day_flags`, `body_log`. No new dependencies, no paid services, no API keys.
 
 Every visible change was checked in a headless Chrome at 1440, 412 and 360 px, and in the dark theme, on a copy of your database (with generated placeholder photos, because your photo folder isn't part of the file). The full test suite ran before every commit, on Postgres as well for every change to `db.py`, `schema.py` or a migration. At the end I opened all 17 pages once more at the three widths and in dark: no errors and no clipped elements.
 
@@ -330,7 +330,7 @@ You said "go", so the five defaults from the plan apply. Each line says how to u
 |---|---|---|
 | **Day grade: new formula exists, classic stays the default.** | You asked that changes to numbers are easy to bring back. | Nothing to undo. Try it at Settings → Day grade → New; switch back the same way. |
 | **The grade breakdown ("where the points went") shows for both formulas**, and replaces the one-line "Mainly held back by sugar". | It explains the number instead of changing it. | Revert `65ad961` (takes the formula switch with it). |
-| **Patterns headline is the median of your daily grades**, not the grade of your average day (7.2 → about the same on your data, but it no longer hides bad days behind good ones). | The old number graded a day that never happened. | Revert `b74eac6`, or change one line in `pages/patterns.py`. |
+| **Patterns headline is the median of your daily grades**, not the grade of your average day (7.9 → 7.2 on all your data; the old number is still shown in the line under it). | The old number graded a day that never happened. | Revert `b74eac6`, or change one line in `pages/patterns.py`. |
 | **Bottom bar on phones: Today, Foods, Patterns, Trends, More.** Home moved under More and the logo. | Patterns is the page you open most. | Change `theme._TABS` (one line). |
 | **Dark theme follows your device.** | You use dark mode a lot. | Settings → Appearance → Light. |
 | **The page waits 120 s for a lost connection** instead of 3 s. | Switching to the scale app or camera no longer reloads the page. Costs a little server memory per open tab. | Set `NUTRITION_RECONNECT_SECONDS=3`. |
@@ -338,7 +338,7 @@ You said "go", so the five defaults from the plan apply. Each line says how to u
 | **Planner suggests at most 2 portions of one food.** | It proposed 1,740 g of one dinner. | `planner._MAX_SUGGESTED_PORTIONS`. |
 | **"Usually on Saturdays" highlights need 3 logged days**, not 1. | One Saturday is not a habit. | `highlights._WEEKDAY_MIN_DAYS`. |
 | **Until 20:00, the new formula grades today only on what can't be undone.** Classic is unaffected. | A 2.4 at lunchtime says nothing. | `today.GRADE_COUNTS_FROM_HOUR`, or stay on classic. |
-| **An entry of 0 g or more than 5,000 g is refused.** | Typos. | `today.MAX_ENTRY_GRAMS`. |
+| **An entry of 0 g or more than 10,000 g is refused.** | Typos. | `today.MAX_ENTRY_GRAMS`. |
 | **Explorer chart caps its axis** when one day is far above the rest (the bar is cut and labelled). | One 8,000 kcal day flattened every other day. | Revert `5f512fa`. |
 | **Days marked "not fully logged" leave every statistic.** Nothing is marked automatically; the app only suggests it. | Your wish from the review (A2). | Unmark the day, or never use it. |
 | **Energy-use estimate counts 7,700 kcal per kg** and looks at the last 6 weeks. | The usual rule of thumb; the page says so. | `body.KCAL_PER_KG`, `pages/weight.WINDOW_DAYS`. |
@@ -357,7 +357,7 @@ Two findings from the review turned out differently once I built them, and I cha
 **Left out on purpose (as agreed in the plan):**
 
 - **Assistant chat (N1).** No API key, no paid service tonight. The read-only tool layer is built and tested, so the chat is the next step, not a rewrite.
-- **Backups (A8).** Not built. Until then: locally your data is `data/nutrition.db` plus `data/food_images/`; copy both. Online, Neon keeps point-in-time history on its own (check the retention of your plan in the Neon console), and `scripts/migrate_to_cloud.py` can copy the hosted database into a local file if you point it the other way.
+- **Backups (A8).** Not built. Until then: locally your data is `data/nutrition.db` plus `data/food_images/`; copy both. Online, Neon keeps point-in-time history on its own (check the retention of your plan in the Neon console), and `scripts/migrate_to_cloud.py` has a `--source` option, so it should be able to copy the hosted database into a local one (`--source <hosted URL> --target <local URL>`); I did not try that direction.
 - **Barcode scanning (A6).** Needs the camera and a decoding library; a dependency I did not want to pick for you.
 - **Offline quick-log page (N4, large part).** Only the manifest and icons are done.
 - **Time of eating (A4), day types (A5).** New columns you had not approved.
