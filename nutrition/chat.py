@@ -40,7 +40,7 @@ PRICES = {
     "claude-fable-5-2": (8.0, 40.0),
 }
 MAX_ROUNDS = 8            # tool rounds per question
-MAX_TOKENS = 1500         # per model reply
+MAX_TOKENS = 2000         # per model reply
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
@@ -111,7 +111,10 @@ How to work:
 - Every number about his data comes from a tool call in this conversation. \
 Never estimate or recall one. If the tools cannot answer, say what is missing.
 - Use as few calls as the question needs. For "why was <day> graded low", \
-day_summary gives the grade and where the points went.
+day_summary gives the grade and where the points went. For anything per \
+weekday use weekday_averages; do not average long lists yourself.
+- After the tool results, always write the answer. Never end with only a \
+tool call.
 - Dates are ISO (YYYY-MM-DD). Work out "last Friday" or "this month" yourself \
 from today's date.
 - The tools only read. You cannot log, change or delete anything; if he asks, \
@@ -137,6 +140,10 @@ a handful of days as a finding; say how many days it rests on.
 - You may use general nutrition knowledge to interpret, clearly apart from \
 what the data shows. You are not a doctor or dietitian; say so only when \
 the question is a medical one."""
+
+
+_NUDGE = ("Now answer my question in words, using what you looked up. "
+          "Do not call any more tools.")
 
 
 @dataclass
@@ -185,20 +192,35 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     lookups: list[tuple[str, dict]] = []
     tokens_in = tokens_out = 0
     text = ""
+    stop = ""
+    nudged = False
     try:
-        for round_number in range(MAX_ROUNDS + 1):
-            last_round = round_number == MAX_ROUNDS
+        for round_number in range(MAX_ROUNDS + 2):
+            # on the last rounds no tools: it has to answer with what it has
+            no_tools = nudged or round_number >= MAX_ROUNDS
             response = await client.messages.create(
                 model=name, max_tokens=MAX_TOKENS, system=system_prompt(),
-                # on the last round no tools: it has to answer with what it has
-                **({} if last_round else {"tools": assistant.TOOLS}),
+                **({} if no_tools else {"tools": assistant.TOOLS}),
                 messages=messages)
             tokens_in += getattr(response.usage, "input_tokens", 0) or 0
             tokens_out += getattr(response.usage, "output_tokens", 0) or 0
+            stop = response.stop_reason or ""
             text = "".join(b.text for b in response.content
                            if getattr(b, "type", "") == "text").strip()
             calls = [b for b in response.content if getattr(b, "type", "") == "tool_use"]
-            if response.stop_reason != "tool_use" or not calls:
+            if stop != "tool_use" or not calls:
+                # A model sometimes ends its turn without a word right after
+                # reading tool results. Ask once more, plainly, before giving up.
+                if not text and lookups and not nudged:
+                    nudged = True
+                    if response.content:
+                        messages.append({"role": "assistant",
+                                         "content": response.content})
+                        messages.append({"role": "user", "content": _NUDGE})
+                    else:           # nothing to hang a new turn on: extend the last one
+                        messages[-1]["content"] = list(messages[-1]["content"]) + [
+                            {"type": "text", "text": _NUDGE}]
+                    continue
                 break
             messages.append({"role": "assistant", "content": response.content})
             results = []
@@ -222,6 +244,11 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     dollars = cost(name, tokens_in, tokens_out)
     _add_usage(db, tokens_in, tokens_out, dollars)
     if not text:
-        return Reply("The assistant gave no answer. Try asking it more narrowly.",
+        return Reply("The assistant gave no answer"
+                     + (f" (it stopped with: {stop})" if stop else "")
+                     + ". Asking again often works; a more capable model in "
+                     "Settings helps with harder questions.",
                      lookups, dollars, error=True)
+    if stop == "max_tokens":
+        text += "\n\n*(The answer was cut off at the length limit.)*"
     return Reply(text, lookups, dollars)

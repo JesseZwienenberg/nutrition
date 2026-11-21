@@ -113,7 +113,9 @@ def page(path: str):
                 chosen = settings.get_all(db)
                 planner.set_formula(chosen["grade_formula"])
                 theme.apply_theme(chosen["theme"])
-                return func(*args, **kwargs)
+                result = func(*args, **kwargs)
+                ask_page.install(db)       # the assistant's button, on every page
+                return result
         return ui.page(path)(build)
     return decorate
 
@@ -201,11 +203,6 @@ def page_diary():
 @page("/alcohol")
 def page_alcohol():
     alcohol.render(db)
-
-
-@page("/ask")
-def page_ask():
-    ask_page.render(db)
 
 
 @page("/week")

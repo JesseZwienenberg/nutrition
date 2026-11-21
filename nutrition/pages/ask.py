@@ -1,9 +1,18 @@
-"""Ask: a chat with the assistant about your own data. The conversation loop
-is ``chat.py``; this page only shows it. The conversation lives in the page:
-a reload starts a new one, and nothing of it is stored."""
+"""Ask: the assistant, as a panel that opens on top of whatever page you are
+on. A round button (bottom left on a phone, bottom right on a wide screen) is
+on every page; the panel can be put away and brought back, and the
+conversation stays while you move between pages in the same tab.
+
+The conversation loop is ``chat.py``; this only shows it. ``install`` is
+called for every page by the page wrapper in ``main.py``.
+
+The conversation is kept in the server's memory for this browser tab
+(``app.storage.tab``): closing the tab, or a restart of the app, ends it.
+Nothing of it is written to the database.
+"""
 from __future__ import annotations
 
-from nicegui import ui
+from nicegui import app, ui
 
 from nutrition.core import theme
 
@@ -27,103 +36,180 @@ def _money(dollars: float) -> str:
     return f"${dollars:.2f}" if dollars >= 0.005 or dollars == 0 else "under $0.01"
 
 
-def render(db: NutritionDB) -> None:
-    history: list[dict] = []
-    state = {"busy": False}
-    with theme.page_shell("Ask", subtitle="Questions about your own data",
-                          active="ask"):
-        with ui.column().classes("w-full gap-3").style(
-                "max-width:760px;margin:0 auto"):
-            if not chat.available():
-                with theme.card(pad=18, cls="w-full"):
-                    ui.label("No API key yet").classes("ph-display text-xl")
-                    ui.label("The assistant needs ANTHROPIC_API_KEY. On your PC: "
-                             "a Windows environment variable, then restart the "
-                             "app. Online: the nutrition-anthropic-key secret."
-                             ).classes("ph-muted text-sm")
+def _store() -> dict:
+    """This tab's conversation: ``{"open": bool, "busy": bool, "messages":
+    [{"role", "text", "lookups", "cost", "error"}]}``."""
+    return app.storage.tab.setdefault("ask", {"open": False, "busy": False,
+                                              "messages": []})
+
+
+def _history(messages: list[dict]) -> list[dict]:
+    """What is sent along as the earlier conversation: questions and real
+    answers, in pairs (a question whose answer failed is left out)."""
+    out: list[dict] = []
+    for m in messages:
+        if m["role"] == "user":
+            out.append({"role": "user", "content": m["text"]})
+        elif m.get("error"):
+            if out and out[-1]["role"] == "user":
+                out.pop()
+        else:
+            out.append({"role": "assistant", "content": m["text"]})
+    if out and out[-1]["role"] == "user":       # still waiting for its answer
+        out.pop()
+    return out
+
+
+def install(db: NutritionDB) -> None:
+    client = ui.context.client
+
+    launcher = ui.button(icon="forum", color=None).props(
+        'round unelevated aria-label="Ask the assistant"').classes(
+        "ph-chat-fab").mark("ask-open")
+    panel = ui.element("div").classes("ph-chat").props(
+        'role="dialog" aria-label="Assistant"')
+    panel.set_visibility(False)
+
+    with panel:
+        with ui.row().classes("items-center w-full no-wrap").style(
+                f"padding:10px 10px 8px 16px;border-bottom:1px solid {theme.LINE};"
+                "gap:6px;flex:0 0 auto"):
+            ui.icon("forum").style(f"color:{theme.PRIMARY};font-size:20px")
+            ui.label("Ask").classes("ph-display text-xl grow")
+            new_button = ui.button(icon="restart_alt").props(
+                'flat round dense color=grey-7 aria-label="Start a new conversation"'
+                ).mark("ask-new")
+            new_button.tooltip("New conversation")
+            ui.button(icon="expand_more", on_click=lambda: put_away()).props(
+                'flat round dense color=grey-7 aria-label="Put the assistant away"'
+                ).mark("ask-close")
+        scroller = ui.element("div").classes("ph-chat-thread")
+        with scroller:
             thread = ui.column().classes("w-full gap-3")
-            starters = ui.row().classes("w-full gap-2").style("flex-wrap:wrap")
+        with ui.column().classes("w-full gap-1").style(
+                f"padding:8px 12px calc(10px + env(safe-area-inset-bottom));"
+                f"border-top:1px solid {theme.LINE};flex:0 0 auto"):
+            with ui.row().classes("w-full items-end gap-2 no-wrap"):
+                box = ui.textarea(placeholder="Ask about your food log…").props(
+                    'outlined dense autogrow rows=1 aria-label="Your question"'
+                    ).classes("grow").style("max-height:120px;overflow-y:auto").mark(
+                    "ask-box")
+                send_button = ui.button(icon="send", color=None).props(
+                    'unelevated round aria-label="Send"').style(
+                    f"background:{theme.PRIMARY};color:white;width:42px;"
+                    "height:42px;flex:0 0 auto").mark("ask-send")
+            footer = ui.label("").classes("ph-muted").style("font-size:10.5px")
 
-            def bubble_question(text: str) -> None:
-                with thread:
-                    with ui.row().classes("w-full justify-end"):
-                        ui.label(text).classes("text-sm").style(
-                            f"background:{theme.PRIMARY_SOFT};color:{theme.INK};"
-                            "border-radius:18px 18px 4px 18px;padding:10px 14px;"
-                            "max-width:88%;white-space:pre-wrap")
+    def to_bottom() -> None:
+        ui.run_javascript(
+            f"const e = getHtmlElement({scroller.id}); if (e) e.scrollTop = e.scrollHeight;")
 
-            def bubble_answer(reply: chat.Reply) -> None:
-                with thread:
-                    with theme.card(pad=16, cls="w-full"):
-                        if reply.error:
-                            ui.label(reply.text).classes("text-sm").style(
-                                f"color:{theme.WARN}")
-                        else:
-                            ui.markdown(reply.text).classes("text-sm ph-answer")
-                        if reply.lookups or reply.cost:
-                            looked = " · ".join(_lookup_text(n, a)
-                                                for n, a in reply.lookups)
-                            parts = ([f"Looked up: {looked}"] if looked else []) + (
-                                [_money(reply.cost)] if reply.cost else [])
-                            ui.label(" — ".join(parts)).classes(
-                                "ph-muted").style("font-size:11px;margin-top:8px")
-
-            async def send(text: str | None = None) -> None:
-                question = (text if text is not None else box.value or "").strip()
-                if not question or state["busy"]:
-                    return
-                state["busy"] = True
-                box.value = ""
-                starters.set_visibility(False)
-                send_button.disable()
-                bubble_question(question)
-                with thread:
-                    waiting = ui.row().classes("items-center gap-2")
-                    with waiting:
-                        ui.spinner(size="sm", color="primary")
-                        ui.label("Looking it up…").classes("ph-muted text-sm")
-                try:
-                    reply = await chat.ask(db, history, question)
-                finally:
-                    state["busy"] = False
-                    waiting.delete()
-                    send_button.enable()
-                if not reply.error:
-                    history.append({"role": "user", "content": question})
-                    history.append({"role": "assistant", "content": reply.text})
-                bubble_answer(reply)
-                spent.refresh()
-                ui.run_javascript(
-                    "window.scrollTo({top: document.body.scrollHeight, "
-                    "behavior: 'smooth'})")
-
-            with starters:
+    def draw() -> None:
+        """The whole thread, from the stored conversation."""
+        state = _store()
+        thread.clear()
+        with thread:
+            if not chat.available():
+                ui.label("No API key yet. The assistant needs ANTHROPIC_API_KEY: "
+                         "on your PC a Windows environment variable (then "
+                         "restart the app), online the nutrition-anthropic-key "
+                         "secret.").classes("ph-muted text-sm").mark("ask-no-key")
+            if not state["messages"]:
+                ui.label("Ask anything about what you logged. It can read your "
+                         "data, not change it.").classes("ph-muted text-sm")
                 for suggestion in SUGGESTIONS:
                     ui.button(suggestion,
                               on_click=lambda s=suggestion: send(s)).props(
                         "outline no-caps dense color=primary").style(
                         "border-radius:999px;padding:4px 12px;text-align:left")
+            for m in state["messages"]:
+                if m["role"] == "user":
+                    with ui.row().classes("w-full justify-end"):
+                        ui.label(m["text"]).classes("text-sm").style(
+                            f"background:{theme.PRIMARY_SOFT};color:{theme.INK};"
+                            "border-radius:18px 18px 4px 18px;padding:9px 13px;"
+                            "max-width:88%;white-space:pre-wrap")
+                    continue
+                with ui.column().classes("w-full gap-0"):
+                    if m.get("error"):
+                        ui.label(m["text"]).classes("text-sm").style(
+                            f"color:{theme.WARN}")
+                    else:
+                        ui.markdown(m["text"]).classes("text-sm ph-answer")
+                    looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
+                    parts = ([f"Looked up: {looked}"] if looked else []) + (
+                        [_money(m["cost"])] if m["cost"] else [])
+                    if parts:
+                        ui.label(" — ".join(parts)).classes("ph-muted").style(
+                            "font-size:10.5px;margin-top:6px")
+            if state["busy"]:
+                with ui.row().classes("items-center gap-2"):
+                    ui.spinner(size="sm", color="primary")
+                    ui.label("Looking it up…").classes("ph-muted text-sm")
+        now = chat.usage(db)
+        footer.set_text(
+            f"Claude ({chat.model(db)}; change in Settings) · this month "
+            f"{now['questions']} question{'s' if now['questions'] != 1 else ''}, "
+            f"{_money(now['cost'])} of ${chat.budget():.0f}")
+        send_button.set_enabled(not state["busy"])
+        to_bottom()
 
-            with ui.row().classes("w-full items-end gap-2 no-wrap").style(
-                    "margin-top:6px"):
-                box = ui.textarea(placeholder="Ask about your food log…").props(
-                    'outlined autogrow rows=1 aria-label="Your question"').classes(
-                    "grow").mark("ask-box")
-                box.on("keydown.enter.exact.prevent", lambda: send())
-                send_button = ui.button(icon="send", on_click=lambda: send(),
-                                        color=None).props(
-                    'unelevated round aria-label="Send"').style(
-                    f"background:{theme.PRIMARY};color:white;width:48px;"
-                    "height:48px;flex:0 0 auto").mark("ask-send")
+    def show() -> None:
+        _store()["open"] = True
+        panel.set_visibility(True)
+        launcher.set_visibility(False)
+        draw()
 
-            @ui.refreshable
-            def spent() -> None:
-                now = chat.usage(db)
-                ui.label(
-                    f"Answers come from Claude ({chat.model(db)}, change it in Settings), which can only "
-                    f"read your data. This month: {now['questions']} "
-                    f"question{'s' if now['questions'] != 1 else ''}, about "
-                    f"{_money(now['cost'])} of ${chat.budget():.0f}. Enter sends, "
-                    "Shift+Enter starts a new line. The conversation is not saved."
-                    ).classes("ph-muted").style("font-size:11px")
-            spent()
+    def put_away() -> None:
+        _store()["open"] = False
+        panel.set_visibility(False)
+        launcher.set_visibility(True)
+
+    def start_over() -> None:
+        state = _store()
+        if state["busy"]:
+            return
+        state["messages"] = []
+        draw()
+
+    async def send(text: str | None = None) -> None:
+        state = _store()
+        question = (text if text is not None else box.value or "").strip()
+        if not question or state["busy"]:
+            return
+        box.value = ""
+        earlier = _history(state["messages"])
+        state["messages"].append({"role": "user", "text": question})
+        state["busy"] = True
+        draw()
+        try:
+            reply = await chat.ask(db, earlier, question)
+        except Exception as problem:            # chat.ask should not raise; be sure
+            reply = chat.Reply(f"Something went wrong: {problem}", error=True)
+        # Into the stored conversation first: if you moved to another page
+        # while waiting, the answer is there when you open the panel again.
+        state["messages"].append({
+            "role": "assistant", "text": reply.text, "error": reply.error,
+            "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost})
+        state["busy"] = False
+        if not client.has_socket_connection or panel.is_deleted:
+            return
+        with panel:
+            draw()
+
+    launcher.on_click(show)
+    new_button.on_click(start_over)
+    send_button.on_click(lambda: send())
+    box.on("keydown.enter.exact.prevent", lambda: send())
+
+    async def restore() -> None:
+        """After moving to another page: open again if it was open."""
+        try:
+            await client.connected(timeout=30)
+        except TimeoutError:
+            return
+        if _store()["open"]:
+            with panel:
+                show()
+
+    ui.timer(0, restore, once=True)

@@ -111,11 +111,15 @@ everything else.
 - **Leaderboards** — opens on **What you ate**: the foods that supplied the
   most of a nutrient in the last 7, 30 or 90 days, and how each moved against
   the period before. **By nutrient** and **Nutrient mix** rank your library.
-- **Ask** — a chat about your own data ("Why was last Friday graded so
-  low?", "What gave me the most saturated fat this month?"). Answers come
-  from Claude, which gets a handful of read-only look-ups into your log and
-  cannot change anything. Under each answer you see what it looked up and
-  what it cost. Needs an API key, see below.
+- **Ask** — the round speech-bubble button on every page (bottom left on a
+  phone) opens a chat about your own data on top of the page you are on:
+  "Why was last Friday graded so low?", "On which weekdays do I eat the most
+  sugar?". Put it away with the arrow to look something up yourself and open
+  it again: the conversation stays while you move between pages, until you
+  close the tab or start a new one. Answers come from Claude, which gets a
+  handful of read-only look-ups into your log and cannot change anything.
+  Under each answer you see what it looked up and what it cost. Needs an API
+  key, see below.
 - **Weekly review** — the last full week against the week before: the average
   grade, a tile per day, what went well, what to watch, and your two biggest
   levers.
@@ -182,7 +186,7 @@ confirmation.
 
 ## The assistant (Ask)
 
-The Ask page needs a key for the Claude API in the environment variable
+The assistant needs a key for the Claude API in the environment variable
 `ANTHROPIC_API_KEY`:
 
 - **On your PC:** Start → "Edit environment variables for your account" → New
@@ -190,10 +194,10 @@ The Ask page needs a key for the Claude API in the environment variable
 - **Online:** the secret `nutrition-anthropic-key` in Secret Manager; the
   deploy workflow hands it to the app.
 
-Without a key the page says so and everything else works as before.
+Without a key the panel says so and everything else works as before.
 
 What it costs: each answer is billed to your Claude Console account, a few
-cents at most. The page shows this month's total. Two limits protect you: the
+cents at most. The panel shows this month's total. Two limits protect you: the
 monthly limit you set on the workspace in the Claude Console (the one that
 really holds), and the app's own count, which stops asking at
 `NUTRITION_ASSISTANT_BUDGET` dollars a month (default 10). Which model answers
@@ -330,7 +334,7 @@ nutrition/
 │  ├─ highlights.py, nutrients.py, ui.py
 │  ├─ static/        app icons (home-screen install)
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting
-│  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, ask, settings, …
+│  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, settings, ask (the chat panel), …
 │  └─ trends/        the interactive trends page
 ├─ scripts/          migrate_to_cloud.py
 ├─ .github/workflows/deploy.yml   tests every PR; deploys every merge to main

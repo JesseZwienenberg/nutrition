@@ -17,7 +17,7 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     "theme": ("auto", ("auto", "light", "dark")),
     # How the 1-10 day grade is calculated; see planner.set_formula.
     "grade_formula": ("classic", ("classic", "v2")),
-    # Which Claude model answers on the Ask page; see chat.MODELS.
+    # Which Claude model answers in the Ask panel; see chat.MODELS.
     "assistant_model": ("fast", ("fast", "balanced", "best")),
 }
 
