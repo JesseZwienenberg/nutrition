@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import planner, settings
+from .. import chat, planner, settings
 from ..db import NutritionDB
 
 _FORMULA_TEXT = {
@@ -67,6 +67,21 @@ def _choice(db: NutritionDB, key: str, options: dict[str, tuple[str, str]],
         rows()
 
 
+def _model_text() -> dict[str, tuple[str, str]]:
+    words = {"fast": ("Fast", "The cheapest. Fine for looking things up; "
+                      "less careful with reasoning."),
+             "balanced": ("Balanced", "Better at multi-step questions and "
+                          "at interpreting what it finds."),
+             "best": ("Best", "The most thorough, and the most expensive.")}
+    out = {}
+    for key, (label, text) in words.items():
+        per_in, per_out = chat.PRICES[chat.MODELS[key]]
+        typical = chat.cost(chat.MODELS[key], 10_000, 300)
+        out[key] = (label, f"{text} ${per_in:g} in, ${per_out:g} out; about "
+                           f"${typical:.3f} a question.")
+    return out
+
+
 def _last_backup(day: str) -> str:
     if not day:
         return "No backup downloaded yet."
@@ -99,6 +114,13 @@ def render(db: NutritionDB) -> None:
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "grade_formula", _FORMULA_TEXT,
                         on_change=planner.set_formula)
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Assistant").classes("ph-display text-xl")
+                ui.label("Which Claude model answers on the Ask page. Prices "
+                         "are per million tokens in and out; a question with "
+                         "a few look-ups uses roughly 10,000 in and 300 out."
+                         ).classes("ph-muted text-sm").style("margin-bottom:10px")
+                _choice(db, "assistant_model", _model_text())
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Backup").classes("ph-display text-xl")
                 ui.label("One file with everything: foods, photos, every day "

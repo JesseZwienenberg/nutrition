@@ -120,7 +120,7 @@ def render(db: NutritionDB) -> None:
             def spent() -> None:
                 now = chat.usage(db)
                 ui.label(
-                    f"Answers come from Claude ({chat.model()}), which can only "
+                    f"Answers come from Claude ({chat.model(db)}, change it in Settings), which can only "
                     f"read your data. This month: {now['questions']} "
                     f"question{'s' if now['questions'] != 1 else ''}, about "
                     f"{_money(now['cost'])} of ${chat.budget():.0f}. Enter sends, "

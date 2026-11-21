@@ -9,7 +9,7 @@ takes the client as an argument.
 
 Environment:
     ANTHROPIC_API_KEY            the key (online: the nutrition-anthropic-key secret)
-    NUTRITION_ASSISTANT_MODEL    default claude-sonnet-5-5
+    NUTRITION_ASSISTANT_MODEL    a model id; overrides the choice in Settings
     NUTRITION_ASSISTANT_BUDGET   stop for the month at this many dollars (default 10)
 
 The budget here is the app's own count, from the tokens each answer reports
@@ -26,7 +26,10 @@ from datetime import date
 from . import assistant, planner, settings
 from .db import NutritionDB
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+# The choice in Settings (settings "assistant_model") -> the model it means.
+MODELS = {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5",
+          "best": "claude-opus-5-5"}
+DEFAULT_MODEL = MODELS["fast"]     # the cheapest, by about twenty times
 DEFAULT_BUDGET = 10.0
 # Dollars per million tokens (input, output). An unknown model is counted at
 # the most expensive of these, so the budget errs on the careful side.
@@ -42,8 +45,15 @@ HISTORY_TURNS = 6         # earlier questions sent along (text only)
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
 
-def model() -> str:
-    return os.environ.get("NUTRITION_ASSISTANT_MODEL") or DEFAULT_MODEL
+def model(db: NutritionDB | None = None) -> str:
+    """The model id to use: the environment variable when set, else the
+    choice in Settings, else the cheapest."""
+    forced = os.environ.get("NUTRITION_ASSISTANT_MODEL")
+    if forced:
+        return forced
+    if db is None:
+        return DEFAULT_MODEL
+    return MODELS.get(settings.get(db, "assistant_model"), DEFAULT_MODEL)
 
 
 def budget() -> float:
@@ -171,7 +181,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     messages = [{"role": m["role"], "content": m["content"]}
                 for m in history[-2 * HISTORY_TURNS:]]
     messages.append({"role": "user", "content": question})
-    name = model()
+    name = model(db)
     lookups: list[tuple[str, dict]] = []
     tokens_in = tokens_out = 0
     text = ""

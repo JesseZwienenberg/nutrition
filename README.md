@@ -192,9 +192,10 @@ What it costs: each answer is billed to your Claude Console account, a few
 cents at most. The page shows this month's total. Two limits protect you: the
 monthly limit you set on the workspace in the Claude Console (the one that
 really holds), and the app's own count, which stops asking at
-`NUTRITION_ASSISTANT_BUDGET` dollars a month (default 10). To use another
-model set `NUTRITION_ASSISTANT_MODEL` (default `claude-sonnet-5-5`;
-`claude-haiku-5-5` is about twenty times cheaper and less thorough).
+`NUTRITION_ASSISTANT_BUDGET` dollars a month (default 10). Which model answers
+is a choice in **Settings → Assistant**: Fast (the default and by far the
+cheapest), Balanced or Best. `NUTRITION_ASSISTANT_MODEL` overrides it with any
+model id.
 
 What leaves your computer: your question, and the parts of your log the
 assistant looks up to answer it (totals, entries, goals, weigh-ins; never

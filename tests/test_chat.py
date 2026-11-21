@@ -116,7 +116,7 @@ async def test_it_stops_after_a_fixed_number_of_rounds(seeded):
 async def test_the_monthly_budget_stops_further_questions(seeded, monkeypatch):
     db, _ = seeded
     monkeypatch.setenv("NUTRITION_ASSISTANT_BUDGET", "0.01")
-    client = Scripted(response(text("one"), tokens=(4000, 500)),
+    client = Scripted(response(text("one"), tokens=(400_000, 50_000)),
                       response(text("two")))
     assert (await chat.ask(db, [], "first", client=client)).text == "one"
     stopped = await chat.ask(db, [], "second", client=client)
@@ -146,10 +146,11 @@ async def test_failures_are_told_not_raised(seeded, monkeypatch):
 def test_cost_model_and_budget_settings(monkeypatch):
     assert chat.cost("claude-sonnet-5-5", 1_000_000, 100_000) == pytest.approx(3.0)
     assert chat.cost("something-new", 1_000_000, 0) == pytest.approx(8.0)   # careful side
-    assert chat.model() == chat.DEFAULT_MODEL and chat.budget() == 10.0
-    monkeypatch.setenv("NUTRITION_ASSISTANT_MODEL", "claude-haiku-5-5")
+    assert chat.model() == chat.DEFAULT_MODEL == "claude-haiku-5-5"
+    assert chat.budget() == 10.0
+    monkeypatch.setenv("NUTRITION_ASSISTANT_MODEL", "claude-sonnet-5-5")
     monkeypatch.setenv("NUTRITION_ASSISTANT_BUDGET", "not a number")
-    assert chat.model() == "claude-haiku-5-5" and chat.budget() == 10.0
+    assert chat.model() == "claude-sonnet-5-5" and chat.budget() == 10.0
     assert not chat.available()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     assert chat.available()
@@ -178,3 +179,18 @@ async def test_the_ask_page_shows_question_answer_and_what_was_looked_up(
     await user.should_see("Your protein goal is 150 g.")
     await user.should_see("Looked up: get goals")
     await user.should_see("1 question,")
+
+
+async def test_the_model_comes_from_settings_unless_the_environment_says_so(
+        seeded, monkeypatch):
+    db, _ = seeded
+    assert chat.model(db) == "claude-haiku-5-5"                # the cheapest by default
+    settings.set_value(db, "assistant_model", "balanced")
+    assert chat.model(db) == "claude-sonnet-5-5"
+    client = Scripted(response(text("ok"), tokens=(1_000_000, 0)))
+    reply = await chat.ask(db, [], "hello", client=client)
+    assert client.sent[0]["model"] == "claude-sonnet-5-5"
+    assert reply.cost == pytest.approx(chat.PRICES["claude-sonnet-5-5"][0])
+    monkeypatch.setenv("NUTRITION_ASSISTANT_MODEL", "claude-opus-5-5")
+    assert chat.model(db) == "claude-opus-5-5"
+    assert set(chat.MODELS.values()) <= set(chat.PRICES)
