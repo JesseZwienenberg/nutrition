@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-21 items so far, in the order they were done. Before is on the left, after on the right.
+22 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -177,6 +177,12 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Browser at 412 px: removed an entry (12 tiles to 11), tapped Undo (back to 12, same position); marked a planned food eaten and undid it. Two new tests in tests/test_db.py, on SQLite and Postgres.
 
 ![F13, the undo bar at 412 px](overnight-screenshots/F13-img0.jpg)
+
+### F12. Equal goal thresholds no longer collapse the grade
+
+- **What changed:** When a goal's healthy and unhealthy thresholds are the same number, one gram past it used to score the whole day 1.0 (a division by a millionth). Now it costs one band, growing from there. None of your current goals has equal thresholds on a side that counts, so your grades are unchanged; the snapshot of every query confirms it.
+- **Commit:** `7f685f7`
+- **Checked:** New test in tests/test_planner.py; snapshot test unchanged.
 
 ## 2. Test on my phone
 
