@@ -1,0 +1,229 @@
+"""Experiments: try a change for a while and see what it did. The numbers
+come from ``experiments.py``; this page lists the experiments, makes new ones
+and lays the reports out."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from nicegui import ui
+
+from nutrition.core import theme
+
+from .. import experiments
+from ..db import NutritionDB, display_name, today_iso
+from ..ui import fmt, food_picker_dialog, grade_band
+
+DEFAULT_DAYS = 14
+MAX_DAYS = 120
+
+
+def _short(day: str) -> str:
+    d = date.fromisoformat(day)
+    return f"{d.day} {d:%b}"
+
+
+def _signed(value: float, unit: str) -> str:
+    text = fmt(abs(value), unit) if unit else f"{abs(value):.1f}"
+    return f"{'+' if value > 0 else '−' if value < 0 else '±'}{text}"
+
+
+def _number(value: float | None, unit: str) -> str:
+    if value is None:
+        return "–"
+    return fmt(value, unit) if unit else f"{value:.1f}"
+
+
+def _row(row: experiments.Row, label: str | None = None) -> None:
+    """One line of a report: before, during, and the difference with its
+    interval; the difference is coloured when the mean moved towards the
+    healthy range (green) or away from it (red)."""
+    color = {"closer": theme.GOOD, "further": theme.WARN}.get(row.moved, theme.INK)
+    ui.label(label or row.label).classes("text-sm").style(
+        "min-width:0;overflow-wrap:anywhere")
+    ui.label(_number(row.before, row.unit)).classes("ph-num text-sm ph-muted").style(
+        "text-align:right")
+    ui.label(_number(row.during, row.unit)).classes("ph-num text-sm").style(
+        "text-align:right")
+    with ui.column().classes("gap-0 items-end"):
+        if row.before is None or row.during is None:
+            ui.label("–").classes("ph-num text-sm ph-muted")
+            return
+        ui.label(_signed(row.during - row.before, row.unit)).classes(
+            "ph-num text-sm font-semibold").style(f"color:{color};white-space:nowrap")
+        if row.interval is not None:
+            _, low, high = row.interval
+            ui.label(f"{_signed(low, row.unit)} to {_signed(high, row.unit)}").classes(
+                "ph-num ph-muted").style("font-size:10.5px;white-space:nowrap")
+
+
+def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
+            foods: dict[int, dict], refresh) -> None:
+    food = foods.get(exp["food_id"]) if exp["food_id"] else None
+    food_grams = None
+    if food:
+        family = [f["id"] for f in foods.values()
+                  if food["group_id"] and f["group_id"] == food["group_id"]] or [food["id"]]
+        b_start, _ = experiments.baseline(exp["start_day"], exp["end_day"])
+        food_grams = db.food_grams_by_day(family, b_start, exp["end_day"])
+    r = experiments.report(exp, totals, goals, food_grams=food_grams)
+    state_text = {"planned": f'starts {_short(r.start)}',
+                  "running": f"day {r.day_number} of {r.length}",
+                  "finished": "finished"}[r.state]
+    with theme.card(pad=18, cls="w-full"):
+        with ui.row().classes("items-start w-full no-wrap gap-2"):
+            with ui.column().classes("gap-0 grow").style("min-width:0"):
+                ui.label(exp["name"]).classes("ph-display text-xl")
+                ui.label(f"{_short(r.start)} to {_short(r.end)} · {state_text}"
+                         ).classes("text-sm").style(
+                    f"color:{theme.PRIMARY if r.state == 'running' else theme.MUTED}")
+            with ui.button(icon="more_vert").props(
+                    'flat round dense color=grey-7 aria-label="Experiment actions"'):
+                with ui.menu():
+                    if r.state == "running":
+                        ui.menu_item("Stop today", lambda: (
+                            db.end_experiment(exp["id"], today_iso()), refresh()))
+                    if r.state != "planned":
+                        ui.menu_item("Run a week longer", lambda: (
+                            db.end_experiment(exp["id"], (
+                                max(date.fromisoformat(exp["end_day"]), date.today())
+                                + timedelta(days=7)).isoformat()), refresh()))
+                    ui.menu_item("Delete", lambda: (
+                        db.delete_experiment(exp["id"]), refresh()))
+        if exp["note"]:
+            ui.label(exp["note"]).classes("ph-muted text-sm")
+        if r.state == "planned":
+            ui.label(f"It will be compared with {_short(r.baseline_start)} to "
+                     f"{_short(r.baseline_end)}.").classes("ph-muted text-sm")
+            return
+        if not r.days_during:
+            ui.label("Nothing to compare yet: the first full day counts from "
+                     "tomorrow.").classes("ph-muted text-sm").style("margin-top:8px")
+            return
+
+        with ui.row().classes("w-full").style("flex-wrap:wrap;gap:6px 0;margin-top:8px"):
+            for label, value in (("Grade before", r.grade_before),
+                                 ("Grade during", r.grade_during)):
+                with ui.column().classes("gap-0").style("flex:1 1 120px;padding:4px"):
+                    ui.label("–" if value is None else f"{value:.1f}").classes(
+                        "ph-display text-3xl leading-none").style(
+                        f"color:{grade_band(value)[1] if value is not None else theme.MUTED}")
+                    ui.label(f"{label} · average intake").classes("ph-muted text-xs")
+
+        grid = ("display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,"
+                "minmax(0,.8fr)) minmax(0,1.2fr);gap:8px 8px;align-items:start;"
+                "width:100%;margin-top:10px")
+        with ui.element("div").style(grid):
+            for head in ("", "Before", "During", "Difference"):
+                ui.label(head).classes("ph-muted text-xs").style(
+                    "text-align:right" if head else "")
+            if r.daily is not None:
+                _row(r.daily)
+            for row in r.rows:
+                _row(row, f"{row.label} ({row.unit})")
+            if r.food is not None and food is not None:
+                _row(r.food, f"{display_name(food)} (g)")
+        ui.label(
+            f"Means per fully logged day: {r.days_during} during, {r.days_before} "
+            f"before ({_short(r.baseline_start)} to {_short(r.baseline_end)}). "
+            "Under each difference its 95% interval (Welch), from "
+            f"{experiments.MIN_DAYS} days a side. Days are not independent, so "
+            "read it as how noisy the comparison is. Green: the mean moved "
+            "towards your healthy range; red: away from it."
+            ).classes("ph-muted").style("font-size:11px;margin-top:10px")
+
+
+def _new(db: NutritionDB, foods: dict[int, dict], refresh) -> None:
+    chosen: dict = {"food": None}
+    with theme.card(pad=18, cls="w-full"):
+        ui.label("New experiment").classes("ph-display text-xl")
+        ui.label("Name the change, pick how long. It is compared with the same "
+                 "number of days before it starts.").classes("ph-muted text-sm")
+        name = ui.input("What will you change?",
+                        placeholder="No cookies on weekdays").props(
+            "outlined dense").classes("w-full").style("margin-top:10px").mark("exp-name")
+        with ui.row().classes("w-full gap-3").style("flex-wrap:wrap;margin-top:8px"):
+            start = ui.input("First day", value=today_iso()).props(
+                "outlined dense type=date").style("flex:1 1 150px").mark("exp-start")
+            days = ui.number("Days", value=DEFAULT_DAYS, step=1, format="%d").props(
+                "outlined dense").style("flex:1 1 90px").mark("exp-days")
+        note = ui.input("Note (optional)").props("outlined dense").classes(
+            "w-full").style("margin-top:8px")
+
+        @ui.refreshable
+        def food_line() -> None:
+            with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                    "margin-top:6px"):
+                if chosen["food"]:
+                    ui.label(f'Following: {display_name(chosen["food"])}').classes(
+                        "text-sm grow")
+                    ui.button("Clear", on_click=lambda: (
+                        chosen.update(food=None), food_line.refresh())).props(
+                        "flat no-caps dense color=grey-7")
+                else:
+                    ui.button("Follow one food in particular (optional)",
+                              icon="add", on_click=lambda: food_picker_dialog(
+                                  db, db.foods(), lambda f: (
+                                      chosen.update(food=f), food_line.refresh()),
+                                  title="Which food?")).props(
+                        "flat no-caps dense color=primary").style("margin-left:-6px")
+        food_line()
+
+        def create() -> None:
+            try:
+                first = date.fromisoformat(start.value or "")
+            except ValueError:
+                ui.notify("Pick a first day", type="warning")
+                return
+            length = int(days.value or 0)
+            if not 1 <= length <= MAX_DAYS:
+                ui.notify(f"Between 1 and {MAX_DAYS} days", type="warning")
+                return
+            if not (name.value or "").strip():
+                ui.notify("Give it a name", type="warning")
+                return
+            db.add_experiment(
+                name.value, first.isoformat(),
+                (first + timedelta(days=length - 1)).isoformat(), note.value or "",
+                chosen["food"]["id"] if chosen["food"] else None)
+            ui.notify("Experiment started", type="positive")
+            refresh()
+
+        ui.button("Start", icon="science", on_click=create, color=None).props(
+            "unelevated no-caps").style(
+            f"background:{theme.PRIMARY};color:white;border-radius:14px;"
+            "padding:8px 18px;margin-top:10px").mark("exp-create")
+
+
+def render(db: NutritionDB) -> None:
+    with theme.page_shell("Experiments", subtitle="Try a change, see what it did",
+                          active="experiments"):
+        @ui.refreshable
+        def content() -> None:
+            rows = db.experiments()
+            goals = db.goals()
+            totals: dict[str, dict] = {}
+            foods: dict[int, dict] = {}
+            if rows:
+                first = min(experiments.baseline(e["start_day"], e["end_day"])[0]
+                            for e in rows)
+                last = max(e["end_day"] for e in rows)
+                totals = {r["day"]: r for r in db.daily_totals_range(first, last)}
+                if any(e["food_id"] for e in rows):
+                    foods = {f["id"]: f for f in db.foods(
+                        include_variations=True, include_archived=True)}
+            with ui.element("div").classes("ph-grid w-full").style(
+                    "grid-template-columns:repeat(auto-fit,minmax(min(400px,100%),1fr));"
+                    "align-items:start"):
+                with ui.column().classes("w-full gap-5"):
+                    if not rows:
+                        with theme.card(pad=18, cls="w-full"):
+                            ui.label("No experiments yet").classes("ph-display text-xl")
+                            ui.label("An experiment answers one question with your "
+                                     "own data: did this change do anything? For "
+                                     "example two weeks without cookies, or protein "
+                                     "at every breakfast.").classes("ph-muted text-sm")
+                    for exp in rows:
+                        _report(db, exp, totals, goals, foods, content.refresh)
+                with ui.column().classes("w-full gap-5"):
+                    _new(db, foods, content.refresh)
+        content()

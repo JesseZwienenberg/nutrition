@@ -198,8 +198,22 @@ body_log = sa.Table(
     sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
 )
 
+# A change tried for a while ("no cookies for two weeks"), compared with the
+# same number of days before it (experiments.py). ``food_id``: a food to
+# follow in particular, optional.
+experiments = sa.Table(
+    "experiments", metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.Column("start_day", sa.Text, nullable=False),             # ISO dates,
+    sa.Column("end_day", sa.Text, nullable=False),               # both inclusive
+    sa.Column("note", sa.Text),
+    sa.Column("food_id", sa.Integer, sa.ForeignKey("foods.id")),
+    _created_at(),
+)
+
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
 COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
-              settings, day_flags, body_log]
+              settings, day_flags, body_log, experiments]

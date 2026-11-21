@@ -950,6 +950,45 @@ class NutritionDB:
             "ON CONFLICT(day) DO UPDATE SET partial=?, updated_at=?",
             (day, int(partial), now, int(partial), now))
 
+    # --- experiments ----------------------------------------------------------
+    def experiments(self) -> list[dict]:
+        """Every experiment, the latest start first."""
+        return self.db.query(
+            "SELECT id, name, start_day, end_day, note, food_id FROM experiments "
+            "ORDER BY start_day DESC, id DESC")
+
+    def add_experiment(self, name: str, start_day: str, end_day: str,
+                       note: str = "", food_id: int | None = None) -> int:
+        if end_day < start_day:
+            raise ValueError("an experiment cannot end before it starts")
+        if not (name or "").strip():
+            raise ValueError("an experiment needs a name")
+        return self.db.insert(
+            "INSERT INTO experiments(name, start_day, end_day, note, food_id, "
+            "created_at) VALUES(?,?,?,?,?,?)",
+            (name.strip(), start_day, end_day, (note or "").strip() or None,
+             food_id, _now()))
+
+    def end_experiment(self, experiment_id: int, end_day: str) -> None:
+        """Move the last day (to stop early, or to carry on longer). Never
+        before the first day."""
+        self.db.execute(
+            "UPDATE experiments SET end_day = CASE WHEN ? < start_day THEN start_day "
+            "ELSE ? END WHERE id = ?", (end_day, end_day, experiment_id))
+
+    def delete_experiment(self, experiment_id: int) -> None:
+        self.db.execute("DELETE FROM experiments WHERE id = ?", (experiment_id,))
+
+    def food_grams_by_day(self, food_ids: list[int], start: str,
+                          end: str) -> dict[str, float]:
+        """Grams per day of these foods together (the variations of one
+        product, say), counting what was eaten inside meals too."""
+        out: dict[str, float] = {}
+        for food_id in food_ids:
+            for day, grams in self._food_grams_per_entry(food_id, start, end):
+                out[day] = out.get(day, 0.0) + grams
+        return {day: grams for day, grams in out.items() if grams > 0}
+
     # --- the kind of day ------------------------------------------------------
     def day_kinds(self, start: str | None = None, end: str | None = None) -> dict[str, str]:
         """``{day: kind}`` for the days that have a label, optionally in a range."""

@@ -1,0 +1,161 @@
+"""Experiments: did a change you tried make a difference?
+
+An experiment is a name and a period. It is compared with the baseline: the
+same number of days right before it. For every nutrient with a goal, and for
+the day grade, the report gives the mean per fully logged day before and
+during, the difference, and a 95% interval for that difference (Welch's
+t-interval for two samples with unequal variances).
+
+Days are not independent draws (weekends, leftovers), so the interval is a
+guide to how noisy the comparison is, not a significance test.
+
+Pure: ``report`` gets the experiment, the day totals and the goals.
+"""
+from __future__ import annotations
+
+import math
+import statistics
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from . import planner
+from .body import t95
+from .nutrients import DISPLAY_NUTRIENTS
+
+MIN_DAYS = 3              # per side, before an interval is given
+
+
+def baseline(start_day: str, end_day: str) -> tuple[str, str]:
+    """The same number of days, ending the day before the experiment starts."""
+    start, end = date.fromisoformat(start_day), date.fromisoformat(end_day)
+    length = (end - start).days + 1
+    return ((start - timedelta(days=length)).isoformat(),
+            (start - timedelta(days=1)).isoformat())
+
+
+def welch(before: list[float], during: list[float]) -> tuple[float, float, float] | None:
+    """``(difference, low, high)``: mean(during) - mean(before) with its 95%
+    interval, or None with fewer than ``MIN_DAYS`` values on a side."""
+    if len(before) < MIN_DAYS or len(during) < MIN_DAYS:
+        return None
+    diff = statistics.fmean(during) - statistics.fmean(before)
+    va = statistics.variance(before) / len(before)
+    vb = statistics.variance(during) / len(during)
+    if va + vb == 0:
+        return diff, diff, diff
+    df = (va + vb) ** 2 / (va ** 2 / (len(before) - 1) + vb ** 2 / (len(during) - 1))
+    margin = t95(max(1, math.floor(df))) * math.sqrt(va + vb)
+    return diff, diff - margin, diff + margin
+
+
+@dataclass
+class Row:
+    key: str
+    label: str
+    unit: str
+    before: float | None
+    during: float | None
+    interval: tuple[float, float, float] | None      # welch(before, during)
+    moved: str | None        # "closer" | "further" | "same" to the healthy range
+
+    @property
+    def clear(self) -> bool:
+        """The interval of the difference does not include zero."""
+        return self.interval is not None and (
+            self.interval[1] > 0 or self.interval[2] < 0)
+
+
+@dataclass
+class Report:
+    start: str
+    end: str
+    baseline_start: str
+    baseline_end: str
+    length: int                         # days the experiment runs
+    day_number: int                     # 0 before it starts, capped at length
+    state: str                          # "planned" | "running" | "finished"
+    days_before: int                    # fully logged days on each side
+    days_during: int
+    grade_before: float | None = None   # grade of the average intake
+    grade_during: float | None = None
+    daily: Row | None = None            # the daily grades, before against during
+    rows: list[Row] = field(default_factory=list)
+    food: Row | None = None             # grams per day of the followed food
+
+
+def _mean(values: list[float]) -> float | None:
+    return statistics.fmean(values) if values else None
+
+
+def _outside(value: float | None, goal: dict) -> float | None:
+    if value is None:
+        return None
+    return max(0.0, goal["healthy_low"] - value, value - goal["healthy_high"])
+
+
+def report(experiment: dict, totals: dict[str, dict], goals: dict,
+           today: date | None = None,
+           food_grams: dict[str, float] | None = None) -> Report:
+    """``totals``: day -> totals of a fully logged day, covering the baseline
+    and the experiment. ``food_grams``: day -> grams of the followed food
+    (missing days count as 0). Days after today, and today itself (it is
+    still being eaten), are left out."""
+    today = today or date.today()
+    start, end = experiment["start_day"], experiment["end_day"]
+    b_start, b_end = baseline(start, end)
+    yesterday = (today - timedelta(days=1)).isoformat()
+    last = min(end, yesterday)
+    before = {d: t for d, t in totals.items() if b_start <= d <= b_end}
+    during = {d: t for d, t in totals.items() if start <= d <= last}
+    length = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    number = (today - date.fromisoformat(start)).days + 1
+    out = Report(
+        start=start, end=end, baseline_start=b_start, baseline_end=b_end,
+        length=length, day_number=max(0, min(length, number)),
+        state=("planned" if today.isoformat() < start else
+               "finished" if today.isoformat() > end else "running"),
+        days_before=len(before), days_during=len(during))
+
+    def whole(days: dict[str, dict]) -> float | None:
+        if not days:
+            return None
+        keys = {k for t in days.values() for k in t if k != "day"}
+        average = {k: sum(t.get(k) or 0 for t in days.values()) / len(days)
+                   for k in keys}
+        grade = planner.day_grade(average, goals)
+        return None if grade is None else grade.score
+
+    out.grade_before, out.grade_during = whole(before), whole(during)
+
+    def grades(days: dict[str, dict]) -> list[float]:
+        return [g.score for t in days.values()
+                if (g := planner.day_grade(t, goals)) is not None]
+
+    g_before, g_during = grades(before), grades(during)
+    if g_before or g_during:
+        mb, md = _mean(g_before), _mean(g_during)
+        out.daily = Row("grade", "Daily grade", "", mb, md, welch(g_before, g_during),
+                        None if mb is None or md is None else
+                        "closer" if md > mb + 0.05 else
+                        "further" if md < mb - 0.05 else "same")
+
+    for n in DISPLAY_NUTRIENTS:
+        goal = goals.get(n.key)
+        if not goal or not goal.get("enabled"):
+            continue
+        a = [t.get(n.key) or 0.0 for t in before.values()]
+        b = [t.get(n.key) or 0.0 for t in during.values()]
+        ma, mb = _mean(a), _mean(b)
+        moved = None
+        if ma is not None and mb is not None:
+            slack = 0.02 * (goal.get("ideal") or 0)
+            ga, gb = _outside(ma, goal), _outside(mb, goal)
+            moved = ("closer" if gb < ga - slack else
+                     "further" if gb > ga + slack else "same")
+        out.rows.append(Row(n.key, n.label, n.unit, ma, mb, welch(a, b), moved))
+
+    if food_grams is not None:
+        a = [food_grams.get(d, 0.0) for d in before]
+        b = [food_grams.get(d, 0.0) for d in during]
+        out.food = Row("food", "", "g", _mean(a), _mean(b), welch(a, b), None)
+    return out
