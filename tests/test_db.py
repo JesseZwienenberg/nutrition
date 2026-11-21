@@ -503,3 +503,20 @@ def test_copying_several_entries_to_another_day(seeded):
     assert db.entries_for_day("2031-03-05") == []
     assert db.entries_for_day("2031-03-05", include_planned=True)[0]["entry_id"] == planned[0]
     assert db.copy_entries_to_day([], target) == []
+
+
+def test_a_day_marked_not_fully_logged_leaves_the_statistics(seeded):
+    from tests.scenario import day
+    db, ids = seeded
+    before = db.daily_totals_range(day(30), day(0))
+    target = before[0]["day"]
+    assert db.partial_days() == set() and not db.is_day_partial(target)
+    db.set_day_partial(target, True)
+    assert db.is_day_partial(target) and db.partial_days() == {target}
+    after = db.daily_totals_range(day(30), day(0))
+    assert [r["day"] for r in after] == [r["day"] for r in before[1:]]
+    assert db.daily_totals_range(day(30), day(0), include_partial=True) == before
+    assert db.entries_for_day(target)                      # still in the log
+    db.set_day_partial(target, False)                      # and back
+    assert db.daily_totals_range(day(30), day(0)) == before
+    assert db.partial_days() == set()

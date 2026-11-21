@@ -444,3 +444,13 @@ def compute_best_plan(totals: dict[str, float], goals: dict[str, dict],
             break
 
     return best.items
+
+
+def looks_partial(totals: dict, goals: dict) -> bool:
+    """A finished day whose calories ended under the "unhealthy low" mark of
+    the calorie goal was most likely not logged completely. Used to suggest
+    the "not fully logged" flag; nothing is flagged automatically."""
+    goal = goals.get("energy_kcal") or {}
+    floor = goal.get("unhealthy_low")
+    kcal = totals.get("energy_kcal") or 0
+    return bool(goal.get("enabled", 1)) and bool(floor) and 0 < kcal < floor

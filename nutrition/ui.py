@@ -769,7 +769,7 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
             while len(days) < 42:
                 days.append(days[-1] + timedelta(days=1))
             totals = {r["day"]: r["energy_kcal"] for r in db.daily_totals_range(
-                days[0].isoformat(), days[-1].isoformat())}
+                days[0].isoformat(), days[-1].isoformat(), include_partial=True)}
             with grid_holder:
                 with ui.element("div").style(
                         # minmax(0,1fr): the seven columns always share the

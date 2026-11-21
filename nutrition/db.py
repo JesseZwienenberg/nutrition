@@ -885,7 +885,32 @@ class NutritionDB:
                 WHERE e.day = ? AND e.planned = 0""", (day,))
         return {k: (row[k] if row else 0.0) for k in NUTRIENT_KEYS}
 
-    def daily_totals_range(self, start: str, end: str) -> list[dict]:
+    # --- days that were not fully logged ------------------------------------
+    def partial_days(self) -> set[str]:
+        """Days marked "not fully logged". They stay in the diary and on
+        Today, but statistics leave them out (``daily_totals_range``)."""
+        return {r["day"] for r in self.db.query(
+            "SELECT day FROM day_flags WHERE partial = 1")}
+
+    def is_day_partial(self, day: str) -> bool:
+        return self.db.query_one(
+            "SELECT day FROM day_flags WHERE day = ? AND partial = 1",
+            (day,)) is not None
+
+    def set_day_partial(self, day: str, partial: bool) -> None:
+        now = _now()
+        self.db.execute(
+            "INSERT INTO day_flags(day, partial, updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(day) DO UPDATE SET partial=?, updated_at=?",
+            (day, int(partial), now, int(partial), now))
+
+    def daily_totals_range(self, start: str, end: str,
+                           include_partial: bool = False) -> list[dict]:
+        """Totals per logged day. Days marked "not fully logged" are left out
+        unless ``include_partial``: every average, record and correlation is
+        built on this, and half a day would drag them down."""
+        skip = ("" if include_partial else
+                " AND e.day NOT IN (SELECT day FROM day_flags WHERE partial = 1)")
         sums = ",".join(
             f"COALESCE(SUM(COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0)),0) AS {k}"
             for k in NUTRIENT_KEYS)
@@ -894,7 +919,7 @@ class NutritionDB:
                 SELECT e.day, {sums} FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
-                WHERE e.day BETWEEN ? AND ? AND e.planned = 0
+                WHERE e.day BETWEEN ? AND ? AND e.planned = 0{skip}
                 GROUP BY e.day ORDER BY e.day""",
             (start, end))
 

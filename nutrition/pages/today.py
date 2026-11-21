@@ -103,6 +103,43 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
                         f"color:{dcolor}")
 
 
+def _partial_day(db: NutritionDB, day: str, totals: dict, goals: dict,
+                 is_today: bool, refresh) -> None:
+    """The "not fully logged" flag: such a day stays visible here and in the
+    Diary, but averages, records and correlations skip it. Offered loudly when
+    a past day ended far under the calorie goal, quietly otherwise."""
+    def flag(value: bool) -> None:
+        db.set_day_partial(day, value)
+        refresh()
+
+    if db.is_day_partial(day):
+        with ui.element("div").classes("w-full").style(
+                f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
+                "border-radius:18px;padding:12px 16px").mark("partial-on"):
+            ui.label("Not fully logged").classes("text-sm").style("font-weight:600")
+            ui.label("Left out of averages, records and correlations in Trends, "
+                     "Patterns and Home.").classes("ph-muted text-xs")
+            ui.button("It is complete after all", on_click=lambda: flag(False)).props(
+                "flat no-caps dense color=primary").style(
+                "margin:4px 0 0 -6px").mark("partial-undo")
+    elif not is_today and planner.looks_partial(totals, goals):
+        with ui.element("div").classes("w-full").style(
+                f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
+                "border-radius:18px;padding:12px 16px").mark("partial-suggest"):
+            ui.label(f'Only {fmt(totals["energy_kcal"], "kcal")} kcal logged'
+                     ).classes("text-sm").style("font-weight:600")
+            ui.label("If this day is missing food, mark it so it does not pull "
+                     "your averages and records down.").classes("ph-muted text-xs")
+            ui.button("Mark as not fully logged", on_click=lambda: flag(True)).props(
+                "flat no-caps dense color=primary").style(
+                "margin:4px 0 0 -6px").mark("partial-set")
+    elif not is_today:
+        ui.button("Mark as not fully logged", icon="hourglass_bottom",
+                  on_click=lambda: flag(True)).props(
+            "flat no-caps dense color=grey-7").classes("self-start").mark(
+            "partial-set")
+
+
 def _nice_date(iso: str) -> str:
     d = datetime.fromisoformat(iso)
     return f"{d:%A} {d.day} {d:%b}"
@@ -411,6 +448,9 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     with ui.column().classes("w-full gap-5"):
                         _grade_card(totals, goals, has_entries, is_today,
                                    planned_totals, _unfinished(state["day"]))
+                        if has_entries:
+                            _partial_day(db, state["day"], totals, goals,
+                                         is_today, summary.refresh)
                         with ui.row().classes("w-full gap-5").style(
                                 "flex-wrap:wrap"):
                             with ui.element("div").style(

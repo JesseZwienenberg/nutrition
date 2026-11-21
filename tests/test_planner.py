@@ -109,3 +109,13 @@ def test_equal_thresholds_do_not_collapse_the_grade():
     assert 7.5 < just_over < 9          # one band lost, not the whole scale
     assert far_over < just_over
     assert planner.day_grade(_ideal_day(sugar_g=50), goals).score == 10.0
+
+
+def test_a_day_far_under_the_calorie_floor_looks_partial():
+    goals = {"energy_kcal": {"enabled": 1, "unhealthy_low": 2000, "ideal": 3000}}
+    assert planner.looks_partial({"energy_kcal": 1725}, goals)
+    assert not planner.looks_partial({"energy_kcal": 2400}, goals)
+    assert not planner.looks_partial({"energy_kcal": 0}, goals)       # nothing logged
+    assert not planner.looks_partial({"energy_kcal": 900}, {})        # no goal, no guess
+    off = {"energy_kcal": {"enabled": 0, "unhealthy_low": 2000}}
+    assert not planner.looks_partial({"energy_kcal": 900}, off)
