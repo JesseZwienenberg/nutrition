@@ -1,0 +1,180 @@
+"""The assistant's conversation loop (nutrition/chat.py), with a scripted
+client: no network, no key."""
+from __future__ import annotations
+
+import json
+from datetime import date
+from types import SimpleNamespace as NS
+
+import pytest
+
+from nutrition import chat, settings
+from tests.scenario import day
+
+
+def text(value: str):
+    return NS(type="text", text=value)
+
+
+def use(name: str, arguments: dict, call_id: str = "call_1"):
+    return NS(type="tool_use", id=call_id, name=name, input=arguments)
+
+
+def response(*blocks, stop="end_turn", tokens=(1000, 100)):
+    return NS(content=list(blocks), stop_reason=stop,
+              usage=NS(input_tokens=tokens[0], output_tokens=tokens[1]))
+
+
+class Scripted:
+    """Stands in for anthropic.AsyncAnthropic: replies from a list, and
+    remembers what it was sent."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.sent: list[dict] = []
+        self.messages = self
+
+    async def create(self, **kwargs):
+        self.sent.append({**kwargs, "messages": list(kwargs["messages"])})
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+@pytest.fixture(autouse=True)
+def _defaults(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "NUTRITION_ASSISTANT_MODEL",
+                 "NUTRITION_ASSISTANT_BUDGET"):
+        monkeypatch.delenv(name, raising=False)
+
+
+async def test_a_question_runs_the_tools_and_returns_the_answer(seeded):
+    db, ids = seeded
+    logged = db.daily_totals_range(day(30), day(1))[-1]["day"]
+    client = Scripted(
+        response(use("day_summary", {"day": logged}), stop="tool_use"),
+        response(text("It was the sugar.")))
+    reply = await chat.ask(db, [], "Why was that day low?", client=client)
+    assert (reply.text, reply.error) == ("It was the sugar.", False)
+    assert reply.lookups == [("day_summary", {"day": logged})]
+
+    first, second = client.sent
+    assert first["model"] == chat.DEFAULT_MODEL and first["tools"]
+    assert first["messages"] == [{"role": "user", "content": "Why was that day low?"}]
+    assert "mathematician" in first["system"] and date.today().isoformat() in first["system"]
+    result = second["messages"][-1]["content"][0]
+    assert result["type"] == "tool_result" and result["tool_use_id"] == "call_1"
+    sent_back = json.loads(result["content"])
+    assert sent_back["day"] == logged and sent_back["totals"]["energy_kcal"] > 0
+    assert "is_error" not in result
+
+    spent = chat.usage(db)
+    assert (spent["questions"], spent["input_tokens"], spent["output_tokens"]) == (1, 2000, 200)
+    assert spent["cost"] == pytest.approx(chat.cost(chat.DEFAULT_MODEL, 2000, 200))
+    assert reply.cost == pytest.approx(spent["cost"])
+
+
+async def test_a_bad_tool_call_goes_back_as_an_error_the_model_can_fix(seeded):
+    db, _ = seeded
+    client = Scripted(
+        response(use("day_summary", {"day": "last tuesday"}), stop="tool_use"),
+        response(use("delete_everything", {}, "call_2"), stop="tool_use"),
+        response(text("I cannot do that.")))
+    reply = await chat.ask(db, [], "Delete my log", client=client)
+    assert reply.text == "I cannot do that." and not reply.error
+    for sent in client.sent[1:]:
+        result = sent["messages"][-1]["content"][0]
+        assert result["is_error"] is True and "error" in json.loads(result["content"])
+
+
+async def test_earlier_turns_are_sent_along_but_only_the_last_few(seeded):
+    db, _ = seeded
+    history = []
+    for i in range(10):
+        history += [{"role": "user", "content": f"q{i}"},
+                    {"role": "assistant", "content": f"a{i}"}]
+    client = Scripted(response(text("ok")))
+    await chat.ask(db, history, "and now?", client=client)
+    sent = client.sent[0]["messages"]
+    assert len(sent) == 2 * chat.HISTORY_TURNS + 1
+    assert sent[0] == {"role": "user", "content": "q4"} and sent[-1]["content"] == "and now?"
+
+
+async def test_it_stops_after_a_fixed_number_of_rounds(seeded):
+    db, _ = seeded
+    loop = [response(use("get_goals", {}, f"c{i}"), stop="tool_use")
+            for i in range(chat.MAX_ROUNDS)]
+    client = Scripted(*loop, response(text("Here is what I have.")))
+    reply = await chat.ask(db, [], "Everything, please", client=client)
+    assert reply.text == "Here is what I have."
+    assert len(reply.lookups) == chat.MAX_ROUNDS
+    assert "tools" not in client.sent[-1]                 # the last round must answer
+    assert chat.usage(db)["questions"] == 1
+
+
+async def test_the_monthly_budget_stops_further_questions(seeded, monkeypatch):
+    db, _ = seeded
+    monkeypatch.setenv("NUTRITION_ASSISTANT_BUDGET", "0.01")
+    client = Scripted(response(text("one"), tokens=(4000, 500)),
+                      response(text("two")))
+    assert (await chat.ask(db, [], "first", client=client)).text == "one"
+    stopped = await chat.ask(db, [], "second", client=client)
+    assert stopped.error and "budget" in stopped.text
+    assert len(client.sent) == 1                          # the second was never sent
+    # a new month starts from zero
+    assert chat.usage(db, date(2099, 1, 1))["cost"] == 0
+
+
+async def test_failures_are_told_not_raised(seeded, monkeypatch):
+    db, _ = seeded
+    assert (await chat.ask(db, [], "   ", client=Scripted())).error
+    no_key = await chat.ask(db, [], "hello")
+    assert no_key.error and "API key" in no_key.text
+    broken = await chat.ask(db, [], "hello",
+                            client=Scripted(RuntimeError("connection refused")))
+    assert broken.error and "RuntimeError" in broken.text and "refused" in broken.text
+    silent = await chat.ask(db, [], "hello", client=Scripted(response()))
+    assert silent.error
+    half = Scripted(response(use("get_goals", {}), stop="tool_use"),
+                    RuntimeError("timeout"))
+    before = chat.usage(db)["input_tokens"]
+    assert (await chat.ask(db, [], "hello", client=half)).error
+    assert chat.usage(db)["input_tokens"] == before + 1000   # what was used is counted
+
+
+def test_cost_model_and_budget_settings(monkeypatch):
+    assert chat.cost("claude-sonnet-5-5", 1_000_000, 100_000) == pytest.approx(3.0)
+    assert chat.cost("something-new", 1_000_000, 0) == pytest.approx(8.0)   # careful side
+    assert chat.model() == chat.DEFAULT_MODEL and chat.budget() == 10.0
+    monkeypatch.setenv("NUTRITION_ASSISTANT_MODEL", "claude-haiku-5-5")
+    monkeypatch.setenv("NUTRITION_ASSISTANT_BUDGET", "not a number")
+    assert chat.model() == "claude-haiku-5-5" and chat.budget() == 10.0
+    assert not chat.available()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    assert chat.available()
+
+
+def test_a_long_tool_result_is_cut():
+    long = chat._result_text({"values": {str(i): i for i in range(5000)}})
+    assert len(long) < chat.MAX_RESULT_CHARS + 100 and "cut" in long
+    assert chat._result_text({"a": 1}) == '{"a":1}'
+
+
+async def test_the_ask_page_shows_question_answer_and_what_was_looked_up(
+        seeded, user, monkeypatch):
+    db, _ = seeded
+    await user.open("/ask")
+    await user.should_see("No API key yet")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(use("get_goals", {}), stop="tool_use"),
+                      response(text("Your protein goal is 150 g.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/ask")
+    await user.should_not_see("No API key yet")
+    user.find(marker="ask-box").type("What is my protein goal?")
+    user.find(marker="ask-send").click()
+    await user.should_see("What is my protein goal?")
+    await user.should_see("Your protein goal is 150 g.")
+    await user.should_see("Looked up: get goals")
+    await user.should_see("1 question,")

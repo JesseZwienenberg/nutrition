@@ -21,6 +21,7 @@ from nutrition.db import NutritionDB, today_iso
 from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
                              home, insights, leaderboards, library,
                              patterns, plan, today)
+from nutrition.pages import ask as ask_page
 from nutrition.pages import settings as settings_page
 from nutrition.pages import week as week_page
 from nutrition.pages import weight as weight_page
@@ -200,6 +201,11 @@ def page_diary():
 @page("/alcohol")
 def page_alcohol():
     alcohol.render(db)
+
+
+@page("/ask")
+def page_ask():
+    ask_page.render(db)
 
 
 @page("/week")

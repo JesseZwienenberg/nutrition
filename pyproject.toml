@@ -15,6 +15,7 @@ dependencies = [
     "alembic>=1.13",
     "psycopg2-binary>=2.9",
     "pillow>=10.0",
+    "anthropic>=2.0",
 ]
 
 [tool.setuptools.packages.find]

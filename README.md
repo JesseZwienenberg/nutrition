@@ -107,6 +107,11 @@ everything else.
 - **Leaderboards** — opens on **What you ate**: the foods that supplied the
   most of a nutrient in the last 7, 30 or 90 days, and how each moved against
   the period before. **By nutrient** and **Nutrient mix** rank your library.
+- **Ask** — a chat about your own data ("Why was last Friday graded so
+  low?", "What gave me the most saturated fat this month?"). Answers come
+  from Claude, which gets a handful of read-only look-ups into your log and
+  cannot change anything. Under each answer you see what it looked up and
+  what it cost. Needs an API key, see below.
 - **Weekly review** — the last full week against the week before: the average
   grade, a tile per day, what went well, what to watch, and your two biggest
   levers.
@@ -168,6 +173,32 @@ All sources need internet access, run off the UI thread with a timeout (a slow o
 unreachable source shows a message instead of freezing), and show whatever comes
 back in an editable form before you save — nothing is stored without your
 confirmation.
+
+---
+
+## The assistant (Ask)
+
+The Ask page needs a key for the Claude API in the environment variable
+`ANTHROPIC_API_KEY`:
+
+- **On your PC:** Start → "Edit environment variables for your account" → New
+  → `ANTHROPIC_API_KEY`. Restart PyCharm afterwards.
+- **Online:** the secret `nutrition-anthropic-key` in Secret Manager; the
+  deploy workflow hands it to the app.
+
+Without a key the page says so and everything else works as before.
+
+What it costs: each answer is billed to your Claude Console account, a few
+cents at most. The page shows this month's total. Two limits protect you: the
+monthly limit you set on the workspace in the Claude Console (the one that
+really holds), and the app's own count, which stops asking at
+`NUTRITION_ASSISTANT_BUDGET` dollars a month (default 10). To use another
+model set `NUTRITION_ASSISTANT_MODEL` (default `claude-sonnet-5-5`;
+`claude-haiku-5-5` is about twenty times cheaper and less thorough).
+
+What leaves your computer: your question, and the parts of your log the
+assistant looks up to answer it (totals, entries, goals, weigh-ins; never
+photos). Conversations are not stored by the app.
 
 ---
 
@@ -289,11 +320,12 @@ nutrition/
 │  ├─ migrations/    Alembic migrations (run at startup)
 │  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
 │  ├─ planner.py     day grade and Plan-a-day maths
-│  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py, assistant.py
+│  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
+│  ├─ assistant.py (the look-ups), chat.py (the conversation), backup.py
 │  ├─ highlights.py, nutrients.py, ui.py
 │  ├─ static/        app icons (home-screen install)
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting
-│  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, settings, …
+│  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, ask, settings, …
 │  └─ trends/        the interactive trends page
 ├─ scripts/          migrate_to_cloud.py
 ├─ .github/workflows/deploy.yml   tests every PR; deploys every merge to main

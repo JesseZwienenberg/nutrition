@@ -165,6 +165,19 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
     border-radius:999px !important; border:1px solid var(--ph-line); }}
 }}
 /* a name on at most two lines, the rest cut with an ellipsis */
+/* the assistant's answers (Markdown) */
+.ph-answer p {{ margin:0 0 8px; }} .ph-answer p:last-child {{ margin-bottom:0; }}
+.ph-answer ul, .ph-answer ol {{ margin:0 0 8px; padding-left:20px; }}
+.ph-answer table {{ border-collapse:collapse; margin:6px 0 10px; display:block;
+  overflow-x:auto; max-width:100%; }}
+.ph-answer table, .ph-answer th, .ph-answer td {{ border:none !important; }}
+.ph-answer th, .ph-answer td {{ border-bottom:1px solid var(--ph-line) !important;
+  padding:4px 12px 4px 0 !important; text-align:left; vertical-align:top; }}
+.ph-answer td:not(:first-child), .ph-answer th:not(:first-child) {{ white-space:nowrap; }}
+.ph-answer th {{ color:var(--ph-muted); font-weight:500; }}
+.ph-answer h1, .ph-answer h2, .ph-answer h3 {{ font-size:1rem; line-height:1.4;
+  margin:8px 0 4px; font-weight:600; }}
+.ph-answer code {{ font-size:.85em; }}
 .ph-clamp2 {{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
   overflow:hidden; overflow-wrap:anywhere; }}
 
@@ -417,11 +430,13 @@ _NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
         ("goals", "flag", "/goals", "Goals"),
         ("alcohol", "wine_bar", "/alcohol", "Alcohol"),
         ("weight", "monitor_weight", "/weight", "Weight"),
+        ("ask", "forum", "/ask", "Ask"),
         ("settings", "settings", "/settings", "Settings")]
 # Phones get a bar at the bottom instead: four labelled tabs, and everything
 # else (also the pages that are not in the top row) under "More".
 _TABS = ["today", "foods", "patterns", "trends"]
-_MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
+_MORE = [("home", "Home", "/"), ("forum", "Ask", "/ask"),
+         ("event_note", "Weekly review", "/week"),
          ("menu_book", "Diary", "/diary"),
          ("edit_calendar", "Plan a day", "/plan"),
          ("leaderboard", "Leaderboards", "/leaderboards"),

@@ -90,5 +90,5 @@ jobs:
             --session-affinity \
             --cpu-boost \
             --set-env-vars="IDLE_MINUTES=20,NUTRITION_PHOTOS=database" \
-            --set-secrets="DATABASE_URL=nutrition-database-url:latest" \
+            --set-secrets="DATABASE_URL=nutrition-database-url:latest,ANTHROPIC_API_KEY=nutrition-anthropic-key:latest" \
             --quiet

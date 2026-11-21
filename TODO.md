@@ -35,11 +35,11 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 - Remembering preferences (vegetarian, no pork, ...): needs a small settings table.
 
 ### Done so far
-- The read-only tools exist: `nutrition/assistant.py` (search foods, a day, a period, one nutrient day by day, top contributors, goals, weigh-ins), with descriptions in the shape tool-calling APIs take and tests. No chat and no API key yet.
-- A settings table exists (`settings.py`), for preferences later.
+- Read-only questions about your data: the **Ask** page (`chat.py` on top of the look-ups in `assistant.py`).
+- A monthly budget the app keeps itself, next to the limit in the Claude Console.
 
 ### Order
-1. Read-only questions about your data. (Tools done; the chat itself is next.)
+1. ~~Read-only questions about your data.~~ Done.
 2. Logging with a confirm step.
 3. Creating products (the riskiest, so last).
 4. Day notes to entries, and photos.
@@ -64,7 +64,6 @@ Done: an icon and the name side by side. The same icon is now the home-screen ic
 
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
-- **Backups** (A8): export everything to a file, and restore it.
 - **Barcode scanning** (A6) in the add sheet.
 - **Time of eating** (A4) and **day types** such as training and rest (A5).
 - **Meal history** (F5): editing a meal should not change days already logged.
