@@ -72,3 +72,10 @@ async def test_every_page_gets_the_script_and_paused_works():
 
         sneaky = await user.http_client.get("/paused", params={"next": "//evil.example"})
         assert 'href="/"' in sneaky.text
+
+
+def test_script_reconnects_when_the_tab_comes_back():
+    code = idle.script(20)
+    # The message number must be refreshed before our own connect(), or NiceGUI
+    # answers the reconnect with a full page reload.
+    assert code.index("next_message_id = window.nextMessageId") < code.index("s.connect()")
