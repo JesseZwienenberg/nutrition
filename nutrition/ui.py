@@ -872,12 +872,12 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None,
                 f"ph-num {value_size}").style("white-space:nowrap;flex:0 0 auto")
         if not goal or not goal["enabled"] or not goal["ideal"]:
             with ui.element("div").classes("w-full").style(
-                    "height:8px;border-radius:4px;background:#d9e0d2"):
+                    f"height:8px;border-radius:4px;background:{theme.TRACK}"):
                 pass
             return
         pct_fill = min(total / goal["ideal"], 1.0)
         with ui.element("div").classes("w-full").style(
-                "height:8px;border-radius:4px;background:#d9e0d2;overflow:hidden"):
+                f"height:8px;border-radius:4px;background:{theme.TRACK};overflow:hidden"):
             ui.element("div").style(
                 f"height:100%;width:{pct_fill*100:.1f}%;border-radius:4px;"
                 f"background:{_zone_color(total, goal)};"
@@ -925,7 +925,7 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
             return max(0.0, min(100.0, v / span * 100))
 
         with ui.element("div").classes("w-full").style(
-                "height:12px;border-radius:6px;background:#d9e0d2;"
+                f"height:12px;border-radius:6px;background:{theme.TRACK};"
                 f"border:1px solid {theme.LINE};"
                 "position:relative;margin:22px 0 10px"):
             if previewing:
@@ -965,7 +965,7 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
                         "align-items:center;justify-content:center"):
                     ui.element("div").style(
                         f"width:4px;height:28px;background:{color};"
-                        "border-radius:2px;box-shadow:0 0 0 1.5px white")
+                        f"border-radius:2px;box-shadow:0 0 0 1.5px {theme.SURFACE}")
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
@@ -986,7 +986,7 @@ def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
             bad = total > goal["target"] and goal["direction"] == "max"
             fill = theme.WARN if bad else n.color
             with ui.element("div").classes("w-full").style(
-                    "height:8px;border-radius:6px;background:#eef0ec;overflow:hidden"):
+                    f"height:8px;border-radius:6px;background:{theme.TRACK};overflow:hidden"):
                 ui.element("div").style(
                     f"height:100%;width:{pct*100:.1f}%;background:{fill};"
                     "border-radius:6px;transition:width .3s ease")

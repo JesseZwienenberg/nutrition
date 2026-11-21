@@ -151,7 +151,7 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
             "label": {"show": False}, "startAngle": 90,
             "data": [{"value": min(total, target),
                      "itemStyle": {"color": theme.WARN if over else theme.ACCENT}},
-                    {"value": remaining, "itemStyle": {"color": "#edf1ea"}}],
+                    {"value": remaining, "itemStyle": {"color": theme.TRACK}}],
         })
         if over:
             # Inner ring only appears once over goal: how far over, as its
@@ -164,7 +164,7 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
                 "label": {"show": False}, "startAngle": 90,
                 "data": [{"value": over_ratio, "itemStyle": {"color": theme.WARN}},
                         {"value": 1 - over_ratio,
-                         "itemStyle": {"color": "#f6ded4"}}],
+                         "itemStyle": {"color": theme.rgba(theme.WARN, .22)}}],
             })
     else:
         subtext = "kcal today"
@@ -524,7 +524,7 @@ def _goal_mini(totals: dict, goals: dict) -> None:
                     ui.label(f'{fmt(totals[k], n.unit)}/{fmt(g["target"], n.unit)}'
                              ).classes("ph-num text-xs ph-muted")
                 with ui.element("div").classes("w-full").style(
-                        "height:7px;border-radius:5px;background:#edf1ea;overflow:hidden"):
+                        f"height:7px;border-radius:5px;background:{theme.TRACK};overflow:hidden"):
                     ui.element("div").style(
                         f"height:100%;width:{pct*100:.0f}%;border-radius:5px;"
                         f"background:{theme.WARN if over else n.color}")

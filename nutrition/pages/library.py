@@ -69,7 +69,7 @@ def render(db: NutritionDB) -> None:
                                     grid.refresh()
                                 with ui.element("div").style(
                                         "position:absolute;top:8px;right:8px;"
-                                        "background:#fff3e0;border-radius:14px;"
+                                        f"background:{theme.NOTE_SOFT};border-radius:14px;"
                                         "padding:3px 8px;display:flex;"
                                         "align-items:center;gap:3px;cursor:pointer;"
                                         "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
@@ -99,7 +99,7 @@ def render(db: NutritionDB) -> None:
                                 grid.refresh()
                             with ui.element("div").style(
                                     "position:absolute;top:8px;left:8px;"
-                                    "background:white;border-radius:50%;width:24px;"
+                                    f"background:{theme.SURFACE};border-radius:50%;width:24px;"
                                     "height:24px;display:flex;align-items:center;"
                                     "justify-content:center;cursor:pointer;"
                                     "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
@@ -113,7 +113,7 @@ def render(db: NutritionDB) -> None:
                                     "font-size:16px")
                             with ui.element("div").style(
                                     "position:absolute;top:8px;right:8px;"
-                                    "background:white;border-radius:50%;width:24px;"
+                                    f"background:{theme.SURFACE};border-radius:50%;width:24px;"
                                     "height:24px;display:flex;align-items:center;"
                                     "justify-content:center;"
                                     "box-shadow:0 1px 3px rgba(0,0,0,.25)").tooltip(
@@ -301,7 +301,7 @@ def _photo_picker(current: dict):
                                 "text-sm")
                             ui.label("This photo couldn't be saved to your "
                                      "library automatically.").classes(
-                                "text-xs").style("color:#9a6b00")
+                                "text-xs").style(f"color:{theme.NOTE}")
                         ui.button("Save a local copy",
                                  on_click=retry_via_browser).props(
                             "flat no-caps dense color=primary")
@@ -474,7 +474,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                 for msg in msgs:
                     with ui.row().classes("items-center gap-1 no-wrap"):
                         ui.icon("warning", color="amber-8").classes("text-sm")
-                        ui.label(msg).classes("text-xs").style("color:#9a6b00")
+                        ui.label(msg).classes("text-xs").style(f"color:{theme.NOTE}")
         abv_input.on("blur", lambda _e: refresh_warnings())
 
         def sync_salt_sodium(changed: str) -> None:
@@ -640,12 +640,12 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
 
         if meal.get("stale"):
             with ui.row().classes("items-center gap-2 w-full no-wrap").style(
-                    "background:#fff3e0;border-radius:12px;padding:8px 10px;"
+                    f"background:{theme.NOTE_SOFT};border-radius:12px;padding:8px 10px;"
                     "margin-top:6px"):
                 ui.icon("warning", color="amber-9").classes("text-lg")
                 ui.label("An ingredient has changed since this meal's nutrition "
                          "was last calculated.").classes("text-xs grow").style(
-                    "color:#8a5a00")
+                    f"color:{theme.NOTE}")
                 ui.button("Recompute", icon="refresh", on_click=lambda: (
                     db.recompute_meal(meal_id),
                     ui.notify("Nutrition recomputed", type="positive"),

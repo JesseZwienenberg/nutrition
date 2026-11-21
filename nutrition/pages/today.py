@@ -311,7 +311,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         if planned:
                             with ui.element("div").style(
                                     "position:absolute;top:8px;right:8px;"
-                                    "background:white;border-radius:50%;"
+                                    f"background:{theme.SURFACE};border-radius:50%;"
                                     "width:24px;height:24px;display:flex;"
                                     "align-items:center;justify-content:center;"
                                     "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(

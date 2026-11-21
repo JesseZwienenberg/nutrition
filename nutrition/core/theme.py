@@ -10,34 +10,127 @@ for where it goes.
 from __future__ import annotations
 
 import os
+import re
 from contextlib import contextmanager
 
 from nicegui import ui
 
 # --- palette -----------------------------------------------------------------
-INK = "#1c2321"
-PAPER = "#f2f6f0"
-SURFACE = "#ffffff"
-PRIMARY = "#1f6f5c"
-PRIMARY_DEEP = "#175544"
-PRIMARY_SOFT = "#e3efe9"
+# Two palettes, light and dark. The neutral colours below (ink, paper, surface,
+# lines, the primary green) are CSS variables, so the same inline style works
+# in both: write ``f"color:{theme.INK}"`` and never a literal ``#1c2321`` or
+# ``white`` for a neutral. The signal colours (ACCENT, GOOD, WARN, ...) are the
+# same in both palettes and stay plain hex.
+#
+# A chart is drawn on a canvas and can't read CSS variables. ``Chart`` (which
+# replaces ``ui.echart``, see the end of this file) swaps every variable in a
+# chart's options for the real colour of the page's palette.
+LIGHT = {
+    "ink": "#1c2321", "paper": "#f2f6f0", "surface": "#ffffff",
+    "primary": "#1f6f5c", "primary-deep": "#175544", "primary-soft": "#e3efe9",
+    "muted": "#6b7671", "line": "#e2e8de", "track": "#d9e0d2",
+    # the page backdrop: three soft glows over a vertical gradient
+    "glow-1": "#e6f2ea", "glow-2": "#fceede", "glow-3": "#e7f1e6",
+    "back-1": "#f3f7f1", "back-2": "#eef3ec",
+    "note": "#8a5a00", "note-soft": "#fff3e0",
+    "calories": "#2f4858",      # the Calories series colour (nutrients.py)
+}
+DARK = {
+    "ink": "#e6ece8", "paper": "#101513", "surface": "#19201d",
+    "primary": "#2f9a7f", "primary-deep": "#267f68", "primary-soft": "#21342d",
+    "muted": "#9aa8a1", "line": "#2a3430", "track": "#323d38",
+    "glow-1": "#16241e", "glow-2": "#241c14", "glow-3": "#15211c",
+    "back-1": "#111715", "back-2": "#0e1311",
+    "note": "#e3b45c", "note-soft": "#33291a",
+    "calories": "#9db9cc",      # dark navy would vanish on a dark card
+}
+PALETTES = {"light": LIGHT, "dark": DARK}
+INK = "var(--ph-ink)"
+PAPER = "var(--ph-paper)"
+SURFACE = "var(--ph-surface)"
+PRIMARY = "var(--ph-primary)"
+PRIMARY_DEEP = "var(--ph-primary-deep)"
+PRIMARY_SOFT = "var(--ph-primary-soft)"
+MUTED = "var(--ph-muted)"
+LINE = "var(--ph-line)"
+TRACK = "var(--ph-track)"   # the empty part of a progress bar
+NOTE = "var(--ph-note)"     # amber text of a gentle warning
+NOTE_SOFT = "var(--ph-note-soft)"   # ...and the background behind one
 ACCENT = "#e08a3c"
 BLUE = "#2d7dd2"
 PURPLE = "#7768ae"
 BERRY = "#c65b7c"
-MUTED = "#6b7671"
-LINE = "#e2e8de"
 GOOD = "#2f8f5b"
 GOOD_LIGHT = "#7fb96b"
 WARN = "#c9603f"
 CAUTION = "#c9b427"
 ON_CAUTION = "#1c2321"   # text on a CAUTION background (white is unreadable on yellow)
 
-def rgba(hex_color: str, alpha: float) -> str:
-    """``#1f6f5c`` -> ``rgba(31,111,92,alpha)``, for translucent fills over
-    arbitrary backgrounds (chart bands, overlays) that a flat hex can't do."""
+_VAR = re.compile(r"var\(--ph-([a-z0-9-]+)\)")
+_MIX = re.compile(r"color-mix\(in srgb, ?var\(--ph-([a-z0-9-]+)\) ([0-9.]+)%, ?transparent\)")
+
+
+def _hex_rgba(hex_color: str, alpha: float) -> str:
     r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
-    return f"rgba({r},{g},{b},{alpha})"
+    return f"rgba({r},{g},{b},{alpha:g})"
+
+
+def rgba(color: str, alpha: float) -> str:
+    """``color`` at ``alpha`` opacity, for translucent fills over arbitrary
+    backgrounds (chart bands, overlays). A hex colour gives ``rgba(...)``; one
+    of the palette variables gives a ``color-mix`` that follows the palette
+    (and that ``Chart`` turns into a real ``rgba`` for a canvas)."""
+    if color.startswith("#"):
+        return _hex_rgba(color, alpha)
+    return f"color-mix(in srgb, {color} {alpha * 100:g}%, transparent)"
+
+
+def scheme() -> str:
+    """"light" or "dark": the palette of the page being built or updated."""
+    try:
+        return getattr(ui.context.client, "ph_scheme", "light")
+    except Exception:           # no page (a test of a pure function, startup)
+        return "light"
+
+
+def resolve(value, palette_name: str | None = None):
+    """``value`` with every palette variable replaced by its real colour, for
+    places that can't read CSS variables (a chart's options). Works through
+    dicts and lists in place and returns the result."""
+    name = palette_name or scheme()
+    palette = PALETTES[name]
+
+    def text(v: str) -> str:
+        if "--ph-" in v:
+            v = _MIX.sub(lambda m: _hex_rgba(palette[m.group(1)],
+                                             float(m.group(2)) / 100), v)
+            v = _VAR.sub(lambda m: palette[m.group(1)], v)
+        return v
+
+    def walk(v):
+        if isinstance(v, str):
+            return text(v)
+        # Only strings are replaced, and only when they change: a chart's
+        # options notify the chart on every assignment.
+        if isinstance(v, dict):
+            for k, item in list(v.items()):
+                if isinstance(item, str):
+                    new = text(item)
+                    if new != item:
+                        v[k] = new
+                else:
+                    walk(item)
+        elif isinstance(v, list):
+            for i, item in enumerate(v):
+                if isinstance(item, str):
+                    new = text(item)
+                    if new != item:
+                        v[i] = new
+                else:
+                    walk(item)
+        return v
+
+    return walk(value)
 
 
 _FONTS = (
@@ -48,12 +141,14 @@ _FONTS = (
 )
 
 _CSS = f"""
-:root {{
-  --ph-ink:{INK}; --ph-paper:{PAPER}; --ph-surface:{SURFACE};
-  --ph-primary:{PRIMARY}; --ph-accent:{ACCENT}; --ph-muted:{MUTED}; --ph-line:{LINE};
-}}
-html, body {{ background:var(--ph-paper); color:var(--ph-ink);
+:root {{ --ph-accent:{ACCENT}; }}
+html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   font-family:'Inter',system-ui,sans-serif; }}
+/* Quasar paints its dark-mode menus and cards with its "dark" colour, which
+   here is the ink (see apply_theme): give them the card colour instead. */
+.q-menu, .q-menu--dark, .q-card--dark, .q-list--dark, .q-dark {{
+  background:var(--ph-surface); color:var(--ph-ink); }}
+.q-field--outlined .q-field__control:before {{ border-color:var(--ph-line); }}
 .nicegui-content {{ padding:0 !important; gap:0 !important; max-width:none !important; }}
 .q-page {{ background:transparent; }}
 .ph-display {{ font-family:'Fraunces',Georgia,serif; letter-spacing:-.02em; }}
@@ -76,10 +171,10 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 /* rich, calm nutrition backdrop */
 .ph-page {{ min-height:100vh; width:100%; overflow-x:clip;
   background:
-    radial-gradient(1000px 560px at 10% -10%, #e6f2ea 0%, transparent 55%),
-    radial-gradient(860px 520px at 104% -4%, #fceede 0%, transparent 52%),
-    radial-gradient(760px 760px at 88% 116%, #e7f1e6 0%, transparent 55%),
-    linear-gradient(180deg, #f3f7f1 0%, #eef3ec 100%);
+    radial-gradient(1000px 560px at 10% -10%, var(--ph-glow-1) 0%, transparent 55%),
+    radial-gradient(860px 520px at 104% -4%, var(--ph-glow-2) 0%, transparent 52%),
+    radial-gradient(760px 760px at 88% 116%, var(--ph-glow-3) 0%, transparent 55%),
+    linear-gradient(180deg, var(--ph-back-1) 0%, var(--ph-back-2) 100%);
 }}
 .ph-top {{ display:flex; align-items:center; justify-content:space-between;
   padding:22px 34px 6px; }}
@@ -185,11 +280,68 @@ html, body {{ background:var(--ph-paper); color:var(--ph-ink);
 """
 
 
-def apply_theme() -> None:
-    ui.add_head_html(f'<link rel="stylesheet" href="{_FONTS}">')
-    ui.add_css(_CSS)
-    ui.colors(primary=PRIMARY, secondary=INK, accent=ACCENT,
-              positive=GOOD, negative=WARN, dark=INK)
+SCHEME_COOKIE = "ph_scheme"
+
+
+def _device_scheme() -> str | None:
+    """What the device asked for on its last visit (a cookie written by
+    ``_SCHEME_SCRIPT``), or None on a first visit."""
+    try:
+        value = ui.context.client.request.cookies.get(SCHEME_COOKIE)
+    except Exception:
+        return None
+    return value if value in PALETTES else None
+
+
+# "auto" only. The server has to know the palette while it builds the page
+# (charts get real colours, not CSS variables), but only the browser knows
+# whether the device is in dark mode. So the browser writes it in a cookie,
+# and reloads once when the page it got was built for the other palette (a
+# first visit, or the device just switched). sessionStorage stops a reload
+# loop when cookies are blocked.
+_SCHEME_SCRIPT = """<script>
+(function () {{
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  function sync() {{
+    var want = mq.matches ? 'dark' : 'light';
+    document.cookie = '{cookie}=' + want + ';path=/;max-age=31536000;samesite=lax';
+    if (want === '{built}') {{ try {{ sessionStorage.removeItem('ph_scheme_try'); }} catch (e) {{}} return; }}
+    try {{
+      if (sessionStorage.getItem('ph_scheme_try') === want) return;
+      sessionStorage.setItem('ph_scheme_try', want);
+    }} catch (e) {{ return; }}
+    location.reload();
+  }}
+  sync();
+  if (mq.addEventListener) mq.addEventListener('change', sync);
+}})();
+</script>"""
+
+
+def apply_theme(choice: str = "auto") -> str:
+    """Style the page being built. ``choice`` is the Appearance setting:
+    "light", "dark", or "auto" to follow the device. Returns the palette used."""
+    name = choice if choice in PALETTES else (_device_scheme() or "light")
+    try:
+        ui.context.client.ph_scheme = name
+    except Exception:
+        pass
+    palette = PALETTES[name]
+    variables = "".join(f"--ph-{key}:{value};" for key, value in palette.items())
+    ui.add_head_html(
+        f'<meta name="color-scheme" content="{name}">'
+        f'<meta name="theme-color" content="{palette["back-1"]}">'
+        f'<link rel="stylesheet" href="{_FONTS}">')
+    if choice not in PALETTES:
+        ui.add_head_html(_SCHEME_SCRIPT.format(cookie=SCHEME_COOKIE, built=name))
+    ui.add_css(f":root {{ {variables} }}\n" + _CSS)
+    # Quasar's own colours need real values. Its "dark" is used for text all
+    # over the app (``color=dark`` buttons), so it is the ink of the palette:
+    # nearly black on light, nearly white on dark.
+    ui.colors(primary=palette["primary"], secondary=palette["ink"], accent=ACCENT,
+              positive=GOOD, negative=WARN, dark=palette["ink"])
+    ui.dark_mode(name == "dark")
+    return name
 
 
 # -----------------------------------------------------------------------------
@@ -407,3 +559,31 @@ def auto_grid(min_px: int = 260, gap: int = 18):
     with ui.element("div").classes("ph-grid w-full").style(
             f"grid-template-columns:repeat(auto-fit,minmax({min_px}px,1fr));gap:{gap}px"):
         yield
+
+
+# -----------------------------------------------------------------------------
+# Charts
+# -----------------------------------------------------------------------------
+class Chart(ui.echart):
+    """``ui.echart`` whose options may use the palette variables (theme.INK,
+    theme.SURFACE, theme.rgba(theme.LINE, .5), ...) like any other style. A
+    canvas can't read CSS variables, so they are replaced by the real colours
+    of the page's palette before the options go to the browser."""
+
+    def __init__(self, options: dict, *args, **kwargs) -> None:
+        super().__init__(resolve(options), *args, **kwargs)
+
+    def update(self) -> None:
+        # resolve() may assign into the options, which calls update() again
+        if not getattr(self, "_resolving", False):
+            self._resolving = True
+            try:
+                resolve(self.options)
+            finally:
+                self._resolving = False
+        super().update()
+
+
+# Every chart in the app is made with ``ui.echart(...)``; from here on that
+# is ``Chart``. (theme is imported by every module that draws anything.)
+ui.echart = Chart

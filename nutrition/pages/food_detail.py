@@ -702,7 +702,7 @@ def render(db: NutritionDB, food_id: int) -> None:
                         max_amount = ordered[0][1] if ordered else 0
                         bar_pct = (min(amount / max_amount * 100, 100)
                                   if max_amount > 0 else 0)
-                        bar_color = (f"color-mix(in srgb,{n.color} 22%,white)"
+                        bar_color = (f"color-mix(in srgb,{n.color} 22%,{theme.SURFACE})"
                                     if bar_pct > 0 else "")
                         shown = amount * factor if portion else amount
                         per_euro = None

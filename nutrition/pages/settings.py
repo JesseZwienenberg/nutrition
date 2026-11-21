@@ -22,6 +22,14 @@ _FORMULA_TEXT = {
 }
 
 
+_THEME_TEXT = {
+    "auto": ("Follow my device", "Dark when your phone or computer is in dark "
+                                 "mode, light otherwise."),
+    "light": ("Light", ""),
+    "dark": ("Dark", ""),
+}
+
+
 def _choice(db: NutritionDB, key: str, options: dict[str, tuple[str, str]],
             on_change=None) -> None:
     """A group of radio rows, each with a line of explanation; saves on tap."""
@@ -62,6 +70,14 @@ def render(db: NutritionDB) -> None:
                           active="settings"):
         with ui.element("div").classes("ph-grid w-full").style(
                 "grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))"):
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Appearance").classes("ph-display text-xl")
+                ui.label("Light or dark. This is saved with your data, so it is "
+                         "the same on every device.").classes(
+                    "ph-muted text-sm").style("margin-bottom:10px")
+                # the page has to be rebuilt in the other palette
+                _choice(db, "theme", _THEME_TEXT,
+                        on_change=lambda _v: ui.navigate.reload())
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Day grade").classes("ph-display text-xl")
                 ui.label("How the 1 to 10 grade of a day is worked out. It "

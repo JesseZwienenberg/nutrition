@@ -55,7 +55,7 @@ def render(db: NutritionDB) -> None:
                         ui.icon("warning", color="amber-8").classes("text-sm")
                         ui.label("Thresholds work best in order: unhealthy low ≤ "
                                  "healthy low ≤ ideal ≤ healthy high ≤ unhealthy "
-                                 "high.").classes("text-xs").style("color:#9a6b00")
+                                 "high.").classes("text-xs").style(f"color:{theme.NOTE}")
 
                     def values(inputs=inputs) -> dict[str, float]:
                         return {k: float(inp.value or 0) for k, inp in inputs.items()}
