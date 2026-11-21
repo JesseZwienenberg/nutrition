@@ -6,7 +6,7 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 
 ## 1. Done
 
-26 items so far, in the order they were done. Before is on the left, after on the right.
+27 items so far, in the order they were done. Before is on the left, after on the right.
 
 ### F1. Day picker fits a phone
 
@@ -217,6 +217,16 @@ Every change was checked in a headless browser at 1440, 412 and 360 px on a copy
 - **Checked:** Test on SQLite and Postgres (newest first, limit, cleared when emptied). Browser at 1440, 412, 360 and dark, with two sample notes in the scratch copy (removed again afterwards).
 
 ![A3, Home, light and dark on a phone, and desktop](overnight-screenshots/A3-img0.jpg)
+
+### A2. Days that were not fully logged
+
+- **What changed:** A day can be marked "not fully logged" on its Today page. It stays in the Diary, the calendar and on Today, but `db.daily_totals_range` skips it, so Trends, Patterns averages, Home and the highlights leave it out. A past day that ended under the "unhealthy low" of your calorie goal gets an amber suggestion (18 Nov, 1,725 kcal, does); nothing is flagged automatically. New table `day_flags` (migration 0005, additive). On your data, flagging 18 Nov moves the all-time average from 4,084 to 4,109 kcal and the Patterns grade from 7.2 to 7.3. Food counts (Most eaten) still include flagged days.
+- **Commit:** `cd79961`
+- **Checked:** Tests on SQLite and Postgres: flag, statistics without the day, `include_partial=True` gives it back, unflag restores everything; `planner.looks_partial`; migration up/down test. Browser at 1440, 412, 360 and dark; set and cleared the flag on 18 Nov in the scratch copy.
+
+![A2, Suggestion, and after marking (412)](overnight-screenshots/A2-img0.jpg)
+
+![A2, Patterns before and after flagging 18 Nov](overnight-screenshots/A2-img1.jpg)
 
 ## 2. Test on my phone
 
