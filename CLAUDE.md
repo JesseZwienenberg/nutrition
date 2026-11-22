@@ -223,7 +223,12 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
 - **Every query is a round trip online** (to Neon: about 10 ms from Cloud Run, 20+ from a
   PC), so a page must ask a fixed number of questions, not one per row. Pages are declared
   with `@page(...)` in `main.py`, never `@ui.page`: it builds the page over one connection
-  and transaction (otherwise each query costs four round trips). Load in bulk: `get_foods`
+  and transaction. What runs after a tap (an event handler, a `refreshable`) is outside
+  that: there every query is one round trip on a connection that commits by itself
+  (`core/db.Database._connection`; no BEGIN, no COMMIT, and the connection is only
+  tested after it sat idle for 20 s). So a tap costs as many round trips as it runs
+  queries: count them before adding one to something that refreshes on every tap.
+  Writes that belong together still need `@_atomic`. Load in bulk: `get_foods`
   for several foods, `_meal_parts` for expanding meals, `product_nutrient_breakdowns` for
   several nutrients. `tests/test_round_trips.py` fails when a page uses more than one
   connection or when more entries mean more queries.
