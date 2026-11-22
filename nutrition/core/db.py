@@ -10,6 +10,7 @@ brings any database to the latest revision and runs once at startup.
 from __future__ import annotations
 
 import threading
+import time
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -17,7 +18,7 @@ from typing import Any, Iterable, Iterator
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy import create_engine, event, exc, inspect, text
 from sqlalchemy.engine import Connection, Engine
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
@@ -34,7 +35,9 @@ def normalize_url(url: str) -> str:
     return url
 
 
-def make_engine(url: str) -> Engine:
+def make_engine(url: str, autocommit: bool = False) -> Engine:
+    """The engine for ``url``. ``autocommit``: every statement commits by
+    itself (Postgres only; used for statements outside a transaction)."""
     url = normalize_url(url)
     if url.startswith("sqlite"):
         engine = create_engine(url, connect_args={"check_same_thread": False})
@@ -46,8 +49,42 @@ def make_engine(url: str) -> Engine:
             cursor.close()
 
         return engine
-    # pool_pre_ping: hosted Postgres (e.g. Neon) drops idle connections.
-    return create_engine(url, pool_pre_ping=True)
+    engine = (create_engine(url, isolation_level="AUTOCOMMIT", pool_size=2)
+              if autocommit else create_engine(url))
+    _ping_when_idle(engine)
+    return engine
+
+
+# Hosted Postgres (Neon) drops connections that sit idle. SQLAlchemy's
+# ``pool_pre_ping`` guards against that by testing the connection before every
+# use, which is one extra round trip per query. Online a round trip is about
+# 10 ms and a single tap runs a dozen queries, so that alone was 120 ms a tap.
+# This tests only a connection that has been unused for a while: one that was
+# used a moment ago is alive.
+PING_AFTER_IDLE_SECONDS = 20.0
+
+
+def _ping_when_idle(engine: Engine) -> None:
+    @event.listens_for(engine, "connect")
+    def _fresh(dbapi_connection, record):  # noqa: ANN001
+        record.info["last_used"] = time.monotonic()
+
+    @event.listens_for(engine, "checkin")
+    def _returned(dbapi_connection, record):  # noqa: ANN001
+        record.info["last_used"] = time.monotonic()
+
+    @event.listens_for(engine, "checkout")
+    def _check(dbapi_connection, record, proxy):  # noqa: ANN001
+        idle = time.monotonic() - record.info.get("last_used", 0.0)
+        if idle < PING_AFTER_IDLE_SECONDS:
+            return
+        try:
+            alive = engine.dialect.do_ping(dbapi_connection)
+        except Exception as problem:  # noqa: BLE001
+            # the pool throws this connection away and hands out a new one
+            raise exc.DisconnectionError() from problem
+        if not alive:
+            raise exc.DisconnectionError()
 
 
 @lru_cache(maxsize=None)
@@ -76,6 +113,15 @@ class Database:
         self.url = normalize_url(url)
         self.engine = make_engine(self.url)
         self.dialect = self.engine.dialect.name          # "sqlite" or "postgresql"
+        # For statements that run on their own (see _connection): connections
+        # on which each statement commits by itself, so there is no BEGIN and
+        # no COMMIT to send. On Postgres these are a second, small pool, set to
+        # autocommit once when they connect: switching a pooled connection
+        # back and forth costs a round trip each time. SQLite has no network,
+        # so there it is the same pool with the option per use.
+        self._autocommit = (
+            self.engine.execution_options(isolation_level="AUTOCOMMIT")
+            if self.dialect == "sqlite" else make_engine(self.url, autocommit=True))
         self._local = threading.local()
 
     # -- connections ---------------------------------------------------------
@@ -95,15 +141,30 @@ class Database:
             finally:
                 self._local.conn = None
 
+    @contextmanager
+    def _connection(self) -> Iterator[Connection]:
+        """The connection for one statement: the open transaction when there
+        is one, otherwise a connection on which the statement commits by
+        itself. A single statement is all-or-nothing anyway, and without a
+        BEGIN and a COMMIT around it, it is one round trip instead of three.
+        (Most queries after a tap run on their own like this: a page is built
+        inside ``transaction()``, the taps on it are not.)"""
+        current = getattr(self._local, "conn", None)
+        if current is not None:
+            yield current
+            return
+        with self._autocommit.connect() as conn:
+            yield conn
+
     # -- statements ----------------------------------------------------------
     def execute(self, sql: str, params: Iterable[Any] = ()) -> None:
         stmt, values = _bind(sql, params)
-        with self.transaction() as conn:
+        with self._connection() as conn:
             conn.execute(stmt, values)
 
     def insert(self, sql: str, params: Iterable[Any] = ()) -> int:
         """Run an INSERT into a table with an ``id`` column; return the new id."""
-        with self.transaction() as conn:
+        with self._connection() as conn:
             if self.dialect == "sqlite":
                 stmt, values = _bind(sql, params)
                 return conn.execute(stmt, values).lastrowid
@@ -112,7 +173,7 @@ class Database:
 
     def query(self, sql: str, params: Iterable[Any] = ()) -> list[dict]:
         stmt, values = _bind(sql, params)
-        with self.transaction() as conn:
+        with self._connection() as conn:
             return [dict(r) for r in conn.execute(stmt, values).mappings()]
 
     def query_one(self, sql: str, params: Iterable[Any] = ()) -> dict | None:
@@ -121,6 +182,8 @@ class Database:
 
     def dispose(self) -> None:
         self.engine.dispose()
+        if self._autocommit is not self.engine:
+            self._autocommit.dispose()
 
 
 # --- migrations --------------------------------------------------------------
