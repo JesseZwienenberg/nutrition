@@ -77,10 +77,10 @@ else:
 def page(path: str):
     """``ui.page`` whose database queries share one connection and transaction.
 
-    Online every query is a round trip to the database; on a fresh connection
-    it is four (check the connection, BEGIN, the query, COMMIT). A page asks a
-    few dozen questions, so this makes it several times faster there. Locally
-    it changes nothing you can notice."""
+    A page asks a few dozen questions; inside one transaction they all see
+    the same state of the data, and the whole page costs its queries plus a
+    BEGIN and a COMMIT. (A query outside a transaction is one round trip by
+    itself, see ``core/db.Database._connection``.)"""
     def decorate(func):
         @functools.wraps(func)
         def build(*args, **kwargs):
