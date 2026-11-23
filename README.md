@@ -78,7 +78,9 @@ everything else.
   the amount you used last time; type to search your whole library, or pick
   **Again from yesterday** to tick several of yesterday's foods at once. Tap a
   logged item to see its nutrients, change the grams, move, copy or remove it;
-  after removing, **Undo** stays on screen for a few seconds. The grade card
+  after removing, **Undo** stays on screen for a few seconds. What you log
+  on the day itself gets the time you logged it; tap an entry to correct or
+  clear its **Eaten at** time. The grade card
   shows where the points went. A day can be marked **not fully logged**: it
   stays in the diary but is left out of averages, records and correlations.
 - **Foods** — your library as a photo grid, with a search field. Add a food
@@ -103,7 +105,9 @@ everything else.
 
   Click any day or food in a chart to open it.
 - **Patterns** — your habits zoomed out: most eaten, averages against your
-  thresholds, what comes from where.
+  thresholds, what comes from where. **When you eat** shows calories by
+  hour of the day, your first and last bite and your eating window, once five
+  days have times.
 - **Leaderboards** — opens on **What you ate**: the foods that supplied the
   most of a nutrient in the last 7, 30 or 90 days, and how each moved against
   the period before. **By nutrient** and **Nutrient mix** rank your library.

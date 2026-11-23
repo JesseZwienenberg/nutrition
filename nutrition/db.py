@@ -610,16 +610,29 @@ class NutritionDB:
     # --- log -----------------------------------------------------------------
     def add_entry(self, day: str, food_id: int, grams: float,
                   planned: bool = False) -> int:
+        """Log a food. Something eaten today gets the current time as its
+        ``eaten_at``; a planned entry, or one added to another day, gets none
+        (when it was eaten is not known; ``set_entry_time`` can say)."""
         return self.db.insert(
-            "INSERT INTO log_entries(day,food_id,grams,planned,created_at) "
-            "VALUES(?,?,?,?,?)", (day, food_id, grams, int(planned), _now()))
+            "INSERT INTO log_entries(day,food_id,grams,planned,created_at,eaten_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (day, food_id, grams, int(planned), _now(),
+             None if planned else _time_if_today(day)))
 
     def mark_entry_actual(self, entry_id: int) -> None:
         """Converts a planned entry into a real one — the food was actually
         eaten, not just intended. A no-op for an entry that's already
-        actual."""
+        actual. On today's page that moment is taken as when it was eaten."""
         self.db.execute(
-            "UPDATE log_entries SET planned = 0 WHERE id = ?", (entry_id,))
+            "UPDATE log_entries SET eaten_at = CASE WHEN planned = 1 AND "
+            "eaten_at IS NULL AND day = ? THEN ? ELSE eaten_at END, planned = 0 "
+            "WHERE id = ?", (today_iso(), _clock(), entry_id))
+
+    def set_entry_time(self, entry_id: int, eaten_at: str | None) -> None:
+        """Set when an entry was eaten ("HH:MM", or None for "not known").
+        Raises ``ValueError`` for anything that is not a time of day."""
+        self.db.execute("UPDATE log_entries SET eaten_at = ? WHERE id = ?",
+                        (clean_time(eaten_at), entry_id))
 
     def mark_entry_planned(self, entry_id: int) -> None:
         """The reverse of ``mark_entry_actual``: back to "planned, not eaten
@@ -710,7 +723,7 @@ class NutritionDB:
         ``restore_entry``): its own row, and its per-instance ingredient and
         nutrient overrides. None if there is no such entry."""
         row = self.db.query_one(
-            "SELECT day, food_id, grams, planned, created_at FROM log_entries "
+            "SELECT day, food_id, grams, planned, created_at, eaten_at FROM log_entries "
             "WHERE id = ?", (entry_id,))
         if row is None:
             return None
@@ -726,9 +739,10 @@ class NutritionDB:
         its overrides. It gets a new id."""
         e = snapshot["entry"]
         new_id = self.db.insert(
-            "INSERT INTO log_entries(day,food_id,grams,planned,created_at) "
-            "VALUES(?,?,?,?,?)",
-            (e["day"], e["food_id"], e["grams"], int(e["planned"]), e["created_at"]))
+            "INSERT INTO log_entries(day,food_id,grams,planned,created_at,eaten_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (e["day"], e["food_id"], e["grams"], int(e["planned"]), e["created_at"],
+             e.get("eaten_at")))
         for c in snapshot["components"]:
             self.db.execute(
                 "INSERT INTO log_entry_components(entry_id, food_id, grams) "
@@ -782,8 +796,9 @@ class NutritionDB:
         new_ids = []
         for entry_id in entry_ids:
             new_id = self.copy_entry_to_day(entry_id, day)
-            self.db.execute("UPDATE log_entries SET planned = ? WHERE id = ?",
-                            (int(planned), new_id))
+            if planned:      # not eaten yet, so no time either
+                self.db.execute("UPDATE log_entries SET planned = 1, eaten_at = NULL "
+                                "WHERE id = ?", (new_id,))
             new_ids.append(new_id)
         return new_ids
 
@@ -823,7 +838,8 @@ class NutritionDB:
         where_extra = "" if include_planned else " AND e.planned = 0"
         return self.db.query(
             f"""{self._override_ctes()}
-                SELECT e.id AS entry_id, e.grams, e.food_id, e.planned, f.is_meal,
+                SELECT e.id AS entry_id, e.grams, e.food_id, e.planned, e.eaten_at,
+                       f.is_meal,
                        f.group_id,
                        CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
                            AS customized,
@@ -848,7 +864,8 @@ class NutritionDB:
             for k in NUTRIENT_KEYS)
         return self.db.query(
             f"""{self._override_ctes()}
-                SELECT e.day, e.id AS entry_id, e.grams, e.food_id, f.is_meal,
+                SELECT e.day, e.id AS entry_id, e.grams, e.food_id, e.eaten_at,
+                       f.is_meal,
                        f.is_estimate, f.is_custom, f.group_id,
                        CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
                            AS customized,
@@ -1531,3 +1548,28 @@ class NutritionDB:
 
 def today_iso() -> str:
     return date.today().isoformat()
+
+
+def _clock() -> str:
+    """The local time of day, "HH:MM" (online the container runs on
+    Europe/Amsterdam, see the Dockerfile)."""
+    return datetime.now().strftime("%H:%M")
+
+
+def _time_if_today(day: str) -> str | None:
+    return _clock() if day == today_iso() else None
+
+
+def clean_time(value: str | None) -> str | None:
+    """"8:5" -> "08:05"; None or "" -> None; anything else that is not a
+    time of day raises ``ValueError``."""
+    if value is None or not str(value).strip():
+        return None
+    parts = str(value).strip().split(":")
+    try:
+        hour, minute = int(parts[0]), int(parts[1])
+    except (ValueError, IndexError):
+        raise ValueError(f"not a time of day: {value!r}") from None
+    if len(parts) > 3 or not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError(f"not a time of day: {value!r}")
+    return f"{hour:02d}:{minute:02d}"

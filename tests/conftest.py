@@ -24,6 +24,14 @@ from nutrition.core import config  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch):
+    """Entries logged "today" get the time of day; pin it, so results (and the
+    snapshot fingerprints) do not depend on when the tests run."""
+    from nutrition import db as db_module
+    monkeypatch.setattr(db_module, "_clock", lambda: "12:00")
+
+
+@pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     """No test may reach the internet; ones that need a response mock it."""
     import requests

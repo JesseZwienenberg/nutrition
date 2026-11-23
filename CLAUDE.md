@@ -23,6 +23,7 @@ nutrition/foodsearch.py  ranking foods for what was typed                       
 nutrition/levers.py      which foods move the day grade                             pure
 nutrition/review.py      the weekly review                                          pure
 nutrition/body.py        weight trend and energy-use estimate                       pure
+nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
 nutrition/backup.py      copy a whole database into another; export_file for Settings
@@ -70,7 +71,7 @@ What the tests are:
   `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture);
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
-  `test_review.py`, `test_body.py`, `test_trend_stats.py`, `test_highlights.py`,
+  `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
 
@@ -112,6 +113,12 @@ What the tests are:
   applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.
 - **The day grade has two formulas** (`planner.set_formula("classic" | "v2")`, default
   classic). A change to how the grade is computed must keep classic exactly as it is.
+- **`log_entries.eaten_at`** is the local time of day ("HH:MM") an entry was eaten, or
+  NULL when not known. `add_entry` fills it in only for something logged on today's
+  date; entries added to another day, planned entries and everything from before
+  migration 0007 have none. Never invent one (not from `created_at` either: that is when
+  it was typed in). Analyses use the timed entries and say what share they cover
+  (`mealtimes.summarize`).
 - **Statistics skip days marked "not fully logged".** `db.daily_totals_range` leaves them
   out unless `include_partial=True` (the calendar and the Diary want every day).
 - **Navigation** is `theme._NAV` (top bar on wide screens), `theme._TABS` and `_MORE`
@@ -186,7 +193,7 @@ file and the hosted database by itself. Make them safe to run on real data.
 5. `scripts/migrate_to_cloud.py` copies whole tables from `schema.py`, so it needs nothing.
 
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
-0006 `body_log`. All additive.
+0006 `body_log`, 0007 `log_entries.eaten_at`. All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in
@@ -235,6 +242,9 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   `import_product` must never raise; return the reason via `_describe`. Open Food Facts is the
   dependable source.
 - **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
+- **The clock is pinned in tests** (`conftest.fixed_clock`: `db._clock` returns "12:00"),
+  because entries logged "today" store the time and the snapshot would otherwise change
+  with the hour the tests run.
 - **User-fixture tests run no JavaScript**: assert on labels, not on chart contents.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).
