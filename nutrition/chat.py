@@ -1,0 +1,254 @@
+"""The assistant: questions about your own data, answered by Claude.
+
+Read-only. The model gets the tools of ``assistant.py`` (search foods, a day,
+a period, one nutrient day by day, top contributors, goals, weigh-ins) and
+nothing else: it cannot change anything.
+
+No UI in here; ``pages/ask.py`` is the chat. No network in the tests: ``ask``
+takes the client as an argument.
+
+Environment:
+    ANTHROPIC_API_KEY            the key (online: the nutrition-anthropic-key secret)
+    NUTRITION_ASSISTANT_MODEL    a model id; overrides the choice in Settings
+    NUTRITION_ASSISTANT_BUDGET   stop for the month at this many dollars (default 10)
+
+The budget here is the app's own count, from the tokens each answer reports
+and ``PRICES``. It is an estimate and a courtesy; the limit that really holds
+is the monthly limit on the workspace in the Claude Console.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from datetime import date
+
+from . import assistant, planner, settings
+from .db import NutritionDB
+
+# The choice in Settings (settings "assistant_model") -> the model it means.
+MODELS = {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5",
+          "best": "claude-opus-5-5"}
+DEFAULT_MODEL = MODELS["fast"]     # the cheapest, by about twenty times
+DEFAULT_BUDGET = 10.0
+# Dollars per million tokens (input, output). An unknown model is counted at
+# the most expensive of these, so the budget errs on the careful side.
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-fable-5-2": (8.0, 40.0),
+}
+MAX_ROUNDS = 8            # tool rounds per question
+MAX_TOKENS = 2000         # per model reply
+HISTORY_TURNS = 6         # earlier questions sent along (text only)
+MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
+
+
+def model(db: NutritionDB | None = None) -> str:
+    """The model id to use: the environment variable when set, else the
+    choice in Settings, else the cheapest."""
+    forced = os.environ.get("NUTRITION_ASSISTANT_MODEL")
+    if forced:
+        return forced
+    if db is None:
+        return DEFAULT_MODEL
+    return MODELS.get(settings.get(db, "assistant_model"), DEFAULT_MODEL)
+
+
+def budget() -> float:
+    try:
+        return float(os.environ.get("NUTRITION_ASSISTANT_BUDGET") or DEFAULT_BUDGET)
+    except ValueError:
+        return DEFAULT_BUDGET
+
+
+def available() -> bool:
+    """Is there a key to talk to Claude with?"""
+    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
+    """Dollars for one reply, from the token counts it reported."""
+    per_in, per_out = PRICES.get(model_name) or max(PRICES.values())
+    return (input_tokens * per_in + output_tokens * per_out) / 1_000_000
+
+
+# --- what was spent this month ---------------------------------------------------
+def usage(db: NutritionDB, today: date | None = None) -> dict:
+    """``{"month", "questions", "input_tokens", "output_tokens", "cost"}`` for
+    the current month (zeros when the stored month is an earlier one)."""
+    month = (today or date.today()).strftime("%Y-%m")
+    empty = {"month": month, "questions": 0, "input_tokens": 0,
+             "output_tokens": 0, "cost": 0.0}
+    try:
+        stored = json.loads(settings.get_text(db, "assistant_usage") or "{}")
+    except ValueError:
+        return empty
+    return {**empty, **stored} if stored.get("month") == month else empty
+
+
+def _add_usage(db: NutritionDB, input_tokens: int, output_tokens: int,
+               dollars: float) -> dict:
+    now = usage(db)
+    now["questions"] += 1
+    now["input_tokens"] += input_tokens
+    now["output_tokens"] += output_tokens
+    now["cost"] = round(now["cost"] + dollars, 6)
+    settings.set_text(db, "assistant_usage", json.dumps(now))
+    return now
+
+
+# --- the conversation -------------------------------------------------------------
+def system_prompt(today: date | None = None) -> str:
+    today = today or date.today()
+    return f"""You are the assistant inside Jesse's personal nutrition tracker. \
+You answer questions about his own food log, using the tools.
+
+Today is {today:%A} {today.isoformat()}. Weeks run Monday to Sunday.
+
+How to work:
+- Every number about his data comes from a tool call in this conversation. \
+Never estimate or recall one. If the tools cannot answer, say what is missing.
+- Use as few calls as the question needs. For "why was <day> graded low", \
+day_summary gives the grade and where the points went. For anything per \
+weekday use weekday_averages; do not average long lists yourself.
+- After the tool results, always write the answer. Never end with only a \
+tool call.
+- Dates are ISO (YYYY-MM-DD). Work out "last Friday" or "this month" yourself \
+from today's date.
+- The tools only read. You cannot log, change or delete anything; if he asks, \
+say that this is not possible from here yet.
+
+About the data:
+- The day grade runs from 1 to 10 and compares a day's totals with his goals \
+(five thresholds per nutrient: unhealthy low, healthy low, ideal, healthy \
+high, unhealthy high). "points_lost" says which nutrients cost how much. \
+The grade formula in use is "{planner.formula()}".
+- Days he marked "not fully logged" are left out of period statistics.
+- Meals are split into their ingredients in top_contributors.
+
+How to answer:
+- Short and concrete: the answer first, then the few numbers that carry it. \
+No preamble, no recap of the question, no list of what you looked up.
+- He is a mathematician: be precise, name the statistic you use (mean, \
+median, n), and do not explain basic statistics. Do not present a pattern in \
+a handful of days as a finding; say how many days it rests on.
+- Use the units of the data (kcal, g, kg). Round sensibly.
+- Plain text or light Markdown. A small table is fine when comparing.
+- Answer in the language he writes in.
+- You may use general nutrition knowledge to interpret, clearly apart from \
+what the data shows. You are not a doctor or dietitian; say so only when \
+the question is a medical one."""
+
+
+_NUDGE = ("Now answer my question in words, using what you looked up. "
+          "Do not call any more tools.")
+
+
+@dataclass
+class Reply:
+    text: str
+    lookups: list[tuple[str, dict]] = field(default_factory=list)   # tool, arguments
+    cost: float = 0.0
+    error: bool = False            # ``text`` is a message for the user, not an answer
+
+
+def _client():
+    import anthropic                 # imported late: only this function needs it
+    return anthropic.AsyncAnthropic()
+
+
+def _result_text(result: dict) -> str:
+    text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    if len(text) > MAX_RESULT_CHARS:
+        text = text[:MAX_RESULT_CHARS] + ' …[cut: ask for a shorter range or a lower limit]'
+    return text
+
+
+async def ask(db: NutritionDB, history: list[dict], question: str,
+              client=None) -> Reply:
+    """Answer ``question``. ``history`` is the earlier conversation as
+    ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
+    appends the new question and the answer afterwards. Never raises: what
+    goes wrong comes back as a ``Reply`` with ``error=True``."""
+    question = (question or "").strip()
+    if not question:
+        return Reply("Ask a question first.", error=True)
+    if client is None and not available():
+        return Reply("There is no API key yet. Set ANTHROPIC_API_KEY (online: the "
+                     "nutrition-anthropic-key secret) and restart the app.", error=True)
+    spent = usage(db)
+    if spent["cost"] >= budget():
+        return Reply(f"This month's budget for the assistant is used up "
+                     f"(${spent['cost']:.2f} of ${budget():.2f}). It starts again "
+                     "next month; the limit is NUTRITION_ASSISTANT_BUDGET.", error=True)
+
+    client = client or _client()
+    messages = [{"role": m["role"], "content": m["content"]}
+                for m in history[-2 * HISTORY_TURNS:]]
+    messages.append({"role": "user", "content": question})
+    name = model(db)
+    lookups: list[tuple[str, dict]] = []
+    tokens_in = tokens_out = 0
+    text = ""
+    stop = ""
+    nudged = False
+    try:
+        for round_number in range(MAX_ROUNDS + 2):
+            # on the last rounds no tools: it has to answer with what it has
+            no_tools = nudged or round_number >= MAX_ROUNDS
+            response = await client.messages.create(
+                model=name, max_tokens=MAX_TOKENS, system=system_prompt(),
+                **({} if no_tools else {"tools": assistant.TOOLS}),
+                messages=messages)
+            tokens_in += getattr(response.usage, "input_tokens", 0) or 0
+            tokens_out += getattr(response.usage, "output_tokens", 0) or 0
+            stop = response.stop_reason or ""
+            text = "".join(b.text for b in response.content
+                           if getattr(b, "type", "") == "text").strip()
+            calls = [b for b in response.content if getattr(b, "type", "") == "tool_use"]
+            if stop != "tool_use" or not calls:
+                # A model sometimes ends its turn without a word right after
+                # reading tool results. Ask once more, plainly, before giving up.
+                if not text and lookups and not nudged:
+                    nudged = True
+                    if response.content:
+                        messages.append({"role": "assistant",
+                                         "content": response.content})
+                        messages.append({"role": "user", "content": _NUDGE})
+                    else:           # nothing to hang a new turn on: extend the last one
+                        messages[-1]["content"] = list(messages[-1]["content"]) + [
+                            {"type": "text", "text": _NUDGE}]
+                    continue
+                break
+            messages.append({"role": "assistant", "content": response.content})
+            results = []
+            for call in calls:
+                arguments = dict(call.input or {})
+                lookups.append((call.name, arguments))
+                result = assistant.call(db, call.name, arguments)
+                results.append({"type": "tool_result", "tool_use_id": call.id,
+                                "content": _result_text(result),
+                                **({"is_error": True} if "error" in result else {})})
+            messages.append({"role": "user", "content": results})
+    except Exception as problem:     # network, key, limit: say it, don't crash the page
+        dollars = cost(name, tokens_in, tokens_out)
+        if tokens_in or tokens_out:
+            _add_usage(db, tokens_in, tokens_out, dollars)
+        kind = type(problem).__name__
+        detail = str(getattr(problem, "message", "") or problem)[:300]
+        return Reply(f"The assistant could not answer ({kind}): {detail}",
+                     lookups, dollars, error=True)
+
+    dollars = cost(name, tokens_in, tokens_out)
+    _add_usage(db, tokens_in, tokens_out, dollars)
+    if not text:
+        return Reply("The assistant gave no answer"
+                     + (f" (it stopped with: {stop})" if stop else "")
+                     + ". Asking again often works; a more capable model in "
+                     "Settings helps with harder questions.",
+                     lookups, dollars, error=True)
+    if stop == "max_tokens":
+        text += "\n\n*(The answer was cut off at the length limit.)*"
+    return Reply(text, lookups, dollars)

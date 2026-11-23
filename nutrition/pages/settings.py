@@ -1,11 +1,13 @@
 """Settings: the few choices that change how the whole app behaves."""
 from __future__ import annotations
 
+from datetime import date
+
 from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import planner, settings
+from .. import chat, planner, settings
 from ..db import NutritionDB
 
 _FORMULA_TEXT = {
@@ -65,6 +67,32 @@ def _choice(db: NutritionDB, key: str, options: dict[str, tuple[str, str]],
         rows()
 
 
+def _model_text() -> dict[str, tuple[str, str]]:
+    words = {"fast": ("Fast", "The cheapest. Fine for looking things up; "
+                      "less careful with reasoning."),
+             "balanced": ("Balanced", "Better at multi-step questions and "
+                          "at interpreting what it finds."),
+             "best": ("Best", "The most thorough, and the most expensive.")}
+    out = {}
+    for key, (label, text) in words.items():
+        per_in, per_out = chat.PRICES[chat.MODELS[key]]
+        typical = chat.cost(chat.MODELS[key], 10_000, 300)
+        out[key] = (label, f"{text} ${per_in:g} in, ${per_out:g} out; about "
+                           f"${typical:.3f} a question.")
+    return out
+
+
+def _last_backup(day: str) -> str:
+    if not day:
+        return "No backup downloaded yet."
+    try:
+        age = (date.today() - date.fromisoformat(day)).days
+    except ValueError:
+        return "No backup downloaded yet."
+    when = "today" if age == 0 else "yesterday" if age == 1 else f"{age} days ago"
+    return f"Last backup: {when}."
+
+
 def render(db: NutritionDB) -> None:
     with theme.page_shell("Settings", subtitle="How the app behaves",
                           active="settings"):
@@ -86,3 +114,27 @@ def render(db: NutritionDB) -> None:
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "grade_formula", _FORMULA_TEXT,
                         on_change=planner.set_formula)
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Assistant").classes("ph-display text-xl")
+                ui.label("Which Claude model answers in the Ask panel. Prices "
+                         "are per million tokens in and out; a question with "
+                         "a few look-ups uses roughly 10,000 in and 300 out."
+                         ).classes("ph-muted text-sm").style("margin-bottom:10px")
+                _choice(db, "assistant_model", _model_text())
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Backup").classes("ph-display text-xl")
+                ui.label("One file with everything: foods, photos, every day "
+                         "you logged, goals, weigh-ins and settings. Keep it "
+                         "somewhere outside this app.").classes(
+                    "ph-muted text-sm")
+                last = settings.get_text(db, "last_backup")
+                ui.label(_last_backup(last)).classes("text-sm").style(
+                    "margin:10px 0").mark("last-backup")
+                ui.button("Download backup", icon="download",
+                          on_click=lambda: ui.download("/backup/download"),
+                          color=None).props("unelevated no-caps").style(
+                    f"background:{theme.PRIMARY};color:white;border-radius:14px;"
+                    "padding:8px 18px").mark("download-backup")
+                ui.label("The file is a complete nutrition database. Putting "
+                         "one back is described in README.md under Backups."
+                         ).classes("ph-muted text-xs").style("margin-top:10px")

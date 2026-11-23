@@ -107,6 +107,15 @@ everything else.
 - **Leaderboards** — opens on **What you ate**: the foods that supplied the
   most of a nutrient in the last 7, 30 or 90 days, and how each moved against
   the period before. **By nutrient** and **Nutrient mix** rank your library.
+- **Ask** — the round speech-bubble button on every page (bottom left on a
+  phone) opens a chat about your own data on top of the page you are on:
+  "Why was last Friday graded so low?", "On which weekdays do I eat the most
+  sugar?". Put it away with the arrow to look something up yourself and open
+  it again: the conversation stays while you move between pages, until you
+  close the tab or start a new one. Answers come from Claude, which gets a
+  handful of read-only look-ups into your log and cannot change anything.
+  Under each answer you see what it looked up and what it cost. Needs an API
+  key, see below.
 - **Weekly review** — the last full week against the week before: the average
   grade, a tile per day, what went well, what to watch, and your two biggest
   levers.
@@ -168,6 +177,62 @@ All sources need internet access, run off the UI thread with a timeout (a slow o
 unreachable source shows a message instead of freezing), and show whatever comes
 back in an editable form before you save — nothing is stored without your
 confirmation.
+
+---
+
+## The assistant (Ask)
+
+The assistant needs a key for the Claude API in the environment variable
+`ANTHROPIC_API_KEY`:
+
+- **On your PC:** Start → "Edit environment variables for your account" → New
+  → `ANTHROPIC_API_KEY`. Restart PyCharm afterwards.
+- **Online:** the secret `nutrition-anthropic-key` in Secret Manager; the
+  deploy workflow hands it to the app.
+
+Without a key the panel says so and everything else works as before.
+
+What it costs: each answer is billed to your Claude Console account, a few
+cents at most. The panel shows this month's total. Two limits protect you: the
+monthly limit you set on the workspace in the Claude Console (the one that
+really holds), and the app's own count, which stops asking at
+`NUTRITION_ASSISTANT_BUDGET` dollars a month (default 10). Which model answers
+is a choice in **Settings → Assistant**: Fast (the default and by far the
+cheapest), Balanced or Best. `NUTRITION_ASSISTANT_MODEL` overrides it with any
+model id.
+
+What leaves your computer: your question, and the parts of your log the
+assistant looks up to answer it (totals, entries, goals, weigh-ins; never
+photos). Conversations are not stored by the app.
+
+---
+
+## Backups
+
+**Settings → Download backup** gives you one file, `nutrition-backup-<date>.db`,
+with everything: foods, photos, every day you logged, goals, weigh-ins and
+settings. It works the same locally and online. Keep the file somewhere else
+(another disk, a cloud drive). Settings shows when you last made one.
+
+The file is a complete nutrition database. Photos in it are the app's shrunk
+versions (at most 800 px); locally your originals stay in `data/food_images`.
+
+**Putting a backup back**
+
+- *On your PC:* stop the app, move the current `data\nutrition.db` aside, copy
+  the backup to `data\nutrition.db`, and start the app with
+  `set NUTRITION_PHOTOS=database` so it reads the photos from the file.
+- *Online (or any other database):* create an **empty** database and run
+
+  ```bat
+  python scripts\migrate_to_cloud.py --source sqlite:///nutrition-backup-2026-11-21.db --target "<DATABASE_URL of the empty database>"
+  ```
+
+  It prints the row counts before and after. Then point the app at that
+  database (the `nutrition-database-url` secret).
+
+Both ways are covered by a test (`tests/test_backup.py`), but try one yourself
+once, so you know it works before you need it.
 
 ---
 
@@ -260,11 +325,12 @@ nutrition/
 │  ├─ migrations/    Alembic migrations (run at startup)
 │  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
 │  ├─ planner.py     day grade and Plan-a-day maths
-│  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py, assistant.py
+│  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
+│  ├─ assistant.py (the look-ups), chat.py (the conversation), backup.py
 │  ├─ highlights.py, nutrients.py, ui.py
 │  ├─ static/        app icons (home-screen install)
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting
-│  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, settings, …
+│  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, settings, ask (the chat panel), …
 │  └─ trends/        the interactive trends page
 ├─ scripts/          migrate_to_cloud.py
 ├─ .github/workflows/deploy.yml   tests every PR; deploys every merge to main

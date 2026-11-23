@@ -23,19 +23,22 @@ nutrition/foodsearch.py  ranking foods for what was typed                       
 nutrition/levers.py      which foods move the day grade                             pure
 nutrition/review.py      the weekly review                                          pure
 nutrition/body.py        weight trend and energy-use estimate                       pure
-nutrition/assistant.py   read-only tools for a future assistant (no chat, no key)   uses db
+nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
+nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
+nutrition/backup.py      copy a whole database into another; export_file for Settings
 nutrition/day_notes.py   the note per day
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
 nutrition/highlights.py  home-page highlights                                       uses db
 nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
 nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
-                         (main.py also reads NUTRITION_PORT and NUTRITION_RECONNECT_SECONDS)
+                         (main.py also reads NUTRITION_PORT and NUTRITION_RECONNECT_SECONDS; chat.py reads
+                         ANTHROPIC_API_KEY, NUTRITION_ASSISTANT_MODEL, NUTRITION_ASSISTANT_BUDGET)
 nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
 nutrition/pages/*.py     one page each, exposing render(db, ...)
 nutrition/trends/        the Trends page, split into sections; data.py loads TrendData once
-scripts/migrate_to_cloud.py   local SQLite + photos -> another database
+scripts/migrate_to_cloud.py   local SQLite + photos -> another database (thin: nutrition/backup.py)
 Dockerfile, .dockerignore     the Cloud Run container (python -m nutrition.serve, port 8080)
 .github/workflows/deploy.yml  PR: tests (SQLite + Postgres). Merge to main: tests, then deploy
 tests/                   see "Run and test"
@@ -68,7 +71,7 @@ What the tests are:
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
   `test_review.py`, `test_body.py`, `test_trend_stats.py`, `test_highlights.py`,
-  `test_settings.py`, `test_assistant.py`; `test_theme.py` (both palettes, charts),
+  `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
 
 ## Conventions
@@ -117,6 +120,23 @@ What the tests are:
   icon-only button for screen readers from `theme.ICON_LABELS`; give your own
   `aria-label` in `.props(...)` when the default ("Close", "Next", …) is too vague.
   `ui.image` gets an empty alt text. `tests/test_accessibility.py` checks every page.
+- **The chat is a panel, not a page.** `pages/ask.install(db)` is called by the page
+  wrapper in `main.py` for every page: a round button and a fixed panel (`.ph-chat-fab`,
+  `.ph-chat`). The conversation lives in `app.storage.tab` (server memory per browser
+  tab), so it survives moving between pages and nothing else; it is only reachable once
+  the client is connected, i.e. in event handlers or after `await client.connected()`.
+  An answer is written to that store before the page is touched, because the user may
+  have moved on while waiting.
+- **The assistant only reads.** `chat.ask` gives Claude the tools in `assistant.TOOLS`
+  and nothing else. A new look-up is a function in `assistant.py` with a schema and a
+  test; `tests/test_assistant.py` fails if that file contains a write. Anything that
+  changes data (logging by chat) needs its own design with a confirm step: do not add
+  it to `assistant.py`. Tests never call the API: pass a scripted `client` to
+  `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the
+  SDK uses `httpx`, so a test that forgets the client would really call out.
+- **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
+  what the app remembers for itself: the day of the last backup, this month's
+  assistant usage. They are not choices and not in `get_all`.
 - **The add sheet and the pickers show a few foods, not all.** They ask
   `foodsearch.rank` for the best matches (`SHEET_RESULTS`, `PICKER_RESULTS`); do not go
   back to building a tile per food.
@@ -223,6 +243,8 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   or the server answers "outbox rewind failed" and the page reloads.
 - **CSS `!important` cannot beat Quasar's** (its rules sit in a cascade layer that wins).
   To recolour Quasar, set its colours with `ui.colors(...)` (see `theme.apply_theme`).
+- **`theme.card(...)` is a context manager, not an element**: it has no `.mark()` or
+  `.style()`. Mark something inside it.
 - **NiceGUI versions.** Tested on 4.0; `pyproject.toml` allows 3.15+.
 - **Startup downloads.** `_localize_remote_images` retries foods whose photo is still a URL at
   every start; with no network each attempt waits for its timeout.

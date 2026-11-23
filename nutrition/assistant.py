@@ -14,6 +14,7 @@ Rules this layer keeps:
 """
 from __future__ import annotations
 
+import statistics
 from datetime import date, timedelta
 
 from . import foodsearch, planner
@@ -164,6 +165,30 @@ def daily_values(db: NutritionDB, nutrient: str, start=None, end=None) -> dict:
                        for r in db.daily_totals_range(s, e)}}
 
 
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+             "Sunday")
+
+
+def weekday_averages(db: NutritionDB, nutrient: str, start=None, end=None) -> dict:
+    """One nutrient per day of the week: mean, median and number of fully
+    logged days for each weekday in a range, plus the overall mean. Use this
+    for any "which weekdays" question instead of averaging daily values
+    yourself."""
+    key = _nutrient(nutrient)
+    s, e = _range(start, end)
+    groups: dict[int, list[float]] = {i: [] for i in range(7)}
+    for r in db.daily_totals_range(s, e):
+        groups[date.fromisoformat(r["day"]).weekday()].append(r[key] or 0.0)
+    everything = [v for values in groups.values() for v in values]
+    return {"nutrient": key, "unit": BY_KEY[key].unit, "start": s, "end": e,
+            "days": len(everything),
+            "overall_mean": _round(sum(everything) / len(everything)) if everything else None,
+            "weekdays": [{"weekday": _WEEKDAYS[i], "days": len(values),
+                          "mean": _round(sum(values) / len(values)) if values else None,
+                          "median": _round(statistics.median(values)) if values else None}
+                         for i, values in groups.items()]}
+
+
 def top_contributors(db: NutritionDB, nutrient: str, start=None, end=None,
                      limit=None) -> dict:
     """Which foods supplied the most of a nutrient in a range, meals split
@@ -206,7 +231,7 @@ def _tool(fn, properties: dict, required: tuple = ()) -> dict:
 
 _FUNCTIONS = {f.__name__: f for f in (
     list_nutrients, get_goals, search_foods, day_summary, period_summary,
-    daily_values, top_contributors, weight_log)}
+    daily_values, weekday_averages, top_contributors, weight_log)}
 
 TOOLS = [
     _tool(list_nutrients, {}),
@@ -215,6 +240,8 @@ TOOLS = [
     _tool(day_summary, {"day": _DAY}),
     _tool(period_summary, {"start": _DAY, "end": _DAY}),
     _tool(daily_values, {"nutrient": _NUTRIENT, "start": _DAY, "end": _DAY},
+          ("nutrient",)),
+    _tool(weekday_averages, {"nutrient": _NUTRIENT, "start": _DAY, "end": _DAY},
           ("nutrient",)),
     _tool(top_contributors, {"nutrient": _NUTRIENT, "start": _DAY, "end": _DAY,
                              "limit": _LIMIT}, ("nutrient",)),
