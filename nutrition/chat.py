@@ -1,8 +1,10 @@
 """The assistant: questions about your own data, answered by Claude.
 
-Read-only. The model gets the tools of ``assistant.py`` (search foods, a day,
-a period, one nutrient day by day, top contributors, goals, weigh-ins) and
-nothing else: it cannot change anything.
+The model gets the read-only tools of ``assistant.py`` (search foods, a day,
+a period, one nutrient day by day, top contributors, goals, weigh-ins) and one
+more, ``propose_log`` from ``chat_actions.py``, which also changes nothing: it
+produces a proposal that comes back in ``Reply.proposal`` for the user to
+accept or cancel. The model itself cannot write.
 
 No UI in here; ``pages/ask.py`` is the chat. No network in the tests: ``ask``
 takes the client as an argument.
@@ -23,7 +25,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import assistant, planner, settings
+from . import assistant, chat_actions, planner, settings
 from .db import NutritionDB
 
 # The choice in Settings (settings "assistant_model") -> the model it means.
@@ -39,6 +41,7 @@ PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-fable-5-2": (8.0, 40.0),
 }
+TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
@@ -117,8 +120,13 @@ weekday use weekday_averages; do not average long lists yourself.
 tool call.
 - Dates are ISO (YYYY-MM-DD). Work out "last Friday" or "this month" yourself \
 from today's date.
-- The tools only read. You cannot log, change or delete anything; if he asks, \
-say that this is not possible from here yet.
+- You cannot change anything yourself. When he asks you to log, add or plan \
+food, find the foods with search_foods and call propose_log once: he then \
+sees the list with an Add button. After that, say in one line what you put \
+in the proposal. Never say that something has been logged or added: it has \
+not, until he taps Add. A food that is not in his library cannot be proposed; \
+say so and suggest he adds it on the Foods page.
+- You cannot edit or delete entries, goals or foods; say so if asked.
 
 About the data:
 - The day grade runs from 1 to 10 and compares a day's totals with his goals \
@@ -152,6 +160,7 @@ class Reply:
     lookups: list[tuple[str, dict]] = field(default_factory=list)   # tool, arguments
     cost: float = 0.0
     error: bool = False            # ``text`` is a message for the user, not an answer
+    proposal: dict | None = None   # foods to log, waiting for the user's Add
 
 
 def _client():
@@ -190,6 +199,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     messages.append({"role": "user", "content": question})
     name = model(db)
     lookups: list[tuple[str, dict]] = []
+    proposal: dict | None = None
     tokens_in = tokens_out = 0
     text = ""
     stop = ""
@@ -200,7 +210,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             no_tools = nudged or round_number >= MAX_ROUNDS
             response = await client.messages.create(
                 model=name, max_tokens=MAX_TOKENS, system=system_prompt(),
-                **({} if no_tools else {"tools": assistant.TOOLS}),
+                **({} if no_tools else {"tools": TOOLS}),
                 messages=messages)
             tokens_in += getattr(response.usage, "input_tokens", 0) or 0
             tokens_out += getattr(response.usage, "output_tokens", 0) or 0
@@ -211,7 +221,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             if stop != "tool_use" or not calls:
                 # A model sometimes ends its turn without a word right after
                 # reading tool results. Ask once more, plainly, before giving up.
-                if not text and lookups and not nudged:
+                if not text and lookups and proposal is None and not nudged:
                     nudged = True
                     if response.content:
                         messages.append({"role": "assistant",
@@ -226,8 +236,17 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             results = []
             for call in calls:
                 arguments = dict(call.input or {})
-                lookups.append((call.name, arguments))
-                result = assistant.call(db, call.name, arguments)
+                if call.name == chat_actions.PROPOSE_LOG["name"]:
+                    result = chat_actions.check(db, arguments)
+                    if "proposal" in result:
+                        proposal = result["proposal"]        # the last one counts
+                        result = {"shown_to_user": True, "saved": False,
+                                  "note": "He now sees this list with an Add and a "
+                                          "Cancel button. Nothing is logged yet.",
+                                  **proposal}
+                else:
+                    lookups.append((call.name, arguments))
+                    result = assistant.call(db, call.name, arguments)
                 results.append({"type": "tool_result", "tool_use_id": call.id,
                                 "content": _result_text(result),
                                 **({"is_error": True} if "error" in result else {})})
@@ -243,6 +262,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
 
     dollars = cost(name, tokens_in, tokens_out)
     _add_usage(db, tokens_in, tokens_out, dollars)
+    if not text and proposal is not None:
+        text = "Here is what I would add."
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")
@@ -251,4 +272,4 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                      lookups, dollars, error=True)
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
-    return Reply(text, lookups, dollars)
+    return Reply(text, lookups, dollars, proposal=proposal)

@@ -64,7 +64,7 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
 # --- free text ----------------------------------------------------------------
 # A few facts the app keeps for itself, in the same table. Not choices, so
 # ``get_all`` leaves them out.
-TEXT_KEYS = ("last_backup", "assistant_usage")
+TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds")
 
 
 def get_text(db: NutritionDB, key: str, default: str = "") -> str:

@@ -26,6 +26,9 @@ nutrition/body.py        weight trend and energy-use estimate                   
 nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
+nutrition/chat_actions.py  the one thing the assistant may propose (log foods); no writes
+nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
+nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
 nutrition/backup.py      copy a whole database into another; export_file for Settings
 nutrition/day_notes.py   the note per day
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
@@ -71,7 +74,7 @@ What the tests are:
   `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture);
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
-  `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_trend_stats.py`, `test_highlights.py`,
+  `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
 
@@ -134,11 +137,14 @@ What the tests are:
   the client is connected, i.e. in event handlers or after `await client.connected()`.
   An answer is written to that store before the page is touched, because the user may
   have moved on while waiting.
-- **The assistant only reads.** `chat.ask` gives Claude the tools in `assistant.TOOLS`
-  and nothing else. A new look-up is a function in `assistant.py` with a schema and a
-  test; `tests/test_assistant.py` fails if that file contains a write. Anything that
-  changes data (logging by chat) needs its own design with a confirm step: do not add
-  it to `assistant.py`. Tests never call the API: pass a scripted `client` to
+- **The assistant never writes.** `chat.ask` gives Claude the look-ups in
+  `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG`. That tool only validates
+  (`chat_actions.check`) and returns a proposal in `Reply.proposal`; the panel shows it
+  with Add and Cancel, and only the user's tap calls `chat_actions.apply` ->
+  `db.add_entries`. Keep it that way for anything else the assistant should be able to
+  change: a `propose_…` tool, a card, a tap. A new look-up is a function in
+  `assistant.py` with a schema and a test; `tests/test_assistant.py` fails if that file
+  contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the
   SDK uses `httpx`, so a test that forgets the client would really call out.
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
@@ -193,7 +199,8 @@ file and the hosted database by itself. Make them safe to run on real data.
 5. `scripts/migrate_to_cloud.py` copies whole tables from `schema.py`, so it needs nothing.
 
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
-0006 `body_log`, 0007 `log_entries.eaten_at`. All additive.
+0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`.
+All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in
@@ -238,6 +245,11 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   copy them into module-level constants.
 - **`main.py` runs once per test** in page tests (the NiceGUI plugin re-executes it), creating
   a new `NutritionDB()` from the environment. Keep import-time work there cheap.
+- **The barcode scanner cannot be tested here.** `ui.barcode_dialog` uses the browser's
+  `BarcodeDetector` and the camera: Chrome on Android over https only. Desktop Chrome and
+  the test browser take the "type the number" path, which is what the tests cover
+  (`tests/test_scan.py`). A food is recognised later by `foods.source = 'off'` and
+  `foods.product_id` = the barcode (`db.food_by_product_id`).
 - **Store importers get blocked**, especially from hosted servers. `importer.search` /
   `import_product` must never raise; return the reason via `_describe`. Open Food Facts is the
   dependable source.

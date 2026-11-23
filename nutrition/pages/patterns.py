@@ -13,7 +13,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import highlights, mealtimes, planner
+from .. import daytypes, highlights, mealtimes, planner
 from ..db import NutritionDB, display_name, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (fmt, food_thumb, grade_band, jitter, pie_responsive,
@@ -161,6 +161,11 @@ def render(db: NutritionDB) -> None:
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
             weekday_holder = ui.column().classes("w-full")
+
+        ui.label("By kind of day").classes("ph-display text-xl").style(
+            "margin-top:22px")
+        with theme.card(pad=16, cls="w-full"):
+            kinds_holder = ui.column().classes("w-full gap-2")
 
         ui.label("When you eat").classes("ph-display text-xl").style(
             "margin-top:22px")
@@ -673,6 +678,50 @@ def render(db: NutritionDB) -> None:
                          "entries.").classes(
                     "ph-muted text-xs").style("margin-top:4px")
 
+        def draw_kinds() -> None:
+            """Averages per kind of day (the labels set on Today)."""
+            kinds_holder.clear()
+            avg_start, avg_end = _avg_range_bounds(state["days"])
+            totals = {r["day"]: r for r in db.daily_totals_range(avg_start, avg_end)}
+            rows = daytypes.compare(totals, db.day_kinds(avg_start, avg_end), goals,
+                                    ["energy_kcal", "protein_g"],
+                                    order=daytypes.kinds(db))
+            labelled = [r for r in rows if r.kind != daytypes.UNLABELLED]
+            with kinds_holder:
+                if not labelled:
+                    ui.label("No days have a label yet. On Today, tap Training, "
+                             "Rest or Party under the date (the list is yours to "
+                             "change in Settings) and this compares them."
+                             ).classes("ph-muted text-sm").mark("kinds-empty")
+                    return
+                grid = ("display:grid;grid-template-columns:minmax(0,1.4fr) "
+                        "repeat(4,minmax(0,1fr));gap:6px 8px;align-items:baseline;"
+                        "width:100%")
+                with ui.element("div").style(grid):
+                    for head in ("", "Days", "kcal", "Protein", "Grade"):
+                        ui.label(head).classes("ph-muted text-xs").style(
+                            "text-align:right" if head else "")
+                    for r in rows:
+                        ui.label(r.kind).classes("text-sm").style(
+                            "overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+                            + (f";color:{theme.MUTED}"
+                               if r.kind == daytypes.UNLABELLED else ""))
+                        ui.label(str(r.days)).classes("ph-num text-sm").style(
+                            "text-align:right")
+                        ui.label(fmt(r.means["energy_kcal"], "kcal")).classes(
+                            "ph-num text-sm").style("text-align:right")
+                        ui.label(f'{fmt(r.means["protein_g"], "g")} g').classes(
+                            "ph-num text-sm").style(
+                            "text-align:right;white-space:nowrap")
+                        ui.label("–" if r.grade is None else f"{r.grade:.1f}").classes(
+                            "ph-num text-sm font-medium").style(
+                            "text-align:right;color:" + (
+                                grade_band(r.grade)[1] if r.grade is not None
+                                else theme.MUTED))
+                ui.label("Means per fully logged day. Grade: of the average "
+                         "intake on those days. Today not included.").classes(
+                    "ph-muted text-xs")
+
         def draw_when() -> None:
             """Calories by hour of the day, from the entries that have a time
             (what was logged on the day itself, since times are recorded)."""
@@ -746,6 +795,7 @@ def render(db: NutritionDB) -> None:
             draw_ideal_days()
             draw_pie()
             draw_weekday()
+            draw_kinds()
             draw_when()
 
         def draw_range_chips() -> None:

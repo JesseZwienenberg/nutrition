@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import day_notes, foodsearch, planner
+from .. import daytypes, day_notes, foodsearch, planner
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
@@ -16,7 +16,8 @@ from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
                   undo_bar, variation_picker, zone_color)
-from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
+from .library import (_abv_input, _nutrient_inputs, _photo_picker, abv_grams,
+                      parse_decimal, scan_flow)
 
 
 GRADE_COUNTS_FROM_HOUR = 20
@@ -102,6 +103,37 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
                     ui.label(f'({"+" if delta >= 0 else ""}{delta:.1f})'
                              ).classes("text-xs font-medium").style(
                         f"color:{dcolor}")
+
+
+def _day_kind_row(db: NutritionDB, day: str) -> None:
+    """The kind of day (Training, Rest, ...): tap one to label the day, tap it
+    again to take the label off. A label only, to compare days by on Patterns."""
+    offered = daytypes.kinds(db)
+
+    @ui.refreshable
+    def row() -> None:
+        current = db.day_kind(day)
+        names = offered + ([current] if current and current not in offered else [])
+
+        def pick(name: str) -> None:
+            db.set_day_kind(day, None if name == current else name)
+            row.refresh()
+
+        with ui.row().classes("items-center w-full").style(
+                "gap:6px;flex-wrap:wrap;margin:2px 0 4px"):
+            ui.label("Kind of day").classes("ph-muted text-xs").style(
+                "margin-right:2px")
+            for name in names:
+                on = name == current
+                ui.button(name, on_click=lambda n=name: pick(n), color=None).props(
+                    f'unelevated no-caps dense aria-pressed={"true" if on else "false"}'
+                    ).style(
+                    "border-radius:999px;padding:2px 12px;min-height:30px;"
+                    f"font-size:12px;background:{theme.PRIMARY if on else theme.SURFACE};"
+                    f"color:{'white' if on else theme.MUTED};"
+                    f"border:1px solid {theme.PRIMARY if on else theme.LINE}").mark(
+                    f"kind-{name}")
+    row()
 
 
 def _partial_day(db: NutritionDB, day: str, totals: dict, goals: dict,
@@ -331,6 +363,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 lambda: ui.navigate.to(
                                     f'/plan/{state["day"]}/planned'))
 
+                _day_kind_row(db, state["day"])
                 note_top = ui.column().classes("w-full gap-0")   # a written note
 
                 def entry_tile(r: dict, *, planned: bool = False,
@@ -726,11 +759,15 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                                             draw())).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
                     "margin-top:0").mark("sheet-browse-all")
+            ui.button("Scan a barcode", icon="qr_code_scanner",
+                      on_click=lambda: scan_flow(db, pick)).props(
+                "flat no-caps dense color=primary").classes("w-full").style(
+                "margin-top:4px").mark("sheet-scan")
             ui.button("Custom food, just this once", icon="edit_note",
                       on_click=lambda: (sheet_state.update(mode="custom"),
                                         body.refresh())).props(
                 "flat no-caps dense color=primary").classes("w-full").style(
-                "margin-top:4px")
+                "margin-top:0")
     draw()
     search.on_value_change(lambda e: draw(e.value))
     # With a keyboard and mouse, start in the search field. Not on a touch

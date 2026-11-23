@@ -16,8 +16,9 @@ from nicegui import app, ui
 
 from nutrition.core import theme
 
-from .. import chat
-from ..db import NutritionDB
+from .. import chat, chat_actions
+from ..db import NutritionDB, today_iso
+from ..ui import fmt
 
 SUGGESTIONS = [
     "Why was last Friday graded so low?",
@@ -102,10 +103,18 @@ def install(db: NutritionDB) -> None:
 
     def to_bottom() -> None:
         ui.run_javascript(
-            f"const e = getHtmlElement({scroller.id}); if (e) e.scrollTop = e.scrollHeight;")
+            # after the new content is on the page (twice: Markdown arrives late)
+            f"for (const ms of [40, 350]) setTimeout(() => {{ const e = "
+            f"getHtmlElement({scroller.id}); if (e) e.scrollTop = e.scrollHeight; }}, ms);")
 
     def draw() -> None:
-        """The whole thread, from the stored conversation."""
+        """The whole thread, from the stored conversation. Runs in the panel's
+        own context: the button that asked for a redraw (a suggestion, Cancel)
+        is itself deleted by it."""
+        with panel:
+            _draw()
+
+    def _draw() -> None:
         state = _store()
         thread.clear()
         with thread:
@@ -115,8 +124,9 @@ def install(db: NutritionDB) -> None:
                          "restart the app), online the nutrition-anthropic-key "
                          "secret.").classes("ph-muted text-sm").mark("ask-no-key")
             if not state["messages"]:
-                ui.label("Ask anything about what you logged. It can read your "
-                         "data, not change it.").classes("ph-muted text-sm")
+                ui.label("Ask anything about what you logged, or tell it what "
+                         "you ate. It reads your data; anything it wants to add "
+                         "you confirm first.").classes("ph-muted text-sm")
                 for suggestion in SUGGESTIONS:
                     ui.button(suggestion,
                               on_click=lambda s=suggestion: send(s)).props(
@@ -136,6 +146,8 @@ def install(db: NutritionDB) -> None:
                             f"color:{theme.WARN}")
                     else:
                         ui.markdown(m["text"]).classes("text-sm ph-answer")
+                    if m.get("proposal"):
+                        proposal_card(m)
                     looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
                     parts = ([f"Looked up: {looked}"] if looked else []) + (
                         [_money(m["cost"])] if m["cost"] else [])
@@ -153,6 +165,56 @@ def install(db: NutritionDB) -> None:
             f"{_money(now['cost'])} of ${chat.budget():.0f}")
         send_button.set_enabled(not state["busy"])
         to_bottom()
+
+    def proposal_card(message: dict) -> None:
+        """Foods the assistant suggests logging. Nothing is saved until Add."""
+        proposal = message["proposal"]
+        state = message.get("proposal_state", "open")      # open | added | cancelled
+        day = proposal["day"]
+        when = "today" if day == today_iso() else day
+        with ui.element("div").classes("w-full").style(
+                f"border:1px solid {theme.LINE};border-radius:16px;"
+                f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"):
+            ui.label(("Plan for " if proposal["planned"] else "Add to ") + when
+                     ).classes("text-sm").style("font-weight:600")
+            for item in proposal["items"]:
+                with ui.row().classes("items-baseline w-full no-wrap gap-2"):
+                    ui.label(item["name"]).classes("text-sm grow").style(
+                        "min-width:0;overflow-wrap:anywhere")
+                    ui.label(f'{fmt(item["grams"], "g")} g · '
+                             f'{item["energy_kcal"]} kcal').classes(
+                        "ph-num text-xs ph-muted").style("white-space:nowrap")
+            ui.label(f'{proposal["energy_kcal"]} kcal together').classes(
+                "ph-num text-xs").style("margin-top:2px")
+
+            def add() -> None:
+                if message.get("proposal_state", "open") != "open":
+                    return
+                chat_actions.apply(db, proposal)
+                message["proposal_state"] = "added"
+                ui.notify("Added", type="positive")
+                # show it: the day's page, with this panel open on top again
+                ui.navigate.to(f"/today/{day}")
+
+            def cancel() -> None:
+                message["proposal_state"] = "cancelled"
+                draw()
+
+            if state == "open":
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:6px"):
+                    ui.button("Cancel", on_click=cancel).props(
+                        "flat no-caps dense color=grey-7").mark("ask-cancel")
+                    ui.button("Add", icon="check", on_click=add, color=None).props(
+                        "unelevated no-caps dense").style(
+                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        "padding:2px 14px").mark("ask-add")
+            else:
+                ui.label("Added to your log." if state == "added"
+                         else "Cancelled, nothing was added.").classes(
+                    "text-xs").style(
+                    f"color:{theme.GOOD if state == 'added' else theme.MUTED};"
+                    "margin-top:4px")
 
     def show() -> None:
         _store()["open"] = True
@@ -190,7 +252,8 @@ def install(db: NutritionDB) -> None:
         # while waiting, the answer is there when you open the panel again.
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
-            "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost})
+            "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
+            "proposal": reply.proposal})
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return
