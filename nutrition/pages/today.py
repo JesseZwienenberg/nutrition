@@ -550,10 +550,18 @@ def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
-            "width:92vw;max-width:560px;max-height:88vh;overflow-y:auto;padding:18px"):
+            "width:92vw;max-width:560px;max-height:88vh;overflow-y:auto;padding:18px"
+            ).mark("add-sheet") as card:
 
         @ui.refreshable
         def body() -> None:
+            # The food list keeps the sheet at full height. The dialog is
+            # centred, so a sheet that shrank around one or two search results
+            # slid down the screen, under a phone's keyboard; at full height
+            # the results stay just below the search field. The other steps
+            # fit their content.
+            card.style("height:88vh" if sheet_state["mode"] == "list" and foods
+                       else "height:auto")
             if sheet_state["mode"] == "list":
                 _sheet_list(db, foods, sheet_state, body, dialog)
             elif sheet_state["mode"] == "variant":
