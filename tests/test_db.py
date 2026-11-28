@@ -632,3 +632,15 @@ def test_a_food_is_found_by_the_barcode_it_was_imported_with(seeded):
     db.archive_food(second)
     assert db.food_by_product_id("off", "8710400280507")["id"] == first
     assert db.food_by_product_id("ah", "8710400280507") is None      # another source
+
+
+def test_the_last_amount_of_a_food_is_per_variation_and_ignores_planned(seeded):
+    db, ids = seeded
+    assert db.last_grams(999999) is None
+    db.add_entry("2031-08-01", ids["pils"], 330)
+    db.add_entry("2031-08-02", ids["pils"], 250)
+    db.add_entry("2031-08-02", ids["pils"], 500)          # later the same day
+    db.add_entry("2031-08-03", ids["pils"], 999, planned=True)
+    db.add_entry("2031-08-01", ids["wit"], 300)
+    assert db.last_grams(ids["pils"]) == 500
+    assert db.last_grams(ids["wit"]) == 300               # the other variation keeps its own

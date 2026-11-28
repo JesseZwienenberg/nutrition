@@ -57,3 +57,18 @@ async def test_today_shows_what_was_logged(seeded, user: User):
     await user.open(f"/today/{day(4)}")
     await user.should_see("Chicken wrap")
     await user.should_see("Hoegaarden")
+
+
+async def test_add_sheet_keeps_its_height_for_a_few_search_results(seeded, user: User):
+    # A centred sheet that shrank around one result slid under a phone's keyboard.
+    _, ids = seeded
+    await user.open(f"/today/{day(0)}")
+    user.find(marker="add-food").click()
+    sheet = next(iter(user.find(marker="add-sheet").elements))
+    assert sheet.style["height"] == "88vh"
+    user.find(marker="sheet-search").type("pasta")
+    await user.should_see(marker=f'sheettile-{ids["estimate"]}')
+    assert sheet.style["height"] == "88vh"
+    user.find(marker=f'sheettile-{ids["estimate"]}').click()   # the amount step fits its content
+    await user.should_not_see(marker="sheet-search")
+    assert sheet.style["height"] == "auto"

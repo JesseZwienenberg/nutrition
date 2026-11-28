@@ -14,6 +14,7 @@ from nutrition import storage
 from nutrition.core import theme
 
 from . import foodsearch
+from .portions import portions_of
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
 
@@ -567,7 +568,7 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     serving = serving_grams if serving_grams and serving_grams > 0 else 100.0
     g = ui.number(value=grams_value, min=0, step=5).props(
         "dense outlined suffix=g").classes("w-24 ph-num")
-    p = ui.number(value=round(grams_value / serving, 2), min=0, step=0.25).props(
+    p = ui.number(value=portions_of(grams_value, serving), min=0, step=0.25).props(
         "dense outlined suffix=×").classes("w-20 ph-num")
     # Setting one field's value to keep it in sync fires the OTHER field's
     # own on_value_change too — without this guard, that reverse handler
@@ -581,7 +582,7 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
             return
         guard["active"] = True
         gv = float(e.value or 0)
-        p.value = round(gv / serving, 2)
+        p.value = portions_of(gv, serving)
         guard["active"] = False
         on_grams(gv)
 
