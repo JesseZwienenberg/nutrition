@@ -16,6 +16,7 @@ from nicegui import run, ui
 from nutrition.core import config, theme
 
 from .. import foodsearch, importer
+from ..portions import portions_of
 from ..db import NutritionDB, display_name, price_per_100g, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
                          NUTRIENT_KEYS, NUTRIENTS)
@@ -781,7 +782,7 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
                     if p is not None:
                         g = round(p * serving, 1)
                     grams.value = g
-                    portions.value = round((g or 0) / serving, 2)
+                    portions.value = portions_of(g or 0, serving)
 
                 # Synced live (on_value_change), not on "blur"/"change": a
                 # deferred commit event fires at essentially the same moment

@@ -614,6 +614,14 @@ class NutritionDB:
             "INSERT INTO log_entries(day,food_id,grams,planned,created_at) "
             "VALUES(?,?,?,?,?)", (day, food_id, grams, int(planned), _now()))
 
+    def last_grams(self, food_id: int) -> float | None:
+        """The amount this exact food (this variation) was logged with the
+        last time, or None when it never was. Planned entries do not count."""
+        row = self.db.query_one(
+            "SELECT grams FROM log_entries WHERE food_id = ? AND planned = 0 "
+            "ORDER BY day DESC, id DESC LIMIT 1", (food_id,))
+        return row["grams"] if row else None
+
     def mark_entry_actual(self, entry_id: int) -> None:
         """Converts a planned entry into a real one — the food was actually
         eaten, not just intended. A no-op for an entry that's already

@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import day_notes, foodsearch, planner
+from .. import day_notes, foodsearch, planner, portions
 from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
@@ -378,9 +378,9 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                     f"font-size:16px;color:{theme.MUTED}")
                         ui.label(variation_label(r)).classes(
                             "text-sm font-medium").style("margin-top:6px")
-                        portions = r["grams"] / (r["serving_grams"] or 100)
+                        count = r["grams"] / (r["serving_grams"] or 100)
                         ui.label(f'{fmt(r["grams"], "g")} g · '
-                                 f'{fmt(portions, "x")}x').classes(
+                                 f'{fmt(count, "x")}x').classes(
                             "ph-muted text-xs ph-num")
                         ui.label(f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal'
                                  ).classes("text-xs ph-num")
@@ -672,9 +672,12 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
 
     def pick(food: dict, grams: float | None = None) -> None:
         sheet_state["food"] = food
-        sheet_state["grams"] = float(grams or food["serving_grams"] or 100)
         sheet_state["mode"] = ("variant" if grams is None and food["group_id"]
                                and (food.get("variant_count") or 0) > 1 else "amount")
+        if sheet_state["mode"] == "amount":
+            # start from what you had of it the last time
+            sheet_state["grams"] = float(grams or db.last_grams(food["id"])
+                                         or food["serving_grams"] or 100)
         body.refresh()
 
     def library_tiles(shown: list[dict]) -> None:
@@ -832,7 +835,9 @@ def _sheet_variant(db, sheet_state, body, dialog) -> None:
     def pick(food_id: int) -> None:
         food = db.get_food(food_id)
         sheet_state["food"] = food
-        sheet_state["grams"] = float(food["serving_grams"] or 100)
+        # the amount you had of this variation the last time
+        sheet_state["grams"] = float(db.last_grams(food_id)
+                                     or food["serving_grams"] or 100)
         sheet_state["mode"] = "amount"
         body.refresh()
 
@@ -1051,8 +1056,9 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         grams_input = ui.number("Grams", value=sheet_state["grams"], min=0,
                                 step=5).props("outlined dense suffix=g").classes(
             "w-28 ph-num")
-        portions_input = ui.number("Portions", value=round(sheet_state["grams"]
-                                                            / serving, 2),
+        portions_input = ui.number("Portions",
+                                   value=portions.portions_of(sheet_state["grams"],
+                                                              serving),
                                    min=0, step=0.25).props("outlined dense").classes(
             "w-28 ph-num")
 
@@ -1082,7 +1088,20 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         sheet_state["grams"] = max(0.0, round(v, 1))
         grams_input.value = sheet_state["grams"]
         if sync_portions:
-            portions_input.value = round(sheet_state["grams"] / serving, 2)
+            portions_input.value = portions.portions_of(sheet_state["grams"], serving)
+        grams_guard["active"] = False
+        show_amount_line()
+
+    def step_portion(by: int) -> None:
+        """+ and − count in portions and the grams follow: working the portions
+        out again from the rounded grams is what showed 2.01 after 1."""
+        if grams_guard["active"]:
+            return
+        grams_guard["active"] = True
+        count, grams = portions.step(sheet_state["grams"], serving, by)
+        sheet_state["grams"] = grams
+        grams_input.value = grams
+        portions_input.value = count
         grams_guard["active"] = False
         show_amount_line()
 
@@ -1101,10 +1120,12 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     simple_controls = ui.column().classes("w-full gap-2")
     with simple_controls:
         with ui.row().classes("items-center justify-center gap-4 w-full"):
-            ui.button(icon="remove", on_click=lambda: set_grams(
-                sheet_state["grams"] - serving)).props("round outline color=primary size=lg")
-            ui.button(icon="add", on_click=lambda: set_grams(
-                sheet_state["grams"] + serving)).props("round outline color=primary size=lg")
+            ui.button(icon="remove", on_click=lambda: step_portion(-1)).props(
+                'round outline color=primary size=lg aria-label="One portion less"'
+                ).mark("portion-less")
+            ui.button(icon="add", on_click=lambda: step_portion(+1)).props(
+                'round outline color=primary size=lg aria-label="One portion more"'
+                ).mark("portion-more")
 
         with ui.row().classes("justify-center gap-2 w-full").style(
                 "margin-top:6px;flex-wrap:wrap"):
@@ -1274,7 +1295,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                                             step=5).props(
                         "outlined dense suffix=g").classes("w-28 ph-num")
                     portions_input = ui.number(
-                        "Portions", value=round(state["grams"] / serving, 2),
+                        "Portions", value=portions.portions_of(state["grams"], serving),
                         min=0, step=0.25).props("outlined dense").classes(
                         "w-28 ph-num")
 
@@ -1308,7 +1329,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     state["grams"] = max(0.0, round(v, 1))
                     grams_input.value = state["grams"]
                     if sync_portions:
-                        portions_input.value = round(state["grams"] / serving, 2)
+                        portions_input.value = portions.portions_of(state["grams"], serving)
                     grams_guard["active"] = False
                     redraw()
 
@@ -1373,7 +1394,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                                             step=5).props(
                         "outlined dense suffix=g").classes("w-28 ph-num")
                     portions_input = ui.number(
-                        "Portions", value=round(state["grams"] / serving, 2),
+                        "Portions", value=portions.portions_of(state["grams"], serving),
                         min=0, step=0.25).props("outlined dense").classes(
                         "w-28 ph-num")
 
@@ -1386,7 +1407,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     state["grams"] = max(0.0, round(v, 1))
                     grams_input.value = state["grams"]
                     if sync_portions:
-                        portions_input.value = round(state["grams"] / serving, 2)
+                        portions_input.value = portions.portions_of(state["grams"], serving)
                     guard["active"] = False
 
                 grams_input.on_value_change(lambda e: set_grams(float(e.value or 0)))

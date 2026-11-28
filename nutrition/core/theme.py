@@ -242,6 +242,26 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
 /* scattered round icon nav */
 .ph-navdot {{ width:44px; height:44px; border-radius:50%; }}
 
+/* Not connected (see _CONNECTION_SCRIPT): the page goes grey and blurred behind
+   a card that says so, and takes no taps. NiceGUI's own small "Connection
+   lost" note in the corner is replaced by it. */
+#popup {{ display:none !important; }}
+#ph-offline {{ display:none; }}
+html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:100000;
+  align-items:center; justify-content:center; padding:24px;
+  background:color-mix(in srgb, var(--ph-back-1) 60%, transparent);
+  -webkit-backdrop-filter:grayscale(1) blur(3px); backdrop-filter:grayscale(1) blur(3px); }}
+.ph-offline-card {{ display:flex; flex-direction:column; align-items:center; gap:6px;
+  text-align:center; max-width:320px; padding:26px 26px 20px; border-radius:24px;
+  background:var(--ph-surface); color:var(--ph-ink); border:2px solid var(--ph-ink);
+  box-shadow:0 18px 50px rgba(0,0,0,.35); }}
+.ph-offline-card .material-icons {{ font-size:54px; }}
+.ph-offline-card b {{ font-size:20px; }}
+.ph-offline-card span.ph-offline-text {{ color:var(--ph-muted); font-size:14px; }}
+.ph-offline-card button {{ margin-top:12px; padding:10px 26px; border-radius:999px;
+  border:none; background:var(--ph-ink); color:var(--ph-surface); font:inherit;
+  font-weight:600; cursor:pointer; }}
+
 /* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar */
 .ph-undo {{ position:fixed; left:50%; transform:translateX(-50%); bottom:24px;
   z-index:7000; display:flex; align-items:center; gap:14px; max-width:min(92vw,460px);
@@ -339,6 +359,69 @@ def _device_scheme() -> str | None:
 # and reloads once when the page it got was built for the other palette (a
 # first visit, or the device just switched). sessionStorage stops a reload
 # loop when cookies are blocked.
+# Makes a lost connection impossible to miss, and finds out about it sooner.
+#
+# A page whose connection is gone looks exactly like a working one, except
+# that taps do nothing. So: when the connection is lost for more than a
+# moment, the whole page is covered (CSS above). And a phone that comes back
+# from the background may have dropped the connection without the page having
+# noticed yet (it can take most of a minute); after HIDDEN_CHECK_MS away the
+# page therefore reconnects on purpose, which either works at once or shows
+# the cover. The server keeps a page for NUTRITION_RECONNECT_SECONDS; after
+# that the reconnect ends in a reload, as before.
+_CONNECTION_SCRIPT = """<script>
+(function () {
+  var HIDDEN_CHECK_MS = 15000, SHOW_AFTER_MS = 700;
+  var hiddenAt = 0, lostAt = 0, cover = null;
+  function state() {
+    if (navigator.onLine === false) return 'offline';
+    var s = window.socket;
+    return (s && window.did_handshake && !s.connected) ? 'lost' : '';
+  }
+  function show(now) {
+    if (!cover) {
+      cover = document.createElement('div');
+      cover.id = 'ph-offline';
+      cover.setAttribute('role', 'alert');
+      cover.innerHTML = '<div class="ph-offline-card">' +
+        '<span class="material-icons" aria-hidden="true">cloud_off</span>' +
+        '<b></b><span class="ph-offline-text"></span>' +
+        '<button type="button">Reload</button></div>';
+      cover.querySelector('button').addEventListener('click', function () { location.reload(); });
+      document.body.appendChild(cover);
+    }
+    cover.querySelector('b').textContent = now === 'offline' ? 'No internet' : 'Not connected';
+    cover.querySelector('.ph-offline-text').textContent = now === 'offline'
+      ? 'Waiting for your connection to come back.' : 'Trying to reconnect…';
+    document.documentElement.classList.add('ph-offline');
+  }
+  function check() {
+    var now = state();
+    if (!now) { lostAt = 0; document.documentElement.classList.remove('ph-offline'); return; }
+    if (!lostAt) lostAt = Date.now();
+    if (Date.now() - lostAt >= SHOW_AFTER_MS) show(now);
+  }
+  setInterval(check, 250);
+  window.addEventListener('online', check);
+  window.addEventListener('offline', check);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    var away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    var s = window.socket;
+    if (s && window.did_handshake && s.connected && away > HIDDEN_CHECK_MS) {
+      try {
+        s.disconnect();
+        // as NiceGUI does before its own retries (see core/idle.py)
+        s.io.opts.query.next_message_id = window.nextMessageId;
+        s.connect();
+      } catch (e) {}
+    }
+    check();
+  });
+})();
+</script>"""
+
 _SCHEME_SCRIPT = """<script>
 (function () {{
   var mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -377,6 +460,7 @@ def apply_theme(choice: str = "auto") -> str:
         '<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">'
         '<meta name="mobile-web-app-capable" content="yes">'
         f'<link rel="stylesheet" href="{_FONTS}">')
+    ui.add_head_html(_CONNECTION_SCRIPT)
     if choice not in PALETTES:
         ui.add_head_html(_SCHEME_SCRIPT.format(cookie=SCHEME_COOKIE, built=name))
     ui.add_css(f":root {{ {variables} }}\n" + _CSS)

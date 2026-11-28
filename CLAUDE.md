@@ -18,6 +18,7 @@ nutrition/storage.py     photo backends (local folder / database) + shrink()
 nutrition/importer.py    Open Food Facts, Albert Heijn, Jumbo; never raises        no DB, no UI
 nutrition/nutrients.py   NUTRIENTS: the single list of what is tracked
 nutrition/planner.py     day grade and Plan-a-day maths                             pure
+nutrition/portions.py    grams <-> portions without rounding drift                  pure
 nutrition/settings.py    app settings (theme, grade formula) in the settings table  uses db
 nutrition/foodsearch.py  ranking foods for what was typed                           pure
 nutrition/levers.py      which foods move the day grade                             pure
@@ -236,6 +237,15 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   dependable source.
 - **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
 - **User-fixture tests run no JavaScript**: assert on labels, not on chart contents.
+- **Portions are never worked out with `round(grams / serving, 2)`.** Grams are stored
+  to 0.1 g and a serving can be 8.33 g, so that gives 4.99 or 2.01 for what was 5 or 2.
+  Use `portions.portions_of(grams, serving)`, and step with `portions.step` (the + and −
+  buttons count portions; the grams follow).
+- **A lost connection covers the page** (`theme._CONNECTION_SCRIPT`, `#ph-offline`), and
+  a tab that was hidden for more than 15 s reconnects on purpose when it comes back,
+  because a phone can drop the socket without the page noticing. NiceGUI's own
+  "Connection lost" note is hidden. Do not add a second reconnect elsewhere; the one in
+  `core/idle.py` only acts when the socket already knows it is disconnected.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).
 - **Reconnecting by hand needs the message id.** `core/idle.py` reconnects the socket when

@@ -136,7 +136,9 @@ everything else.
 Open the online version in Chrome, then menu → **Add to home screen** (or
 **Install app**). It then opens in its own window with its own icon. When you
 switch to another app and come back within two minutes, the page carries on
-where it was (`NUTRITION_RECONNECT_SECONDS`, default 120).
+where it was (`NUTRITION_RECONNECT_SECONDS`, default 120). If the connection
+is gone, the page turns grey behind a "Not connected" card until it is back,
+so you never tap on a page that isn't listening.
 
 ### Food photos
 

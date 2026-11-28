@@ -562,3 +562,15 @@ def test_recent_foods_lists_a_product_once_whatever_variation_was_logged(seeded)
     chicken = next(f for f in recent if f["id"] == ids["chicken"])
     assert chicken["variations_logged"] == 1
     assert beer[0]["recency"] > chicken["recency"]       # two logs against one
+
+
+def test_the_last_amount_of_a_food_is_per_variation_and_ignores_planned(seeded):
+    db, ids = seeded
+    assert db.last_grams(999999) is None
+    db.add_entry("2031-08-01", ids["pils"], 330)
+    db.add_entry("2031-08-02", ids["pils"], 250)
+    db.add_entry("2031-08-02", ids["pils"], 500)          # later the same day
+    db.add_entry("2031-08-03", ids["pils"], 999, planned=True)
+    db.add_entry("2031-08-01", ids["wit"], 300)
+    assert db.last_grams(ids["pils"]) == 500
+    assert db.last_grams(ids["wit"]) == 300               # the other variation keeps its own
