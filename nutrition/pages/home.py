@@ -21,6 +21,28 @@ from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_
 NOTES_SHOWN = 4
 
 
+def _experiment_links(db: NutritionDB) -> None:
+    """A slim row per experiment that is running today."""
+    today = today_iso()
+    for exp in db.experiments():
+        if not exp["start_day"] <= today <= exp["end_day"]:
+            continue
+        number = (date.fromisoformat(today) - date.fromisoformat(exp["start_day"])).days + 1
+        length = (date.fromisoformat(exp["end_day"])
+                  - date.fromisoformat(exp["start_day"])).days + 1
+        with ui.link(target="/experiments").classes("w-full").style(
+                "text-decoration:none;color:inherit;display:block;margin-bottom:18px"
+                ).mark("link-experiment"):
+            with ui.row().classes("items-center gap-3 no-wrap ph-card ph-lift").style(
+                    "padding:12px 16px"):
+                ui.icon("science").style(f"color:{theme.PRIMARY};font-size:22px")
+                with ui.column().classes("gap-0 grow").style("min-width:0"):
+                    ui.label(exp["name"]).classes("text-sm").style("font-weight:600")
+                    ui.label(f"Experiment · day {number} of {length}").classes(
+                        "ph-muted text-xs")
+                ui.icon("chevron_right").style(f"color:{theme.MUTED}")
+
+
 def _week_link() -> None:
     """A slim row to the review of the last full week."""
     start, end = review.last_full_week(date.today())
@@ -85,6 +107,7 @@ def render(db: NutritionDB) -> None:
     with theme.page_shell(_nice_date(day), active="home"):
         _notes_reminder(day_notes.days_with_notes(db))
         _week_link()
+        _experiment_links(db)
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
             # --- left: big Today ring + diary, then calendar/plan ---

@@ -122,10 +122,13 @@ def day_summary(db: NutritionDB, day=None) -> dict:
     actual = [r for r in rows if not r["planned"]]
     return {"day": d, "is_today": d == today_iso(),
             "not_fully_logged": db.is_day_partial(d),
+            "kind_of_day": db.day_kind(d),      # his own label, or null
             "totals": _nutrients(totals),
             "grade": _grade(totals, db.goals()) if actual else None,
             "entries": [{"food_id": r["food_id"], "name": variation_label(r),
-                         "grams": _round(r["grams"]), **_nutrients(r, _CORE)}
+                         "grams": _round(r["grams"]),
+                         "eaten_at": r.get("eaten_at"),   # "HH:MM" or null (unknown)
+                         **_nutrients(r, _CORE)}
                         for r in actual],
             "planned": [{"food_id": r["food_id"], "name": variation_label(r),
                          "grams": _round(r["grams"])} for r in rows if r["planned"]]}

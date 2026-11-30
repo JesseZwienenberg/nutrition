@@ -7,15 +7,17 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import day_notes, foodsearch, planner
-from ..db import NutritionDB, display_name, today_iso, variation_label
+from .. import daytypes, day_notes, foodsearch, planner, portions
+from ..db import (NutritionDB, clean_time, display_name, today_iso,
+                  variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
 from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
                   undo_bar, variation_picker, zone_color)
-from .library import _abv_input, _nutrient_inputs, _photo_picker, abv_grams, parse_decimal
+from .library import (_abv_input, _nutrient_inputs, _photo_picker, abv_grams,
+                      parse_decimal, scan_flow)
 
 
 GRADE_COUNTS_FROM_HOUR = 20
@@ -101,6 +103,37 @@ def _grade_card(totals: dict, goals: dict, has_entries: bool,
                     ui.label(f'({"+" if delta >= 0 else ""}{delta:.1f})'
                              ).classes("text-xs font-medium").style(
                         f"color:{dcolor}")
+
+
+def _day_kind_row(db: NutritionDB, day: str) -> None:
+    """The kind of day (Training, Rest, ...): tap one to label the day, tap it
+    again to take the label off. A label only, to compare days by on Patterns."""
+    offered = daytypes.kinds(db)
+
+    @ui.refreshable
+    def row() -> None:
+        current = db.day_kind(day)
+        names = offered + ([current] if current and current not in offered else [])
+
+        def pick(name: str) -> None:
+            db.set_day_kind(day, None if name == current else name)
+            row.refresh()
+
+        with ui.row().classes("items-center w-full").style(
+                "gap:6px;flex-wrap:wrap;margin:2px 0 4px"):
+            ui.label("Kind of day").classes("ph-muted text-xs").style(
+                "margin-right:2px")
+            for name in names:
+                on = name == current
+                ui.button(name, on_click=lambda n=name: pick(n), color=None).props(
+                    f'unelevated no-caps dense aria-pressed={"true" if on else "false"}'
+                    ).style(
+                    "border-radius:999px;padding:2px 12px;min-height:30px;"
+                    f"font-size:12px;background:{theme.PRIMARY if on else theme.SURFACE};"
+                    f"color:{'white' if on else theme.MUTED};"
+                    f"border:1px solid {theme.PRIMARY if on else theme.LINE}").mark(
+                    f"kind-{name}")
+    row()
 
 
 def _partial_day(db: NutritionDB, day: str, totals: dict, goals: dict,
@@ -330,6 +363,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 lambda: ui.navigate.to(
                                     f'/plan/{state["day"]}/planned'))
 
+                _day_kind_row(db, state["day"])
                 note_top = ui.column().classes("w-full gap-0")   # a written note
 
                 def entry_tile(r: dict, *, planned: bool = False,
@@ -378,11 +412,13 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                     f"font-size:16px;color:{theme.MUTED}")
                         ui.label(variation_label(r)).classes(
                             "text-sm font-medium").style("margin-top:6px")
-                        portions = r["grams"] / (r["serving_grams"] or 100)
+                        count = r["grams"] / (r["serving_grams"] or 100)
                         ui.label(f'{fmt(r["grams"], "g")} g · '
-                                 f'{fmt(portions, "x")}x').classes(
+                                 f'{fmt(count, "x")}x').classes(
                             "ph-muted text-xs ph-num")
                         ui.label(f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal'
+                                 + (f' · {r["eaten_at"]}' if r.get("eaten_at")
+                                    and not planned else "")
                                  ).classes("text-xs ph-num")
 
                 @ui.refreshable
@@ -672,9 +708,12 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
 
     def pick(food: dict, grams: float | None = None) -> None:
         sheet_state["food"] = food
-        sheet_state["grams"] = float(grams or food["serving_grams"] or 100)
         sheet_state["mode"] = ("variant" if grams is None and food["group_id"]
                                and (food.get("variant_count") or 0) > 1 else "amount")
+        if sheet_state["mode"] == "amount":
+            # start from what you had of it the last time
+            sheet_state["grams"] = float(grams or db.last_grams(food["id"])
+                                         or food["serving_grams"] or 100)
         body.refresh()
 
     def library_tiles(shown: list[dict]) -> None:
@@ -731,11 +770,15 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                                             draw())).props(
                     "flat no-caps dense color=primary").classes("w-full").style(
                     "margin-top:0").mark("sheet-browse-all")
+            ui.button("Scan a barcode", icon="qr_code_scanner",
+                      on_click=lambda: scan_flow(db, pick)).props(
+                "flat no-caps dense color=primary").classes("w-full").style(
+                "margin-top:4px").mark("sheet-scan")
             ui.button("Custom food, just this once", icon="edit_note",
                       on_click=lambda: (sheet_state.update(mode="custom"),
                                         body.refresh())).props(
                 "flat no-caps dense color=primary").classes("w-full").style(
-                "margin-top:4px")
+                "margin-top:0")
     draw()
     search.on_value_change(lambda e: draw(e.value))
     # With a keyboard and mouse, start in the search field. Not on a touch
@@ -832,7 +875,9 @@ def _sheet_variant(db, sheet_state, body, dialog) -> None:
     def pick(food_id: int) -> None:
         food = db.get_food(food_id)
         sheet_state["food"] = food
-        sheet_state["grams"] = float(food["serving_grams"] or 100)
+        # the amount you had of this variation the last time
+        sheet_state["grams"] = float(db.last_grams(food_id)
+                                     or food["serving_grams"] or 100)
         sheet_state["mode"] = "amount"
         body.refresh()
 
@@ -1051,8 +1096,9 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         grams_input = ui.number("Grams", value=sheet_state["grams"], min=0,
                                 step=5).props("outlined dense suffix=g").classes(
             "w-28 ph-num")
-        portions_input = ui.number("Portions", value=round(sheet_state["grams"]
-                                                            / serving, 2),
+        portions_input = ui.number("Portions",
+                                   value=portions.portions_of(sheet_state["grams"],
+                                                              serving),
                                    min=0, step=0.25).props("outlined dense").classes(
             "w-28 ph-num")
 
@@ -1082,7 +1128,20 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         sheet_state["grams"] = max(0.0, round(v, 1))
         grams_input.value = sheet_state["grams"]
         if sync_portions:
-            portions_input.value = round(sheet_state["grams"] / serving, 2)
+            portions_input.value = portions.portions_of(sheet_state["grams"], serving)
+        grams_guard["active"] = False
+        show_amount_line()
+
+    def step_portion(by: int) -> None:
+        """+ and − count in portions and the grams follow: working the portions
+        out again from the rounded grams is what showed 2.01 after 1."""
+        if grams_guard["active"]:
+            return
+        grams_guard["active"] = True
+        count, grams = portions.step(sheet_state["grams"], serving, by)
+        sheet_state["grams"] = grams
+        grams_input.value = grams
+        portions_input.value = count
         grams_guard["active"] = False
         show_amount_line()
 
@@ -1101,10 +1160,12 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     simple_controls = ui.column().classes("w-full gap-2")
     with simple_controls:
         with ui.row().classes("items-center justify-center gap-4 w-full"):
-            ui.button(icon="remove", on_click=lambda: set_grams(
-                sheet_state["grams"] - serving)).props("round outline color=primary size=lg")
-            ui.button(icon="add", on_click=lambda: set_grams(
-                sheet_state["grams"] + serving)).props("round outline color=primary size=lg")
+            ui.button(icon="remove", on_click=lambda: step_portion(-1)).props(
+                'round outline color=primary size=lg aria-label="One portion less"'
+                ).mark("portion-less")
+            ui.button(icon="add", on_click=lambda: step_portion(+1)).props(
+                'round outline color=primary size=lg aria-label="One portion more"'
+                ).mark("portion-more")
 
         with ui.row().classes("justify-center gap-2 w-full").style(
                 "margin-top:6px;flex-wrap:wrap"):
@@ -1274,7 +1335,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                                             step=5).props(
                         "outlined dense suffix=g").classes("w-28 ph-num")
                     portions_input = ui.number(
-                        "Portions", value=round(state["grams"] / serving, 2),
+                        "Portions", value=portions.portions_of(state["grams"], serving),
                         min=0, step=0.25).props("outlined dense").classes(
                         "w-28 ph-num")
 
@@ -1308,7 +1369,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     state["grams"] = max(0.0, round(v, 1))
                     grams_input.value = state["grams"]
                     if sync_portions:
-                        portions_input.value = round(state["grams"] / serving, 2)
+                        portions_input.value = portions.portions_of(state["grams"], serving)
                     grams_guard["active"] = False
                     redraw()
 
@@ -1373,7 +1434,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                                             step=5).props(
                         "outlined dense suffix=g").classes("w-28 ph-num")
                     portions_input = ui.number(
-                        "Portions", value=round(state["grams"] / serving, 2),
+                        "Portions", value=portions.portions_of(state["grams"], serving),
                         min=0, step=0.25).props("outlined dense").classes(
                         "w-28 ph-num")
 
@@ -1386,7 +1447,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     state["grams"] = max(0.0, round(v, 1))
                     grams_input.value = state["grams"]
                     if sync_portions:
-                        portions_input.value = round(state["grams"] / serving, 2)
+                        portions_input.value = portions.portions_of(state["grams"], serving)
                     guard["active"] = False
 
                 grams_input.on_value_change(lambda e: set_grams(float(e.value or 0)))
@@ -1448,6 +1509,13 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
             draw_simple()
 
         def save() -> None:
+            eaten_at = None
+            if time_input is not None:
+                try:
+                    eaten_at = clean_time(time_input.value)
+                except ValueError:
+                    ui.notify("That is not a time of day", type="warning")
+                    return
             if state["customize"]:
                 sync_comps(state["refs"])
                 comps = [c for c in state["comps"] if c["grams"] > 0]
@@ -1476,6 +1544,8 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                 db.clear_entry_components(row["entry_id"])
                 db.clear_entry_nutrients(row["entry_id"])
                 db.update_entry_grams(row["entry_id"], state["grams"])
+            if time_input is not None:
+                db.set_entry_time(row["entry_id"], eaten_at)
             dialog.close()
             refresh_all()
 
@@ -1491,6 +1561,18 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                 ui.notify(f'{"Moved" if mode == "move" else "Copied"} to {when}',
                          type="positive")
             open_day_picker(db, day, on_pick=on_pick)
+
+        # When it was eaten: filled in by itself for what you log today,
+        # empty for anything added afterwards. Not for planned entries.
+        time_input = None
+        if not row.get("planned"):
+            with ui.row().classes("items-center gap-3 w-full no-wrap").style(
+                    "margin-top:12px"):
+                time_input = ui.input("Eaten at", value=row.get("eaten_at") or "").props(
+                    "type=time outlined dense clearable stack-label").style(
+                    "flex:0 1 170px").mark("entry-time")
+                ui.label("for the when-you-eat chart on Patterns").classes(
+                    "ph-muted text-xs")
 
         with ui.row().classes("justify-between w-full no-wrap gap-2").style(
                 "margin-top:14px"):

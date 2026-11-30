@@ -16,10 +16,12 @@ from nicegui import run, ui
 from nutrition.core import config, theme
 
 from .. import foodsearch, importer
+from ..portions import portions_of
 from ..db import NutritionDB, display_name, price_per_100g, variation_label
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
                          NUTRIENT_KEYS, NUTRIENTS)
-from ..ui import confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs
+from ..ui import (barcode_dialog, confirm_dialog, fmt, fmt_price, food_square,
+                  food_thumb, portion_inputs)
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -144,6 +146,8 @@ def render(db: NutritionDB) -> None:
         actions = [
             ("Build a meal", "lunch_dining", lambda: _meal_dialog(db, None, grid.refresh)),
             ("Import product", "shopping_cart", lambda: _import_dialog(db, grid.refresh)),
+            ("Scan barcode", "qr_code_scanner", lambda: scan_flow(
+                db, lambda food: ui.navigate.to(f'/food/{food["id"]}'), grid.refresh)),
             ("Add estimate", "help_outline",
              lambda: _edit_dialog(db, None, grid.refresh, kind="estimate")),
             ("Import CSV", "upload_file", lambda: _csv_import_dialog(db, grid.refresh)),
@@ -183,6 +187,11 @@ def render(db: NutritionDB) -> None:
                        lambda: _import_dialog(db, grid.refresh),
                        sub="From supermarkets", bg=theme.BLUE).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import")
+            theme.tile("Scan barcode", "qr_code_scanner",
+                       lambda: scan_flow(db, lambda food: ui.navigate.to(
+                           f'/food/{food["id"]}'), grid.refresh),
+                       sub="With your phone's camera", bg=theme.PRIMARY).style(
+                "flex:1 1 200px;min-height:120px").mark("tile-scan")
             theme.tile("Import CSV", "upload_file",
                        lambda: _csv_import_dialog(db, grid.refresh),
                        sub="Bulk add from a file", bg=theme.ACCENT).style(
@@ -781,7 +790,7 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
                     if p is not None:
                         g = round(p * serving, 1)
                     grams.value = g
-                    portions.value = round((g or 0) / serving, 2)
+                    portions.value = portions_of(g or 0, serving)
 
                 # Synced live (on_value_change), not on "blur"/"change": a
                 # deferred commit event fires at essentially the same moment
@@ -927,6 +936,44 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
 
 
 # --- supermarket import (runs off the event loop; never freezes the UI) ------
+def scan_flow(db, on_food, on_saved=None) -> None:
+    """Scan (or type) a barcode and end up with a food: ``on_food(food)`` gets
+    the food from your library when the code is already there, or the new one
+    after you confirmed what Open Food Facts knows about it. ``on_saved`` is
+    called when a food was added."""
+    async def found(code: str) -> None:
+        existing = db.food_by_product_id("off", code)
+        if existing:
+            on_food(existing)
+            return
+        note = ui.notification(f"Looking up {code}…", spinner=True, timeout=None)
+        try:
+            res = await asyncio.wait_for(
+                run.io_bound(importer.barcode_lookup, code), timeout=_IMPORT_TIMEOUT)
+        except (asyncio.TimeoutError, Exception):  # noqa: BLE001
+            res = importer.ImportResult(source="off", product_id=code)
+            res.warnings.append("Open Food Facts did not answer. Fill it in by hand.")
+        note.dismiss()
+        for w in res.warnings:
+            ui.notify(w, type="warning")
+        prefill = {"name": res.name, "brand": res.brand, "source": "off",
+                   "product_id": code, "serving_grams": 100, "serving_label": "",
+                   "image_path": res.image, **res.values}
+
+        def saved() -> None:
+            if on_saved:
+                on_saved()
+            new = db.food_by_product_id("off", code)
+            if new:
+                on_food(new)
+
+        with ui.dialog().props("persistent") as form:
+            _food_form(db, form, None, prefill, saved, "Confirm scanned food")
+        form.open()
+
+    barcode_dialog(found)
+
+
 def _import_dialog(db, on_saved) -> None:
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(

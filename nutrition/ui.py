@@ -14,6 +14,7 @@ from nutrition import storage
 from nutrition.core import theme
 
 from . import foodsearch
+from .portions import portions_of
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
 
@@ -567,7 +568,7 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     serving = serving_grams if serving_grams and serving_grams > 0 else 100.0
     g = ui.number(value=grams_value, min=0, step=5).props(
         "dense outlined suffix=g").classes("w-24 ph-num")
-    p = ui.number(value=round(grams_value / serving, 2), min=0, step=0.25).props(
+    p = ui.number(value=portions_of(grams_value, serving), min=0, step=0.25).props(
         "dense outlined suffix=×").classes("w-20 ph-num")
     # Setting one field's value to keep it in sync fires the OTHER field's
     # own on_value_change too — without this guard, that reverse handler
@@ -581,7 +582,7 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
             return
         guard["active"] = True
         gv = float(e.value or 0)
-        p.value = round(gv / serving, 2)
+        p.value = portions_of(gv, serving)
         guard["active"] = False
         on_grams(gv)
 
@@ -1035,3 +1036,105 @@ def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
                 ui.element("div").style(
                     f"height:100%;width:{pct*100:.1f}%;background:{fill};"
                     "border-radius:6px;transition:width .3s ease")
+
+
+# --- barcode scanner -----------------------------------------------------------
+# Reads a product barcode with the phone's camera, using the browser's own
+# BarcodeDetector (Chrome on Android has it; most desktop browsers do not), so
+# there is no library to ship. The camera only works on https or localhost.
+# Whatever is missing, the number under the barcode can always be typed.
+_SCAN_JS = """
+(async () => {
+  const video = getHtmlElement(%(video)d);
+  const say = (state, detail) => emitEvent('ph_scan_state', {state, detail: detail || ''});
+  window.phScanStop = () => {
+    const s = window.phScan; window.phScan = null;
+    if (s) { s.on = false; s.stream.getTracks().forEach(t => t.stop()); }
+  };
+  if (!('BarcodeDetector' in window)) return say('unsupported');
+  if (!navigator.mediaDevices || !window.isSecureContext) return say('insecure');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(
+      {video: {facingMode: {ideal: 'environment'}}, audio: false});
+    video.srcObject = stream; await video.play();
+    const scan = window.phScan = {stream, on: true};
+    const detector = new BarcodeDetector({formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']});
+    say('scanning');
+    const tick = async () => {
+      if (!scan.on) return;
+      try {
+        const found = await detector.detect(video);
+        if (found.length) { emitEvent('ph_scan_code', {code: found[0].rawValue});
+                            window.phScanStop(); return; }
+      } catch (e) {}
+      setTimeout(tick, 200);
+    };
+    tick();
+  } catch (e) { say('denied', String(e && e.name || e)); }
+})();
+"""
+_SCAN_STATES = {
+    "starting": "Starting the camera…",
+    "scanning": "Hold the barcode in view.",
+    "unsupported": "This browser cannot read barcodes with the camera. Type the "
+                   "number under the barcode instead.",
+    "insecure": "The camera only works on the online version (https). Type the "
+                "number under the barcode instead.",
+    "denied": "No access to the camera. Allow it for this site, or type the "
+              "number under the barcode.",
+}
+
+
+def barcode_dialog(on_code) -> None:
+    """Ask for a barcode, by camera or typed. ``on_code(code)`` gets the
+    checked digits once; the dialog is closed by then. ``on_code`` may be a
+    coroutine function."""
+    from . import importer
+    done = {"sent": False}
+    with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
+            "ph-card").style("width:94vw;max-width:440px;padding:18px"):
+        with ui.row().classes("items-center justify-between w-full"):
+            ui.label("Scan a barcode").classes("ph-display text-2xl")
+            ui.button(icon="close", on_click=lambda: close()).props(
+                "flat round dense color=dark")
+        video = ui.element("video").props("playsinline muted").style(
+            f"width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:16px;"
+            f"background:{theme.TRACK};margin-top:8px")
+        status = ui.label(_SCAN_STATES["starting"]).classes("ph-muted text-sm").style(
+            "margin-top:8px").mark("scan-status")
+        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
+                "margin-top:10px"):
+            typed = ui.input(placeholder="or type the number").props(
+                'outlined dense inputmode="numeric" aria-label="Barcode number"'
+                ).classes("grow").mark("scan-typed")
+            ui.button("Look up", on_click=lambda: accept(typed.value)).props(
+                "flat no-caps no-wrap color=primary").style(
+                "white-space:nowrap;flex:0 0 auto").mark("scan-lookup")
+
+    def close() -> None:
+        ui.run_javascript("window.phScanStop && window.phScanStop()")
+        dialog.close()
+
+    async def accept(raw) -> None:
+        code = importer.clean_barcode(raw)
+        if code is None:
+            ui.notify("That is not a product barcode (8, 12 or 13 digits)",
+                      type="warning")
+            return
+        if done["sent"]:
+            return
+        done["sent"] = True
+        close()
+        result = on_code(code)
+        if hasattr(result, "__await__"):
+            await result
+
+    def state(e) -> None:
+        video.set_visibility(e.args.get("state") in ("starting", "scanning"))
+        status.set_text(_SCAN_STATES.get(e.args.get("state"), "") or status.text)
+
+    ui.on("ph_scan_state", state)
+    ui.on("ph_scan_code", lambda e: accept(e.args.get("code")))
+    typed.on("keydown.enter", lambda: accept(typed.value))
+    dialog.open()
+    ui.run_javascript(_SCAN_JS % {"video": video.id})
