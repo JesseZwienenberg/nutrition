@@ -2,7 +2,9 @@
 client: no network, no key."""
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from datetime import date, timedelta
 from types import SimpleNamespace as NS
 
@@ -351,3 +353,40 @@ async def test_a_suggestion_can_be_tapped(seeded, user, monkeypatch):
     user.find(marker="ask-open").click()
     user.find("Why was last Friday graded so low?").click()
     await user.should_see("Because.")
+
+
+async def test_the_client_is_made_off_the_event_loop(seeded, monkeypatch):
+    """Importing the SDK takes seconds on Cloud Run. On the event loop that
+    froze the page, so a sent question sat in the box until it was done."""
+    db, _ = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    made_in = []
+
+    def make():
+        made_in.append(threading.current_thread())
+        return Scripted(response(text("ok")))
+    monkeypatch.setattr(chat, "_client", make)
+    assert (await chat.ask(db, [], "hello")).text == "ok"
+    assert made_in and made_in[0] is not threading.current_thread()
+
+
+async def test_the_question_shows_while_the_answer_is_on_its_way(
+        seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    release = asyncio.Event()
+
+    class Slow(Scripted):
+        async def create(self, **kwargs):
+            await release.wait()
+            return await super().create(**kwargs)
+    monkeypatch.setattr(chat, "_client", lambda: Slow(response(text("Here it is."))))
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Still there?")
+    user.find(marker="ask-send").click()
+    await user.should_see("Still there?")
+    await user.should_see("Looking it up…")
+    assert next(iter(user.find(marker="ask-box").elements)).value == ""
+    await user.should_not_see("Here it is.")
+    release.set()
+    await user.should_see("Here it is.")
