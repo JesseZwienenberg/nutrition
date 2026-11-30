@@ -142,8 +142,10 @@ What the tests are:
   back to building a tile per food.
 - Jesse's house style: package folder, `pyproject.toml` + `pip install -e .`, `run.bat`,
   `python -m nutrition.main`, data in git-ignored `data/`, README written for Windows/PyCharm.
-- Work on a branch and open a PR; Jesse merges after testing locally. Don't change features
-  beyond what was asked.
+- Work on a branch and open a PR to `main`. Once the tests pass on the PR, merge it
+  yourself: that puts it online (see Pitfalls), so check afterwards that the deploy
+  succeeded. Ask Jesse before merging a PR that deletes or rewrites existing data. Never
+  push to `main` directly. Don't change features beyond what was asked.
 
 ## Add a migration
 
