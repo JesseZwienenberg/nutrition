@@ -49,3 +49,14 @@ async def test_pages_build_in_every_palette(seeded, user: User, choice, url):
     import nutrition.main as main          # the app's own database object
     settings.set_value(main.db, "theme", choice)
     await user.open(url)
+
+
+def test_nothing_snaps_while_scrolling():
+    """Scrolling stays where you leave it: no page settles on a snap point
+    by itself (Insights used to)."""
+    from pathlib import Path
+    package = Path(theme.__file__).resolve().parents[1]
+    hits = [str(f.relative_to(package)) for f in package.rglob("*")
+            if f.suffix in {".py", ".css", ".js", ".html"}
+            and "scroll-snap" in f.read_text(encoding="utf-8")]
+    assert hits == []

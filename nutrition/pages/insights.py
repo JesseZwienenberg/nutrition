@@ -38,16 +38,6 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
         totals = {k: totals[k] + sum(r[k] or 0 for r in planned_rows)
                   for k in NUTRIENT_KEYS}
 
-    # Each figure below is a snap point: scrolling past the midpoint of one
-    # smoothly settles on the next, and back up settles on the previous.
-    # "proximity" rather than "mandatory" — the page's header (title, Back
-    # button) sits above the first snap point, and mandatory snapping would
-    # yank the scroll straight back down to it, making the header unreachable.
-    ui.add_head_html("""<style>
-        html { scroll-snap-type: y proximity; }
-        .insights-snap { scroll-snap-align: center; }
-    </style>""")
-
     subtitle = "Insights · with planned foods" if planned else "Insights"
     with theme.page_shell(_nice_date(day), subtitle=subtitle, active="today"):
         ui.button("Back", icon="arrow_back", on_click=lambda: (
@@ -55,7 +45,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
             "flat no-caps dense color=dark").style(
             "margin-bottom:6px;padding-left:0")
 
-        with ui.column().classes("w-full gap-3 insights-snap"):
+        with ui.column().classes("w-full gap-3"):
             ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
                 foods = db.foods()
@@ -111,7 +101,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                 bars = ui.column().classes("w-full gap-4")
                 draw_bars()
 
-        with ui.column().classes("w-full gap-3 insights-snap").style(
+        with ui.column().classes("w-full gap-3").style(
                 "margin-top:22px"):
             ui.label("Where it came from").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
