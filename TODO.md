@@ -1,16 +1,9 @@
 # To do
 
 Ideas and planned features for the nutrition app. Newest ideas at the bottom.
+Finished items move to **Done** at the end.
 
-## 1. Crop food photos
-
-When a food has a picture, you can tap it to crop it the way you like.
-
-- Works for a picture added by URL: it loads in, then you tap it to crop.
-- Also for an uploaded or camera photo.
-- The cropped result replaces the stored photo (photo storage is the local folder or the database, see `storage.py`).
-
-## 2. AI chat assistant
+## 1. AI chat assistant
 
 A chat inside the app that can talk to you and do things for you. It calls a Claude model through the API, with tools that use the app's own functions.
 
@@ -35,32 +28,27 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 - Remembering preferences (vegetarian, no pork, ...): needs a small settings table.
 
 ### Done so far
-- Read-only questions about your data: the **Ask** page (`chat.py` on top of the look-ups in `assistant.py`).
+- Read-only questions about your data: the **Ask** panel (`chat.py` on top of the look-ups in `assistant.py`).
 - A monthly budget the app keeps itself, next to the limit in the Claude Console.
+- Logging by chat: the assistant proposes foods, you tap Add or Cancel (`chat_actions.py`).
+- Your own message shows the moment you press Send. Before, the first question after the app started waited several seconds while the Claude SDK loaded.
 
 ### Order
 1. ~~Read-only questions about your data.~~ Done.
-2. Logging with a confirm step.
-3. Creating products (the riskiest, so last).
+2. ~~Logging with a confirm step.~~ Done.
+3. **Next:** creating products (the riskiest, so last).
 4. Day notes to entries, and photos.
 
-## Phone fixes
+### Still to check on your phone
+- Logging by chat with real answers from Claude (only tested with scripted answers).
 
-All of these are about the app on a phone.
+## 2. Barcode scanning
 
-### 3. Pie charts
-- Done: the legend is a list under the chart on a phone, percentages are whole numbers, and the chart is larger.
-- Still open: check on your own phone that the text of a tapped slice stays on screen, and that the small pictures show.
+Done: **Scan barcode** on Foods and in the add sheet. Works on your phone.
 
-### 4. Patterns page: long food names
-Done: long names are cut with an ellipsis and the page no longer scrolls sideways.
+Still open (small): a barcode that Open Food Facts doesn't know shows "Couldn't fetch details (store returned HTTP 404)". It should say plainly that Open Food Facts has no product with that barcode. The food form already opens, so you can fill it in by hand. (`importer.barcode_lookup` only adds its own message when the fetch didn't fail, and a 404 counts as failed.)
 
-### 5. App logo at the top
-The "logo" at the top is a red bar with the text "Nutrition" underneath. Make it a proper logo: an icon and the name next to each other, nicely aligned.
-
-Done: an icon and the name side by side. The same icon is now the home-screen icon.
-
-## From the review (still open)
+## 3. From the review (still open)
 
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
@@ -68,3 +56,11 @@ See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 - **An offline quick-log page** (N4, large part): open instantly, queue adds.
 - **Energy-relative goals** for the day grade (part of I3).
 - Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.
+
+## Done
+
+- **Crop food photos:** tap a food's photo on its page to crop it. Works for URL, uploaded and camera photos.
+- **Pie charts on a phone:** the legend is a list under the chart, percentages are whole numbers, and the chart is larger. Checked on your phone.
+- **Patterns page:** long food names are cut with an ellipsis and the page no longer scrolls sideways.
+- **App logo:** an icon and the name side by side. The same icon is the home-screen icon.
+- **No scroll snapping:** the Insights page no longer settles on a chart by itself while you scroll. It was only softened before; now it is gone, and a test keeps it out of every page.
