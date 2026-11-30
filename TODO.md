@@ -57,6 +57,26 @@ See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 - **Energy-relative goals** for the day grade (part of I3).
 - Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.
 
+## 4. AI cards, at most once a day each
+
+Short pieces Claude writes without being asked, each on the page where it belongs. To keep the cost down, each one is made at most once a day.
+
+### Ideas
+- **Weekly advice** on the Weekly review page. Made the first time you open it after a week ends, so once a week. Two or three concrete changes for next week, based on that week's gaps, with foods from your library. The numbers come from the planner, not from Claude.
+- **Pattern of the day**, a card on Home: one interesting thing about your eating. Claude gets the app's finished analyses (when you eat, kinds of day, what moves your grade, weekday averages), picks the most surprising one and says it plainly. It sees its notes from the last few weeks, so it doesn't repeat itself.
+- **Evening top-up**, the first time you open Today after about 17:00: what is still missing today, and one or two dinners from your library that fill the gap. Nothing is saved unless you tap Add (the same confirm step as chat logging).
+- **Experiment verdict** when an experiment ends: a plain-language read of the result, including when a difference is too small to mean anything. Once per experiment.
+- **Yesterday's note into entries.** The morning after, a card proposes entries from yesterday's note, with Add and Cancel. This is step 4 of the chat plan above; build it once, in this form.
+
+### How
+- Made the first time you open the page that day, not on a schedule. Days you don't open the app cost nothing.
+- Saved in a new table, one row per card per day (a migration that only adds the table). The app checks that table before calling Claude, so a reload, a second tab or a restart never calls twice.
+- One call per card, no tool loop, a small fixed input: the cost is predictable. It counts toward the monthly budget, and each card gets an on/off switch in Settings.
+- All numbers come from the app's own calculations. Claude only picks and phrases them, and anything rough is labelled as an estimate.
+
+### Cost (estimate)
+Assuming about 6,000 tokens in and 400 out per call, at the prices in `chat.PRICES`: about $0.001 per card on the fast model, so about $0.03 a month for a daily card. Weekly advice on the balanced model: about $0.07 a month. All five together: roughly $0.15–0.20 a month.
+
 ## Done
 
 - **Crop food photos:** tap a food's photo on its page to crop it. Works for URL, uploaded and camera photos.
