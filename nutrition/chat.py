@@ -20,6 +20,7 @@ is the monthly limit on the workspace in the Claude Console.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from dataclasses import dataclass, field
@@ -164,6 +165,9 @@ class Reply:
 
 
 def _client():
+    """A new client. Imports the SDK the first time, which takes a second or
+    more (several on Cloud Run): ``ask`` calls this in a worker thread, so the
+    page stays live meanwhile and your question shows at once."""
     import anthropic                 # imported late: only this function needs it
     return anthropic.AsyncAnthropic()
 
@@ -193,7 +197,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                      f"(${spent['cost']:.2f} of ${budget():.2f}). It starts again "
                      "next month; the limit is NUTRITION_ASSISTANT_BUDGET.", error=True)
 
-    client = client or _client()
+    # Not on the event loop: while it runs, no update reaches the browser,
+    # so the question you just sent would sit in the box until it was done.
+    client = client or await asyncio.to_thread(_client)
     messages = [{"role": m["role"], "content": m["content"]}
                 for m in history[-2 * HISTORY_TURNS:]]
     messages.append({"role": "user", "content": question})
