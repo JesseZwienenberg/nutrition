@@ -80,6 +80,52 @@ DISPLAY_NUTRIENTS = [n for n in NUTRIENTS if n.key not in ("sodium_mg", "alcohol
 
 CURRENCY = "€"
 
+# --- goals relative to energy ---------------------------------------------------
+# A goal's five numbers can be meant per day ("g": the nutrient's own unit, as
+# always), per 1,000 kcal eaten that day, or as a share of that day's energy. The
+# last two scale with the day, so a 4,500 kcal training day gets a bigger
+# allowance than a 2,500 kcal rest day (review I3). goals.unit says which.
+GOAL_UNITS = ("g", "per_1000_kcal", "pct_energy")
+THRESHOLDS = ("unhealthy_low", "healthy_low", "ideal", "healthy_high", "unhealthy_high")
+# kcal per gram, for "% of energy". Only nutrients that carry energy themselves.
+ENERGY_KCAL_PER_G = {"protein_g": 4.0, "carbs_g": 4.0, "sugar_g": 4.0,
+                     "fat_g": 9.0, "saturated_g": 9.0}
+# A relative goal shown in grams without a day to go by (Goals, chart bands)
+# is shown at the calorie goal's ideal, or at this when there is none.
+REFERENCE_KCAL = 2000.0
+
+
+def goal_units(key: str) -> tuple[str, ...]:
+    """The units a goal for ``key`` can be set in. Calories only per day."""
+    if key == "energy_kcal":
+        return ("g",)
+    if key in ENERGY_KCAL_PER_G:
+        return GOAL_UNITS
+    return ("g", "per_1000_kcal")
+
+
+def goal_scale(key: str, unit: str, kcal: float) -> float:
+    """What one of ``unit`` is in the nutrient's own unit, on a day of
+    ``kcal``: grams = stored value x this. 1 for "g" and for a unit the
+    nutrient cannot have (so a stray value never breaks a page)."""
+    if unit not in goal_units(key) or unit == "g":
+        return 1.0
+    kcal = max(kcal or 0.0, 0.0)
+    if unit == "per_1000_kcal":
+        return kcal / 1000.0
+    return kcal / 100.0 / ENERGY_KCAL_PER_G[key]          # pct_energy
+
+
+def goal_unit_label(key: str, unit: str) -> str:
+    """The suffix for a goal's numbers: "g", "g per 1,000 kcal", "% of kcal"."""
+    own = BY_KEY[key].unit
+    if unit == "per_1000_kcal" and unit in goal_units(key):
+        return f"{own} per 1,000 kcal"
+    if unit == "pct_energy" and unit in goal_units(key):
+        return "% of kcal"
+    return own
+
+
 # The three macros used for the energy-breakdown donut (kcal per gram).
 MACRO_KCAL_PER_G = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}
 

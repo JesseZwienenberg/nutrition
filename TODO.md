@@ -54,7 +54,6 @@ See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
 - **Meal history** (F5): editing a meal should not change days already logged.
 - **An offline quick-log page** (N4, large part): open instantly, queue adds.
-- **Energy-relative goals** for the day grade (part of I3).
 - Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.
 
 ## 4. AI cards, at most once a day each
@@ -87,4 +86,5 @@ Assuming about 6,000 tokens in and 400 out per call, at the prices in `chat.PRIC
 - **Pie charts on a phone:** the legend is a list under the chart, percentages are whole numbers, and the chart is larger. Checked on your phone.
 - **Patterns page:** long food names are cut with an ellipsis and the page no longer scrolls sideways.
 - **App logo:** an icon and the name side by side. The same icon is the home-screen icon.
+- **Goals relative to energy** (review I3): a goal per 1,000 kcal or as a share of the day's calories, used by the grade and every view of a single day.
 - **No scroll snapping:** the Insights page no longer settles on a chart by itself while you scroll. It was only softened before; now it is gone, and a test keeps it out of every page.

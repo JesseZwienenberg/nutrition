@@ -121,6 +121,10 @@ goals = sa.Table(
     sa.Column("ideal", sa.Float, server_default="0"),
     sa.Column("healthy_high", sa.Float, server_default="0"),
     sa.Column("unhealthy_high", sa.Float, server_default="0"),
+    # What the five numbers are in: "g" per day (the nutrient's own unit), or
+    # relative to that day's energy, "per_1000_kcal" or "pct_energy" (see
+    # nutrients.GOAL_UNITS and planner.goals_for).
+    sa.Column("unit", sa.Text, nullable=False, server_default="g"),
 )
 
 saved_plans = sa.Table(

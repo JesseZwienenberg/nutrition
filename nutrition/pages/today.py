@@ -277,7 +277,8 @@ def _day_strip(db: NutritionDB, day: str) -> None:
     protein, and the grade so far. On a phone the full summary sits below the
     whole list of entries; this keeps the essentials on the first screen.
     Tapping it opens the day's insights."""
-    totals, goals = db.totals_for_day(day), db.goals()
+    totals = db.totals_for_day(day)
+    goals = planner.day_goals(db.goals(), totals)     # relative goals: this day's kcal
     kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
     has_goal = bool(goal and goal["enabled"] and goal["ideal"])
     with theme.link_card(f"/today/{day}/insights", pad=14, cls="w-full",
@@ -472,7 +473,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 @ui.refreshable
                 def summary() -> None:
                     totals = db.totals_for_day(state["day"])
-                    goals = db.goals()
+                    goals = planner.day_goals(db.goals(), totals)
                     is_today = state["day"] == today_iso()
                     has_entries = bool(db.entries_for_day(state["day"]))
                     planned_rows = [r for r in db.entries_for_day(
@@ -507,6 +508,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                                 compact=True)
                             if planned_totals is not None:
                                 with_planned = {k: planned_totals[k] for k in keys}
+                                planned_goals = planner.day_goals(goals, planned_totals)
                                 with ui.element("div").style(
                                         "flex:1 1 290px;min-width:min(290px,100%)"):
                                     with theme.link_card(
@@ -521,7 +523,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                             for k in keys:
                                                 mini_intake_bar(
                                                     k, with_planned[k],
-                                                    goals.get(k),
+                                                    planned_goals.get(k),
                                                     compact=True)
                 summary()
 

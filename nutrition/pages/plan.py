@@ -455,14 +455,17 @@ def render(db: NutritionDB, day: str | None = None,
             any_checked = bool(checked_items)
             checked_totals = planner.plan_totals(checked_items)
             base_totals = planner.plan_totals(unchecked_items)
+            # A goal relative to energy, at the calories of the whole plan.
+            plan_goals = planner.day_goals(goals, {
+                k: base_totals[k] + checked_totals[k] for k in base_totals})
             with progress_holder:
                 for n in DISPLAY_NUTRIENTS:
                     if any_checked:
                         threshold_bar(
-                            n.key, base_totals[n.key], goals.get(n.key),
+                            n.key, base_totals[n.key], plan_goals.get(n.key),
                             preview_total=base_totals[n.key] + checked_totals[n.key])
                     else:
-                        threshold_bar(n.key, base_totals[n.key], goals.get(n.key))
+                        threshold_bar(n.key, base_totals[n.key], plan_goals.get(n.key))
 
         def draw_suggestion() -> None:
             suggestion_holder.clear()

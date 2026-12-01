@@ -139,6 +139,11 @@ def report(experiment: dict, totals: dict[str, dict], goals: dict,
                         "closer" if md > mb + 0.05 else
                         "further" if md < mb - 0.05 else "same")
 
+    # A goal relative to energy: each period's mean judged at its mean calories.
+    goals_before = planner.goals_for(goals, _mean(
+        [t.get("energy_kcal") or 0.0 for t in before.values()]) or 0.0)
+    goals_during = planner.goals_for(goals, _mean(
+        [t.get("energy_kcal") or 0.0 for t in during.values()]) or 0.0)
     for n in DISPLAY_NUTRIENTS:
         goal = goals.get(n.key)
         if not goal or not goal.get("enabled"):
@@ -148,8 +153,9 @@ def report(experiment: dict, totals: dict[str, dict], goals: dict,
         ma, mb = _mean(a), _mean(b)
         moved = None
         if ma is not None and mb is not None:
-            slack = 0.02 * (goal.get("ideal") or 0)
-            ga, gb = _outside(ma, goal), _outside(mb, goal)
+            slack = 0.02 * (goals_during[n.key].get("ideal") or 0)
+            ga = _outside(ma, goals_before[n.key])
+            gb = _outside(mb, goals_during[n.key])
             moved = ("closer" if gb < ga - slack else
                      "further" if gb > ga + slack else "same")
         out.rows.append(Row(n.key, n.label, n.unit, ma, mb, welch(a, b), moved))

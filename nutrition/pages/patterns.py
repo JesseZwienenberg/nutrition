@@ -298,8 +298,9 @@ def render(db: NutritionDB) -> None:
                          f'with food logged in {_range_word(state["days"])} '
                          "(today not included).").classes(
                     "ph-muted text-xs").style("margin-bottom:6px")
+                avg_goals = planner.day_goals(goals, avg)   # relative goals: average day
                 for n in DISPLAY_NUTRIENTS:
-                    threshold_bar(n.key, avg[n.key], goals.get(n.key))
+                    threshold_bar(n.key, avg[n.key], avg_goals.get(n.key))
 
         def select_dist_nutrient(key: str) -> None:
             state["dist_nutrient"] = key
@@ -338,7 +339,9 @@ def render(db: NutritionDB) -> None:
                               "lineStyle": {"color": theme.MUTED, "type": "dashed",
                                            "width": 1.5}}]
                 mark_areas = []
-                goal = goals.get(n.key)
+                # A goal relative to energy: its lines at the period's mean kcal.
+                mean_kcal = sum(r["energy_kcal"] or 0 for r in rows) / len(rows)
+                goal = planner.goals_for(goals, mean_kcal).get(n.key)
                 if goal and goal["enabled"]:
                     mark_lines.append({
                         "xAxis": goal["target"],

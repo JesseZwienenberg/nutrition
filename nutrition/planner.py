@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS
+from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS, THRESHOLDS, goal_scale
 
 _MAX_PORTIONS = 6         # "Compute best planning": most portions of one food it tries
 # The single "next food" suggestion stays near what a person would actually
@@ -57,6 +57,32 @@ def set_formula(name: str) -> None:
 
 def formula() -> str:
     return _formula
+
+
+# --- goals relative to energy ---------------------------------------------------
+def goals_for(goals: dict[str, dict], kcal: float) -> dict[str, dict]:
+    """``goals`` (from ``db.goals``) with every goal that is set relative to
+    energy ("per_1000_kcal", "pct_energy") turned into the nutrient's own unit
+    for a day of ``kcal``. Goals per day ("g") come back as the very same
+    dicts, so for them nothing changes, classic or v2. Safe to call again on
+    its own result: it always starts from the stored numbers (``stored``)."""
+    if not any(g.get("unit", "g") != "g" and "stored" in g for g in goals.values()):
+        return goals
+    out = {}
+    for key, g in goals.items():
+        unit = g.get("unit", "g")
+        if unit == "g" or "stored" not in g:
+            out[key] = g
+            continue
+        factor = goal_scale(key, unit, kcal)
+        values = {t: g["stored"][t] * factor for t in THRESHOLDS}
+        out[key] = {**g, **values, "target": values["ideal"], "at_kcal": kcal}
+    return out
+
+
+def day_goals(goals: dict[str, dict], totals: dict) -> dict[str, dict]:
+    """``goals_for`` the calories in ``totals`` (one day, or an average day)."""
+    return goals_for(goals, totals.get("energy_kcal") or 0.0)
 
 
 def _compress(units: float) -> float:
@@ -117,6 +143,7 @@ def nutrient_penalties(totals: dict[str, float], goals: dict[str, dict],
     weight" preset, which passes (1.0, 1.0) for every nutrient to flatten
     this default risk-weighting entirely. Sodium is excluded (see
     DISPLAY_NUTRIENTS) for the same reason as below."""
+    goals = day_goals(goals, totals)
     scored = []
     for n in DISPLAY_NUTRIENTS:
         g = goals.get(n.key)
@@ -200,6 +227,7 @@ def day_grade(totals: dict[str, float], goals: dict[str, dict],
               if goals.get(n.key) and goals[n.key]["enabled"]]
     if not enabled:
         return None
+    goals = day_goals(goals, totals)       # a goal per 1,000 kcal: for this day's kcal
     v2 = _formula == "v2"
     weighted = 0.0
     parts: list[tuple[float, str]] = []
@@ -270,13 +298,16 @@ def _reason(totals: dict, food: dict, grams: float, goals: dict) -> str:
     """A short, human explanation naming the 1-2 goals this amount helps
     with the most."""
     gains = []
+    before_goals = day_goals(goals, totals)
+    after_goals = day_goals(goals, _totals_with(totals, food, grams))
     for n in DISPLAY_NUTRIENTS:
         g = goals.get(n.key)
         if not g or not g["enabled"]:
             continue
-        before = _penalty(totals.get(n.key, 0.0), g, n.low_weight, n.high_weight)
+        before = _penalty(totals.get(n.key, 0.0), before_goals[n.key],
+                          n.low_weight, n.high_weight)
         after_value = totals.get(n.key, 0.0) + (food[n.key] or 0) * grams / 100.0
-        after = _penalty(after_value, g, n.low_weight, n.high_weight)
+        after = _penalty(after_value, after_goals[n.key], n.low_weight, n.high_weight)
         if before - after > 0.01:
             gains.append((before - after, n.label))
     gains.sort(key=lambda t: t[0], reverse=True)

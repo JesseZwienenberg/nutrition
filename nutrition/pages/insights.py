@@ -8,6 +8,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
+from .. import planner
 from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (nutrient_breakdown, nutrient_pie_chart, portion_inputs,
@@ -37,6 +38,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                         if r["planned"]]
         totals = {k: totals[k] + sum(r[k] or 0 for r in planned_rows)
                   for k in NUTRIENT_KEYS}
+    goals = planner.day_goals(goals, totals)        # relative goals: this day's kcal
 
     subtitle = "Insights · with planned foods" if planned else "Insights"
     with theme.page_shell(_nice_date(day), subtitle=subtitle, active="today"):

@@ -77,7 +77,7 @@ What the tests are:
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
-  `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_cards.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
+  `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
 
 ## Conventions
@@ -118,6 +118,15 @@ What the tests are:
   applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.
 - **The day grade has two formulas** (`planner.set_formula("classic" | "v2")`, default
   classic). A change to how the grade is computed must keep classic exactly as it is.
+- **Goals can be relative to energy.** `goals.unit` is "g" (per day, as always),
+  "per_1000_kcal" or "pct_energy" (`nutrients.GOAL_UNITS`, `goal_units`, `goal_scale`).
+  `db.goals()` always hands out thresholds in the nutrient's own unit: a relative goal
+  converted at the calorie goal's ideal (`at_kcal`), its own numbers in `stored`. Where
+  one day (or an average day) is judged, pass the goals through
+  `planner.day_goals(goals, totals)` or `planner.goals_for(goals, kcal)`; Trends has
+  `td.goal_on(key, day)` and `td.goal_at(key, kcal)`. `day_grade`, `nutrient_penalties`
+  and `total_penalty` do it themselves. Goals in "g" come back as the same dicts, so
+  nothing changes for them.
 - **`log_entries.eaten_at`** is the local time of day ("HH:MM") an entry was eaten, or
   NULL when not known. `add_entry` fills it in only for something logged on today's
   date; entries added to another day, planned entries and everything from before
@@ -212,7 +221,7 @@ file and the hosted database by itself. Make them safe to run on real data.
 
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
 0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
-0010 `ai_cards`.
+0010 `ai_cards`, 0011 `goals.unit`.
 All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
