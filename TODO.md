@@ -68,6 +68,10 @@ Short pieces Claude writes without being asked, each on the page where it belong
 - **Experiment verdict** when an experiment ends: a plain-language read of the result, including when a difference is too small to mean anything. Once per experiment.
 - **Yesterday's note into entries.** The morning after, a card proposes entries from yesterday's note, with Add and Cancel. This is step 4 of the chat plan above; build it once, in this form.
 
+### Done so far
+- The groundwork: the `ai_cards` table, the once-a-day claim, the budget, a switch per card in Settings (`cards.py`).
+- **Pattern of the day** on Home.
+
 ### How
 - Made the first time you open the page that day, not on a schedule. Days you don't open the app cost nothing.
 - Saved in a new table, one row per card per day (a migration that only adds the table). The app checks that table before calling Claude, so a reload, a second tab or a restart never calls twice.

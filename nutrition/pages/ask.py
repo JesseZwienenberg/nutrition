@@ -162,7 +162,9 @@ def install(db: NutritionDB) -> None:
         footer.set_text(
             f"Claude ({chat.model(db)}; change in Settings) · this month "
             f"{now['questions']} question{'s' if now['questions'] != 1 else ''}, "
-            f"{_money(now['cost'])} of ${chat.budget():.0f}")
+            + (f"{now['cards']} card{'s' if now['cards'] != 1 else ''}, "
+               if now["cards"] else "")
+            + f"{_money(now['cost'])} of ${chat.budget():.0f}")
         send_button.set_enabled(not state["busy"])
         to_bottom()
 

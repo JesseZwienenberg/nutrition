@@ -212,8 +212,26 @@ experiments = sa.Table(
     _created_at(),
 )
 
+# Short pieces Claude writes without being asked (cards.py), at most one per
+# kind per day: the primary key is what keeps it to once a day. ``status``:
+# "pending" while it is being written, then "done", "failed" or "skipped"
+# (too little data). ``token`` tells the caller that claimed the row apart
+# from any other that tried at the same time.
+ai_cards = sa.Table(
+    "ai_cards", metadata,
+    sa.Column("kind", sa.Text, primary_key=True),                # e.g. "pattern"
+    sa.Column("day", sa.Text, primary_key=True),                 # ISO date
+    sa.Column("status", sa.Text, nullable=False),
+    sa.Column("text", sa.Text),                                  # the card, or why not
+    sa.Column("model", sa.Text),
+    sa.Column("cost", sa.Float, nullable=False, server_default="0"),
+    sa.Column("token", sa.Text),
+    _created_at(),
+    sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
+)
+
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
 COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
-              settings, day_flags, body_log, experiments]
+              settings, day_flags, body_log, experiments, ai_cards]

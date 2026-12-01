@@ -80,10 +80,12 @@ def cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
 
 # --- what was spent this month ---------------------------------------------------
 def usage(db: NutritionDB, today: date | None = None) -> dict:
-    """``{"month", "questions", "input_tokens", "output_tokens", "cost"}`` for
-    the current month (zeros when the stored month is an earlier one)."""
+    """``{"month", "questions", "cards", "input_tokens", "output_tokens",
+    "cost"}`` for the current month (zeros when the stored month is an earlier
+    one). ``cards`` are the ones Claude wrote by itself (cards.py); their cost
+    is in ``cost`` too, so one budget covers both."""
     month = (today or date.today()).strftime("%Y-%m")
-    empty = {"month": month, "questions": 0, "input_tokens": 0,
+    empty = {"month": month, "questions": 0, "cards": 0, "input_tokens": 0,
              "output_tokens": 0, "cost": 0.0}
     try:
         stored = json.loads(settings.get_text(db, "assistant_usage") or "{}")
@@ -93,9 +95,9 @@ def usage(db: NutritionDB, today: date | None = None) -> dict:
 
 
 def _add_usage(db: NutritionDB, input_tokens: int, output_tokens: int,
-               dollars: float) -> dict:
+               dollars: float, what: str = "questions") -> dict:
     now = usage(db)
-    now["questions"] += 1
+    now[what] += 1
     now["input_tokens"] += input_tokens
     now["output_tokens"] += output_tokens
     now["cost"] = round(now["cost"] + dollars, 6)
