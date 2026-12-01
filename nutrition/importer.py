@@ -382,8 +382,11 @@ def _off_import(code: str, title: str = "", brand: str = "",
             params={"fields": "product_name,brands,nutriments,"
                               "image_front_url,image_url"},
             headers={"User-Agent": _OFF_UA}, timeout=12)
-        r.raise_for_status()
-        data = r.json()
+        if r.status_code == 404:     # how Open Food Facts says "no such product"
+            data = {}
+        else:
+            r.raise_for_status()
+            data = r.json()
     except Exception as exc:  # noqa: BLE001
         reason = _describe(exc)
         print(f"[import] Open Food Facts details failed: {reason}")
@@ -426,6 +429,7 @@ def barcode_lookup(code: str) -> ImportResult:
     result = _off_import(code)
     if not result.name and not any(result.values.values()) and not any(
             "Couldn't fetch" in w for w in result.warnings):
-        result.warnings.insert(
-            0, f"Open Food Facts has no product with barcode {code}.")
+        # One plain message: "no nutrition on file" would only repeat it.
+        result.warnings = [f"Open Food Facts has no product with barcode {code}. "
+                           "Fill it in by hand."]
     return result

@@ -46,7 +46,7 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 
 Done: **Scan barcode** on Foods and in the add sheet. Works on your phone.
 
-Still open (small): a barcode that Open Food Facts doesn't know shows "Couldn't fetch details (store returned HTTP 404)". It should say plainly that Open Food Facts has no product with that barcode. The food form already opens, so you can fill it in by hand. (`importer.barcode_lookup` only adds its own message when the fetch didn't fail, and a 404 counts as failed.)
+Done: a barcode that Open Food Facts doesn't know now says so plainly ("Open Food Facts has no product with barcode …"), and the food form opens so you can fill it in by hand.
 
 ## 3. From the review (still open)
 
