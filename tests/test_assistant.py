@@ -68,6 +68,10 @@ def test_search_goals_nutrients_and_weight(seeded):
     found = assistant.call(db, "search_foods", {"query": "chick"})
     assert ids["chicken"] in {f["food_id"] for f in found["foods"]}
     assert found["foods"][0]["per_100g"]["protein_g"] > 0
+    # The portion comes from the food's serving size (propose_log relies on it
+    # when no amount was given), so it is never empty for a food that has one.
+    wrap = assistant.call(db, "search_foods", {"query": "tortilla wrap"})["foods"]
+    assert {f["food_id"]: f["portion_g"] for f in wrap}[ids["wrap"]] == 60
     assert {"key", "label", "unit", "aim"} <= set(
         assistant.call(db, "list_nutrients")["nutrients"][0])
     goals = assistant.call(db, "get_goals")
