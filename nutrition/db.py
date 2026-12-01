@@ -22,7 +22,8 @@ from nutrition import storage
 from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
-from .nutrients import BY_KEY, DRINKING_DAY_MIN_G, NUTRIENT_KEYS, NUTRIENTS
+from .nutrients import (BY_KEY, DRINKING_DAY_MIN_G, NUTRIENT_KEYS, NUTRIENTS,
+                        REFERENCE_KCAL, THRESHOLDS, goal_scale, goal_units)
 
 _IMAGE_FETCH_TIMEOUT = 8.0
 _IMAGE_UA = "PersonalHub-Nutrition/0.1 (personal project)"
@@ -279,24 +280,49 @@ class NutritionDB:
     def goals(self) -> dict[str, dict]:
         """Each goal's five thresholds, plus a synthesized ``target``
         (= ``ideal``) and ``direction`` (from the nutrient's static
-        classification) for callers that just want a single reference value."""
+        classification) for callers that just want a single reference value.
+
+        The thresholds are always in the nutrient's own unit (grams, kcal). A
+        goal set relative to energy (``unit`` "per_1000_kcal" or "pct_energy")
+        is converted at the calorie goal's ideal (``at_kcal``), so code that
+        has no particular day in mind still gets sensible grams; its numbers
+        as set are in ``stored``. For one day's own calories, pass the result
+        through ``planner.day_goals`` (the day grade does that itself)."""
         rows = {g["nutrient"]: dict(g) for g in self.db.query("SELECT * FROM goals")}
+        energy = rows.get("energy_kcal") or {}
+        reference = energy.get("ideal") or 0
+        if reference <= 0:
+            reference = REFERENCE_KCAL
         for key, g in rows.items():
+            unit = g.get("unit") or "g"
+            if unit not in goal_units(key):
+                unit = "g"                      # never misread a stray value
+            g["unit"] = unit
+            if unit != "g":
+                factor = goal_scale(key, unit, reference)
+                g["stored"] = {t: g[t] for t in THRESHOLDS}
+                for t in THRESHOLDS:
+                    g[t] = (g[t] or 0) * factor
+                g["at_kcal"] = reference
             g["target"] = g["ideal"]
             g["direction"] = BY_KEY[key].goal_dir if key in BY_KEY else "target"
         return rows
 
     def set_goal(self, nutrient: str, *, unhealthy_low: float, healthy_low: float,
                 ideal: float, healthy_high: float, unhealthy_high: float,
-                enabled: bool) -> None:
+                enabled: bool, unit: str = "g") -> None:
+        """Save a goal. The five numbers are in ``unit`` (see nutrients.GOAL_UNITS);
+        a unit this nutrient cannot have raises ``ValueError``."""
+        if unit not in goal_units(nutrient):
+            raise ValueError(f"a {nutrient} goal cannot be set in {unit!r}")
         self.db.execute(
             "INSERT INTO goals(nutrient,enabled,unhealthy_low,healthy_low,ideal,"
-            "healthy_high,unhealthy_high) VALUES(?,?,?,?,?,?,?) "
+            "healthy_high,unhealthy_high,unit) VALUES(?,?,?,?,?,?,?,?) "
             "ON CONFLICT(nutrient) DO UPDATE SET enabled=?,unhealthy_low=?,"
-            "healthy_low=?,ideal=?,healthy_high=?,unhealthy_high=?",
+            "healthy_low=?,ideal=?,healthy_high=?,unhealthy_high=?,unit=?",
             (nutrient, int(enabled), unhealthy_low, healthy_low, ideal, healthy_high,
-             unhealthy_high, int(enabled), unhealthy_low, healthy_low, ideal,
-             healthy_high, unhealthy_high),
+             unhealthy_high, unit, int(enabled), unhealthy_low, healthy_low, ideal,
+             healthy_high, unhealthy_high, unit),
         )
 
     # --- foods ---------------------------------------------------------------

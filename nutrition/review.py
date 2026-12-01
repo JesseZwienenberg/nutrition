@@ -119,6 +119,13 @@ def build(totals: dict[str, dict], goals: dict, start: str, end: str) -> Review:
             return None
         return max(0.0, goal["healthy_low"] - value, value - goal["healthy_high"])
 
+    # A goal relative to energy is judged at each day's own calories, and a
+    # week's mean at that week's mean calories. Goals per day are unchanged.
+    on_day = {d: planner.day_goals(goals, t) for d, t in {**prev, **this}.items()}
+    week_goals = planner.goals_for(
+        goals, _mean([t.get("energy_kcal") or 0 for t in this.values()]) or 0)
+    prev_goals = planner.goals_for(
+        goals, _mean([t.get("energy_kcal") or 0 for t in prev.values()]) or 0)
     for key, goal in goals.items():
         # sodium repeats salt and alcohol has its own page (DISPLAY_NUTRIENTS)
         if key not in shown or not goal.get("enabled"):
@@ -126,21 +133,22 @@ def build(totals: dict[str, dict], goals: dict, start: str, end: str) -> Review:
         n = shown[key]
         now = _mean([t.get(key) or 0 for t in this.values()])
         before = _mean([t.get(key) or 0 for t in prev.values()])
-        gap, gap_before = outside(now, goal), outside(before, goal)
+        gap, gap_before = outside(now, week_goals[key]), outside(before, prev_goals[key])
         moved = None
         if gap is not None and gap_before is not None:
             # a change under 2% of the ideal is no change
-            slack = 0.02 * (goal.get("ideal") or 0)
+            slack = 0.02 * (week_goals[key].get("ideal") or 0)
             moved = ("closer" if gap < gap_before - slack else
                      "further" if gap > gap_before + slack else "same")
         review.nutrients.append(NutrientWeek(
-            days={d: stats.goal_status(t.get(key) or 0, goal)[0]
+            days={d: stats.goal_status(t.get(key) or 0, on_day[d][key])[0]
                   for d, t in this.items()}, moved=moved,
             key=key, label=n.label, unit=n.unit, now=now, before=before,
-            in_range=sum(1 for t in this.values() if stats.in_band(t.get(key) or 0, goal)),
-            in_range_before=sum(1 for t in prev.values()
-                                if stats.in_band(t.get(key) or 0, goal)),
-            status=stats.goal_status(now, goal)))
+            in_range=sum(1 for d, t in this.items()
+                         if stats.in_band(t.get(key) or 0, on_day[d][key])),
+            in_range_before=sum(1 for d, t in prev.items()
+                                if stats.in_band(t.get(key) or 0, on_day[d][key])),
+            status=stats.goal_status(now, week_goals[key])))
     # the order of nutrients.NUTRIENTS, so ties fall the same way every time
     order = list(BY_KEY)
     review.nutrients.sort(key=lambda w: order.index(w.key))

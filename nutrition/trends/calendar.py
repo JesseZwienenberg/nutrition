@@ -155,7 +155,7 @@ class Calendar:
         if self.metric == "grade":
             return self.td.grades.get(d)
         b = stats.band(self.td.value(self.metric, d),
-                       self.td.goals.get(self.metric))
+                       self.td.goal_on(self.metric, d))
         return None if b is None else _BAND_CODE[b]
 
     @staticmethod
@@ -257,7 +257,7 @@ class Calendar:
                 lines.append(METRICS["energy_kcal"].fmt(kcal))
             else:
                 v_raw = td.value(k, d)
-                b = stats.band(v_raw, td.goals.get(k))
+                b = stats.band(v_raw, td.goal_on(k, d))
                 if b is None:
                     continue
                 v = _BAND_CODE[b]

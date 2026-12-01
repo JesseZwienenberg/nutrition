@@ -19,7 +19,7 @@ from datetime import date, timedelta
 
 from . import foodsearch, planner
 from .db import NutritionDB, today_iso, variation_label
-from .nutrients import BY_KEY, NUTRIENT_KEYS
+from .nutrients import BY_KEY, NUTRIENT_KEYS, THRESHOLDS, goal_unit_label
 
 MAX_RANGE_DAYS = 400
 MAX_ROWS = 50
@@ -91,15 +91,21 @@ def list_nutrients(db: NutritionDB) -> dict:
 
 
 def get_goals(db: NutritionDB) -> dict:
-    """The five thresholds of every goal that is switched on."""
+    """The five thresholds of every goal that is switched on. A goal can be
+    set relative to the day's energy ("set_as"); its thresholds then scale
+    with each day's calories, and the ones given here are for a day at
+    "at_kcal"."""
     out = []
     for key, g in db.goals().items():
         if not g.get("enabled") or key not in BY_KEY:
             continue
-        out.append({"nutrient": key, "label": BY_KEY[key].label,
-                    "unit": BY_KEY[key].unit,
-                    **{k: g[k] for k in ("unhealthy_low", "healthy_low", "ideal",
-                                         "healthy_high", "unhealthy_high")}})
+        row = {"nutrient": key, "label": BY_KEY[key].label, "unit": BY_KEY[key].unit,
+               **{k: g[k] for k in THRESHOLDS}}
+        if g.get("unit", "g") != "g":
+            row.update({k: _round(g[k]) for k in THRESHOLDS},
+                       set_as={k: g["stored"][k] for k in THRESHOLDS},
+                       set_in=goal_unit_label(key, g["unit"]), at_kcal=_round(g["at_kcal"]))
+        out.append(row)
     return {"goals": out, "grade_formula": planner.formula()}
 
 

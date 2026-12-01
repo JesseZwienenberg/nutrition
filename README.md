@@ -143,7 +143,15 @@ everything else.
   intake minus what your weight says you stored or lost), with its uncertainty.
 - **Diary** — everything you ate, newest first; **Go to a date** jumps back.
 - **Goals** — switch a goal on for *any* nutrient and set its five thresholds.
-  Track everything; set goals only for what matters.
+  Track everything; set goals only for what matters. A goal can be set per day
+  (grams), per 1,000 kcal, or as a share of the day's calories (for nutrients
+  that carry calories themselves). The last two grow and shrink with how much
+  you ate that day, so a 4,500 kcal training day isn't over every limit by size
+  alone. The day grade, Today, Insights, Plan a day, Trends' day colours, the
+  weekly review and experiments all use each day's own calories; a place
+  without one particular day (the Goals page itself, the shaded bands on a
+  Trends chart) shows the grams at your calorie goal. Switching a goal's unit
+  converts its numbers, so it means the same on a day at your calorie goal.
 - **Settings** — **Appearance**: light, dark, or follow your device.
   **Day grade**: the classic formula or the new one (a miss far past the
   unhealthy edge counts less and less, and today is only graded on what can't

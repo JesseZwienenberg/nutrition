@@ -24,7 +24,7 @@ from nutrition.core import theme
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import fmt_price, grade_band
 from . import charts, stats
-from .data import TrendData, shift_days
+from .data import TrendData, iso_days, shift_days
 
 ROLLING_DAYS = 7
 MAX_MULTI = 4
@@ -76,14 +76,16 @@ def _ideal(td: TrendData, key: str) -> float | None:
     return d[2] if d and d[2] else None
 
 
-def _band(td: TrendData, key: str, v: float | None) -> str | None:
+def _band(td: TrendData, key: str, v: float | None, day: str | None = None) -> str | None:
+    """The band of one day's value; ``day`` lets a goal relative to energy
+    use that day's calories."""
     if v is None:
         return None
     if key == "grade":
         return "good" if v >= 7 else "low" if v >= 5.5 else "low_bad"
     if key == "cost":
         return None
-    return stats.band(v, td.goals.get(key))
+    return stats.band(v, td.goal_on(key, day) if day else td.goals.get(key))
 
 
 def _goal_zones(td: TrendData, key: str) -> list:
@@ -210,7 +212,8 @@ class Explorer:
                                   theme.INK))
                 parts.append((f"avg {m.fmt(avg)}"
                               + ("/day" if k != "grade" else ""), theme.INK))
-                bands = [_band(td, k, v) for v in vals if v is not None]
+                bands = [_band(td, k, v, d) for d, v in
+                         zip(iso_days(rs.start, rs.end), vals) if v is not None]
                 if bands and any(b is not None for b in bands):
                     good = sum(b == "good" for b in bands) / len(bands) * 100
                     parts.append((f"{good:.0f}% of days "
@@ -335,11 +338,11 @@ class Explorer:
         roll = stats.rolling_mean(raw, ROLLING_DAYS)
         cap = None if k == "grade" else self._cap()
         dots = []
-        for v in raw:
+        for d, v in zip(self.days, raw):
             if v is None:
                 dots.append(None)
                 continue
-            b = _band(self.td, k, v)
+            b = _band(self.td, k, v, d)
             dot = {"value": round(v, 2), "t": m.fmt(v) + (
                 f" · {BAND_LABEL[b] if k != 'grade' else grade_band(v)[0]}"
                 if b else ""),

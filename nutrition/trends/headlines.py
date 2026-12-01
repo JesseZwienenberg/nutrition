@@ -92,8 +92,11 @@ def _changes(td: TrendData, start: str, end: str, length: int) -> list[Headline]
         else:
             if abs(pct) < 10:
                 continue
-            g = _goal(td, k)
-            d_now, d_prev = _off(now, g), _off(prev, g)
+            # a goal relative to energy: each period at its own mean kcal
+            kcal_now = stats.mean(td.series("energy_kcal", start, end))
+            kcal_prev = stats.mean(td.series("energy_kcal", prev_start, prev_end))
+            d_now = _off(now, td.goal_at(k, kcal_now))
+            d_prev = _off(prev, td.goal_at(k, kcal_prev))
             tone = ("good" if d_now < d_prev - 1e-9 else
                     "bad" if d_now > d_prev + 1e-9 else "neutral")
             score = min(abs(pct) / 10, 4) + (1 if tone != "neutral" else 0)
@@ -129,8 +132,9 @@ def _streaks(td: TrendData, start: str, end: str) -> list[Headline]:
         g = _goal(td, n.key)
         if not g:
             continue
-        _, cur = stats.streaks(days, lambda d, k=n.key, g=g: (
-            None if not td.logged(d) else stats.in_band(td.value(k, d), g)))
+        _, cur = stats.streaks(days, lambda d, k=n.key: (
+            None if not td.logged(d) else stats.in_band(td.value(k, d),
+                                                        td.goal_on(k, d))))
         if cur >= 5:
             out.append(Headline("streak", cur * .6, "verified", "good",
                                 f"{n.label} in range {cur} days running",
@@ -176,9 +180,10 @@ def _weekly_runs(td: TrendData, start: str, end: str) -> list[Headline]:
             better = [b is not None and a is not None and b > a + .05
                       for a, b in zip(vals, vals[1:])]
         else:
-            g = _goal(td, k)
             avgs = [stats.mean(td.value(k, d) for d in w) for w in weeks]
-            vals = [None if a is None else _off(a, g) for a in avgs]
+            kcals = [stats.mean(td.value("energy_kcal", d) for d in w) for w in weeks]
+            vals = [None if a is None else _off(a, td.goal_at(k, kc))
+                    for a, kc in zip(avgs, kcals)]
             better = [a is not None and b is not None and b < a - .01
                       for a, b in zip(vals, vals[1:])]
         run = 0
@@ -222,7 +227,7 @@ def _out_of_range(td: TrendData, start: str, end: str) -> list[Headline]:
         g = _goal(td, n.key)
         if not g:
             continue
-        bands = [stats.band(td.value(n.key, d), g) for d in days]
+        bands = [stats.band(td.value(n.key, d), td.goal_on(n.key, d)) for d in days]
         over = sum(b in ("high", "high_bad") for b in bands)
         under = sum(b in ("low", "low_bad") for b in bands)
         ok = sum(b == "good" for b in bands)

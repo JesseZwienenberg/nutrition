@@ -91,6 +91,23 @@ class TrendData:
     def logged(self, day: str) -> bool:
         return day in self.totals
 
+    def goal_on(self, key: str, day: str) -> dict | None:
+        """The goal for ``key`` as it applies to ``day``: a goal relative to
+        energy at that day's own calories (``planner.goals_for``); any other
+        goal, or a day without totals, as it is in ``goals``."""
+        goal = self.goals.get(key)
+        if not goal or goal.get("unit", "g") == "g" or day not in self.totals:
+            return goal
+        return self.goal_at(key, self.totals[day].get("energy_kcal") or 0.0)
+
+    def goal_at(self, key: str, kcal: float | None) -> dict | None:
+        """The goal for ``key`` on a day of ``kcal`` (e.g. a period's mean);
+        with no calories to go by, as it is in ``goals``."""
+        goal = self.goals.get(key)
+        if not goal or goal.get("unit", "g") == "g" or kcal is None:
+            return goal
+        return planner.goals_for({key: goal}, kcal)[key]
+
     def value(self, key: str, day: str) -> float | None:
         """One day's value for a nutrient key, ``"grade"`` or ``"cost"`` —
         None when the day wasn't logged (a gap, never a zero), or has no

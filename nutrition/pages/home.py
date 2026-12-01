@@ -170,7 +170,7 @@ def _nice_date(iso: str) -> str:
 def render(db: NutritionDB) -> None:
     day = today_iso()
     totals = db.totals_for_day(day)
-    goals = db.goals()
+    goals = planner.day_goals(db.goals(), totals)    # relative goals: today's kcal
     popular = db.popular_foods(limit=6) or db.foods()[:6]
 
     with theme.page_shell(_nice_date(day), active="home"):
@@ -653,6 +653,7 @@ def _patterns_mini(db: NutritionDB, goals: dict) -> None:
         return
     avg = {n.key: sum(r[n.key] or 0 for r in rows) / len(rows)
           for n in DISPLAY_NUTRIENTS}
+    goals = planner.day_goals(goals, avg)            # relative goals: the average day
     grade = planner.day_grade(avg, goals)
     with ui.column().classes("w-full gap-3").style("margin-top:14px"):
         with ui.row().classes("items-baseline justify-between w-full gap-2"):
