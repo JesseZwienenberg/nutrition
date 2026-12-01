@@ -19,6 +19,8 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     "grade_formula": ("classic", ("classic", "v2")),
     # Which Claude model answers in the Ask panel; see chat.MODELS.
     "assistant_model": ("fast", ("fast", "balanced", "best")),
+    # The Pattern of the day on Home, written by Claude once a day; see cards.py.
+    "card_pattern": ("on", ("on", "off")),
 }
 
 DEFAULTS = {key: default for key, (default, _) in CHOICES.items()}

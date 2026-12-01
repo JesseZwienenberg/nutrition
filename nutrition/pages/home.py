@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, day_notes, planner, review
+from .. import body, cards, day_notes, planner, review
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
 from ..trends import stats
@@ -62,6 +62,75 @@ def _week_link() -> None:
             ui.icon("chevron_right").style(f"color:{theme.MUTED}")
 
 
+PATTERN_POLL_SECONDS = 4.0      # another tab is writing it: look again this often
+PATTERN_POLLS = 30              # ...for at most two minutes
+
+
+def _pattern_card(db: NutritionDB, day: str) -> None:
+    """Pattern of the day: one finding from the app's own analyses, worded by
+    Claude once a day (cards.py). Written in the background the first time
+    Home opens on a day, so the page itself never waits for it."""
+    row = cards.get(db, "pattern", day)
+    if row is None and not cards.due(db, "pattern", row):
+        return                                  # switched off, no key, or no budget
+    if cards.status(row) == "skipped":
+        return                                  # too few logged days yet: say nothing
+    holder = ui.element("div").classes("w-full").style("margin-bottom:18px").mark(
+        "pattern-card")
+
+    def draw(current: dict | None, writing: bool = False) -> None:
+        state = "pending" if writing else cards.status(current)
+        holder.clear()
+        if state in (None, "skipped"):
+            holder.set_visibility(False)
+            return
+        with holder, ui.row().classes("items-start gap-3 no-wrap ph-card w-full").style(
+                "padding:12px 16px"):
+            ui.icon("auto_awesome").style(
+                f"color:{theme.PRIMARY};font-size:22px;margin-top:1px")
+            with ui.column().classes("gap-0 grow").style("min-width:0"):
+                ui.label("Pattern of the day").classes("text-sm").style(
+                    "font-weight:600")
+                if state == "pending":
+                    with ui.row().classes("items-center gap-2 no-wrap").style(
+                            "margin-top:2px"):
+                        ui.spinner(size="xs", color="primary")
+                        ui.label("Claude is looking at your last eight weeks…"
+                                 ).classes("ph-muted text-sm")
+                elif state == "done":
+                    ui.label(current["text"]).classes("text-sm").style(
+                        "margin-top:2px").mark("pattern-text")
+                    ui.label("Written by Claude from the app's own analyses of "
+                             "your last eight weeks").classes("ph-muted text-xs").style(
+                        "margin-top:4px")
+                else:
+                    ui.label("Today's pattern could not be written"
+                             + (f" ({current['text']})" if current and current["text"]
+                                else "") + ". There is a new one tomorrow."
+                             ).classes("ph-muted text-sm").mark("pattern-failed")
+
+    draw(row, writing=row is None)
+
+    async def write() -> None:
+        made = await cards.make(db, "pattern")
+        if not holder.is_deleted:               # still on the page
+            draw(made)
+
+    polls = {"left": PATTERN_POLLS}
+
+    def look_again() -> None:
+        current = cards.get(db, "pattern", day)
+        polls["left"] -= 1
+        if cards.status(current) != "pending" or polls["left"] <= 0:
+            poll.deactivate()
+            draw(current)
+
+    if row is None:
+        ui.timer(0.1, write, once=True)
+    elif cards.status(row) == "pending":        # another tab is writing it
+        poll = ui.timer(PATTERN_POLL_SECONDS, look_again)
+
+
 def _notes_reminder(noted: list[dict]) -> None:
     """Days that still have a note ("add properly later"), so they are not
     forgotten. Each links to its day; emptying the note there clears it."""
@@ -108,6 +177,7 @@ def render(db: NutritionDB) -> None:
         _notes_reminder(day_notes.days_with_notes(db))
         _week_link()
         _experiment_links(db)
+        _pattern_card(db, day)
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
             # --- left: big Today ring + diary, then calendar/plan ---

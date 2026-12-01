@@ -226,6 +226,18 @@ What leaves your computer: your question, and the parts of your log the
 assistant looks up to answer it (totals, entries, goals, weigh-ins; never
 photos). Conversations are not stored by the app.
 
+### Pattern of the day
+
+A card at the top of Home with one finding from your last eight weeks, such as
+a change against the four weeks before, a weekday, or when you eat. The app
+works out the numbers with its own analyses (the ones on Patterns and Trends);
+Claude only picks the most interesting one and words it. It is written once a
+day, the first time you open Home, always with the Fast model (well under a
+cent), and its cost counts toward the same monthly budget. A card that could
+not be written is not tried again until the next day. Switch it off in
+**Settings → Pattern of the day**. It needs 14 fully logged days in the last
+eight weeks; before that there is no card and no call.
+
 ---
 
 ## Backups
@@ -348,6 +360,7 @@ nutrition/
 │  ├─ planner.py     day grade and Plan-a-day maths
 │  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
 │  ├─ assistant.py (the look-ups), chat.py (the conversation), chat_actions.py
+│  ├─ cards.py       Pattern of the day: written by Claude at most once a day
 │  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py
 │  ├─ highlights.py, nutrients.py, ui.py
 │  ├─ static/        app icons (home-screen install)

@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import chat, daytypes, planner, settings
+from .. import cards, chat, daytypes, planner, settings
 from ..db import NutritionDB
 
 _FORMULA_TEXT = {
@@ -139,6 +139,19 @@ def render(db: NutritionDB) -> None:
                          "a few look-ups uses roughly 10,000 in and 300 out."
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "assistant_model", _model_text())
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Pattern of the day").classes("ph-display text-xl")
+                ui.label("A card on Home with one finding from your last eight "
+                         "weeks, picked and worded by Claude from the app's own "
+                         "analyses. Written once a day, the first time you open "
+                         "Home, always with the Fast model; it counts toward the "
+                         "assistant's monthly budget.").classes(
+                    "ph-muted text-sm").style("margin-bottom:10px")
+                typical = chat.cost(cards.MODEL, 6_000, 150)
+                _choice(db, "card_pattern", {
+                    "on": ("On", f"About ${typical:.3f} a day, so roughly "
+                                 f"${30 * typical:.2f} a month."),
+                    "off": ("Off", "No card, and no calls for it.")})
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Backup").classes("ph-display text-xl")
                 ui.label("One file with everything: foods, photos, every day "

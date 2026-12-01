@@ -28,6 +28,7 @@ nutrition/mealtimes.py   when you eat: calories by hour and part of the day     
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
 nutrition/chat_actions.py  the one thing the assistant may propose (log foods); no writes
+nutrition/cards.py       AI cards (Pattern of the day): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
 nutrition/backup.py      copy a whole database into another; export_file for Settings
@@ -76,7 +77,7 @@ What the tests are:
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
-  `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
+  `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_cards.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
 
 ## Conventions
@@ -148,6 +149,14 @@ What the tests are:
   contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the
   SDK uses `httpx`, so a test that forgets the client would really call out.
+- **AI cards are once a day by construction.** A card is a row in `ai_cards` keyed by
+  (kind, day); `cards.make` claims it with `INSERT … ON CONFLICT DO NOTHING` and only
+  the caller whose token is in the row calls Claude. A failed card stays failed for
+  the day (no retries), a card with too little data is "skipped" without a call, and
+  every call counts toward `chat.usage` (under "cards"). A new kind: an entry in
+  `cards.KINDS` with an on/off setting in `settings.CHOICES`, its own `facts` (numbers
+  from the app's analyses, never from Claude) and prompt, and a page that calls
+  `cards.due` while building and `cards.make` from a `ui.timer`, never inline.
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
   what the app remembers for itself: the day of the last backup, this month's
   assistant usage. They are not choices and not in `get_all`.
@@ -202,7 +211,8 @@ file and the hosted database by itself. Make them safe to run on real data.
 5. `scripts/migrate_to_cloud.py` copies whole tables from `schema.py`, so it needs nothing.
 
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
-0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`.
+0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
+0010 `ai_cards`.
 All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
