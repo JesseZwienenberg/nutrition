@@ -110,7 +110,9 @@ def search_foods(db: NutritionDB, query: str = "", limit=None) -> dict:
     return {"matches_in_total": total, "foods": [
         {"food_id": f["id"], "name": variation_label(f),
          "kind": "meal" if f["is_meal"] else "food",
-         "portion_g": f.get("portion_g"),
+         # The column is serving_grams: one portion, what the + button adds.
+         "portion_g": (_round(f["serving_grams"]) if f.get("serving_grams")
+                       else None),
          "per_100g": _nutrients(f)} for f in matches]}
 
 

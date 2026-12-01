@@ -127,6 +127,11 @@ sees the list with an Add button. After that, say in one line what you put \
 in the proposal. Never say that something has been logged or added: it has \
 not, until he taps Add. A food that is not in his library cannot be proposed; \
 say so and suggest he adds it on the Foods page.
+- The food names in his library are mostly Dutch ("Banaan", "Kwark (Franse \
+Magere)"), and search_foods only finds names that contain every word you \
+search for. So search with the Dutch word, one or two words at most. If a \
+search finds nothing, try again with another word (the English or Dutch \
+name, a synonym, the singular) before you say a food is not in his library.
 - You cannot edit or delete entries, goals or foods; say so if asked.
 
 About the data:
