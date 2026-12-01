@@ -153,6 +153,7 @@ def test_barcodes_are_checked_by_their_last_digit():
 
 def test_barcode_lookup_fills_in_what_open_food_facts_knows(monkeypatch):
     class Answer:
+        status_code = 200
         def __init__(self, data): self.data = data
         def raise_for_status(self): pass
         def json(self): return self.data
@@ -174,7 +175,15 @@ def test_barcode_lookup_fills_in_what_open_food_facts_knows(monkeypatch):
     monkeypatch.setattr(importer.requests, "get",
                         lambda url, **k: Answer({"status": 0}))
     unknown = importer.barcode_lookup("96385074")
-    assert unknown.name == "" and "no product with barcode 96385074" in unknown.warnings[0]
+    assert unknown.name == "" and unknown.warnings == [
+        "Open Food Facts has no product with barcode 96385074. Fill it in by hand."]
+
+    # What Open Food Facts really answers for a code it does not know: a 404.
+    monkeypatch.setattr(importer.requests, "get", lambda url, **k: FakeResponse(
+        404, {"status": 0, "status_verbose": "product not found"}))
+    unknown = importer.barcode_lookup("96385074")
+    assert unknown.name == "" and unknown.warnings == [
+        "Open Food Facts has no product with barcode 96385074. Fill it in by hand."]
 
     def broken(url, **k):
         raise ConnectionError("offline")
