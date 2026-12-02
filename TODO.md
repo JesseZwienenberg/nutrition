@@ -52,7 +52,6 @@ Done: a barcode that Open Food Facts doesn't know now says so plainly ("Open Foo
 
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
-- **Meal history** (F5): editing a meal should not change days already logged.
 - **An offline quick-log page** (N4, large part): open instantly, queue adds.
 - Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.
 
@@ -73,6 +72,11 @@ Short pieces Claude writes without being asked, each on the page where it belong
 - **Weekly advice** on the Weekly review, and the **evening top-up** on Today (from 17:00, with Add buttons). Both use the fast model, not the balanced one planned below: the planner picks the foods, Claude only words them.
 - **Yesterday's note into entries** on Home, with Add and Not now (step 4 of the chat plan).
 
+### Still to check on your phone
+- Weekly advice on the Weekly review, once a week has ended with enough logged days.
+- The evening top-up on Today after 17:00, and its Add buttons.
+- Yesterday's note on Home, the morning after a day with a note: Add and Not now.
+
 ### How
 - Made the first time you open the page that day, not on a schedule. Days you don't open the app cost nothing.
 - Saved in a new table, one row per card per day (a migration that only adds the table). The app checks that table before calling Claude, so a reload, a second tab or a restart never calls twice.
@@ -89,4 +93,5 @@ Assuming about 6,000 tokens in and 400 out per call, at the prices in `chat.PRIC
 - **Patterns page:** long food names are cut with an ellipsis and the page no longer scrolls sideways.
 - **App logo:** an icon and the name side by side. The same icon is the home-screen icon.
 - **Goals relative to energy** (review I3): a goal per 1,000 kcal or as a share of the day's calories, used by the grade and every view of a single day.
+- **Meal history** (review F5): when you change a food or meal that is already logged on earlier days, the app asks: fix a mistake (every day changes) or it changed (from today on, earlier days keep their values). Meals also follow a changed ingredient straight away now, instead of waiting for "recompute". Still to check on your phone: edit a logged food, pick "The product changed", and see that yesterday's numbers stay put.
 - **No scroll snapping:** the Insights page no longer settles on a chart by itself while you scroll. It was only softened before; now it is gone, and a test keeps it out of every page.
