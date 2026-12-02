@@ -9,7 +9,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import experiments
+from .. import clock, experiments
+from .. import ui as ui_
 from ..db import NutritionDB, display_name, today_iso
 from ..ui import fmt, food_picker_dialog, grade_band
 
@@ -61,10 +62,9 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
     food = foods.get(exp["food_id"]) if exp["food_id"] else None
     food_grams = None
     if food:
-        family = [f["id"] for f in foods.values()
-                  if food["group_id"] and f["group_id"] == food["group_id"]] or [food["id"]]
         b_start, _ = experiments.baseline(exp["start_day"], exp["end_day"])
-        food_grams = db.food_grams_by_day(family, b_start, exp["end_day"])
+        food_grams = db.food_grams_by_day(experiments.food_family(food, foods),
+                                          b_start, exp["end_day"])
     r = experiments.report(exp, totals, goals, food_grams=food_grams)
     state_text = {"planned": f'starts {_short(r.start)}',
                   "running": f"day {r.day_number} of {r.length}",
@@ -85,7 +85,7 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
                     if r.state != "planned":
                         ui.menu_item("Run a week longer", lambda: (
                             db.end_experiment(exp["id"], (
-                                max(date.fromisoformat(exp["end_day"]), date.today())
+                                max(date.fromisoformat(exp["end_day"]), clock.today())
                                 + timedelta(days=7)).isoformat()), refresh()))
                     ui.menu_item("Delete", lambda: (
                         db.delete_experiment(exp["id"]), refresh()))
@@ -130,6 +130,14 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
             "read it as how noisy the comparison is. Green: the mean moved "
             "towards your healthy range; red: away from it."
             ).classes("ph-muted").style("font-size:11px;margin-top:10px")
+    if r.state == "finished":
+        # Claude's read of the result, written once when the experiment has ended.
+        ui_.ai_card(db, "verdict", title="What it did",
+                    writing="Claude is reading the result…",
+                    footnote="Claude's reading of the numbers above; the numbers "
+                             "are the app's.",
+                    subject=exp, next_time="It is written once per experiment.",
+                    style="margin-top:-8px")
 
 
 def _new(db: NutritionDB, foods: dict[int, dict], refresh) -> None:

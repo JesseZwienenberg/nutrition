@@ -9,7 +9,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body
+from .. import body, clock
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 
@@ -19,7 +19,7 @@ LIST_SHOWN = 10
 
 def _nice(day: str) -> str:
     d = date.fromisoformat(day)
-    delta = (date.today() - d).days
+    delta = (clock.today() - d).days
     if delta == 0:
         return "Today"
     if delta == 1:
@@ -128,10 +128,10 @@ def _chart(weights: list[dict], trend: list[dict]) -> None:
 def _energy(db: NutritionDB, weights: list[dict]) -> None:
     """What the weight trend says about energy use, with its uncertainty."""
     end = today_iso()
-    start = (date.today() - timedelta(days=WINDOW_DAYS)).isoformat()
+    start = (clock.today() - timedelta(days=WINDOW_DAYS)).isoformat()
     recent = [w for w in weights if w["day"] >= start]
     # today is still being eaten, so it never counts as a full day
-    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    yesterday = (clock.today() - timedelta(days=1)).isoformat()
     intake = {r["day"]: r["energy_kcal"] or 0
               for r in db.daily_totals_range(start, min(end, yesterday))}
     est = body.energy_estimate(recent, intake)

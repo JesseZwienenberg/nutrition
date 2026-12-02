@@ -27,7 +27,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import assistant, chat_actions, planner, settings
+from . import assistant, chat_actions, clock, planner, settings
 from .db import NutritionDB
 
 # The choice in Settings (settings "assistant_model") -> the model it means.
@@ -87,7 +87,7 @@ def usage(db: NutritionDB, today: date | None = None) -> dict:
     month is an earlier one). ``cards`` are the ones Claude wrote by itself
     (cards.py), ``labels`` the photos of a label it read (labels.py); their
     cost is in ``cost`` too, so one budget covers all of it."""
-    month = (today or date.today()).strftime("%Y-%m")
+    month = (today or clock.today()).strftime("%Y-%m")
     empty = {"month": month, "questions": 0, "cards": 0, "labels": 0,
              "input_tokens": 0, "output_tokens": 0, "cost": 0.0}
     try:
@@ -110,7 +110,7 @@ def _add_usage(db: NutritionDB, input_tokens: int, output_tokens: int,
 
 # --- the conversation -------------------------------------------------------------
 def system_prompt(today: date | None = None) -> str:
-    today = today or date.today()
+    today = today or clock.today()
     return f"""You are the assistant inside Jesse's personal nutrition tracker. \
 You answer questions about his own food log, using the tools.
 

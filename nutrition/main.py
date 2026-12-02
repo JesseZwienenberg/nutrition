@@ -26,7 +26,7 @@ from nutrition.pages import experiments as experiments_page
 from nutrition.pages import settings as settings_page
 from nutrition.pages import week as week_page
 from nutrition.pages import weight as weight_page
-from nutrition import backup, planner, settings, trends
+from nutrition import backup, clock, planner, settings, trends
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 # How long the server keeps a page alive after its connection drops. NiceGUI's
@@ -113,6 +113,7 @@ def page(path: str):
                 # seconds, so this is rarely a query)
                 chosen = settings.get_all(db)
                 planner.set_formula(chosen["grade_formula"])
+                clock.set_day_end(chosen["day_end"])
                 theme.apply_theme(chosen["theme"])
                 result = func(*args, **kwargs)
                 ask_page.install(db)       # the assistant's button, on every page

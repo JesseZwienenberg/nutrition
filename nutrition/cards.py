@@ -31,7 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 from dataclasses import dataclass
 from typing import Callable
 
-from . import chat, settings
+from . import chat, clock, settings
 from . import db as _db
 from .db import NutritionDB, _now
 
@@ -147,10 +147,13 @@ def _wanted(db: NutritionDB, kind: str, client=None) -> bool:
     return chat.usage(db)["cost"] < chat.budget()
 
 
-def key(kind: str, today: date | None = None) -> str:
+def key(kind: str, today: date | None = None, subject: dict | None = None) -> str:
     """The day a card of ``kind`` is filed under: today, or for the weekly
-    advice the Monday of the week it is about."""
-    return KINDS[kind].key(today or date.today())
+    advice the Monday of the week it is about. A card about one thing (an
+    experiment's verdict) is filed under that thing: ``subject``."""
+    k = KINDS[kind]
+    today = today or clock.today()
+    return k.key(today, subject) if k.subject else k.key(today)
 
 
 def due(db: NutritionDB, kind: str, row: dict | None) -> bool:
@@ -300,20 +303,21 @@ def _clean(text: str) -> str:
 
 # --- writing one ------------------------------------------------------------------
 async def make(db: NutritionDB, kind: str = "pattern", today: date | None = None,
-               client=None) -> dict | None:
+               client=None, subject: dict | None = None) -> dict | None:
     """Write today's card of ``kind`` if it is due and return its row; None
     when it is not wanted (switched off, no key, budget used up). Never
     raises: a problem is stored as a "failed" card, not tried again today
-    unless you tap "Try again" (``retry``)."""
-    today = today or date.today()
-    day = key(kind, today)
+    unless you tap "Try again" (``retry``). ``subject``: what a card about
+    one thing is about (see ``key``)."""
+    today = today or clock.today()
+    day = key(kind, today, subject)
     row = get(db, kind, day)
     if row is not None or not KINDS[kind].ready() or not _wanted(db, kind, client):
         return row
     token = uuid.uuid4().hex
     if not _claim(db, kind, day, token):
         return get(db, kind, day)            # another tab or start got there first
-    return await _write(db, kind, day, token, today, client)
+    return await _write(db, kind, day, token, today, client, subject)
 
 
 def can_retry(db: NutritionDB, kind: str, row: dict | None) -> bool:
@@ -339,31 +343,32 @@ def _take_over(db: NutritionDB, kind: str, day: str, token: str) -> bool:
 
 
 async def retry(db: NutritionDB, kind: str = "pattern", today: date | None = None,
-                client=None) -> dict | None:
+                client=None, subject: dict | None = None) -> dict | None:
     """Write today's failed card again: only when you tap "Try again", never
     by itself. Only a failed card can be tried again and only one caller
     wins, so a double tap or two tabs still make one call. Returns the row
     as it is then (still failed when a call is not wanted)."""
-    today = today or date.today()
-    day = key(kind, today)
+    today = today or clock.today()
+    day = key(kind, today, subject)
     row = get(db, kind, day)
     if status(row) != "failed" or not _wanted(db, kind, client):
         return row
     token = uuid.uuid4().hex
     if not _take_over(db, kind, day, token):
         return get(db, kind, day)            # another tap or tab got there first
-    return await _write(db, kind, day, token, today, client)
+    return await _write(db, kind, day, token, today, client, subject)
 
 
 async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
-                 client=None) -> dict | None:
+                 client=None, subject: dict | None = None) -> dict | None:
     """Gather the kind's facts, call Claude once and store the outcome on the
     row this caller holds (``token``). Never raises."""
     k = KINDS[kind]
     tokens_in = tokens_out = 0
     try:
         # The analyses ask the database a dozen questions: not on the event loop.
-        data = await asyncio.to_thread(k.facts, db, today)
+        data = await (asyncio.to_thread(k.facts, db, today, subject) if k.subject
+                      else asyncio.to_thread(k.facts, db, today))
         if not data.get("enough"):
             _finish(db, kind, day, token, "skipped", data.get("why") or "Too little data.")
             return get(db, kind, day)
@@ -522,7 +527,9 @@ EVENING_OPTIONS = 2
 
 
 def evening_ready() -> bool:
-    return _db._clock() >= EVENING_FROM
+    """From EVENING_FROM until the day ends (past midnight, when the day
+    ends later: ``clock.day_hours``)."""
+    return clock.day_hours(_db._clock()) >= clock.day_hours(EVENING_FROM)
 
 
 def evening_facts(db: NutritionDB, today: date) -> dict:
@@ -707,6 +714,91 @@ def notes_parse(db: NutritionDB, raw: str, facts_: dict) -> tuple[str, dict | No
 
 
 # --- the kinds ---------------------------------------------------------------------
+# --- an experiment's verdict -------------------------------------------------------
+def verdict_key(_today: date, experiment: dict) -> str:
+    """Filed under the experiment: its last day and its id ("2026-12-14/3").
+    Running it longer gives it a new last day, so a new verdict at its end."""
+    return f'{experiment["end_day"]}/{experiment["id"]}'
+
+
+def verdict_facts(db: NutritionDB, today: date, experiment: dict) -> dict:
+    """The experiment's report as the Experiments page shows it: means per
+    fully logged day before and during, each difference with its 95%
+    interval, whether that interval leaves out zero, and whether the mean
+    moved towards the healthy range. Skipped with fewer than
+    ``experiments.MIN_DAYS`` fully logged days on a side."""
+    from . import experiments
+    from .db import display_name
+
+    b_start, _ = experiments.baseline(experiment["start_day"], experiment["end_day"])
+    totals = {r["day"]: r for r in db.daily_totals_range(b_start, experiment["end_day"])}
+    food = None
+    food_grams = None
+    if experiment.get("food_id"):
+        foods = {f["id"]: f for f in db.foods(include_variations=True,
+                                              include_archived=True)}
+        food = foods.get(experiment["food_id"])
+        if food:
+            food_grams = db.food_grams_by_day(experiments.food_family(food, foods),
+                                              b_start, experiment["end_day"])
+    r = experiments.report(experiment, totals, db.goals(), today=today,
+                           food_grams=food_grams)
+    out: dict = {"experiment": {"name": experiment["name"],
+                                "note": experiment.get("note") or "",
+                                "first_day": r.start, "last_day": r.end, "days": r.length,
+                                "followed_food": display_name(food) if food else None},
+                 "baseline": {"first_day": r.baseline_start, "last_day": r.baseline_end},
+                 "fully_logged_days": {"before": r.days_before, "during": r.days_during}}
+    if min(r.days_before, r.days_during) < experiments.MIN_DAYS:
+        out["enough"] = False
+        out["why"] = (f"Needs {experiments.MIN_DAYS} fully logged days before and "
+                      f"during; there are {r.days_before} and {r.days_during}.")
+        return out
+    out["enough"] = True
+
+    def row(x) -> dict | None:
+        if x is None or x.before is None or x.during is None:
+            return None
+        line = {"what": x.label, "unit": x.unit, "before": round(x.before, 1),
+                "during": round(x.during, 1),
+                "difference": round(x.during - x.before, 1),
+                "clear": x.clear, "moved": x.moved}
+        if x.interval is not None:
+            line["interval_95"] = [round(x.interval[1], 1), round(x.interval[2], 1)]
+        return line
+
+    out["grade_of_the_average_day"] = {
+        "before": None if r.grade_before is None else round(r.grade_before, 1),
+        "during": None if r.grade_during is None else round(r.grade_during, 1)}
+    out["daily_grade"] = row(r.daily)
+    out["nutrients"] = [line for x in r.rows if (line := row(x))]
+    out["followed_food_grams_per_day"] = row(r.food)
+    return out
+
+
+VERDICT_SYSTEM = """You write the verdict card of an experiment in Jesse's \
+personal nutrition tracker: he tried a change for a while, and the app compared \
+those days with the same number of days just before (JSON in the message). For \
+the daily grade (1 to 10) and each nutrient with a goal you get the mean per \
+fully logged day before and during, the difference, its 95% interval \
+("interval_95"), "clear" (true when that interval leaves out zero) and "moved" \
+("closer" or "further": towards or away from his healthy range).
+
+Write two to four lines, each starting with "• ", at most 30 words per line:
+- First: did the change do what it was about? The experiment's name says what \
+he changed; with a followed food, start from its grams per day.
+- Then the one or two clearest other differences, and whether they moved \
+towards or away from his healthy range.
+- Say plainly when a difference is too small to tell from day-to-day noise \
+("clear" is false), and when there were few days.
+
+Rules:
+- Every number must be in the data; you may round it. Never work out a new one.
+- Days are not independent (weekends, leftovers): call the interval a guide to \
+how noisy the comparison is, never proof.
+- No medical advice, no praise or scolding, no greeting."""
+
+
 @dataclass(frozen=True)
 class Kind:
     setting: str                                  # the on/off in settings.CHOICES
@@ -721,6 +813,9 @@ class Kind:
     # (db, Claude's text, facts) -> (text, data to keep): for an answer that is
     # read, not only shown (the notes card's JSON). None: ``clean`` the text.
     parse: Callable | None = None
+    # A card about one thing rather than a day (an experiment's verdict):
+    # ``key(today, subject)`` and ``facts(db, today, subject)``.
+    subject: bool = False
 
 
 KINDS: dict[str, Kind] = {
@@ -731,4 +826,6 @@ KINDS: dict[str, Kind] = {
                     ready=evening_ready),
     "notes": Kind("card_notes", notes_facts, NOTES_SYSTEM, _plain_message,
                   max_tokens=900, parse=notes_parse),
+    "verdict": Kind("card_verdict", verdict_facts, VERDICT_SYSTEM, _plain_message,
+                    clean=_clean_lines, key=verdict_key, subject=True),
 }

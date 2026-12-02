@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, day_notes, planner, review
+from .. import body, clock, day_notes, planner, review
 from .. import ui as ui_
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
@@ -46,7 +46,7 @@ def _experiment_links(db: NutritionDB) -> None:
 
 def _week_link() -> None:
     """A slim row to the review of the last full week."""
-    start, end = review.last_full_week(date.today())
+    start, end = review.last_full_week(clock.today())
     s, e = date.fromisoformat(start), date.fromisoformat(end)
     span = (f"{s.day} to {e.day} {e:%B}" if s.month == e.month
             else f"{s.day} {s:%b} to {e.day} {e:%b}")
@@ -179,122 +179,72 @@ def render(db: NutritionDB) -> None:
         _experiment_links(db)
         _pattern_card(db, day)
         _notes_card(db, day)
-        with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
-
-            # --- left: big Today ring + diary, then calendar/plan ---
-            with ui.column().classes("gap-6").style("flex:1.05 1 300px;min-width:290px"):
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1 1 220px"):
-                        with theme.link_card("/today", pad=26, accent=theme.ACCENT,
-                                             cls="h-full", mark="link-today"):
-                            ui.label("Today").classes("ph-display text-2xl")
-                            ui.label("your log · tap to open").classes("ph-muted text-xs")
-                            _streak_line(db.logging_streak())
-                            _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
-                            with ui.row().classes("justify-around w-full").style(
-                                    "margin-top:6px"):
-                                for k in ("protein_g", "carbs_g", "fat_g"):
-                                    _macro_pill(k, totals[k], goals.get(k))
-                    with ui.element("div").style("flex:1.3 1 220px"):
-                        with theme.link_card("/diary", pad=20,
-                                             accent=theme.BLUE, cls="h-full",
-                                             mark="link-diary"):
-                            ui.label("Diary").classes("ph-display text-xl")
-                            ui.label("your eating history").classes(
-                                "ph-muted text-xs")
-                            _diary_teaser(db)
-
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.click_card(lambda: open_day_picker(db, day), pad=20,
-                                              accent=theme.BERRY, icon="calendar_month",
-                                              cls="h-full", mark="link-calendar"):
-                            ui.label("Calendar").classes("ph-display text-xl")
-                            ui.label("log a different day").classes(
-                                "ph-muted text-xs")
-                            _calendar_preview(day)
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/plan", pad=20,
-                                             accent=theme.CAUTION, cls="h-full",
-                                             mark="link-plan"):
-                            ui.label("Plan a day").classes("ph-display text-xl")
-                            ui.label("build a day around your goals").classes(
-                                "ph-muted text-xs")
-                            _plan_teaser()
-
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1.3 1 220px"):
-                        with theme.link_card("/leaderboards", pad=20,
-                                             accent=theme.ACCENT, cls="h-full",
-                                             mark="link-leaderboards"):
-                            ui.label("Leaderboards").classes("ph-display text-xl")
-                            ui.label("best per nutrient & value").classes(
-                                "ph-muted text-xs")
-                            _leaderboard_mini(db)
-
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/weight", pad=20,
-                                             accent=theme.PRIMARY,
-                                             cls="h-full", mark="link-weight"):
-                            ui.label("Weight").classes("ph-display text-xl")
-                            ui.label("trend & energy use").classes(
-                                "ph-muted text-xs")
-                            _weight_teaser(db)
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/alcohol", pad=20,
-                                             accent=BY_KEY["alcohol_g"].color,
-                                             cls="h-full", mark="link-alcohol"):
-                            ui.label("Alcohol").classes("ph-display text-xl")
-                            ui.label("grams, glasses & drinking days").classes(
-                                "ph-muted text-xs")
-                            _alcohol_teaser(db)
-
-            # --- right: week chart + delta, then foods + patterns, then goals ---
-            with ui.column().classes("gap-6").style("flex:1.5 1 380px;min-width:300px"):
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style("flex:1.3 1 240px"):
-                        with theme.link_card("/trends", pad=22, accent=theme.BLUE,
-                                             cls="h-full", mark="link-trends"):
-                            ui.label("Trends").classes("ph-display text-xl")
-                            ui.label(f"last {TREND_DAYS} full days · tap to "
-                                     "explore").classes("ph-muted text-xs")
-                            _trends_preview(db)
-                    with ui.element("div").style("flex:1 1 200px"):
-                        with theme.link_card("/trends", pad=20, accent=theme.PRIMARY,
-                                             cls="h-full", mark="link-week-delta"):
-                            ui.label("This week vs last week").classes(
-                                "ph-display text-lg")
-                            ui.label("7-day averages · today not "
-                                     "included").classes("ph-muted text-xs")
-                            _week_delta(db)
-
-                with ui.row().classes("w-full gap-6 items-stretch").style(
-                        "flex-wrap:wrap"):
-                    with ui.element("div").style(
-                            "flex:1.4 1 220px;transform:translateY(10px)"):
-                        with theme.link_card("/library", pad=20, accent=theme.PRIMARY,
-                                             cls="h-full"):
-                            ui.label("Foods").classes("ph-display text-xl")
-                            ui.label("your library").classes("ph-muted text-xs")
-                            _food_mosaic(popular)
-                    with ui.element("div").style("flex:1 1 190px"):
-                        with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
-                                             cls="h-full", mark="link-patterns"):
-                            ui.label("Patterns").classes("ph-display text-xl")
-                            ui.label("your eating habits").classes(
-                                "ph-muted text-xs")
-                            _patterns_mini(db, goals)
-
-                with theme.link_card("/goals", pad=20, accent=theme.PURPLE):
-                    ui.label("Goals").classes("ph-display text-xl")
-                    ui.label("what to aim for").classes("ph-muted text-xs")
-                    _goal_mini(totals, goals)
+        # One set of balanced columns, each card at its own height (the cards
+        # used to sit in rows, stretched to the tallest one and half empty).
+        # On a phone it is one column, in this order.
+        with ui.element("div").classes("ph-masonry"):
+            with theme.link_card("/today", pad=26, accent=theme.ACCENT,
+                                 mark="link-today"):
+                ui.label("Today").classes("ph-display text-2xl")
+                ui.label("your log · tap to open").classes("ph-muted text-xs")
+                _streak_line(db.logging_streak())
+                _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
+                with ui.row().classes("justify-around w-full").style("margin-top:6px"):
+                    for k in ("protein_g", "carbs_g", "fat_g"):
+                        _macro_pill(k, totals[k], goals.get(k))
+            with theme.link_card("/diary", pad=20, accent=theme.BLUE, mark="link-diary"):
+                ui.label("Diary").classes("ph-display text-xl")
+                ui.label("your eating history").classes("ph-muted text-xs")
+                _diary_teaser(db)
+            with theme.click_card(lambda: open_day_picker(db, day), pad=20,
+                                  accent=theme.BERRY, icon="calendar_month",
+                                  mark="link-calendar"):
+                ui.label("Calendar").classes("ph-display text-xl")
+                ui.label("log a different day").classes("ph-muted text-xs")
+                _calendar_preview(day)
+            with theme.link_card("/plan", pad=20, accent=theme.CAUTION, mark="link-plan"):
+                ui.label("Plan a day").classes("ph-display text-xl")
+                ui.label("build a day around your goals").classes("ph-muted text-xs")
+                _plan_teaser()
+            with theme.link_card("/leaderboards", pad=20, accent=theme.ACCENT,
+                                 mark="link-leaderboards"):
+                ui.label("Leaderboards").classes("ph-display text-xl")
+                ui.label("best per nutrient & value").classes("ph-muted text-xs")
+                _leaderboard_mini(db)
+            with theme.link_card("/weight", pad=20, accent=theme.PRIMARY,
+                                 mark="link-weight"):
+                ui.label("Weight").classes("ph-display text-xl")
+                ui.label("trend & energy use").classes("ph-muted text-xs")
+                _weight_teaser(db)
+            with theme.link_card("/alcohol", pad=20, accent=BY_KEY["alcohol_g"].color,
+                                 mark="link-alcohol"):
+                ui.label("Alcohol").classes("ph-display text-xl")
+                ui.label("grams, glasses & drinking days").classes("ph-muted text-xs")
+                _alcohol_teaser(db)
+            with theme.link_card("/trends", pad=22, accent=theme.BLUE, mark="link-trends"):
+                ui.label("Trends").classes("ph-display text-xl")
+                ui.label(f"last {TREND_DAYS} full days · tap to explore").classes(
+                    "ph-muted text-xs")
+                _trends_preview(db)
+            with theme.link_card("/trends", pad=20, accent=theme.PRIMARY,
+                                 mark="link-week-delta"):
+                ui.label("This week vs last week").classes("ph-display text-lg")
+                ui.label("7-day averages · today not included").classes(
+                    "ph-muted text-xs")
+                _week_delta(db)
+            with theme.link_card("/library", pad=20, accent=theme.PRIMARY):
+                ui.label("Foods").classes("ph-display text-xl")
+                ui.label("your library").classes("ph-muted text-xs")
+                _food_mosaic(popular)
+            with theme.link_card("/patterns", pad=20, accent=theme.GOOD,
+                                 mark="link-patterns"):
+                ui.label("Patterns").classes("ph-display text-xl")
+                ui.label("your eating habits").classes("ph-muted text-xs")
+                _patterns_mini(db, goals)
+            with theme.link_card("/goals", pad=20, accent=theme.PURPLE):
+                ui.label("Goals").classes("ph-display text-xl")
+                ui.label("what to aim for").classes("ph-muted text-xs")
+                _goal_mini(totals, goals)
 
 
 def _calorie_ring(total: float, goal: dict | None) -> None:
@@ -490,7 +440,7 @@ def _week_delta(db: NutritionDB) -> None:
     nutrients — both windows end yesterday (today's still-incomplete log
     would skew an average) and only count days that actually have food
     logged, same convention as Patterns' "Average vs. thresholds"."""
-    end = date.today() - timedelta(days=1)
+    end = clock.today() - timedelta(days=1)
     this_start = end - timedelta(days=6)
     last_end = this_start - timedelta(days=1)
     last_start = last_end - timedelta(days=6)
@@ -579,7 +529,7 @@ def _leaderboard_mini(db: NutritionDB) -> None:
 
 
 def _weight_teaser(db: NutritionDB) -> None:
-    start = (date.today() - timedelta(days=60)).isoformat()
+    start = (clock.today() - timedelta(days=60)).isoformat()
     weights = db.weights(start=start)
     if not weights:
         ui.label("Weigh in to see what your intake does").classes(
@@ -599,13 +549,13 @@ def _weight_teaser(db: NutritionDB) -> None:
                 "ph-muted text-xs")
         else:
             ui.label("trend").classes("ph-muted text-xs")
-        days = (date.today() - date.fromisoformat(weights[-1]["day"])).days
+        days = (clock.today() - date.fromisoformat(weights[-1]["day"])).days
         if days >= 3:
             ui.label(f"last weigh-in {days} days ago").classes("ph-muted text-xs")
 
 
 def _alcohol_teaser(db: NutritionDB) -> None:
-    end = date.today()
+    end = clock.today()
     start = end - timedelta(days=29)
     rows = db.daily_totals_range(start.isoformat(), end.isoformat())
     if not any((r["alcohol_g"] or 0) > 0 for r in rows):
@@ -645,7 +595,7 @@ def _alcohol_teaser(db: NutritionDB) -> None:
 def _patterns_mini(db: NutritionDB, goals: dict) -> None:
     # Matches Patterns' own 30-day average window: today is excluded since
     # it may still get more entries and would skew the average low.
-    end = date.today() - timedelta(days=1)
+    end = clock.today() - timedelta(days=1)
     start = end - timedelta(days=29)
     rows = db.daily_totals_range(start.isoformat(), end.isoformat())
     if not rows:
@@ -669,7 +619,7 @@ def _patterns_mini(db: NutritionDB, goals: dict) -> None:
 
 
 def _diary_teaser(db: NutritionDB) -> None:
-    end = date.today()
+    end = clock.today()
     start = end - timedelta(days=6)
     entries = db.entries_for_range(start.isoformat(), end.isoformat())[:6]
     if not entries:
@@ -693,9 +643,9 @@ def _plan_teaser() -> None:
 
 
 def _goal_mini(totals: dict, goals: dict) -> None:
-    active = [k for k in ("energy_kcal", "protein_g", "fiber_g", "sugar_g")
-              if goals.get(k, {}).get("enabled")]
-    active = active[:3]
+    # Every goal that is on, but not calories: the Today card's ring has them.
+    active = [n.key for n in DISPLAY_NUTRIENTS
+              if n.key != "energy_kcal" and goals.get(n.key, {}).get("enabled")]
     if not active:
         ui.label("No goals set").classes("ph-muted text-sm").style("margin-top:10px")
         return

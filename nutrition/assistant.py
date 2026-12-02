@@ -17,7 +17,7 @@ from __future__ import annotations
 import statistics
 from datetime import date, timedelta
 
-from . import foodsearch, planner
+from . import clock, foodsearch, planner
 from .db import NutritionDB, today_iso, variation_label
 from .nutrients import BY_KEY, NUTRIENT_KEYS, THRESHOLDS, goal_unit_label
 
@@ -34,7 +34,7 @@ def _day(value, name: str = "day") -> str:
     if value in (None, "", "today"):
         return today_iso()
     if value == "yesterday":
-        return (date.today() - timedelta(days=1)).isoformat()
+        return (clock.today() - timedelta(days=1)).isoformat()
     try:
         return date.fromisoformat(str(value)).isoformat()
     except ValueError:

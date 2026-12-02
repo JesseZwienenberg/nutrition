@@ -135,6 +135,15 @@ everything else.
   days. The page compares those days with the same number of days before:
   the grade, every nutrient with a goal, and optionally one food, each with
   the difference and its 95% interval. A running experiment shows on Home.
+  Once it has ended, Claude writes a short verdict under it ("What it did"):
+  whether the change did what it was about, the clearest differences, and
+  which ones are too small to tell from day-to-day noise. It uses only the
+  page's numbers, is written once per experiment (again if you run it
+  longer), and can be switched off in Settings.
+- **When your day ends** (Settings) — if you eat or log after midnight, set
+  it to, say, 04:00: a snack at 00:30 then counts for the day before, Today
+  stays on that day until 04:00, and the when-you-eat analysis puts it at the
+  end of that day. Midnight is the default.
 - **Weekly review** — the last full week against the week before: the average
   grade, a tile per day, what went well, what to watch, and your two biggest
   levers.
@@ -464,7 +473,7 @@ nutrition/
 │  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
 │  ├─ assistant.py (the look-ups), chat.py (the conversation), chat_actions.py
 │  ├─ cards.py       Pattern of the day: written by Claude at most once a day
-│  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py
+│  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py, clock.py (what "today" is)
 │  ├─ highlights.py, nutrients.py, ui.py
 │  ├─ static/        app icons (home-screen install)
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting

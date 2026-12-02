@@ -307,6 +307,13 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 .ph-grid {{ display:grid; gap:18px;
   grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); }}
 
+/* cards in balanced columns, each at its own height (Home): no card is
+   stretched to its neighbour's height and left half empty. At most four
+   columns, none narrower than 260px; one on a phone, in page order. */
+.ph-masonry {{ columns:4 260px; column-gap:24px; width:100%; }}
+.ph-masonry > * {{ display:inline-block; width:100%; margin:0 0 24px;
+  break-inside:avoid; vertical-align:top; }}
+
 /* month calendar dialog (ui.open_day_picker): the close button is pinned to
    the card's top right corner, so the scrolling body leaves room for it */
 .ph-daypicker-close {{ position:absolute; top:10px; right:10px; z-index:2; }}

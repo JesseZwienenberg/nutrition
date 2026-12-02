@@ -57,7 +57,7 @@ Done: a barcode that Open Food Facts doesn't know now says so plainly ("Open Foo
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
 - **An offline quick-log page** (N4, large part): open instantly, queue adds.
-- Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.
+- ~~Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.~~ Done.
 
 ## 4. AI cards, at most once a day each
 
@@ -67,7 +67,7 @@ Short pieces Claude writes without being asked, each on the page where it belong
 - **Weekly advice** on the Weekly review page. Made the first time you open it after a week ends, so once a week. Two or three concrete changes for next week, based on that week's gaps, with foods from your library. The numbers come from the planner, not from Claude.
 - **Pattern of the day**, a card on Home: one interesting thing about your eating. Claude gets the app's finished analyses (when you eat, kinds of day, what moves your grade, weekday averages), picks the most surprising one and says it plainly. It sees its notes from the last few weeks, so it doesn't repeat itself.
 - **Evening top-up**, the first time you open Today after about 17:00: what is still missing today, and one or two dinners from your library that fill the gap. Nothing is saved unless you tap Add (the same confirm step as chat logging).
-- **Experiment verdict** when an experiment ends: a plain-language read of the result, including when a difference is too small to mean anything. Once per experiment.
+- ~~**Experiment verdict** when an experiment ends: a plain-language read of the result, including when a difference is too small to mean anything. Once per experiment.~~ Done: "What it did" under a finished experiment.
 - **Yesterday's note into entries.** The morning after, a card proposes entries from yesterday's note, with Add and Cancel. This is step 4 of the chat plan above; build it once, in this form.
 
 ### Done so far
@@ -92,6 +92,9 @@ Assuming about 6,000 tokens in and 400 out per call, at the prices in `chat.PRIC
 
 ## Done
 
+- **Home on desktop:** the cards sit in balanced columns at their own height, so none is stretched half empty; Goals shows every goal that is on (not calories: the Today ring has them). Phones look as before.
+- **When your day ends:** a setting (Settings), default midnight. With 04:00, a snack at 00:30 counts for the day before.
+- **Experiment verdict:** Claude's "What it did" under a finished experiment, once per experiment.
 - **Crop food photos:** tap a food's photo on its page to crop it. Works for URL, uploaded and camera photos.
 - **Pie charts on a phone:** the legend is a list under the chart, percentages are whole numbers, and the chart is larger. Checked on your phone.
 - **Patterns page:** long food names are cut with an ellipsis and the page no longer scrolls sideways.

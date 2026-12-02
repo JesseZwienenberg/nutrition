@@ -10,6 +10,8 @@ from __future__ import annotations
 import statistics
 from dataclasses import dataclass, field
 
+from . import clock as day_clock
+
 # Parts of the day, by the hour they start at. "Late" runs past midnight.
 PARTS = [("Morning", 5.0), ("Midday", 11.0), ("Afternoon", 15.0),
          ("Evening", 17.5), ("Late", 21.0)]
@@ -55,14 +57,17 @@ class Summary:
 
 def summarize(entries: list[dict], key: str = "energy_kcal") -> Summary:
     """``entries``: rows with ``day``, ``eaten_at`` (or None) and the amount
-    under ``key``. Averages are per day that has at least one timed entry."""
+    under ``key``. Averages are per day that has at least one timed entry.
+    A time after midnight on a day that ends later (``clock.day_hours``)
+    comes after that day's evening, so it is the day's last, not its first."""
     timed: dict[str, list[tuple[float, float]]] = {}
     totals: dict[str, float] = {}
     for e in entries:
         amount = e.get(key) or 0.0
         totals[e["day"]] = totals.get(e["day"], 0.0) + amount
         if e.get("eaten_at"):
-            timed.setdefault(e["day"], []).append((hours(e["eaten_at"]), amount))
+            timed.setdefault(e["day"], []).append(
+                (day_clock.day_hours(e["eaten_at"]), amount))
     out = Summary(days=len(timed), by_part={name: 0.0 for name, _ in PARTS})
     if not timed:
         return out
@@ -72,7 +77,7 @@ def summarize(entries: list[dict], key: str = "energy_kcal") -> Summary:
     firsts, lasts, spans = [], [], []
     for rows in timed.values():
         for at, amount in rows:
-            out.by_hour[int(at)] += amount / out.days
+            out.by_hour[int(at) % 24] += amount / out.days
             out.by_part[part(clock(at))] += amount / out.days
         times = [at for at, _ in rows]
         firsts.append(min(times))

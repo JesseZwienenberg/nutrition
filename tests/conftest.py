@@ -32,6 +32,14 @@ def fixed_clock(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def day_ends_at_midnight(monkeypatch):
+    """The "day ends at" setting is one value for the process (clock.py), and
+    every page sets it from the settings: put it back after each test."""
+    from nutrition import clock
+    monkeypatch.setattr(clock, "_day_end_hours", 0)
+
+
+@pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     """No test may reach the internet; ones that need a response mock it."""
     import requests

@@ -6,13 +6,13 @@ by a custom weighted combination of nutrients. Pure reads — nothing here is
 stored, including the mix weights, which reset each time the page loads."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import movers
+from .. import clock, movers
 from ..db import (NutritionDB, cheapest_ordered, density_ordered, display_name,
                   mix_ordered, price_per_100g, value_ordered, variation_label)
 from ..nutrients import DISPLAY_NUTRIENTS, BY_KEY
@@ -269,7 +269,7 @@ def render(db: NutritionDB) -> None:
             each moved against the same number of days before."""
             days, key = state["eaten_days"], state["eaten_nutrient"]
             n = BY_KEY[key]
-            end = date.today()
+            end = clock.today()
             start = end - timedelta(days=days - 1)
             prev_end = start - timedelta(days=1)
             prev_start = prev_end - timedelta(days=days - 1)
