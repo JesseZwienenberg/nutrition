@@ -70,6 +70,8 @@ async def test_a_card_is_written_once_a_day(seeded):
     assert made["cost"] == pytest.approx(chat.cost(cards.MODEL, 5000, 60))
     sent = client.sent[0]
     assert sent["model"] == cards.MODEL and "tools" not in sent
+    # thinking counts toward max_tokens: on, it could use them all and leave no text
+    assert sent["thinking"] == {"type": "disabled"}
     assert "The app's analyses" in sent["messages"][0]["content"]
     assert chat.usage(db)["cards"] == 1 and chat.usage(db)["questions"] == 0
 
@@ -104,6 +106,18 @@ async def test_a_failed_card_is_not_tried_again_that_day(seeded):
     tomorrow = await cards.make(db, "pattern", today=TODAY + timedelta(days=1),
                                 client=Scripted(response(text("Fine."))))
     assert tomorrow["status"] == "done"
+
+
+async def test_a_reply_without_text_says_where_it_stopped(seeded):
+    """What happened to the first real card: the reply ran out of tokens
+    before any text (it had spent them thinking)."""
+    db, ids = seeded
+    _history(db, ids)
+    made = await cards.make(db, "pattern",
+                            client=Scripted(response(stop="max_tokens", tokens=(5000, 300))))
+    assert made["status"] == "failed"
+    assert made["text"] == "Claude gave no text; its reply stopped with max_tokens"
+    assert chat.usage(db)["cards"] == 1                  # it was paid for, so it counts
 
 
 async def test_too_few_days_skips_without_a_call(seeded):
