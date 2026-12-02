@@ -165,3 +165,121 @@ async def test_log_food_on_the_app_icon_opens_the_quick_page(db, user: User):
     shortcuts = {s["name"]: s["url"] for s in main.MANIFEST["shortcuts"]}
     assert shortcuts["Log food"] == "/quick/"
     assert main.MANIFEST["start_url"] == "/today"          # the app itself as before
+
+
+# --- logging from the page (POST /api/quick/entries) ---------------------------------
+def _item(food_id, grams=120, n=1, **extra) -> dict:
+    return {"client_id": f"phone-0000-{n:04d}", "food_id": food_id, "grams": grams,
+            "day": day(0), "eaten_at": "08:05", "added_at": f"{day(0)}T07:05:09.123Z",
+            **extra}
+
+
+def test_queued_adds_are_logged_with_the_phones_time(seeded):
+    db, ids = seeded
+    answer = quick.save_entries(db, [_item(ids["banana"]), _item(ids["wit"], 330, n=2)],
+                                day(0))
+    assert [r["saved"] for r in answer["results"]] == [True, True]
+    rows = {e["entry_id"]: e for e in db.entries_for_day(day(0))}
+    banana = rows[answer["results"][0]["entry_id"]]
+    assert (banana["food_id"], banana["grams"], banana["eaten_at"]) == (ids["banana"], 120, "08:05")
+    created = db.db.query_one("SELECT created_at, client_id, planned FROM log_entries "
+                              "WHERE id = ?", (banana["entry_id"],))
+    assert created == {"created_at": f"{day(0)} 07:05:09", "client_id": "phone-0000-0001",
+                       "planned": 0}
+    # the answer brings today as it is now, with both adds in it
+    assert answer["today"]["day"] == day(0)
+    assert {e["id"] for e in answer["today"]["entries"]} >= {
+        r["entry_id"] for r in answer["results"]}
+    assert answer["today"]["kcal"] == pytest.approx(db.totals_for_day(day(0))["energy_kcal"],
+                                                    abs=0.1)
+
+
+def test_an_add_sent_twice_is_logged_once(seeded):
+    db, ids = seeded
+    first = quick.save_entries(db, [_item(ids["banana"])])
+    before = len(db.entries_for_day(day(0)))
+    again = quick.save_entries(db, [_item(ids["banana"]), _item(ids["oats"], 40, n=2)])
+    assert again["results"][0] == first["results"][0]          # the same entry
+    assert again["results"][1]["saved"] and len(db.entries_for_day(day(0))) == before + 1
+
+
+def test_two_requests_with_the_same_add_at_once_log_it_once(seeded, monkeypatch):
+    """The phone tried again while its first request was still on its way:
+    the second one doesn't see the first one's entry yet, and the unique
+    index stops it; it runs again and finds it."""
+    db, ids = seeded
+    quick.save_entries(db, [_item(ids["banana"])])
+    real = db.db.query
+    blind = {"times": 0}
+
+    def not_yet(sql, params=()):
+        if "client_id IN" in sql and not blind["times"]:
+            blind["times"] += 1
+            return []
+        return real(sql, params)
+    monkeypatch.setattr(db.db, "query", not_yet)
+    answer = quick.save_entries(db, [_item(ids["banana"]), _item(ids["oats"], 40, n=2)])
+    assert blind["times"] == 1 and [r["saved"] for r in answer["results"]] == [True, True]
+    rows = db.db.query("SELECT client_id FROM log_entries WHERE client_id IS NOT NULL "
+                       "ORDER BY client_id")
+    assert [r["client_id"] for r in rows] == ["phone-0000-0001", "phone-0000-0002"]
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"grams": 0}, "above 0 g"), ({"grams": 10_001}, "at most 10 kg"),
+    ({"grams": "lots"}, "no food or amount"), ({"food_id": None}, "no food or amount"),
+    ({"food_id": 99_999}, "no longer in your library"), ({"day": "today"}, "no day"),
+    ({"day": day(40)}, "too far from today"), ({"day": day(-3)}, "too far from today"),
+])
+def test_a_bad_add_is_refused_with_the_reason(seeded, change, why):
+    db, ids = seeded
+    before = len(db.entries_for_day(day(0)))
+    answer = quick.save_entries(db, [{**_item(ids["banana"]), **change},
+                                     _item(ids["oats"], 40, n=2)])
+    refused, saved = answer["results"]
+    assert refused["client_id"] == "phone-0000-0001" and not refused["saved"]
+    assert why in refused["reason"]
+    assert saved["saved"] and len(db.entries_for_day(day(0))) == before + 1
+
+
+def test_a_food_archived_in_the_meantime_is_refused(seeded):
+    db, ids = seeded
+    db.archive_food(ids["banana"])
+    (result,) = quick.save_entries(db, [_item(ids["banana"])])["results"]
+    assert not result["saved"] and "no longer in your library" in result["reason"]
+
+
+def test_a_time_that_is_not_a_time_is_left_out(seeded):
+    db, ids = seeded
+    answer = quick.save_entries(db, [_item(ids["banana"], eaten_at="25:99",
+                                           added_at=f"{day(-1)}T07:00:00Z")])
+    (entry,) = [e for e in answer["today"]["entries"]
+                if e["id"] == answer["results"][0]["entry_id"]]
+    assert entry["eaten_at"] is None                 # not known, never invented
+    created = db.db.query_one("SELECT created_at FROM log_entries WHERE id = ?",
+                              (entry["id"],))["created_at"]
+    assert created <= quick.datetime.now(quick.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+@pytest.mark.parametrize("items", [None, "x", [None, 3], [{"client_id": "a"}],
+                                   [{"client_id": "../../etc", "food_id": 1}]])
+def test_nonsense_is_ignored(db, items):
+    answer = quick.save_entries(db, items)
+    assert answer["results"] == [] and answer["today"]["day"] == clock.today_iso()
+
+
+def test_the_limit_is_the_add_sheets():
+    from nutrition.pages import today
+    assert quick.MAX_GRAMS == today.MAX_ENTRY_GRAMS
+
+
+async def test_the_entries_route_logs_over_one_connection(seeded, user: User):
+    db, ids = seeded
+    await user.open("/settings")
+    with counting() as seen:
+        response = await user.http_client.post(
+            "/api/quick/entries", json={"entries": [_item(ids["banana"])], "day": day(0)})
+    assert response.status_code == 200 and seen["checkouts"] == 1
+    answer = response.json()
+    assert answer["results"][0]["saved"] and answer["today"]["day"] == day(0)
+    assert (await user.http_client.post("/api/quick/entries", json=[1])).status_code == 422

@@ -94,7 +94,12 @@ log_entries = sa.Table(
     # When it was eaten, "HH:MM" local time. NULL = not known (entries from
     # before this existed, and entries added to another day than today).
     sa.Column("eaten_at", sa.Text),
+    # The id the quick-log page gave an entry it queued on the phone, so the
+    # same add sent twice (an answer lost on the way) is logged once. NULL for
+    # every entry made elsewhere.
+    sa.Column("client_id", sa.Text),
     sa.Index("idx_log_day", "day"),
+    sa.Index("idx_log_client", "client_id", unique=True),
 )
 
 # Per-entry ingredient amounts for a logged meal ("less tomato today").

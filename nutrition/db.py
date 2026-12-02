@@ -835,6 +835,34 @@ class NutritionDB:
             (day, food_id, grams, int(planned), _now(),
              None if planned else _time_if_today(day)))
 
+    @_atomic
+    def add_entries_once(self, items: list[dict]) -> dict[str, int]:
+        """Log what the quick-log page queued on the phone, each item once.
+
+        ``items``: dicts with ``client_id`` (made on the phone), ``day``,
+        ``food_id``, ``grams``, ``eaten_at`` ("HH:MM", the phone's time when
+        it was added: that day's own time, not invented) and ``created_at``
+        (when it was added, UTC, as ``_now()``). An item whose ``client_id``
+        is already in the log was sent before and is skipped. Returns
+        ``{client_id: entry id}`` for every item, new or earlier. Checking
+        the items is the caller's job (``quick.save_entries``)."""
+        ids = [i["client_id"] for i in items]
+        if not ids:
+            return {}
+        found = {r["client_id"]: r["id"] for r in self.db.query(
+            f"SELECT id, client_id FROM log_entries WHERE client_id IN "
+            f"({','.join('?' * len(ids))})", ids)}
+        for item in items:
+            if item["client_id"] in found:
+                continue
+            found[item["client_id"]] = self.db.insert(
+                "INSERT INTO log_entries(day,food_id,grams,planned,created_at,eaten_at,"
+                "client_id) VALUES(?,?,?,0,?,?,?)",
+                (item["day"], item["food_id"], item["grams"],
+                 item.get("created_at") or _now(), item.get("eaten_at"),
+                 item["client_id"]))
+        return found
+
     def last_grams(self, food_id: int) -> float | None:
         """The amount this exact food (this variation) was logged with the
         last time, or None when it never was. Planned entries do not count;

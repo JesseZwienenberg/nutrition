@@ -12,7 +12,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from fastapi import HTTPException, Response
+from fastapi import Body, HTTPException, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTask
 from nicegui import app, ui
@@ -155,6 +155,13 @@ def quick_today(day: str = "") -> JSONResponse:
     """What was eaten on ``day`` (the phone's today; see quick.today_payload)."""
     with db.db.transaction():
         return _quick_json(quick.today_payload(db, day))
+
+
+@app.post("/api/quick/entries", include_in_schema=False)
+def quick_entries(body: dict = Body(...)) -> JSONResponse:
+    """What the quick page queued: ``{"entries": [...], "day": its today}``
+    (see quick.save_entries). Each add is logged once, however often sent."""
+    return _quick_json(quick.save_entries(db, body.get("entries"), body.get("day")))
 
 
 # Serve food photos at /food-images/<name>.
