@@ -1138,3 +1138,97 @@ def barcode_dialog(on_code) -> None:
     typed.on("keydown.enter", lambda: accept(typed.value))
     dialog.open()
     ui.run_javascript(_SCAN_JS % {"video": video.id})
+
+
+# --- cards Claude writes (cards.py) --------------------------------------------------
+AI_CARD_POLL_SECONDS = 4.0     # another tab is writing it: look again this often
+AI_CARD_POLLS = 30             # ...for at most two minutes
+
+
+def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
+            day: str | None = None, extra=None, generate: bool = True,
+            style: str = "", next_time: str = "There is a new one tomorrow.") -> None:
+    """A card Claude writes (cards.py): written in the background the first
+    time the page opens while it is due, so the page never waits for it; a
+    tab that finds it being written looks again for a while; a failed card
+    says why and offers "Try again". Shows nothing when there is no card and
+    none is due, or when it was skipped (too little data).
+
+    ``day``: the day the card is filed under (default ``cards.key(kind)``).
+    ``extra(row)``: draws what a written card offers under its text (Add
+    buttons). ``generate=False`` only shows a card that already exists."""
+    from nutrition import cards
+
+    day = day or cards.key(kind)
+    row = cards.get(db, kind, day)
+    if row is None and not (generate and cards.due(db, kind, row)):
+        return
+    if cards.status(row) == "skipped":
+        return
+    holder = ui.element("div").classes("w-full").style(style).mark(f"{kind}-card")
+
+    def draw(current: dict | None, writing_now: bool = False) -> None:
+        state = "pending" if writing_now else cards.status(current)
+        holder.clear()
+        if state in (None, "skipped"):
+            holder.set_visibility(False)
+            return
+        with holder, ui.row().classes("items-start gap-3 no-wrap ph-card w-full").style(
+                "padding:12px 16px"):
+            ui.icon("auto_awesome").style(
+                f"color:{theme.PRIMARY};font-size:22px;margin-top:1px")
+            with ui.column().classes("gap-0 grow").style("min-width:0"):
+                ui.label(title).classes("text-sm").style("font-weight:600")
+                if state == "pending":
+                    with ui.row().classes("items-center gap-2 no-wrap").style(
+                            "margin-top:2px"):
+                        ui.spinner(size="xs", color="primary")
+                        ui.label(writing).classes("ph-muted text-sm")
+                elif state == "done":
+                    with ui.column().classes("gap-1").style("margin-top:2px").mark(
+                            f"{kind}-text"):
+                        for line in (current["text"] or "").splitlines():
+                            ui.label(line).classes("text-sm")
+                    if extra is not None:
+                        extra(current)
+                    ui.label(footnote).classes("ph-muted text-xs").style(
+                        "margin-top:4px")
+                else:
+                    retry = cards.can_retry(db, kind, current)
+                    ui.label("Could not be written"
+                             + (f" ({current['text']})" if current and current["text"]
+                                else "")
+                             + ("." if retry else f". {next_time}")
+                             ).classes("ph-muted text-sm").mark(f"{kind}-failed")
+                    if retry:
+                        ui.button("Try again", icon="refresh", on_click=again).props(
+                            "flat dense no-caps color=primary").style(
+                            "margin-top:4px;margin-left:-6px").mark(f"{kind}-retry")
+
+    async def again() -> None:
+        """Only on a tap; cards.retry makes sure a double tap is one call."""
+        draw(None, writing_now=True)
+        made = await cards.retry(db, kind)
+        if not holder.is_deleted:
+            draw(made)
+
+    draw(row, writing_now=row is None)
+
+    async def write() -> None:
+        made = await cards.make(db, kind)
+        if not holder.is_deleted:               # still on the page
+            draw(made)
+
+    polls = {"left": AI_CARD_POLLS}
+
+    def look_again() -> None:
+        current = cards.get(db, kind, day)
+        polls["left"] -= 1
+        if cards.status(current) != "pending" or polls["left"] <= 0:
+            poll.deactivate()
+            draw(current)
+
+    if row is None:
+        ui.timer(0.1, write, once=True)
+    elif cards.status(row) == "pending":        # another tab is writing it
+        poll = ui.timer(AI_CARD_POLL_SECONDS, look_again)

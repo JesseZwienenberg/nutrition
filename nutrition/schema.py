@@ -232,6 +232,9 @@ ai_cards = sa.Table(
     sa.Column("token", sa.Text),
     _created_at(),
     sa.Column("updated_at", sa.Text, server_default=sa.text("CURRENT_TIMESTAMP")),
+    # What the card offers besides its text, as JSON: the foods behind its
+    # Add buttons (evening top-up). NULL when it offers nothing.
+    sa.Column("data", sa.Text),
 )
 
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.

@@ -28,7 +28,7 @@ nutrition/mealtimes.py   when you eat: calories by hour and part of the day     
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
 nutrition/chat_actions.py  the one thing the assistant may propose (log foods); no writes
-nutrition/cards.py       AI cards (Pattern of the day): at most one call per card per day  uses db, no UI
+nutrition/cards.py       AI cards (pattern, weekly, evening): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
 nutrition/backup.py      copy a whole database into another; export_file for Settings
@@ -163,10 +163,12 @@ What the tests are:
   the caller whose token is in the row calls Claude. A failed card is never retried by
   itself; "Try again" (`cards.retry`) takes it over with an UPDATE that only one caller
   wins. A card with too little data is "skipped" without a call, and
-  every call counts toward `chat.usage` (under "cards"). A new kind: an entry in
-  `cards.KINDS` with an on/off setting in `settings.CHOICES`, its own `facts` (numbers
-  from the app's analyses, never from Claude) and prompt, and a page that calls
-  `cards.due` while building and `cards.make` from a `ui.timer`, never inline.
+  every call counts toward `chat.usage` (under "cards"). A new kind is a `cards.Kind`
+  in `cards.KINDS`: an on/off setting in `settings.CHOICES`, its own facts (numbers
+  from the app's analyses, never from Claude; `{"enough": False, "why": ...}` to skip;
+  an `offer` for Add buttons, chosen by the planner and kept in `ai_cards.data`), its
+  prompt, the day it is filed under (`key`) and when it may be written (`ready`). Pages
+  show it with `ui.ai_card(...)`, which writes it from a `ui.timer`, never inline.
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
   what the app remembers for itself: the day of the last backup, this month's
   assistant usage. They are not choices and not in `get_all`.
@@ -222,7 +224,7 @@ file and the hosted database by itself. Make them safe to run on real data.
 
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
 0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
-0010 `ai_cards`, 0011 `goals.unit`.
+0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`.
 All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in

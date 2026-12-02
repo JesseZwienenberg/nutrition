@@ -140,18 +140,28 @@ def render(db: NutritionDB) -> None:
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "assistant_model", _model_text())
             with theme.card(pad=20, cls="w-full"):
-                ui.label("Pattern of the day").classes("ph-display text-xl")
-                ui.label("A card on Home with one finding from your last eight "
-                         "weeks, picked and worded by Claude from the app's own "
-                         "analyses. Written once a day, the first time you open "
-                         "Home, always with the Fast model; it counts toward the "
-                         "assistant's monthly budget.").classes(
+                ui.label("Claude's cards").classes("ph-display text-xl")
+                ui.label("Short cards Claude writes by itself from the app's own "
+                         "numbers, each at most once a day (the weekly advice once a "
+                         "week), always with the Fast model. They count toward the "
+                         "assistant's monthly budget. A card that offers food never "
+                         "adds it without your tap.").classes(
                     "ph-muted text-sm").style("margin-bottom:10px")
                 typical = chat.cost(cards.MODEL, 6_000, 150)
-                _choice(db, "card_pattern", {
-                    "on": ("On", f"About ${typical:.3f} a day, so roughly "
-                                 f"${30 * typical:.2f} a month."),
-                    "off": ("Off", "No card, and no calls for it.")})
+                for key_, name, where in (
+                        ("card_pattern", "Pattern of the day",
+                         "On Home: one finding from your last eight weeks."),
+                        ("card_weekly", "Weekly advice",
+                         "On the Weekly review: two or three changes for the coming week."),
+                        ("card_evening", "Evening top-up",
+                         "On Today from 17:00: what today still lacks, and foods "
+                         "from your evenings to add.")):
+                    ui.label(name).classes("text-sm").style(
+                        "font-weight:600;margin-top:8px")
+                    ui.label(where).classes("ph-muted text-xs")
+                    _choice(db, key_, {
+                        "on": ("On", f"About ${typical:.3f} each time."),
+                        "off": ("Off", "No card, and no calls for it.")})
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Backup").classes("ph-display text-xl")
                 ui.label("One file with everything: foods, photos, every day "

@@ -1147,6 +1147,25 @@ class NutritionDB:
         rows.sort(key=lambda f: (-f["log_count"], _nocase(f["name"])))
         return rows[:limit]
 
+    def evening_foods(self, start: str, end: str, from_time: str = "17:00",
+                      limit: int = 30) -> list[dict]:
+        """The foods eaten at or after ``from_time`` between ``start`` and
+        ``end`` (entries with a known time only), most often first, as
+        ``get_foods`` rows plus ``times``. Archived foods are left out."""
+        rows = self.db.query(
+            "SELECT e.food_id, COUNT(*) AS times FROM log_entries e "
+            "WHERE e.day >= ? AND e.day <= ? AND e.planned = 0 "
+            "AND e.eaten_at IS NOT NULL AND e.eaten_at >= ? "
+            "GROUP BY e.food_id", (start, end, from_time))
+        rows.sort(key=lambda r: (-r["times"], r["food_id"]))
+        foods = self.get_foods([r["food_id"] for r in rows])
+        out = []
+        for r in rows:
+            food = foods.get(r["food_id"])
+            if food and not food.get("archived"):
+                out.append({**food, "times": r["times"]})
+        return out[:limit]
+
     def recent_foods(self, limit: int = 18, days: int = 60) -> list[dict]:
         """The foods to offer first when adding: what you logged lately, most
         likely first. One row per product: the variations of a product count

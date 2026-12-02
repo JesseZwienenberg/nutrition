@@ -353,6 +353,40 @@ def suggest(totals: dict[str, float], goals: dict[str, dict],
     return None
 
 
+def best_additions(totals: dict[str, float], goals: dict[str, dict],
+                   candidates: list[dict], n: int = 2) -> list[Suggestion]:
+    """Up to ``n`` different foods from ``candidates``, each at its best
+    whole number of portions, that would improve the day most if added on
+    their own (not together), best first. Empty when the calorie budget is
+    spent or nothing would help enough. ``suggest`` is the one-food version."""
+    if not _calorie_budget_left(totals, goals):
+        return []
+    base_penalty = total_penalty(totals, goals)
+    found: list[Suggestion] = []
+    seen: set = set()
+    for food in candidates:
+        if food.get("id") in seen:
+            continue
+        seen.add(food.get("id"))
+        serving = float(food.get("serving_grams") or 100)
+        if serving <= 0:
+            continue
+        k, penalty = _best_portions(totals, goals, food, serving)
+        if k < 1 or base_penalty - penalty <= _STOP_IMPROVEMENT:
+            continue
+        grams = serving * k
+        found.append(Suggestion(food=food, grams=grams,
+                                improvement=base_penalty - penalty,
+                                reason=_reason(totals, food, grams, goals)))
+    found.sort(key=lambda x: -x.improvement)
+    return found[:n]
+
+
+def with_food(totals: dict[str, float], food: dict, grams: float) -> dict[str, float]:
+    """``totals`` with ``grams`` of ``food`` added."""
+    return _totals_with(totals, food, grams)
+
+
 @dataclass
 class PlannedItem:
     food: dict

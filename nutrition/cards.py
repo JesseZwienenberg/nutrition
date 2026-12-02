@@ -1,5 +1,7 @@
 """Cards: short pieces Claude writes without being asked, at most once a day
-each. So far one kind: "pattern", the Pattern of the day on Home.
+each. The kinds (``KINDS``): "pattern", the Pattern of the day on Home;
+"weekly", advice for the coming week on the Weekly review page (once a week);
+"evening", the evening top-up on Today, which offers foods to add.
 
 Once a day is kept by the table, not by luck. A card is one row in
 ``ai_cards``, keyed by (kind, day). Before calling Claude, ``make`` claims
@@ -7,8 +9,10 @@ that row with an INSERT that only one caller can win, so a reload, a second
 tab or a restart never calls twice for the same card on the same day. A card
 that failed stays failed for that day: no retries.
 
-The numbers come from the app's own analyses (``facts``): the same ones the
-Patterns and Trends pages show. Claude only picks one and words it.
+The numbers come from the app's own analyses (each kind's facts: the same
+ones the Patterns, Trends and Weekly review pages show, and the planner's
+picks). Claude only picks and words them. What a card offers to add is chosen
+by the planner, never by Claude, and nothing is added without a tap.
 
 Uses db, no UI: pages/home.py shows the card. No network in the tests:
 ``make`` takes the client as an argument. What a card costs counts toward
@@ -23,11 +27,13 @@ import statistics
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+from dataclasses import dataclass
+from typing import Callable
+
 from . import chat, settings
+from . import db as _db
 from .db import NutritionDB, _now
 
-# kind -> the setting that switches it on or off (settings.CHOICES)
-KINDS = {"pattern": "card_pattern"}
 MODEL = chat.MODELS["fast"]   # picking and wording one finding needs no more
 # Thinking off. The fast model thinks by default, and thinking counts toward
 # max_tokens: with 300 it could spend them all thinking and return no text
@@ -49,8 +55,17 @@ _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 # --- the table -------------------------------------------------------------------
 def get(db: NutritionDB, kind: str, day: str) -> dict | None:
     return db.db.query_one(
-        "SELECT kind, day, status, text, model, cost, created_at, updated_at "
+        "SELECT kind, day, status, text, model, cost, created_at, updated_at, data "
         "FROM ai_cards WHERE kind = ? AND day = ?", (kind, day))
+
+
+def offer(row: dict | None) -> list[dict]:
+    """What a card offers to add: ``[{food_id, name, grams, portions, ...}]``
+    (empty for a card that offers nothing)."""
+    try:
+        return list(json.loads(row["data"]).get("offer", [])) if row and row["data"] else []
+    except (TypeError, ValueError, AttributeError):
+        return []
 
 
 def status(row: dict | None, now: datetime | None = None) -> str | None:
@@ -84,11 +99,13 @@ def _claim(db: NutritionDB, kind: str, day: str, token: str) -> bool:
 
 
 def _finish(db: NutritionDB, kind: str, day: str, token: str, outcome: str,
-            text: str, model: str | None = None, dollars: float = 0.0) -> None:
+            text: str, model: str | None = None, dollars: float = 0.0,
+            data: dict | None = None) -> None:
     db.db.execute(
-        "UPDATE ai_cards SET status = ?, text = ?, model = ?, cost = ?, updated_at = ? "
-        "WHERE kind = ? AND day = ? AND token = ?",
-        (outcome, text, model, round(dollars, 6), _now(), kind, day, token))
+        "UPDATE ai_cards SET status = ?, text = ?, model = ?, cost = ?, updated_at = ?, "
+        "data = ? WHERE kind = ? AND day = ? AND token = ?",
+        (outcome, text, model, round(dollars, 6), _now(),
+         json.dumps(data, ensure_ascii=False) if data else None, kind, day, token))
 
 
 def earlier(db: NutritionDB, kind: str, today: date,
@@ -106,14 +123,20 @@ def _wanted(db: NutritionDB, kind: str, client=None) -> bool:
     """Switched on, a key to call with, and budget left this month."""
     if client is None and not chat.available():
         return False
-    if settings.get(db, KINDS[kind]) != "on":
+    if settings.get(db, KINDS[kind].setting) != "on":
         return False
     return chat.usage(db)["cost"] < chat.budget()
 
 
+def key(kind: str, today: date | None = None) -> str:
+    """The day a card of ``kind`` is filed under: today, or for the weekly
+    advice the Monday of the week it is about."""
+    return KINDS[kind].key(today or date.today())
+
+
 def due(db: NutritionDB, kind: str, row: dict | None) -> bool:
-    """Should today's card be written now? ``row``: today's row, from ``get``."""
-    return row is None and _wanted(db, kind)
+    """Should this card be written now? ``row``: its row, from ``get``."""
+    return row is None and KINDS[kind].ready() and _wanted(db, kind)
 
 
 # --- what Claude gets -------------------------------------------------------------
@@ -144,6 +167,8 @@ def facts(db: NutritionDB, today: date) -> dict:
                  "period": {"start": start, "end": end, "fully_logged_days": len(days)}}
     if len(days) < MIN_DAYS:
         out["enough"] = False
+        out["why"] = (f"Needs {MIN_DAYS} fully logged days in the last {WINDOW_DAYS}; "
+                      f"there are {len(days)}.")
         return out
     out["enough"] = True
     totals = {d: td.totals[d] for d in days}
@@ -262,9 +287,9 @@ async def make(db: NutritionDB, kind: str = "pattern", today: date | None = None
     raises: a problem is stored as a "failed" card, not tried again today
     unless you tap "Try again" (``retry``)."""
     today = today or date.today()
-    day = today.isoformat()
+    day = key(kind, today)
     row = get(db, kind, day)
-    if row is not None or not _wanted(db, kind, client):
+    if row is not None or not KINDS[kind].ready() or not _wanted(db, kind, client):
         return row
     token = uuid.uuid4().hex
     if not _claim(db, kind, day, token):
@@ -301,7 +326,7 @@ async def retry(db: NutritionDB, kind: str = "pattern", today: date | None = Non
     wins, so a double tap or two tabs still make one call. Returns the row
     as it is then (still failed when a call is not wanted)."""
     today = today or date.today()
-    day = today.isoformat()
+    day = key(kind, today)
     row = get(db, kind, day)
     if status(row) != "failed" or not _wanted(db, kind, client):
         return row
@@ -313,27 +338,28 @@ async def retry(db: NutritionDB, kind: str = "pattern", today: date | None = Non
 
 async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
                  client=None) -> dict | None:
-    """Gather the facts, call Claude once and store the outcome on the row
-    this caller holds (``token``). Never raises."""
+    """Gather the kind's facts, call Claude once and store the outcome on the
+    row this caller holds (``token``). Never raises."""
+    k = KINDS[kind]
     tokens_in = tokens_out = 0
     try:
         # The analyses ask the database a dozen questions: not on the event loop.
-        data = await asyncio.to_thread(facts, db, today)
+        data = await asyncio.to_thread(k.facts, db, today)
         if not data.get("enough"):
-            _finish(db, kind, day, token, "skipped",
-                    f"Needs {MIN_DAYS} fully logged days in the last {WINDOW_DAYS}; "
-                    f"there are {data['period']['fully_logged_days']}.")
+            _finish(db, kind, day, token, "skipped", data.get("why") or "Too little data.")
             return get(db, kind, day)
-        message = _message(data, earlier(db, kind, today))
+        keep = {"offer": data["offer"]} if data.get("offer") else None
+        shown = {key_: v for key_, v in data.items() if key_ not in ("offer", "enough")}
+        message = k.message(shown, earlier(db, kind, today) if k.earlier else [])
         client = client or await asyncio.to_thread(chat._client)
         response = await client.messages.create(
-            model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, thinking=THINKING,
+            model=MODEL, max_tokens=MAX_TOKENS, system=k.system, thinking=THINKING,
             messages=[{"role": "user", "content": message}])
         stop = getattr(response, "stop_reason", None) or "unknown"
         tokens_in = getattr(response.usage, "input_tokens", 0) or 0
         tokens_out = getattr(response.usage, "output_tokens", 0) or 0
-        text = _clean("".join(b.text for b in response.content
-                              if getattr(b, "type", "") == "text"))
+        text = k.clean("".join(b.text for b in response.content
+                               if getattr(b, "type", "") == "text"))
     except Exception as problem:  # noqa: BLE001  network, key, a bug in an analysis
         dollars = chat.cost(MODEL, tokens_in, tokens_out)
         if tokens_in or tokens_out:
@@ -345,8 +371,236 @@ async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
     dollars = chat.cost(MODEL, tokens_in, tokens_out)
     chat._add_usage(db, tokens_in, tokens_out, dollars, what="cards")
     if text:
-        _finish(db, kind, day, token, "done", text, MODEL, dollars)
+        _finish(db, kind, day, token, "done", text, MODEL, dollars, keep)
     else:
         _finish(db, kind, day, token, "failed",
                 f"Claude gave no text; its reply stopped with {stop}", MODEL, dollars)
     return get(db, kind, day)
+
+
+# --- weekly advice -----------------------------------------------------------------
+WEEK_MIN_DAYS = 4            # fewer fully logged days in the week: no advice
+
+
+def week_key(today: date) -> str:
+    """The Monday of the last full week: the week the advice is about."""
+    from . import review
+    return review.last_full_week(today)[0]
+
+
+def weekly_facts(db: NutritionDB, today: date) -> dict:
+    """Last full week as the Weekly review page shows it, where its grade
+    lost points, which foods cost the most grade, and foods from the last
+    eight weeks that the planner says would help on an average day of it."""
+    from . import levers, planner, review
+    from .nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
+
+    start, end = review.last_full_week(today)
+    first = review.week_before(start)[0]
+    totals = {r["day"]: r for r in db.daily_totals_range(first, end)}
+    goals = db.goals()
+    r = review.build(totals, goals, start, end)
+    if r.days < WEEK_MIN_DAYS:
+        return {"enough": False,
+                "why": f"Needs {WEEK_MIN_DAYS} fully logged days in the week; "
+                       f"there are {r.days}."}
+    week = {d: t for d, t in totals.items() if start <= d <= end}
+    lost: dict[str, float] = {}
+    for t in week.values():
+        g = planner.day_grade(t, goals)
+        for label, points in (g.losses if g else []):
+            lost[label] = lost.get(label, 0.0) + points
+    keys = [n.key for n in DISPLAY_NUTRIENTS]
+    average = {k: statistics.fmean(t.get(k) or 0 for t in week.values())
+               for k in NUTRIENT_KEYS}
+    day_goals = planner.day_goals(goals, average)
+    foods = levers.by_food(db.expanded_entries(start, end))
+    grades = {d: g.score for d, t in week.items()
+              if (g := planner.day_grade(t, goals)) is not None}
+    found = [x for x in levers.levers(week, foods, goals) if x.gain >= 0.05][:3]
+    company = levers.companions(grades, foods)
+    additions = planner.best_additions(
+        average, goals, db.recent_foods(limit=40, days=WINDOW_DAYS), n=3)
+    return {
+        "enough": True,
+        "week": {"start": start, "end": end, "fully_logged_days": r.days},
+        "mean_daily_grade": _r(r.grade, 1), "week_before": _r(r.grade_before, 1),
+        "best_day": r.best_day, "worst_day": r.worst_day,
+        "worst_day_cost_most": r.worst_reason,
+        "per_day_average_against_goals": [
+            {"nutrient": w.label, "unit": w.unit, "this_week": _r(w.now, 1),
+             "week_before": _r(w.before, 1), "days_in_healthy_range": w.in_range,
+             "healthy_range": [_r(day_goals[w.key]["healthy_low"], 1),
+                               _r(day_goals[w.key]["healthy_high"], 1)]
+             if w.key in day_goals else None,
+             "against_the_week_before": w.moved}
+            for w in r.nutrients if w.key in keys],
+        "grade_points_lost_per_day": {label: _r(v / r.days, 2) for label, v in
+                                      sorted(lost.items(), key=lambda x: -x[1])},
+        "what_moves_the_grade": {
+            "half_as_much": [{"food": x.name, "average_grade_gain": _r(x.gain, 2),
+                              "days_eaten": x.days} for x in found],
+            "with_and_without": [{"food": c.name, "grade_with": _r(c.with_avg, 1),
+                                  "grade_without": _r(c.without_avg, 1),
+                                  "days_eaten": c.days} for c in company[:2] + company[-2:]
+                                 if c.days >= 2],
+            "how_to_read": "half_as_much: his mean daily grade that week had he "
+                           "eaten half as much of that food every time. "
+                           "with_and_without: company, not cause."},
+        "planner_additions_for_an_average_day": [
+            {"food": _name(a.food), "grams": _r(a.grams), "helps": a.reason,
+             "kcal": _r((a.food.get("energy_kcal") or 0) * a.grams / 100)}
+            for a in additions],
+        "units": {k: BY_KEY[k].unit for k in keys},
+    }
+
+
+WEEKLY_SYSTEM = """You write the weekly advice card on the Weekly review page \
+of Jesse's personal nutrition tracker. The message holds the app's own review \
+of last week (JSON): averages against his goals, where the grade lost points, \
+which foods cost the most grade, and foods from his own library that the \
+app's planner says would help on an average day of that week.
+
+Write two or three concrete changes for the coming week, one line each, each \
+line starting with "• ", at most 25 words per line.
+
+Rules:
+- Base every change on a finding in the data and say which goal it helps.
+- Every number must be in the data; you may round it. Never work out a new one.
+- Name only foods that are in the data, exactly as written there.
+- "with_and_without" is company, not cause.
+- Nothing else: no greeting, no heading, no Markdown besides the bullets.
+- Plain English. He is a mathematician and an athlete: be precise, not preachy."""
+
+
+def _plain_message(data: dict, _before: list[str]) -> str:
+    return "\n".join(["The app's analyses:",
+                      json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                      "", "Write the card."])
+
+
+def _clean_lines(text: str) -> str:
+    """At most four bullet lines, each tidied; anything that is not a bullet
+    is dropped (a heading or a closing remark)."""
+    lines = []
+    for line in (text or "").splitlines():
+        line = re.sub(r"\s+", " ", line).strip()
+        if line[:1] in "•-*":
+            line = "• " + line.lstrip("•-* ").strip()
+            lines.append(line[:300])
+    if not lines:                      # no bullets at all: keep it as one line
+        return _clean(text)
+    return "\n".join(lines[:4])
+
+
+# --- evening top-up ---------------------------------------------------------------
+EVENING_FROM = "17:00"       # the card is offered from this time of day
+EVENING_OPTIONS = 2
+
+
+def evening_ready() -> bool:
+    return _db._clock() >= EVENING_FROM
+
+
+def evening_facts(db: NutritionDB, today: date) -> dict:
+    """What today still lacks against its goals (relative goals at today's
+    calories so far), and the foods from his own evenings of the last eight
+    weeks that the planner says improve today most, each at its best number
+    of portions. ``offer`` holds those foods for the Add buttons."""
+    from . import planner
+    from .nutrients import DISPLAY_NUTRIENTS
+
+    day = today.isoformat()
+    totals = db.totals_for_day(day)
+    if (totals.get("energy_kcal") or 0) <= 0:
+        return {"enough": False, "why": "Nothing logged today yet."}
+    goals = db.goals()
+    if not any(g.get("enabled") for g in goals.values()):
+        return {"enough": False, "why": "No goals switched on."}
+    since = (today - timedelta(days=WINDOW_DAYS)).isoformat()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    candidates = db.evening_foods(since, yesterday, EVENING_FROM)
+    options = planner.best_additions(totals, goals, candidates, n=EVENING_OPTIONS)
+    if not options:
+        return {"enough": False,
+                "why": "Nothing from your evenings would improve today."}
+    now = planner.day_goals(goals, totals)
+    short, over = [], []
+    for n in DISPLAY_NUTRIENTS:
+        g = now.get(n.key)
+        if not g or not g.get("enabled"):
+            continue
+        value = totals.get(n.key) or 0
+        if n.low_weight > 0 and value < g["healthy_low"]:
+            short.append({"nutrient": n.label, "unit": n.unit, "eaten": _r(value),
+                          "healthy_from": _r(g["healthy_low"]),
+                          "short_by": _r(g["healthy_low"] - value)})
+        elif n.high_weight > 0 and value > g["healthy_high"]:
+            over.append({"nutrient": n.label, "unit": n.unit, "eaten": _r(value),
+                         "healthy_up_to": _r(g["healthy_high"])})
+    grade = planner.day_grade(totals, goals)
+    shown, offered = [], []
+    for o in options:
+        food = o.food
+        serving = float(food.get("serving_grams") or 100)
+        portions = round(o.grams / serving, 2) if serving else None
+        after = planner.day_grade(planner.with_food(totals, food, o.grams), goals)
+        shown.append({"food": _name(food), "portions": portions, "grams": _r(o.grams),
+                      "kcal": _r((food.get("energy_kcal") or 0) * o.grams / 100),
+                      "protein_g": _r((food.get("protein_g") or 0) * o.grams / 100),
+                      "grade_with_it": _r(after.score, 1) if after else None,
+                      "helps": o.reason, "eaten_in_the_evening": food.get("times")})
+        offered.append({"food_id": food["id"], "name": _name(food),
+                        "grams": round(o.grams, 1), "portions": portions,
+                        "serving_label": food.get("serving_label") or "portion",
+                        "energy_kcal": round((food.get("energy_kcal") or 0) * o.grams / 100)})
+    return {"enough": True, "time_now": _db._clock(),
+            "grade_so_far": _r(grade.score, 1) if grade else None,
+            "eaten_so_far": {"kcal": _r(totals.get("energy_kcal")),
+                             "protein_g": _r(totals.get("protein_g"))},
+            "still_short": short, "already_over": over,
+            "options_from_his_evenings": shown, "offer": offered}
+
+
+EVENING_SYSTEM = """You write the evening top-up card on the Today page of \
+Jesse's personal nutrition tracker. The message holds what he has eaten today \
+so far, what is still short or already over against his goals, and one or two \
+options from foods he often eats in the evening that the app's planner says \
+would improve today most, each with portions and his grade with it (JSON).
+
+Write one or two sentences, at most 50 words: what is still missing, and \
+which option fills it best and why. Buttons to add the options sit right \
+under your text, so do not repeat every amount.
+
+Rules:
+- Every number must be in the data; you may round it.
+- Mention only the options given; suggest nothing else.
+- No greeting, no heading, no Markdown, no lecture. Plain English; food names \
+exactly as in the data."""
+
+
+def _name(food: dict) -> str:
+    from .db import variation_label
+    return variation_label(food)
+
+
+# --- the kinds ---------------------------------------------------------------------
+@dataclass(frozen=True)
+class Kind:
+    setting: str                                  # the on/off in settings.CHOICES
+    facts: Callable[[NutritionDB, date], dict]    # {"enough": bool, "why"?, "offer"?, ...}
+    system: str
+    message: Callable[[dict, list[str]], str]
+    clean: Callable[[str], str] = _clean
+    key: Callable[[date], str] = lambda today: today.isoformat()
+    ready: Callable[[], bool] = lambda: True      # e.g. not before the evening
+    earlier: bool = False                         # show it its earlier cards
+
+
+KINDS: dict[str, Kind] = {
+    "pattern": Kind("card_pattern", facts, SYSTEM, _message, earlier=True),
+    "weekly": Kind("card_weekly", weekly_facts, WEEKLY_SYSTEM, _plain_message,
+                   clean=_clean_lines, key=week_key),
+    "evening": Kind("card_evening", evening_facts, EVENING_SYSTEM, _plain_message,
+                    ready=evening_ready),
+}

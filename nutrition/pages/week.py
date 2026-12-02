@@ -9,6 +9,7 @@ from nicegui import ui
 from nutrition.core import theme
 
 from .. import body, day_notes, levers, review
+from .. import ui as ui_
 from ..db import NutritionDB
 from ..ui import fmt, grade_band
 
@@ -285,6 +286,14 @@ def render(db: NutritionDB, week: str | None = None) -> None:
         first = review.week_before(start)[0]
         totals = {row["day"]: row for row in db.daily_totals_range(first, end)}
         r = review.build(totals, goals, start, end)
+        # Advice for the coming week: written for the latest full week only;
+        # an older week shows the card it got back then, if any.
+        ui_.ai_card(db, "weekly", title="For the coming week", day=start,
+                    generate=start == latest,
+                    writing="Claude is reading this review…",
+                    footnote="Written by Claude from this review and the planner's "
+                             "picks from your foods",
+                    next_time="There is a new one next week.")
         with ui.element("div").classes("ph-grid w-full").style(
                 "grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));"
                 "align-items:start"):

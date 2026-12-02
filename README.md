@@ -248,6 +248,23 @@ eight weeks; before that there is no card and no call.
 
 ---
 
+### Weekly advice and the evening top-up
+
+Two more cards Claude writes by itself, the same way (once, from the app's own
+numbers, Fast model, counted in the same budget, switchable in **Settings →
+Claude's cards**):
+
+- **Weekly advice**, on the Weekly review of the latest full week: two or
+  three changes for the coming week, from where the grade lost points, which
+  foods cost the most grade, and what the planner would add from your foods.
+  Written once per week, the first time you open that review.
+- **Evening top-up**, on Today from 17:00: what today still lacks against
+  your goals, and the one or two foods from your own evenings (what you ate
+  after 17:00 in the last eight weeks) that the planner says improve today
+  most, each at its best number of portions. Each has an **Add** button; the
+  card never adds anything by itself. No card on an empty day, or when
+  nothing would help.
+
 ## Backups
 
 **Settings → Download backup** gives you one file, `nutrition-backup-<date>.db`,

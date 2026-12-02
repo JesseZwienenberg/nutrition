@@ -7,7 +7,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import daytypes, day_notes, foodsearch, planner, portions
+from .. import chat_actions, daytypes, day_notes, foodsearch, planner, portions
+from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
@@ -318,6 +319,49 @@ def _day_strip(db: NutritionDB, day: str) -> None:
                     f"border-radius:3px;background:{zone_color(kcal, goal)}")
 
 
+def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
+    """The evening top-up (cards.py): from 17:00, what today still lacks and
+    one or two foods from your evenings that the planner says improve it
+    most. Claude only words it; an Add button adds a food, nothing else does."""
+    from .. import cards
+
+    def offers(row: dict) -> None:
+        with ui.column().classes("gap-1 w-full").style("margin-top:6px"):
+            for item in cards.offer(row):
+                portions_ = item.get("portions")
+                amount = (f'{fmt(portions_, "g")} {item.get("serving_label") or "portion"}'
+                          f' · {fmt(item["grams"], "g")} g' if portions_ else
+                          f'{fmt(item["grams"], "g")} g')
+
+                def add(button, item=item) -> None:
+                    checked = chat_actions.check(db, {"day": day, "items": [
+                        {"food_id": item["food_id"], "grams": item["grams"]}]})
+                    if "error" in checked:
+                        ui.notify("That food is no longer in your library",
+                                  type="warning")
+                        return
+                    chat_actions.apply(db, checked["proposal"])
+                    button.set_text("Added")      # once: a second tap adds nothing
+                    button.disable()
+                    ui.notify(f'Added {item["name"]}', type="positive")
+                    refresh_all()
+
+                with ui.row().classes("items-center gap-2 no-wrap w-full"):
+                    ui.label(f'{item["name"]} · {amount} · '
+                             f'{fmt(item.get("energy_kcal") or 0, "kcal")} kcal').classes(
+                        "text-sm grow").style("min-width:0")
+                    ui.button("Add", icon="add",
+                              on_click=lambda e, add=add: add(e.sender)).props(
+                        f'flat dense no-caps no-wrap color=primary '
+                        f'aria-label="Add {item["name"]}"').style("flex:0 0 auto").mark("evening-add", f'evening-add-{item["food_id"]}')
+
+    ui_.ai_card(db, "evening", title="Evening top-up", day=day,
+                writing="Claude is looking at what today still needs…",
+                footnote="Worded by Claude; the foods and amounts are the planner's "
+                         "picks from what you eat in the evening",
+                extra=offers)
+
+
 def render(db: NutritionDB, day: str | None = None) -> None:
     state = {"day": _valid_day(day)}
 
@@ -364,6 +408,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 lambda: ui.navigate.to(
                                     f'/plan/{state["day"]}/planned'))
 
+                if state["day"] == today_iso():
+                    _evening_card(db, state["day"], refresh_all)
                 _day_kind_row(db, state["day"])
                 note_top = ui.column().classes("w-full gap-0")   # a written note
 
