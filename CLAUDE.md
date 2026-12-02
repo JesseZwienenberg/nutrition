@@ -160,8 +160,9 @@ What the tests are:
   SDK uses `httpx`, so a test that forgets the client would really call out.
 - **AI cards are once a day by construction.** A card is a row in `ai_cards` keyed by
   (kind, day); `cards.make` claims it with `INSERT … ON CONFLICT DO NOTHING` and only
-  the caller whose token is in the row calls Claude. A failed card stays failed for
-  the day (no retries), a card with too little data is "skipped" without a call, and
+  the caller whose token is in the row calls Claude. A failed card is never retried by
+  itself; "Try again" (`cards.retry`) takes it over with an UPDATE that only one caller
+  wins. A card with too little data is "skipped" without a call, and
   every call counts toward `chat.usage` (under "cards"). A new kind: an entry in
   `cards.KINDS` with an on/off setting in `settings.CHOICES`, its own `facts` (numbers
   from the app's analyses, never from Claude) and prompt, and a page that calls

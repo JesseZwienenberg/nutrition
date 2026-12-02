@@ -259,7 +259,8 @@ async def make(db: NutritionDB, kind: str = "pattern", today: date | None = None
                client=None) -> dict | None:
     """Write today's card of ``kind`` if it is due and return its row; None
     when it is not wanted (switched off, no key, budget used up). Never
-    raises: a problem is stored as a "failed" card, not tried again today."""
+    raises: a problem is stored as a "failed" card, not tried again today
+    unless you tap "Try again" (``retry``)."""
     today = today or date.today()
     day = today.isoformat()
     row = get(db, kind, day)
@@ -268,6 +269,52 @@ async def make(db: NutritionDB, kind: str = "pattern", today: date | None = None
     token = uuid.uuid4().hex
     if not _claim(db, kind, day, token):
         return get(db, kind, day)            # another tab or start got there first
+    return await _write(db, kind, day, token, today, client)
+
+
+def can_retry(db: NutritionDB, kind: str, row: dict | None) -> bool:
+    """Show "Try again"? Only for a failed card, and only when a call is
+    still wanted (switched on, a key, budget left)."""
+    return status(row) == "failed" and _wanted(db, kind)
+
+
+def _take_over(db: NutritionDB, kind: str, day: str, token: str) -> bool:
+    """Take a failed card back for another try (also one left pending by a
+    writer that died); True only for the one caller that got it."""
+    stale = (datetime.now(timezone.utc) - timedelta(minutes=STALE_MINUTES)
+             ).strftime("%Y-%m-%d %H:%M:%S")
+    now = _now()
+    db.db.execute(
+        "UPDATE ai_cards SET status = 'pending', token = ?, text = NULL, "
+        "created_at = ?, updated_at = ? WHERE kind = ? AND day = ? "
+        "AND (status = 'failed' OR (status = 'pending' AND created_at < ?))",
+        (token, now, now, kind, day, stale))
+    row = db.db.query_one("SELECT token FROM ai_cards WHERE kind = ? AND day = ?",
+                          (kind, day))
+    return bool(row) and row["token"] == token
+
+
+async def retry(db: NutritionDB, kind: str = "pattern", today: date | None = None,
+                client=None) -> dict | None:
+    """Write today's failed card again: only when you tap "Try again", never
+    by itself. Only a failed card can be tried again and only one caller
+    wins, so a double tap or two tabs still make one call. Returns the row
+    as it is then (still failed when a call is not wanted)."""
+    today = today or date.today()
+    day = today.isoformat()
+    row = get(db, kind, day)
+    if status(row) != "failed" or not _wanted(db, kind, client):
+        return row
+    token = uuid.uuid4().hex
+    if not _take_over(db, kind, day, token):
+        return get(db, kind, day)            # another tap or tab got there first
+    return await _write(db, kind, day, token, today, client)
+
+
+async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
+                 client=None) -> dict | None:
+    """Gather the facts, call Claude once and store the outcome on the row
+    this caller holds (``token``). Never raises."""
     tokens_in = tokens_out = 0
     try:
         # The analyses ask the database a dozen questions: not on the event loop.

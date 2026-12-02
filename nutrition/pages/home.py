@@ -104,10 +104,23 @@ def _pattern_card(db: NutritionDB, day: str) -> None:
                              "your last eight weeks").classes("ph-muted text-xs").style(
                         "margin-top:4px")
                 else:
+                    retry = cards.can_retry(db, "pattern", current)
                     ui.label("Today's pattern could not be written"
                              + (f" ({current['text']})" if current and current["text"]
-                                else "") + ". There is a new one tomorrow."
+                                else "")
+                             + ("." if retry else ". There is a new one tomorrow.")
                              ).classes("ph-muted text-sm").mark("pattern-failed")
+                    if retry:
+                        ui.button("Try again", icon="refresh", on_click=again).props(
+                            "flat dense no-caps color=primary").style(
+                            "margin-top:4px;margin-left:-6px").mark("pattern-retry")
+
+    async def again() -> None:
+        """Only on a tap; cards.retry makes sure a double tap is one call."""
+        draw(None, writing=True)
+        made = await cards.retry(db, "pattern")
+        if not holder.is_deleted:
+            draw(made)
 
     draw(row, writing=row is None)
 
