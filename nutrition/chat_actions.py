@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from . import clock
 from .db import NutritionDB, _nocase, today_iso, variation_label
 from .nutrients import NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
 
@@ -85,14 +86,14 @@ def check(db: NutritionDB, arguments: dict) -> dict:
     if value in (None, "", "today"):
         day = today_iso()
     elif value == "yesterday":
-        day = (date.today() - timedelta(days=1)).isoformat()
+        day = (clock.today() - timedelta(days=1)).isoformat()
     else:
         try:
             day = date.fromisoformat(str(value)).isoformat()
         except ValueError:
             return {"error": "day must be an ISO date like 2026-11-18, 'today' "
                              "or 'yesterday'"}
-    span = (date.today() - date.fromisoformat(day)).days
+    span = (clock.today() - date.fromisoformat(day)).days
     if not -MAX_DAYS_BACK <= span <= MAX_DAYS_BACK:
         return {"error": "that day is more than a year away"}
     items = arguments.get("items")

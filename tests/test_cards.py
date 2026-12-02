@@ -562,3 +562,80 @@ async def test_the_evening_card_remembers_what_was_added(seeded, user: User, mon
     user.find(marker=f'evening-add-{first["food_id"]}').click()
     assert len(db.entries_for_day(day(0))) == count            # still disabled
     assert first["food_id"] in cards.data(cards.get(db, "evening", day(0)))["added"]
+
+
+# --- an experiment's verdict --------------------------------------------------------
+def _experiment(db, *, during_days: int = 5, name: str = "No stroopwafels",
+                weeks_ago: int = 0) -> dict:
+    """Days without a sugary snack (the last ended three days ago) against
+    the five days before them with one every day. An empty database: only
+    these days are logged. ``weeks_ago`` moves the whole thing back."""
+    back = 7 * weeks_ago
+    snack = db.upsert_food({"name": "Stroopwafel", "energy_kcal": 450, "sugar_g": 35,
+                            "fat_g": 18, "carbs_g": 65})
+    meal = db.upsert_food({"name": "Rice and chicken", "energy_kcal": 150,
+                           "protein_g": 12, "carbs_g": 18, "fat_g": 3})
+    for n in range(8, 13):                               # the baseline: days 8 to 12
+        db.add_entry(day(n + back), meal, 700)
+        db.add_entry(day(n + back), snack, 60 + 5 * (n % 2))
+    for n in range(3, 3 + during_days):                  # during: days 3 to 7
+        db.add_entry(day(n + back), meal, 700 + 50 * (n % 2))
+    exp_id = db.add_experiment(name, day(7 + back), day(3 + back), "", snack)
+    return next(e for e in db.experiments() if e["id"] == exp_id)
+
+
+def test_the_verdict_gets_the_reports_numbers(db):
+    exp = _experiment(db)
+    found = cards.verdict_facts(db, TODAY, exp)
+    assert found["enough"] is True
+    json.dumps(found)
+    assert found["experiment"]["name"] == "No stroopwafels"
+    assert found["experiment"]["followed_food"] == "Stroopwafel"
+    assert found["fully_logged_days"] == {"before": 5, "during": 5}
+    sugar = next(n for n in found["nutrients"] if n["what"] == "Sugar")
+    assert sugar["during"] < sugar["before"] and sugar["clear"] is True
+    assert len(sugar["interval_95"]) == 2
+    grams = found["followed_food_grams_per_day"]
+    assert grams["before"] == pytest.approx(62.0) and grams["during"] == 0
+    few = cards.verdict_facts(db, TODAY, {**exp, "start_day": day(4), "end_day": day(3)})
+    assert few["enough"] is False and "Needs 3" in few["why"]
+
+
+async def test_one_verdict_per_experiment(db):
+    exp = _experiment(db)
+    client = Scripted(response(text("• It worked: no stroopwafels, and sugar fell "
+                                    "by about 21 g a day.")))
+    row = await cards.make(db, "verdict", client=client, subject=exp)
+    assert row["status"] == "done" and row["day"] == f'{exp["end_day"]}/{exp["id"]}'
+    assert row["text"].startswith("• It worked")
+    sent = client.sent[0]
+    assert "experiment" in sent["system"] and "No stroopwafels" in sent["messages"][0]["content"]
+    again = await cards.make(db, "verdict", client=client, subject=exp)
+    assert again["text"] == row["text"] and len(client.sent) == 1      # no second call
+    longer = {**exp, "end_day": day(1)}                  # run longer: a new verdict later
+    assert cards.key("verdict", subject=longer) != row["day"]
+
+
+async def test_no_verdict_call_with_too_few_days_or_when_off(db):
+    exp = _experiment(db, during_days=2)
+    client = Scripted(response(text("• Should not be asked.")))
+    row = await cards.make(db, "verdict", client=client, subject=exp)
+    assert row["status"] == "skipped" and client.sent == []
+    other = _experiment(db, name="Again", weeks_ago=3)
+    settings.set_value(db, "card_verdict", "off")
+    assert await cards.make(db, "verdict", client=client, subject=other) is None
+    assert client.sent == []
+
+
+async def test_experiments_page_shows_the_verdict_of_a_finished_one(db, user, monkeypatch):
+    exp = _experiment(db)
+    db.add_experiment("Protein at breakfast", day(2), day(-5))          # still running
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    clients = []
+    monkeypatch.setattr(chat, "_client", lambda: clients.append(
+        Scripted(response(text("• Sugar fell clearly.")))) or clients[-1])
+    await user.open("/experiments")
+    await user.should_see("What it did")
+    await user.should_see("• Sugar fell clearly.", retries=30)
+    assert len(clients) == 1                             # the running one has none
+    assert cards.get(db, "verdict", f'{exp["end_day"]}/{exp["id"]}')["status"] == "done"

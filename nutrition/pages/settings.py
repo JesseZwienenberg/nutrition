@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import cards, chat, daytypes, planner, settings
+from .. import cards, chat, clock, daytypes, planner, settings
 from ..db import NutritionDB
 
 _FORMULA_TEXT = {
@@ -99,7 +99,7 @@ def _last_backup(day: str) -> str:
     if not day:
         return "No backup downloaded yet."
     try:
-        age = (date.today() - date.fromisoformat(day)).days
+        age = (clock.today() - date.fromisoformat(day)).days
     except ValueError:
         return "No backup downloaded yet."
     when = "today" if age == 0 else "yesterday" if age == 1 else f"{age} days ago"
@@ -127,6 +127,24 @@ def render(db: NutritionDB) -> None:
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "grade_formula", _FORMULA_TEXT,
                         on_change=planner.set_formula)
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("When your day ends").classes("ph-display text-xl")
+                ui.label("If you eat or log after midnight: with 04:00, a snack at "
+                         "00:30 still counts for the day before, and Today stays on "
+                         "that day until 04:00. Midnight is how it always was."
+                         ).classes("ph-muted text-sm").style("margin-bottom:10px")
+
+                def save_day_end(e) -> None:
+                    settings.set_value(db, "day_end", e.value)
+                    clock.set_day_end(e.value)
+                    ui.notify("Saved", type="positive")
+
+                ui.select({v: ("Midnight" if v == "00:00" else v)
+                           for v in clock.DAY_ENDS},
+                          value=settings.get(db, "day_end"),
+                          on_change=save_day_end).props(
+                    'outlined dense aria-label="When your day ends"').style(
+                    "width:160px").mark("setting-day_end")
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Kinds of day").classes("ph-display text-xl")
                 ui.label("The labels you can give a day on Today, to compare "
@@ -177,7 +195,11 @@ def render(db: NutritionDB) -> None:
                          "from your evenings to add."),
                         ("card_notes", "Yesterday's note",
                          "On Home: the foods in yesterday's note, matched to your "
-                         "library, to add with one tap.")):
+                         "library, to add with one tap."),
+                        ("card_verdict", "Experiment verdict",
+                         "On Experiments, once an experiment has ended: what it "
+                         "did, and what is too small to tell from noise. Once per "
+                         "experiment.")):
                     ui.label(name).classes("text-sm").style(
                         "font-weight:600;margin-top:8px")
                     ui.label(where).classes("ph-muted text-xs")

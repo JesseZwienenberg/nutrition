@@ -8,7 +8,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, day_notes, levers, review
+from .. import body, clock, day_notes, levers, review
 from .. import ui as ui_
 from ..db import NutritionDB
 from ..ui import fmt, grade_band
@@ -40,7 +40,7 @@ def _delta(now: float | None, before: float | None, digits: int = 1) -> str | No
 
 
 def _valid_monday(value: str | None) -> tuple[str, str]:
-    latest = review.last_full_week(date.today())
+    latest = review.last_full_week(clock.today())
     try:
         chosen = review.week_of(date.fromisoformat(value or ""))
     except ValueError:
@@ -268,7 +268,7 @@ def _loose_ends(db: NutritionDB, r: review.Review) -> None:
 
 def render(db: NutritionDB, week: str | None = None) -> None:
     start, end = _valid_monday(week)
-    latest = review.last_full_week(date.today())[0]
+    latest = review.last_full_week(clock.today())[0]
     previous = review.week_before(start)[0]
     following = (date.fromisoformat(start) + timedelta(days=7)).isoformat()
     with theme.page_shell("Weekly review", subtitle=_span(start, end),

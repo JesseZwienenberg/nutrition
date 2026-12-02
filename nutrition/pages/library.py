@@ -8,14 +8,13 @@ import io
 import json
 import mimetypes
 import os
-from datetime import date
 from uuid import uuid4
 
 from nicegui import run, ui
 
 from nutrition.core import config, theme
 
-from .. import chat, foodsearch, importer, labels
+from .. import chat, clock, foodsearch, importer, labels
 from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
@@ -155,7 +154,7 @@ def render(db: NutritionDB) -> None:
             ("Compare foods", "compare_arrows", lambda: ui.navigate.to("/compare")),
             ("Export CSV", "download", lambda: ui.download(
                 _export_foods_csv(db),
-                f'nutrition-foods-{date.today().isoformat()}.csv', "text/csv")),
+                f'nutrition-foods-{clock.today().isoformat()}.csv', "text/csv")),
         ]
         # Phone: one "Add product" button and a menu, so the foods themselves
         # start on the first screen (the seven tiles below took 1,300 px).
@@ -209,7 +208,7 @@ def render(db: NutritionDB) -> None:
             theme.tile("Export CSV", "download",
                        lambda: ui.download(
                            _export_foods_csv(db),
-                           f'nutrition-foods-{date.today().isoformat()}.csv',
+                           f'nutrition-foods-{clock.today().isoformat()}.csv',
                            "text/csv"),
                        sub="Back up your library", bg=theme.GOOD).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-export-csv")

@@ -11,7 +11,8 @@ def test_defaults_until_something_is_saved(db):
                                     "assistant_model": "fast", "label_model": "fast",
                                     "card_pattern": "on",
                                     "card_weekly": "on", "card_evening": "on",
-                                    "card_notes": "on"}
+                                    "card_notes": "on", "card_verdict": "on",
+                                    "day_end": "00:00"}
 
 
 def test_saving_and_reading_back(db, reopen):

@@ -18,7 +18,7 @@ import statistics
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from . import planner
+from . import clock, planner
 from .body import t95
 from .nutrients import DISPLAY_NUTRIENTS
 
@@ -31,6 +31,13 @@ def baseline(start_day: str, end_day: str) -> tuple[str, str]:
     length = (end - start).days + 1
     return ((start - timedelta(days=length)).isoformat(),
             (start - timedelta(days=1)).isoformat())
+
+
+def food_family(food: dict, foods: dict[int, dict]) -> list[int]:
+    """The ids an experiment that follows ``food`` counts: every variation
+    of its product, or the food alone. ``foods``: id -> food row."""
+    return [f["id"] for f in foods.values()
+            if food["group_id"] and f["group_id"] == food["group_id"]] or [food["id"]]
 
 
 def welch(before: list[float], during: list[float]) -> tuple[float, float, float] | None:
@@ -100,7 +107,7 @@ def report(experiment: dict, totals: dict[str, dict], goals: dict,
     and the experiment. ``food_grams``: day -> grams of the followed food
     (missing days count as 0). Days after today, and today itself (it is
     still being eaten), are left out."""
-    today = today or date.today()
+    today = today or clock.today()
     start, end = experiment["start_day"], experiment["end_day"]
     b_start, b_end = baseline(start, end)
     yesterday = (today - timedelta(days=1)).isoformat()

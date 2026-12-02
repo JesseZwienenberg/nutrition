@@ -11,7 +11,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import planner
+from .. import clock, planner
 from ..db import NutritionDB, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import fmt, food_square, grade_band, open_day_picker
@@ -24,7 +24,7 @@ def _export_csv(db: NutritionDB) -> str:
     its already-computed nutrient totals (so per-instance ingredient/nutrient
     tweaks are reflected, not just the food's standard per-100g values)."""
     rows = sorted(db.entries_for_range(date(2000, 1, 1).isoformat(),
-                                       date.today().isoformat()),
+                                       clock.today().isoformat()),
                  key=lambda r: r["day"])
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -39,7 +39,7 @@ def _export_csv(db: NutritionDB) -> str:
 
 def _day_label(day: str) -> str:
     d = date.fromisoformat(day)
-    delta = (date.today() - d).days
+    delta = (clock.today() - d).days
     if delta == 0:
         return "Today"
     if delta == 1:
@@ -52,7 +52,7 @@ def render(db: NutritionDB) -> None:
     # before it). any: whether anything has ever been rendered, so an
     # empty diary and "scrolled past everything you've ever logged" don't
     # show the same message.
-    state: dict = {"cursor": date.today().isoformat(), "exhausted": False,
+    state: dict = {"cursor": clock.today().isoformat(), "exhausted": False,
                    "loading": False, "goals": None, "any": False}
 
     with theme.page_shell("Diary", subtitle="What you've eaten, day by day",
@@ -63,7 +63,7 @@ def render(db: NutritionDB) -> None:
             state.update(cursor=day, exhausted=False, loading=False, any=False)
             holder.clear()
             jump_note.set_text(f"Showing {_day_label(day)} and earlier ·")
-            jump_row.set_visibility(day < date.today().isoformat())
+            jump_row.set_visibility(day < clock.today().isoformat())
             load_more()
 
         with ui.row().classes("w-full items-center justify-between no-wrap"):
@@ -73,14 +73,14 @@ def render(db: NutritionDB) -> None:
                 "flat no-caps dense color=primary").mark("diary-jump")
             ui.button("Export CSV", icon="download", on_click=lambda: ui.download(
                 _export_csv(db),
-                f'nutrition-log-{date.today().isoformat()}.csv', "text/csv")).props(
+                f'nutrition-log-{clock.today().isoformat()}.csv', "text/csv")).props(
                 "flat no-caps dense color=primary")
         jump_row = ui.row().classes("items-center gap-0 no-wrap")
         jump_row.set_visibility(False)
         with jump_row:
             jump_note = ui.label().classes("ph-muted text-sm")
             ui.button("back to today", on_click=lambda: jump_to(
-                date.today().isoformat())).props("flat no-caps dense color=primary")
+                clock.today().isoformat())).props("flat no-caps dense color=primary")
         holder = ui.column().classes("w-full gap-6").style("margin-top:14px")
         # A 1px marker at the end of the feed. An IntersectionObserver (set
         # up once below) watches it and loads the next batch of days

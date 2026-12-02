@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from .. import planner
+from .. import clock, planner
 from ..db import NutritionDB
 
 
@@ -46,7 +46,7 @@ class TrendData:
 
     @classmethod
     def load(cls, db: NutritionDB) -> "TrendData":
-        last = (date.today() - timedelta(days=1)).isoformat()
+        last = (clock.today() - timedelta(days=1)).isoformat()
         first = db.first_log_day()
         if first is not None and first > last:
             first = None                   # only today logged so far

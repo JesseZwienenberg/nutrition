@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from nutrition import schema, storage
+from nutrition import clock, schema, storage
 from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
@@ -1328,7 +1328,7 @@ class NutritionDB:
         """Foods eaten on the most distinct days in the last ``days`` days
         (a food logged several times in one day still only counts once, so
         it can't out-rank foods actually eaten more often)."""
-        since = (date.today() - timedelta(days=days)).isoformat()
+        since = (clock.today() - timedelta(days=days)).isoformat()
         rows = self.db.query(
             """SELECT f.*, p.name AS group_name, COUNT(DISTINCT e.day) AS log_count
                FROM log_entries e JOIN foods v ON v.id = e.food_id
@@ -1371,7 +1371,7 @@ class NutritionDB:
         time it was logged in the last ``days`` days counts, and counts half
         as much for every 10 days ago it was. Archived foods (one-off custom
         foods included) are left out."""
-        today = date.today()
+        today = clock.today()
         since = (today - timedelta(days=days)).isoformat()
         rows = self.db.query(
             """SELECT f.*, p.name AS group_name,
@@ -1464,7 +1464,7 @@ class NutritionDB:
         — when that entry has no override at all — the meal's saved recipe
         (meal_components). An override that drops the product means it
         wasn't there that day, so it correctly doesn't count."""
-        today = date.today()
+        today = clock.today()
         # The food and its earlier versions (see _freeze_before).
         same = "(SELECT id FROM foods WHERE id = ? OR version_of = ?)"
         match = (
@@ -1545,7 +1545,7 @@ class NutritionDB:
                    "SELECT DISTINCT day FROM log_entries WHERE planned = 0")}
         if not days:
             return {"current": 0, "logged_today": False, "best": 0}
-        today = date.today()
+        today = clock.today()
         logged_today = today.isoformat() in days
         cursor = today if logged_today else today - timedelta(days=1)
         current = 0
@@ -1574,7 +1574,7 @@ class NutritionDB:
         by_day = {r["day"]: (r["alcohol_g"] or 0) for r in rows}
         if not by_day:
             return {"current": 0, "best": 0}
-        today = date.today()
+        today = clock.today()
         today_iso = today.isoformat()
         cursor = today if today_iso in by_day else today - timedelta(days=1)
         current = 0
@@ -1886,7 +1886,8 @@ class NutritionDB:
 
 
 def today_iso() -> str:
-    return date.today().isoformat()
+    """Today's date: see ``clock.today`` (the day may end after midnight)."""
+    return clock.today_iso()
 
 
 def _clock() -> str:

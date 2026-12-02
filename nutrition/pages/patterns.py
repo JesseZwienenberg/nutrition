@@ -13,7 +13,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import daytypes, highlights, mealtimes, planner
+from .. import clock, daytypes, highlights, mealtimes, planner
 from ..db import NutritionDB, display_name, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (fmt, food_thumb, grade_band, jitter, pie_responsive,
@@ -34,7 +34,7 @@ _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def _range_bounds(days: int | None) -> tuple[str, str]:
-    end = date.today()
+    end = clock.today()
     start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
     return start.isoformat(), end.isoformat()
 
@@ -42,7 +42,7 @@ def _range_bounds(days: int | None) -> tuple[str, str]:
 def _avg_range_bounds(days: int | None) -> tuple[str, str]:
     """Like _range_bounds, but ending yesterday — today is excluded since it
     may still get more entries."""
-    end = date.today() - timedelta(days=1)
+    end = clock.today() - timedelta(days=1)
     start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
     return start.isoformat(), end.isoformat()
 
@@ -55,7 +55,7 @@ def _relative_day(day: str | None) -> str:
     if not day:
         return "Never"
     d = date.fromisoformat(day)
-    delta = (date.today() - d).days
+    delta = (clock.today() - d).days
     if delta == 0:
         return "Today"
     if delta == 1:

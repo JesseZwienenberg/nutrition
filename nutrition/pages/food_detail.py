@@ -8,6 +8,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
+from .. import clock
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered)
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
@@ -22,7 +23,7 @@ def _last_eaten_text(last_day: str | None) -> str:
     if not last_day:
         return "Never"
     d = date.fromisoformat(last_day)
-    delta = (date.today() - d).days
+    delta = (clock.today() - d).days
     if delta == 0:
         return "Today"
     if delta == 1:

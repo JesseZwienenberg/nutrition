@@ -7,9 +7,9 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import chat_actions, daytypes, day_notes, foodsearch, planner, portions
+from .. import chat_actions, clock, day_notes, daytypes, foodsearch, planner, portions
 from .. import ui as ui_
-from ..db import (NutritionDB, clean_time, display_name, today_iso,
+from ..db import (NutritionDB, _clock, clean_time, display_name, today_iso,
                   variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
@@ -27,10 +27,11 @@ GRADE_COUNTS_FROM_HOUR = 20
 def _unfinished(day: str) -> bool:
     """Whether ``day`` is still going on: today before 20:00, or a day yet to
     come. The new grade formula then only counts what can't be undone (see
-    ``planner.day_grade``); the classic one ignores this."""
+    ``planner.day_grade``); the classic one ignores this. After midnight on a
+    day that ends later, it is past 20:00 of that day (``clock.day_hours``)."""
     today = today_iso()
-    return day > today or (day == today
-                           and datetime.now().hour < GRADE_COUNTS_FROM_HOUR)
+    return day > today or (day == today and clock.day_hours(_clock())
+                           < GRADE_COUNTS_FROM_HOUR)
 
 
 def _grade_losses(grade) -> None:
@@ -593,7 +594,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
 
 
 def _relative_label(d: date) -> str:
-    delta = (d - date.today()).days
+    delta = (d - clock.today()).days
     if delta == -1:
         return "Yesterday"
     if delta == 1:
@@ -689,7 +690,7 @@ SHEET_RESULTS = 24      # search results drawn at once; typing more narrows them
 
 def _when(day: str) -> str:
     """'today', 'yesterday', '3 days ago', or the date for anything older."""
-    ago = (date.today() - date.fromisoformat(day)).days
+    ago = (clock.today() - date.fromisoformat(day)).days
     if ago <= 0:
         return "today"
     if ago == 1:

@@ -21,6 +21,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
+from .. import clock
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..ui import fmt_price, grade_band
 from . import charts, stats
@@ -65,7 +66,7 @@ METRICS["cost"] = Metric("cost", "Cost", theme.GOOD, fmt_price,
 def _day_label(iso: str) -> str:
     d = date.fromisoformat(iso)
     s = f"{d:%a} {d.day} {d:%b}"
-    return s if d.year == date.today().year else f"{s} {d.year}"
+    return s if d.year == clock.today().year else f"{s} {d.year}"
 
 
 def _ideal(td: TrendData, key: str) -> float | None:

@@ -18,6 +18,7 @@ nutrition/storage.py     photo backends (local folder / database) + shrink()
 nutrition/importer.py    Open Food Facts, Albert Heijn, Jumbo; never raises        no DB, no UI
 nutrition/nutrients.py   NUTRIENTS: the single list of what is tracked
 nutrition/planner.py     day grade and Plan-a-day maths                             pure
+nutrition/clock.py       what "today" is (the "day ends at" setting)                pure
 nutrition/portions.py    grams <-> portions without rounding drift                  pure
 nutrition/settings.py    app settings (theme, grade formula) in the settings table  uses db
 nutrition/foodsearch.py  ranking foods for what was typed                           pure
@@ -148,6 +149,12 @@ What the tests are:
   migration 0007 have none. Never invent one (not from `created_at` either: that is when
   it was typed in). Analyses use the timed entries and say what share they cover
   (`mealtimes.summarize`).
+- **"Today" comes from `clock.py`.** `clock.today()` / `today_iso()` (also as
+  `db.today_iso`), never `date.today()`: with the "day ends at" setting (`day_end`,
+  applied by the page wrapper like the grade formula) 00:30 can still be the day
+  before. A clock time compared within a day goes through `clock.day_hours` (00:30 is
+  24.5 when the day ends at 04:00): the evening card, the grade's "before 20:00",
+  first/last meal in `mealtimes`. Tests reset it to midnight (`conftest`).
 - **Statistics skip days marked "not fully logged".** `db.daily_totals_range` leaves them
   out unless `include_partial=True` (the calendar and the Diary want every day).
 - **Navigation** is `theme._NAV` (top bar on wide screens), `theme._TABS` and `_MORE`
@@ -200,7 +207,10 @@ What the tests are:
   `parse`, which keeps only items that pass `chat_actions.check`. `cards.mark` remembers
   what was added or put away (`added`, `dismissed` in `data`), so a reload never offers
   it again. Pages show a card with `ui.ai_card(...)`, which writes it from a `ui.timer`,
-  never inline.
+  never inline. A card about one thing instead of a day (the experiment verdict,
+  `subject=True` on its `Kind`) gets that thing as `subject` in `key`, `facts`,
+  `make`, `retry` and `ui.ai_card`; the verdict is filed under
+  `"<last day>/<experiment id>"`.
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
   what the app remembers for itself: the day of the last backup, this month's
   assistant usage. They are not choices and not in `get_all`.

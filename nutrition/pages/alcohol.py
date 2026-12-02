@@ -12,6 +12,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
+from .. import clock
 from ..db import NutritionDB
 from ..nutrients import (ALCOHOL_KCAL_PER_G, BY_KEY, DRINKING_DAY_MIN_G,
                          STANDARD_GLASS_G)
@@ -32,14 +33,14 @@ def _glasses(grams: float) -> float:
 
 
 def _range_bounds(days: int | None) -> tuple[str, str]:
-    end = date.today()
+    end = clock.today()
     start = date(2000, 1, 1) if days is None else end - timedelta(days=days - 1)
     return start.isoformat(), end.isoformat()
 
 
 def _relative_day(day: str) -> str:
     d = date.fromisoformat(day)
-    delta = (date.today() - d).days
+    delta = (clock.today() - d).days
     if delta == 0:
         return "Today"
     if delta == 1:
