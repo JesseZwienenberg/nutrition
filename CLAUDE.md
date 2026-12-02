@@ -72,7 +72,8 @@ What the tests are:
   SQLite-only code. A failure names the query and prints what it returns now. If you changed
   that query on purpose: `set UPDATE_GOLDEN=1`, run that test, and check that only the
   queries you meant to change got a new fingerprint.
-- `tests/test_db.py` write flows; `test_migrations.py`; `test_storage.py`; `test_importer.py`;
+- `tests/test_db.py` write flows; `test_history.py` changes from a day on (food versions);
+  `test_migrations.py`; `test_storage.py`; `test_importer.py`;
   `test_migrate_to_cloud.py`; `test_pages.py` opens every page (NiceGUI `user` fixture);
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
@@ -101,6 +102,19 @@ What the tests are:
 - **Nutrients**: per 100 g/ml on foods; an entry is a food + grams. Adding one to
   `nutrients.NUTRIENTS` flows through forms, totals, goals and charts, but it also adds a
   column to four tables, so it needs a migration.
+- **Earlier versions of a food.** Saving a change to a food's nutrients or price, or to
+  a meal's recipe, either changes every day (`upsert_food(data, id)`, `save_meal(...)`:
+  a mistake fixed) or only from a day on (`from_day=`; the food form and meal builder
+  ask which when `db.earlier_days` > 0). From a day on, `_freeze_before` makes an
+  archived copy with `version_of` = the food and moves the earlier days' entries onto
+  it (meals that use the food get a copy too). So an entry's `food_id` can be a
+  version: its *values* are the version's, but it *counts as* the food. Queries that
+  count or group per food map it back: `COALESCE(f.version_of, f.id)` in SQL,
+  `base_id` on `entries_for_day/range` rows, `base_food(row)` in Python
+  (`expanded_entries` rows already have the food's id). Look up values by the
+  entry's own `food_id`; count, group and link by the base. A new per-food query
+  must do the same. Editing a food also recalculates its meals at once
+  (`_refresh_meals_with`); `stale` is only left on meals from before that.
 - **Theme.** Colours and CSS live in `core/theme.py` (`theme.PRIMARY`, `MUTED`, `LINE`, …;
   `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`
   and use `theme.card`, `link_card`, `big_button`, `auto_grid` and the widgets in `ui.py`.
@@ -228,7 +242,7 @@ file and the hosted database by itself. Make them safe to run on real data.
 
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
 0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
-0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`.
+0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`.
 All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in

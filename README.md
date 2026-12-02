@@ -182,8 +182,25 @@ chicken shoarma, lettuce, onion and paprika. Add each ingredient with its amount
 in grams; the meal's nutrition is the sum of its parts, and it shows up in the
 library with a **MEAL** badge. Logging a meal works like any other food (one tap
 in Today logs the whole thing at its default serving = the total recipe weight,
-and you can still adjust the amount). Editing a product doesn't retro-update
-existing meals — re-open and save the meal to refresh its numbers.
+and you can still adjust the amount). Editing a product updates the meals made
+with it straight away.
+
+### Changing a food or meal you have already logged
+
+When you save a change to the nutrients or price of a food, or to the
+ingredients of a meal, that is already in your log on earlier days, the app
+asks what happened:
+
+- **Fix a mistake**: the new values count everywhere, the earlier days too.
+  Shown first for a food.
+- **The product changed** (or **The recipe changed**): from today on. The
+  days before today keep the values (and price) they had. Shown first for a
+  meal.
+
+Keeping the earlier days works with an archived copy of the food as it was,
+which those days' entries point at. You never see it in the library: lists,
+counts and charts treat it as the same food. A meal that has the food as an
+ingredient keeps the old values on the earlier days too.
 
 ### Importing products (Open Food Facts, Albert Heijn, Jumbo)
 

@@ -220,7 +220,8 @@ def nutrient_breakdown(rows: list[dict], nutrient_key: str,
             key, label = ("group", r["group_id"]), display_name(r)
         else:
             label = variation_label(r)
-            key = (r["food_id"], label)
+            # An entry of a food's earlier version counts with the food.
+            key = (r.get("base_id") or r["food_id"], label)
         entry = by_food.setdefault(key, {"name": label, "value": 0.0,
                                          "image_path": r["image_path"]})
         entry["value"] += val

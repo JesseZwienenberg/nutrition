@@ -54,6 +54,10 @@ foods = sa.Table(
     sa.Column("stale", sa.Integer, server_default="0"),          # meal: an ingredient changed
     sa.Column("recipe_portions", sa.Float, server_default="1"),  # meal: servings in the recipe
     *_nutrients(),
+    # An earlier version of food ``version_of``: an archived copy that the
+    # entries from before a change point at, so those days keep the values
+    # they had (see NutritionDB.upsert_food's ``from_day``). NULL normally.
+    sa.Column("version_of", sa.Integer),
     # Which product this food is a variation of; NULL for an ordinary food.
     sa.Column("group_id", sa.Integer,
               sa.ForeignKey("products.id", ondelete="SET NULL", use_alter=True,

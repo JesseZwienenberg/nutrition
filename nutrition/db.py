@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from nutrition import storage
+from nutrition import schema, storage
 from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
@@ -111,6 +111,75 @@ def price_per_100g(food: dict) -> float | None:
     if grams > 0 and price > 0:
         return price / grams * 100
     return None
+
+
+# --- changing a food: every day, or from a day on ------------------------------
+# The columns a logged day's numbers are made of: what a change "from today"
+# keeps as it was for the days before (see NutritionDB._freeze_before).
+VALUE_COLS = (*NUTRIENT_KEYS, "price", "price_grams")
+
+
+def _same(a, b) -> bool:
+    """Two stored numbers are the same value. A food form shows a number to
+    six digits and converts per-serving values back to per 100 g, so saving
+    an untouched form can move a value by a hair; that is not a change."""
+    a, b = float(a or 0), float(b or 0)
+    return abs(a - b) <= 1e-6 + 1e-4 * max(abs(a), abs(b))
+
+
+def values_differ(old: dict, new: dict) -> bool:
+    """Whether ``new`` (a food form's data) changes any of ``old``'s nutrients
+    or its price, the numbers logged days are totalled from."""
+    return any(not _same(old.get(k), new.get(k)) for k in VALUE_COLS)
+
+
+def recipe_differs(old: list[dict], new: list[dict]) -> bool:
+    """Whether a meal's ingredients (``[{food_id, grams}, ...]``) changed:
+    another ingredient or another amount. The order does not matter."""
+    def parts(comps):
+        out: dict[int, float] = {}
+        for c in comps:
+            out[int(c["food_id"])] = out.get(int(c["food_id"]), 0.0) + float(c["grams"] or 0)
+        return out
+    a, b = parts(old), parts(new)
+    return set(a) != set(b) or any(not _same(a[k], b[k]) for k in a)
+
+
+def base_food(row: dict) -> dict:
+    """The row as the food it is a version of: an earlier version of a food
+    (``version_of`` set) has that food's id, so whatever is counted per food
+    counts it with the food, while its values stay the earlier ones. The
+    version's own id is kept in ``version_id``. Any other row as it is."""
+    if row.get("version_of"):
+        return {**row, "id": row["version_of"], "version_id": row["id"]}
+    return row
+
+
+def _meal_values(parts: list[tuple[dict | None, float]]) -> dict:
+    """A meal's per-100 g nutrients and its price, from its ingredients:
+    ``[(food row or None, grams), ...]``. The price is only known when every
+    ingredient's is (otherwise it would understate the cost): else 0."""
+    total_grams = sum(float(g) for _f, g in parts)
+    totals = {k: 0.0 for k in NUTRIENT_KEYS}
+    cost = 0.0
+    cost_known = bool(parts)
+    for food, grams in parts:
+        if not food:
+            cost_known = False
+            continue
+        factor = float(grams) / 100.0
+        for k in NUTRIENT_KEYS:
+            totals[k] += (food[k] or 0) * factor
+        p100 = price_per_100g(food)
+        if p100 is None:
+            cost_known = False
+        else:
+            cost += p100 * factor
+    per100 = {k: (totals[k] / total_grams * 100 if total_grams else 0)
+              for k in NUTRIENT_KEYS}
+    return {**per100, "price": cost if cost_known else 0,
+            "price_grams": total_grams if cost_known else 0,
+            "total_grams": total_grams}
 
 
 # --- best-first ranked lists, shared by the leaderboards & food-detail pages -
@@ -400,7 +469,13 @@ class NutritionDB:
         return {r["id"]: r for r in rows}
 
     @_atomic
-    def upsert_food(self, data: dict, food_id: int | None = None) -> int:
+    def upsert_food(self, data: dict, food_id: int | None = None, *,
+                    from_day: str | None = None) -> int:
+        """Create a food, or update ``food_id``. When an update changes the
+        food's nutrients or price, the meals made with it are recalculated
+        straight away, and every day it was logged on uses the new values (a
+        mistake fixed). With ``from_day`` (a change in the product itself),
+        the days before it keep the old values: see ``_freeze_before``."""
         # A remote image URL (search-import, CSV, or a pasted link) would
         # otherwise be fetched live on every page load — dead once the URL
         # goes stale or there's no network. Pull it into photo storage now and
@@ -452,26 +527,127 @@ class NutritionDB:
                      "standalone", "stale"}
         values = [_clean(c) for c in cols]
         if food_id:
-            # A product's nutrition changing invalidates any meal that uses it
-            # as an ingredient — figure that out from the pre-edit values
-            # before they're overwritten below.
+            # A meal is saved through save_meal, which works out its values;
+            # for a product, compare with the values before they're
+            # overwritten below.
             is_meal_edit = bool(data.get("is_meal"))
             old = None if is_meal_edit else self.get_food(food_id)
+            changed = bool(old) and not old["is_meal"] and values_differ(
+                old, dict(zip(cols, values)))
+            if changed and from_day:
+                self._freeze_before(old, from_day)
             assignments = ",".join(f"{c}=?" for c in cols)
             self.db.execute(f"UPDATE foods SET {assignments} WHERE id=?",
                             [*values, food_id])
-            if old and not old["is_meal"] and any(
-                    (old[k] or 0) != (data.get(k, 0) or 0) for k in NUTRIENT_KEYS):
-                self._mark_dependent_meals_stale(food_id)
+            if changed:
+                self._refresh_meals_with(food_id)
             return food_id
         placeholders = ",".join("?" for _ in cols)
         return self.db.insert(
             f"INSERT INTO foods({','.join(cols)}) VALUES({placeholders})", values)
 
-    def _mark_dependent_meals_stale(self, product_id: int) -> None:
+    def _refresh_meals_with(self, food_id: int) -> None:
+        """Work out again the values of every meal made with this food (its
+        earlier versions' meals are made with that version, so they stay),
+        in one query plus one update per meal. Clears ``stale``."""
+        rows = self.db.query(
+            """SELECT mc.meal_id, mc.grams AS part_grams, f.*
+               FROM meal_components mc JOIN foods f ON f.id = mc.food_id
+               WHERE mc.meal_id IN (SELECT meal_id FROM meal_components
+                                    WHERE food_id = ?)
+               ORDER BY mc.id""", (food_id,))
+        parts: dict[int, list] = {}
+        for r in rows:
+            parts.setdefault(r["meal_id"], []).append((r, r["part_grams"]))
+        cols = [*NUTRIENT_KEYS, "price", "price_grams"]
+        for meal_id in sorted(parts):
+            v = _meal_values(parts[meal_id])
+            self.db.execute(
+                f"UPDATE foods SET {','.join(f'{c}=?' for c in cols)}, stale = 0 "
+                "WHERE id = ? AND is_meal = 1", [*(v[c] for c in cols), meal_id])
+
+    # --- earlier versions: a change "from today" -------------------------------
+    # The entries of a day before ``day`` that use this food: logged as it
+    # is, as an ingredient in that entry's own amounts, or as a meal whose
+    # recipe has it (whose values, price included, are worked out from it).
+    # Parameters: day, then the food 3x.
+    _USES_FOOD = """
+        e.day < ? AND (
+            e.food_id = ?
+            OR EXISTS (SELECT 1 FROM log_entry_components lec
+                       WHERE lec.entry_id = e.id AND lec.food_id = ?)
+            OR EXISTS (SELECT 1 FROM meal_components mc
+                       WHERE mc.meal_id = e.food_id AND mc.food_id = ?))"""
+
+    def earlier_days(self, food_id: int, day: str) -> int:
+        """On how many days before ``day`` this food or meal is in the log
+        (planned entries included), counting the meals it is part of: the
+        days a change to it reaches. Asked before saving a change, to offer
+        keeping those days as they are."""
+        row = self.db.query_one(
+            f"SELECT COUNT(DISTINCT e.day) AS n FROM log_entries e "
+            f"WHERE {self._USES_FOOD}", (day, food_id, food_id, food_id))
+        return int(row["n"] or 0) if row else 0
+
+    def _copy_food(self, food_id: int, *, is_meal: bool,
+                   swap: tuple[int, int] | None = None) -> int:
+        """An archived copy of a food (with its recipe, for a meal) as it is
+        now, marked as an earlier version of it. ``swap = (old, new)`` puts
+        ingredient ``new`` in the copied recipe where it had ``old``."""
+        cols = [c.name for c in schema.foods.c
+                if c.name not in ("id", "archived", "version_of")]
+        listed = ", ".join(cols)
+        copy_id = self.db.insert(
+            f"INSERT INTO foods({listed}, archived, version_of) "
+            f"SELECT {listed}, 1, COALESCE(version_of, id) FROM foods WHERE id = ?",
+            (food_id,))
+        if not is_meal:
+            return copy_id
+        old, new = swap or (0, 0)
         self.db.execute(
-            "UPDATE foods SET stale = 1 WHERE is_meal = 1 AND id IN "
-            "(SELECT meal_id FROM meal_components WHERE food_id = ?)", (product_id,))
+            "INSERT INTO meal_components(meal_id, food_id, grams) "
+            "SELECT ?, CASE WHEN food_id = ? THEN ? ELSE food_id END, grams "
+            "FROM meal_components WHERE meal_id = ? ORDER BY id",
+            (copy_id, old, new, food_id))
+        return copy_id
+
+    def _freeze_before(self, food: dict, day: str) -> None:
+        """Keep every day before ``day`` as it is while ``food`` (a row) is
+        about to change: an archived copy keeps its current values (its
+        recipe, for a meal) and the entries of those days are moved onto it.
+        Where it is an ingredient, the entries of those days of a meal whose
+        recipe has it move to a copy of that meal made with the copy (the
+        meal's own values follow the food, see ``_refresh_meals_with``), and
+        ingredient amounts typed for one entry point at the copy too. Nothing
+        happens when no earlier day uses the food. Run inside the change's
+        transaction."""
+        food_id = food["id"]
+        rows = self.db.query(
+            f"""SELECT e.id, e.food_id,
+                       CASE WHEN EXISTS (SELECT 1 FROM meal_components mc2
+                                         WHERE mc2.meal_id = e.food_id
+                                         AND mc2.food_id = ?)
+                            THEN 1 ELSE 0 END AS in_recipe
+                FROM log_entries e WHERE {self._USES_FOOD}
+                ORDER BY e.id""", (food_id, day, food_id, food_id, food_id))
+        if not rows:
+            return
+        copy_id = self._copy_food(food_id, is_meal=bool(food["is_meal"]))
+        self.db.execute("UPDATE log_entries SET food_id = ? WHERE food_id = ? AND day < ?",
+                        (copy_id, food_id, day))
+        self.db.execute(
+            "UPDATE log_entry_components SET food_id = ? WHERE food_id = ? AND entry_id IN "
+            "(SELECT id FROM log_entries WHERE day < ?)", (copy_id, food_id, day))
+        by_meal: dict[int, list[int]] = {}
+        for r in rows:
+            if r["food_id"] != food_id and r["in_recipe"]:
+                by_meal.setdefault(r["food_id"], []).append(r["id"])
+        for meal_id, entry_ids in sorted(by_meal.items()):
+            meal_copy = self._copy_food(meal_id, is_meal=True, swap=(food_id, copy_id))
+            self.db.execute(
+                f"UPDATE log_entries SET food_id = ? "
+                f"WHERE id IN ({','.join('?' * len(entry_ids))})",
+                (meal_copy, *entry_ids))
 
     # --- meals (combinations of products) ------------------------------------
     def meal_components(self, meal_id: int) -> list[dict]:
@@ -510,7 +686,8 @@ class NutritionDB:
     @_atomic
     def save_meal(self, name: str, image_path: str, components: list[dict],
                   meal_id: int | None = None, serving_label: str = "portion",
-                  portions: float = 1.0, group_id: int | None = None) -> int:
+                  portions: float = 1.0, group_id: int | None = None, *,
+                  from_day: str | None = None) -> int:
         """Create/update a meal from components [{food_id, grams}, ...].
 
         The meal's per-100g values are computed from its parts and cached on the
@@ -521,40 +698,28 @@ class NutritionDB:
         meal as another variation of an existing meal-product; it's ignored
         when ``meal_id`` is given — editing a meal never changes its
         grouping, which is instead carried forward from the existing row.
+
+        Editing a meal's ingredients changes every day it was logged on (a
+        mistake fixed), unless ``from_day`` is given (the recipe itself
+        changed): then the days before it keep the old recipe, see
+        ``_freeze_before``.
         """
         portions = portions or 1.0
         if meal_id:
             existing = self.get_food(meal_id)
             group_id = existing["group_id"] if existing else None
-        total_grams = sum(float(c["grams"]) for c in components)
-        totals = {k: 0.0 for k in NUTRIENT_KEYS}
-        cost = 0.0
-        cost_known = bool(components)
-        for c in components:
-            food = self.get_food(c["food_id"])
-            if not food:
-                cost_known = False
-                continue
-            factor = float(c["grams"]) / 100.0
-            for k in NUTRIENT_KEYS:
-                totals[k] += (food[k] or 0) * factor
-            p100 = price_per_100g(food)
-            if p100 is None:
-                cost_known = False
-            else:
-                cost += p100 * factor
-        per100 = {k: (totals[k] / total_grams * 100 if total_grams else 0)
-                  for k in NUTRIENT_KEYS}
-        # A meal's price is only meaningful if every ingredient has a known
-        # price — otherwise it would silently understate the true cost.
-        price = cost if cost_known else 0
-        price_grams = total_grams if cost_known else 0
+            if existing and from_day and recipe_differs(
+                    self.meal_components(meal_id), components):
+                self._freeze_before(existing, from_day)
+        values = _meal_values([(self.get_food(c["food_id"]), c["grams"])
+                               for c in components])
+        total_grams = values.pop("total_grams")
         data = {"name": name, "brand": "", "source": "meal", "product_id": "",
                 "serving_grams": (total_grams / portions) if total_grams else 100,
                 "serving_label": serving_label or "portion",
                 "recipe_portions": portions,
                 "image_path": image_path, "is_meal": 1, "group_id": group_id,
-                "price": price, "price_grams": price_grams, **per100}
+                **values}
         mid = self.upsert_food(data, meal_id)
         self.db.execute("DELETE FROM meal_components WHERE meal_id = ?", (mid,))
         for c in components:
@@ -659,10 +824,12 @@ class NutritionDB:
 
     def last_grams(self, food_id: int) -> float | None:
         """The amount this exact food (this variation) was logged with the
-        last time, or None when it never was. Planned entries do not count."""
+        last time, or None when it never was. Planned entries do not count;
+        entries of its earlier versions do."""
         row = self.db.query_one(
-            "SELECT grams FROM log_entries WHERE food_id = ? AND planned = 0 "
-            "ORDER BY day DESC, id DESC LIMIT 1", (food_id,))
+            "SELECT grams FROM log_entries WHERE food_id IN "
+            "(SELECT id FROM foods WHERE id = ? OR version_of = ?) AND planned = 0 "
+            "ORDER BY day DESC, id DESC LIMIT 1", (food_id, food_id))
         return row["grams"] if row else None
 
     def mark_entry_actual(self, entry_id: int) -> None:
@@ -806,13 +973,19 @@ class NutritionDB:
     @_atomic
     def copy_entry_to_day(self, entry_id: int, day: str) -> int:
         """Duplicates an entry onto another day, carrying along any
-        per-instance ingredient/nutrient overrides."""
+        per-instance ingredient/nutrient overrides. The copy is logged with
+        the food as it is now: an entry of an earlier version (see
+        ``_freeze_before``) is copied as the food itself."""
         row = self.db.query_one(
-            "SELECT food_id, grams, planned FROM log_entries WHERE id=?",
+            "SELECT COALESCE(f.version_of, f.id) AS food_id, e.grams, e.planned "
+            "FROM log_entries e JOIN foods f ON f.id = e.food_id WHERE e.id=?",
             (entry_id,))
         new_id = self.add_entry(day, row["food_id"], row["grams"],
                                 planned=bool(row["planned"]))
-        for c in self.entry_components(entry_id):
+        for c in self.db.query(
+                "SELECT COALESCE(f.version_of, f.id) AS food_id, lec.grams "
+                "FROM log_entry_components lec JOIN foods f ON f.id = lec.food_id "
+                "WHERE lec.entry_id = ? ORDER BY lec.id", (entry_id,)):
             self.db.execute(
                 "INSERT INTO log_entry_components(entry_id, food_id, grams) "
                 "VALUES(?,?,?)", (new_id, c["food_id"], c["grams"]))
@@ -892,7 +1065,7 @@ class NutritionDB:
         return self.db.query(
             f"""{self._override_ctes()}
                 SELECT e.id AS entry_id, e.grams, e.food_id, e.planned, e.eaten_at,
-                       f.is_meal,
+                       COALESCE(f.version_of, f.id) AS base_id, f.is_meal,
                        f.group_id,
                        CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
                            AS customized,
@@ -918,7 +1091,7 @@ class NutritionDB:
         return self.db.query(
             f"""{self._override_ctes()}
                 SELECT e.day, e.id AS entry_id, e.grams, e.food_id, e.eaten_at,
-                       f.is_meal,
+                       COALESCE(f.version_of, f.id) AS base_id, f.is_meal,
                        f.is_estimate, f.is_custom, f.group_id,
                        CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
                            AS customized,
@@ -1121,7 +1294,8 @@ class NutritionDB:
         into meal ingredients — same per-entry-food simplification as
         ``daily_cost_range``) with a known price, across a day range."""
         rows = self.db.query(
-            """SELECT e.food_id, e.grams, f.price, f.price_grams
+            """SELECT COALESCE(f.version_of, f.id) AS food_id, e.grams,
+                      f.price, f.price_grams
                FROM log_entries e JOIN foods f ON f.id = e.food_id
                WHERE e.day BETWEEN ? AND ? AND e.planned = 0""", (start, end))
         totals: dict[int, float] = {}
@@ -1139,7 +1313,8 @@ class NutritionDB:
         since = (date.today() - timedelta(days=days)).isoformat()
         rows = self.db.query(
             """SELECT f.*, p.name AS group_name, COUNT(DISTINCT e.day) AS log_count
-               FROM log_entries e JOIN foods f ON f.id = e.food_id
+               FROM log_entries e JOIN foods v ON v.id = e.food_id
+               JOIN foods f ON f.id = COALESCE(v.version_of, v.id)
                LEFT JOIN products p ON p.id = f.group_id
                WHERE e.day >= ? AND e.planned = 0 AND f.archived = 0
                GROUP BY f.id, p.name
@@ -1153,10 +1328,11 @@ class NutritionDB:
         ``end`` (entries with a known time only), most often first, as
         ``get_foods`` rows plus ``times``. Archived foods are left out."""
         rows = self.db.query(
-            "SELECT e.food_id, COUNT(*) AS times FROM log_entries e "
+            "SELECT COALESCE(f.version_of, f.id) AS food_id, COUNT(*) AS times "
+            "FROM log_entries e JOIN foods f ON f.id = e.food_id "
             "WHERE e.day >= ? AND e.day <= ? AND e.planned = 0 "
             "AND e.eaten_at IS NOT NULL AND e.eaten_at >= ? "
-            "GROUP BY e.food_id", (start, end, from_time))
+            "GROUP BY COALESCE(f.version_of, f.id)", (start, end, from_time))
         rows.sort(key=lambda r: (-r["times"], r["food_id"]))
         foods = self.get_foods([r["food_id"] for r in rows])
         out = []
@@ -1182,7 +1358,8 @@ class NutritionDB:
         rows = self.db.query(
             """SELECT f.*, p.name AS group_name,
                       e.day AS last_day, e.grams AS last_grams
-               FROM log_entries e JOIN foods f ON f.id = e.food_id
+               FROM log_entries e JOIN foods v ON v.id = e.food_id
+               JOIN foods f ON f.id = COALESCE(v.version_of, v.id)
                LEFT JOIN products p ON p.id = f.group_id
                WHERE e.day >= ? AND e.day <= ? AND e.planned = 0 AND f.archived = 0
                ORDER BY e.day, e.id""", (since, today.isoformat()))
@@ -1209,9 +1386,11 @@ class NutritionDB:
             "SELECT id, day, food_id, grams FROM log_entries "
             "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
         foods, entry_comps, recipes = self._meal_parts(start, end)
+        # The food and its earlier versions (see _freeze_before).
+        ids = {food_id} | {fid for fid, f in foods.items() if f["version_of"] == food_id}
         out: list[tuple[str, float]] = []
         for e in entries:
-            if e["food_id"] == food_id:
+            if e["food_id"] in ids:
                 out.append((e["day"], e["grams"]))
                 continue
             f = foods.get(e["food_id"])
@@ -1225,7 +1404,7 @@ class NutritionDB:
                 recipe_total = sum(c["grams"] for c in recipe) or 1.0
                 scale = e["grams"] / recipe_total
                 comps = [(c["food_id"], c["grams"] * scale) for c in recipe]
-            out.append((e["day"], sum(g for cid, g in comps if cid == food_id)))
+            out.append((e["day"], sum(g for cid, g in comps if cid in ids)))
         return out
 
     def food_consumption_grams(self, food_id: int, start: str, end: str) -> float:
@@ -1268,16 +1447,18 @@ class NutritionDB:
         (meal_components). An override that drops the product means it
         wasn't there that day, so it correctly doesn't count."""
         today = date.today()
+        # The food and its earlier versions (see _freeze_before).
+        same = "(SELECT id FROM foods WHERE id = ? OR version_of = ?)"
         match = (
-            "(e.food_id = ? "
+            f"(e.food_id IN {same} "
             "OR EXISTS (SELECT 1 FROM log_entry_components lec "
-            "WHERE lec.entry_id = e.id AND lec.food_id = ? AND lec.grams > 0) "
+            f"WHERE lec.entry_id = e.id AND lec.food_id IN {same} AND lec.grams > 0) "
             "OR (NOT EXISTS (SELECT 1 FROM log_entry_components lec2 "
             "WHERE lec2.entry_id = e.id) "
             "AND EXISTS (SELECT 1 FROM meal_components mc "
-            "WHERE mc.meal_id = e.food_id AND mc.food_id = ? AND mc.grams > 0)))"
+            f"WHERE mc.meal_id = e.food_id AND mc.food_id IN {same} AND mc.grams > 0)))"
         )
-        params = (food_id, food_id, food_id)
+        params = (food_id,) * 6
 
         # Everything below used to be about 25 queries (each period asked
         # again for its count, its grams and its logged days). Now: one for
@@ -1437,7 +1618,8 @@ class NutritionDB:
                 SELECT f.id, f.name, f.image_path, f.is_meal, p.name AS group_name,
                        COUNT(DISTINCT e2.day) AS times, MAX(e2.day) AS last_day
                 FROM effective eff
-                JOIN foods f ON f.id = eff.product_id
+                JOIN foods v ON v.id = eff.product_id
+                JOIN foods f ON f.id = COALESCE(v.version_of, v.id)
                 LEFT JOIN products p ON p.id = f.group_id
                 JOIN log_entries e2 ON e2.id = eff.entry_id
                 WHERE f.archived = 0
@@ -1492,7 +1674,11 @@ class NutritionDB:
         nutrients is that entry's override (falling back per nutrient to
         the food's own value, same as the day totals). Meals expand into
         the day's ingredient override if present, else the saved recipe
-        scaled to the amount actually logged."""
+        scaled to the amount actually logged.
+
+        An earlier version of a food (see ``_freeze_before``) comes back as
+        that food (``base_food``): its id, with the version's own values, so
+        per-food totals count it with the food."""
         entries = self.db.query(
             "SELECT id, day, food_id, grams FROM log_entries "
             "WHERE day BETWEEN ? AND ? AND planned = 0", (start, end))
@@ -1501,6 +1687,7 @@ class NutritionDB:
                JOIN log_entries e ON e.id = len.entry_id
                WHERE e.day BETWEEN ? AND ? AND e.planned = 0""", (start, end))}
         foods, entry_comps, recipes = self._meal_parts(start, end)
+        foods = {fid: base_food(f) for fid, f in foods.items()}
         food = foods.get
 
         out: list[dict] = []
@@ -1582,7 +1769,8 @@ class NutritionDB:
                 cf = self.get_food(cid)
                 if not cf:
                     continue
-                row = {"food_id": cid, "name": variation_label(cf),
+                # An earlier version counts as its food (see base_food).
+                row = {"food_id": cf["version_of"] or cid, "name": variation_label(cf),
                       "image_path": cf["image_path"], "group_id": cf["group_id"],
                       "group_name": cf["group_name"]}
                 for k in NUTRIENT_KEYS:

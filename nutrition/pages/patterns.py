@@ -559,7 +559,7 @@ def render(db: NutritionDB) -> None:
                     if group_variations and r["group_id"]:
                         key, name = ("group", r["group_id"]), display_name(r)
                     else:
-                        key, name = ("food", r["food_id"]), variation_label(r)
+                        key, name = ("food", r["base_id"]), variation_label(r)
                     entry = by_food.setdefault(
                         key, {"name": name, "value": 0.0,
                              "image_path": r["image_path"]})
