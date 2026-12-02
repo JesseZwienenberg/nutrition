@@ -1350,6 +1350,31 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
 
 
 # --- detail dialog (tap an eaten item) ----------------------------------------
+def _change_photo(db, food: dict, on_saved) -> None:
+    """A small dialog to give a food logged just once another photo (or
+    none): the same picker as the food form, and only the photo is saved."""
+    current = {"image_path": food.get("image_path") or "", "name": food["name"]}
+    with ui.dialog() as dialog, ui.element("div").classes("ph-card").style(
+            "width:90vw;max-width:400px;padding:20px"):
+        with ui.row().classes("items-center justify-between w-full no-wrap"):
+            ui.label("Photo").classes("ph-display text-xl")
+            ui.button(icon="close", on_click=dialog.close).props(
+                "flat round dense color=dark")
+        _photo_picker(current)
+
+        def save() -> None:
+            db.set_food_photo(food["id"], current.get("image_path") or "")
+            ui.notify("Photo saved", type="positive")
+            dialog.close()
+            on_saved()
+
+        with ui.row().classes("w-full justify-end gap-2").style("margin-top:12px"):
+            ui.button("Cancel", on_click=dialog.close).props("flat no-caps color=grey-7")
+            ui.button("Save", icon="check", on_click=save).props(
+                "unelevated no-caps color=primary").mark("photo-save")
+    dialog.open()
+
+
 def _open_detail(db, row, refresh_all, day: str) -> None:
     is_meal = bool(row.get("is_meal"))
     food = db.get_food(row["food_id"]) or row
@@ -1375,6 +1400,14 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
             with ui.column().classes("gap-0 grow"):
                 ui.label(variation_label(row)).classes("ph-display text-2xl")
                 ui.label(macro_line(row)).classes("ph-muted text-xs ph-num")
+                if food.get("is_custom"):
+                    # Logged just once: no page in the library to change it on.
+                    ui.button("Change photo", icon="photo_camera",
+                              on_click=lambda: _change_photo(
+                                  db, food, lambda: (dialog.close(), refresh_all()))
+                              ).props("flat no-caps dense color=primary").style(
+                        "align-self:flex-start;margin:2px 0 0 -6px").mark(
+                        "entry-photo")
             ui.button(icon="close", on_click=dialog.close).props(
                 "flat round dense color=dark")
 

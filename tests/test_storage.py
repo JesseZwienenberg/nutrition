@@ -133,6 +133,25 @@ def test_uploaded_photo_moves_into_the_database_when_the_food_is_saved(database_
     assert db.photos.count() == 2
 
 
+def test_a_food_logged_once_can_get_another_photo(database_photos, db):
+    """It has no form in the library; only its photo changes."""
+    entry = db.add_custom_entry("2026-11-30", {"name": "Kapsalon", "is_custom": 1,
+                                               "energy_kcal": 250}, 400)
+    food_id = db.entries_for_day("2026-11-30")[0]["food_id"]
+    before = db.get_food(food_id)
+    (config.IMAGES_DIR / "plate.jpg").write_bytes(picture((900, 700)))
+    db.set_food_photo(food_id, "plate.jpg")
+    after = db.get_food(food_id)
+    assert after["image_path"] == "plate.jpg" and db.photos.exists("plate.jpg")
+    assert db.photos.names() == ["plate.jpg"]                  # into the database
+    assert {k: v for k, v in after.items() if k != "image_path"} == {
+        k: v for k, v in before.items() if k != "image_path"}
+    assert (after["is_custom"], after["archived"]) == (1, 1)
+    db.set_food_photo(food_id, "")
+    assert db.get_food(food_id)["image_path"] == ""
+    assert entry
+
+
 def test_remote_photo_is_downloaded_into_storage(database_photos, db, monkeypatch):
     import requests
 
