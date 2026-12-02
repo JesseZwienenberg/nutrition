@@ -272,8 +272,10 @@ def install(db: NutritionDB) -> None:
                             ui.label(item["name"]).classes("text-sm").style(
                                 "overflow-wrap:anywhere")
                             if new:
-                                ui.label("Not in your library · Claude's estimate"
-                                         ).classes("text-xs").style(f"color:{theme.NOTE}")
+                                by = item.get("estimated_by")
+                                ui.label("Not in your library · estimated by Claude"
+                                         + (f" ({by})" if by else "")).classes(
+                                    "text-xs").style(f"color:{theme.NOTE}")
                         if is_open:
                             def set_grams(e, it=item) -> None:
                                 try:
@@ -391,7 +393,9 @@ def install(db: NutritionDB) -> None:
         with ui.element("div").classes("w-full").style(
                 f"border:1px solid {theme.LINE};border-radius:16px;"
                 f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"):
-            ui.label("New food: an estimate" if estimate else "New food").classes(
+            by = food.get("estimated_by")
+            ui.label(("New food: an estimate" + (f" ({by})" if by else ""))
+                     if estimate else "New food").classes(
                 "text-sm").style("font-weight:600")
             ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
                      ).classes("text-sm").style("overflow-wrap:anywhere")

@@ -471,9 +471,14 @@ async def test_the_panel_saves_a_new_food_only_from_the_form(seeded, user, monke
     db, _ = seeded
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     calls = iter([LABEL, {**LABEL, "name": "Skyr (guess)", "brand": "", "estimate": True}])
+    # an estimate's values come from the Balanced model: the same as the label here
+    balanced = response(use("estimates", {"foods": [{"number": 1, "per_100g": {
+        **LABEL["per_100g"], "energy_kcal": 62}}]}, "est_1"), stop="tool_use")
 
     def scripted():
-        return Scripted(response(use("propose_food", next(calls)), stop="tool_use"),
+        arguments = next(calls)
+        return Scripted(response(use("propose_food", arguments), stop="tool_use"),
+                        *([balanced] if arguments["estimate"] else []),
                         response(text("Check it, please.")))
     monkeypatch.setattr(chat, "_client", scripted)
 
@@ -498,6 +503,6 @@ async def test_the_panel_saves_a_new_food_only_from_the_form(seeded, user, monke
     user.find(marker="food-save").click()
     await user.should_see("Saved in your library.")
     food, = saved("Skyr (guess)")
-    assert (food["energy_kcal"], food["protein_g"], food["is_estimate"]) == (63, 11, 1)
+    assert (food["energy_kcal"], food["protein_g"], food["is_estimate"]) == (62, 11, 1)
     assert (food["serving_grams"], food["serving_label"]) == (150, "bakje")
     assert food["sodium_mg"] == pytest.approx(40)
