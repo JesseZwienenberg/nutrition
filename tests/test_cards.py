@@ -467,3 +467,98 @@ async def test_week_page_shows_the_weekly_card(seeded, user: User):
     older = review.week_before(start)[0]
     await user.open(f"/week/{older}")
     await user.should_not_see("For the coming week")
+
+
+# --- yesterday's note into entries -------------------------------------------------
+from nutrition import day_notes   # noqa: E402
+
+
+def _note(db, text_: str) -> None:
+    day_notes.set_note(db, day(1), text_)
+
+
+def test_notes_facts_offer_only_matching_library_foods(seeded):
+    db, ids = seeded
+    assert cards.notes_facts(db, TODAY) == {"enough": False, "why": "No note for yesterday."}
+    _note(db, "Chicken with oats, and a glass of something odd")
+    found = cards.notes_facts(db, TODAY)
+    assert found["enough"] and found["day"] == day(1)
+    offered = {f["id"] for f in found["library_foods_that_may_match"]}
+    assert {ids["chicken"], ids["oats"]} <= offered
+    assert ids["banana"] not in offered
+    json.dumps(found)
+
+
+async def test_a_note_becomes_checked_entries(seeded):
+    db, ids = seeded
+    _note(db, "200 g chicken and oats")
+    answer = json.dumps({"items": [{"food_id": ids["chicken"], "grams": 200},
+                                   {"food_id": ids["oats"], "grams": 60},
+                                   {"food_id": 999_999, "grams": 50},          # invented
+                                   {"food_id": ids["banana"], "grams": 120},   # not offered
+                                   {"food_id": ids["oats"], "grams": -5}],     # nonsense
+                         "unmatched": ["something odd"],
+                         "text": "Found chicken and oats."})
+    client = Scripted(response(text("```json\n" + answer + "\n```")))
+    made = await cards.make(db, "notes", client=client)
+    assert made["status"] == "done"
+    assert made["text"] == "Found chicken and oats. Not matched: something odd."
+    items = cards.offer(made)
+    assert [(i["food_id"], i["grams"]) for i in items] == [(ids["chicken"], 200.0),
+                                                          (ids["oats"], 60.0)]
+    assert cards.data(made)["day"] == day(1)
+    assert client.sent[0]["max_tokens"] == 900
+
+
+async def test_an_unreadable_answer_offers_nothing(seeded):
+    db, ids = seeded
+    _note(db, "chicken")
+    made = await cards.make(db, "notes", client=Scripted(response(text("Sorry, no idea."))))
+    assert made["status"] == "done" and cards.offer(made) == []
+    assert made["text"] == "Nothing in the note matched your library."
+
+
+async def test_home_adds_the_note_with_one_tap(seeded, user: User):
+    db, ids = seeded
+    _note(db, "chicken and oats")
+    answer = json.dumps({"items": [{"food_id": ids["chicken"], "grams": 150},
+                                   {"food_id": ids["oats"], "grams": 50}],
+                         "unmatched": [], "text": "Found two foods."})
+    await cards.make(db, "notes", client=Scripted(response(text(answer))))
+    before = len(db.entries_for_day(day(1)))
+    await user.open("/")
+    await user.should_see("Yesterday's note")
+    await user.should_see("Found two foods.")
+    user.find(marker="notes-add").click()
+    assert len(db.entries_for_day(day(1))) == before + 2
+    await user.open("/")                                     # remembered: no second Add
+    await user.should_see(marker="notes-added")
+    await user.should_not_see(marker="notes-add")
+
+
+async def test_not_now_puts_the_card_away(seeded, user: User):
+    db, ids = seeded
+    _note(db, "chicken")
+    answer = json.dumps({"items": [{"food_id": ids["chicken"], "grams": 150}],
+                         "text": "Found chicken."})
+    await cards.make(db, "notes", client=Scripted(response(text(answer))))
+    await user.open("/")
+    user.find(marker="notes-dismiss").click()
+    await user.open("/")
+    await user.should_not_see("Yesterday's note")
+    assert cards.data(cards.get(db, "notes", day(0)))["dismissed"] is True
+
+
+async def test_the_evening_card_remembers_what_was_added(seeded, user: User, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    await cards.make(db, "evening", client=Scripted(response(text("Have the wrap."))))
+    first = cards.offer(cards.get(db, "evening", day(0)))[0]
+    await user.open("/today")
+    user.find(marker=f'evening-add-{first["food_id"]}').click()
+    await user.open("/today")                                # after a reload
+    count = len(db.entries_for_day(day(0)))
+    user.find(marker=f'evening-add-{first["food_id"]}').click()
+    assert len(db.entries_for_day(day(0))) == count            # still disabled
+    assert first["food_id"] in cards.data(cards.get(db, "evening", day(0)))["added"]

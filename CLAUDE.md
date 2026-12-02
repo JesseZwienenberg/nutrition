@@ -28,7 +28,7 @@ nutrition/mealtimes.py   when you eat: calories by hour and part of the day     
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
 nutrition/chat_actions.py  the one thing the assistant may propose (log foods); no writes
-nutrition/cards.py       AI cards (pattern, weekly, evening): at most one call per card per day  uses db, no UI
+nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
 nutrition/backup.py      copy a whole database into another; export_file for Settings
@@ -167,8 +167,12 @@ What the tests are:
   in `cards.KINDS`: an on/off setting in `settings.CHOICES`, its own facts (numbers
   from the app's analyses, never from Claude; `{"enough": False, "why": ...}` to skip;
   an `offer` for Add buttons, chosen by the planner and kept in `ai_cards.data`), its
-  prompt, the day it is filed under (`key`) and when it may be written (`ready`). Pages
-  show it with `ui.ai_card(...)`, which writes it from a `ui.timer`, never inline.
+  prompt, the day it is filed under (`key`) and when it may be written (`ready`). An
+  answer that is read rather than shown (the notes card's JSON) goes through the kind's
+  `parse`, which keeps only items that pass `chat_actions.check`. `cards.mark` remembers
+  what was added or put away (`added`, `dismissed` in `data`), so a reload never offers
+  it again. Pages show a card with `ui.ai_card(...)`, which writes it from a `ui.timer`,
+  never inline.
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
   what the app remembers for itself: the day of the last backup, this month's
   assistant usage. They are not choices and not in `get_all`.

@@ -74,6 +74,63 @@ def _pattern_card(db: NutritionDB, day: str) -> None:
                 style="margin-bottom:18px")
 
 
+def _notes_card(db: NutritionDB, day: str) -> None:
+    """Yesterday's note turned into entries (cards.py, "notes"): Claude
+    matches it to foods in the library, the chat's check keeps only real
+    foods and sensible amounts, and nothing is added until you tap Add."""
+    from .. import cards, chat_actions
+
+    def offers(row: dict, hide) -> None:
+        items = cards.offer(row)
+        if not items:
+            return
+        target = cards.data(row).get("day") or day
+        weekday = date.fromisoformat(target).strftime("%A")
+        with ui.column().classes("gap-0 w-full").style("margin-top:6px"):
+            for it in items:
+                ui.label(f'{it["name"]} · {fmt(it["grams"], "g")} g · '
+                         f'{fmt(it.get("energy_kcal") or 0, "kcal")} kcal').classes(
+                    "text-sm")
+        box = ui.row().classes("items-center gap-2").style("margin-top:6px")
+
+        def added_note() -> None:
+            box.clear()
+            with box:
+                ui.icon("check").style(f"color:{theme.PRIMARY}")
+                ui.label(f"Added to {weekday}.").classes("text-sm").mark("notes-added")
+
+        if cards.data(row).get("added"):
+            added_note()
+            return
+
+        def add() -> None:
+            checked = chat_actions.check(db, {"day": target, "items": [
+                {"food_id": it["food_id"], "grams": it["grams"]} for it in items]})
+            if "error" in checked:
+                ui.notify("Something in it is no longer in your library", type="warning")
+                return
+            chat_actions.apply(db, checked["proposal"])
+            cards.mark(db, "notes", day, added=True)
+            ui.notify(f"Added {len(items)} to {weekday}", type="positive")
+            added_note()
+
+        def dismiss() -> None:
+            cards.mark(db, "notes", day, dismissed=True)
+            hide()
+
+        with box:
+            ui.button(f"Add to {weekday}", icon="add", on_click=add).props(
+                "unelevated dense no-caps color=primary").mark("notes-add")
+            ui.button("Not now", on_click=dismiss).props(
+                "flat dense no-caps color=primary").mark("notes-dismiss")
+
+    ui_.ai_card(db, "notes", title="Yesterday's note", day=day,
+                writing="Claude is reading yesterday's note…",
+                footnote="Matched by Claude to foods in your library; check the "
+                         "amounts before adding",
+                extra=offers, style="margin-bottom:18px")
+
+
 def _notes_reminder(noted: list[dict]) -> None:
     """Days that still have a note ("add properly later"), so they are not
     forgotten. Each links to its day; emptying the note there clears it."""
@@ -121,6 +178,7 @@ def render(db: NutritionDB) -> None:
         _week_link()
         _experiment_links(db)
         _pattern_card(db, day)
+        _notes_card(db, day)
         with ui.row().classes("w-full items-start gap-6").style("flex-wrap:wrap"):
 
             # --- left: big Today ring + diary, then calendar/plan ---

@@ -25,6 +25,8 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     "card_weekly": ("on", ("on", "off")),
     # The evening top-up on Today, once a day from 17:00.
     "card_evening": ("on", ("on", "off")),
+    # Yesterday's day note turned into entries to add, on Home.
+    "card_notes": ("on", ("on", "off")),
 }
 
 DEFAULTS = {key: default for key, (default, _) in CHOICES.items()}
