@@ -653,6 +653,8 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     "verified": 0 if estimate_cb.value else int(verified_cb.value),
                     "standalone": 1 if estimate_cb.value else int(standalone_cb.value),
                     "price": price.value or 0, "price_grams": price_grams.value or 0,
+                    # A food logged just once stays one when edited on its page.
+                    "is_custom": int(prefill.get("is_custom") or 0),
                     # A grouped food's group_id stays whatever it already
                     # was (editing a variation's nutrients never un-groups
                     # it); a brand-new food joins ``group_id`` if that was

@@ -476,21 +476,8 @@ class NutritionDB:
         straight away, and every day it was logged on uses the new values (a
         mistake fixed). With ``from_day`` (a change in the product itself),
         the days before it keep the old values: see ``_freeze_before``."""
-        # A remote image URL (search-import, CSV, or a pasted link) would
-        # otherwise be fetched live on every page load — dead once the URL
-        # goes stale or there's no network. Pull it into photo storage now and
-        # store its name instead; if the fetch fails (e.g. offline right
-        # now), keep the URL so the food still saves, and
-        # _localize_remote_images() will retry it on a later startup.
-        image_path = (data.get("image_path") or "").strip()
-        if image_path.startswith(("http://", "https://")):
-            local_name = _download_image(image_path)
-            if local_name:
-                data = {**data, "image_path": local_name}
-        elif image_path:
-            # A photo the food form just wrote to the local folder: hand it
-            # to the photo backend (a no-op unless photos live in the database).
-            storage.photos.adopt(image_path)
+        if (data.get("image_path") or "").strip():
+            data = {**data, "image_path": self._keep_photo(data["image_path"])}
 
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
                      "image_path"}
@@ -545,6 +532,32 @@ class NutritionDB:
         placeholders = ",".join("?" for _ in cols)
         return self.db.insert(
             f"INSERT INTO foods({','.join(cols)}) VALUES({placeholders})", values)
+
+    @staticmethod
+    def _keep_photo(image_path: str) -> str:
+        """The name to store for a photo a form handed over. A remote image
+        URL (search-import, CSV, or a pasted link) would otherwise be fetched
+        live on every page load — dead once the URL goes stale or there's no
+        network. Pull it into photo storage now and store its name instead;
+        if the fetch fails (e.g. offline right now), keep the URL so the food
+        still saves, and _localize_remote_images() will retry it on a later
+        startup. A photo the food form just wrote to the local folder is
+        handed to the photo backend (a no-op unless photos live in the
+        database)."""
+        image_path = (image_path or "").strip()
+        if image_path.startswith(("http://", "https://")):
+            return _download_image(image_path) or image_path
+        if image_path:
+            storage.photos.adopt(image_path)
+        return image_path
+
+    def set_food_photo(self, food_id: int, image_path: str) -> None:
+        """Give a food another photo, or none with "", and change nothing
+        else: for a food logged just once, which has no form of its own.
+        ``image_path`` is what the photo picker hands over (see
+        ``_keep_photo``)."""
+        self.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
+                        (self._keep_photo(image_path), food_id))
 
     def _refresh_meals_with(self, food_id: int) -> None:
         """Work out again the values of every meal made with this food (its
