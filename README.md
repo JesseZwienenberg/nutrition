@@ -175,6 +175,10 @@ see [Photo storage](#photo-storage)) and shown everywhere that food appears. Foo
 Supermarket imports pull in the product photo automatically when one is
 available.
 
+A food you logged just once (**Custom food** in the add sheet) isn't in the
+library, so it has no form of its own: tap its entry on Today and use
+**Change photo** there.
+
 ### Meals (combinations of products)
 
 Foods → **Build a meal** lets you combine products into a meal — e.g. a wrap with
