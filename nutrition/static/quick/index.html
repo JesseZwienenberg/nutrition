@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Log food · Nutrition</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="{{LIGHT_BACK}}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="{{DARK_BACK}}">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/static/favicon.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<style>{{PALETTES}}</style>
+<script>try { var t = localStorage.getItem('quick.theme'); if (t) document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
+<link rel="stylesheet" href="/static/quick/quick.css?v={{VERSION}}">
+</head>
+<body>
+<main class="q-page">
+  <header class="q-head">
+    <h1 class="q-title">Log food</h1>
+    <a class="q-full" href="/today">Open the full app</a>
+  </header>
+
+  <section class="q-card" aria-labelledby="q-day">
+    <h2 class="q-day" id="q-day">Today</h2>
+    <div class="q-kcal"><span id="q-kcal" class="q-num">–</span> <span class="q-unit">kcal</span>
+      <span id="q-goal" class="q-muted"></span></div>
+    <div class="q-bar" aria-hidden="true"><div id="q-bar-fill"></div></div>
+    <div id="q-macros" class="q-muted q-small"></div>
+    <ul id="q-entries" class="q-entries"></ul>
+  </section>
+
+  <div id="q-status" class="q-status" role="status" aria-live="polite"></div>
+
+  <input id="q-search" class="q-search" type="search" placeholder="Search your foods…"
+         autocomplete="off" aria-label="Search your foods">
+  <div id="q-hint" class="q-muted q-small q-hint"></div>
+  <div id="q-tiles" class="q-tiles"></div>
+</main>
+<script src="/static/quick/quick-core.js?v={{VERSION}}"></script>
+<script src="/static/quick/quick.js?v={{VERSION}}"></script>
+</body>
+</html>

@@ -176,6 +176,16 @@ where it was (`NUTRITION_RECONNECT_SECONDS`, default 120). If the connection
 is gone, the page turns grey behind a "Not connected" card until it is back,
 so you never tap on a page that isn't listening.
 
+**Log food, quickly.** Long-press the app icon and choose **Log food**: that
+opens a small separate page, `/quick/`, which your phone keeps a copy of. It
+opens at once, even without a connection or while the online version is
+still starting after a quiet spell, and shows today's calories, what you ate
+today and your recent foods, with a search over all your foods. Then it asks
+the server for the latest and says how that went ("Up to date", "Server
+waking up…", "Offline", or "Your sign-in has expired" with a **Sign in
+again** button). **Open the full app** takes you to Today. For now it only
+shows; logging from it comes next.
+
 ### Food photos
 
 Each food can have a photo. In the food form, **Choose photo** uploads an image
@@ -491,7 +501,8 @@ nutrition/
 │  ├─ cards.py       Pattern of the day: written by Claude at most once a day
 │  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py, clock.py (what "today" is)
 │  ├─ highlights.py, nutrients.py, ui.py
-│  ├─ static/        app icons (home-screen install)
+│  ├─ quick.py       the data for the quick-log page (/quick/)
+│  ├─ static/        app icons (home-screen install); quick/: the quick-log page and its service worker
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting
 │  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, settings, ask (the chat panel), …
 │  └─ trends/        the interactive trends page

@@ -56,7 +56,9 @@ Done: a barcode that Open Food Facts doesn't know now says so plainly ("Open Foo
 
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
-- **An offline quick-log page** (N4, large part): open instantly, queue adds.
+- **An offline quick-log page** (N4, large part): open instantly, queue adds. Being built in two steps:
+  1. Done: `/quick/` (long-press the app icon → **Log food**) opens from the phone's copy and shows today and your foods, offline too. To check on your phone: open it once online, then again in flight mode, and after the app has been quiet for a while (cold start). Also whether it still opens after the Google sign-in has expired.
+  2. Next: logging from it, with a queue that is sent when the server answers.
 - ~~Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.~~ Done.
 
 ## 4. AI cards, at most once a day each

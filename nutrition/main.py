@@ -5,13 +5,15 @@ Run:  python -m nutrition.main   (then open http://localhost:8080)
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import os
 import shutil
 import tempfile
 from pathlib import Path
 
 from fastapi import HTTPException, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from starlette.background import BackgroundTask
 from nicegui import app, ui
 
@@ -26,7 +28,7 @@ from nutrition.pages import experiments as experiments_page
 from nutrition.pages import settings as settings_page
 from nutrition.pages import week as week_page
 from nutrition.pages import weight as weight_page
-from nutrition import backup, clock, planner, settings, trends
+from nutrition import backup, clock, planner, quick, settings, trends
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 # How long the server keeps a page alive after its connection drops. NiceGUI's
@@ -54,7 +56,8 @@ MANIFEST = {
         {"src": "/static/icon-maskable-512.png", "sizes": "512x512",
          "type": "image/png", "purpose": "maskable"},
     ],
-    "shortcuts": [{"name": "Log food", "url": "/today"},
+    # Log food: the quick page, which opens at once, offline too (see below)
+    "shortcuts": [{"name": "Log food", "url": "/quick/"},
                   {"name": "Weigh in", "url": "/weight"}],
 }
 
@@ -81,6 +84,77 @@ def backup_download() -> FileResponse:
                         media_type="application/octet-stream",
                         background=BackgroundTask(shutil.rmtree, folder,
                                                   ignore_errors=True))
+
+
+# The quick-log page: a static page (nutrition/static/quick/) that the phone
+# keeps with a service worker, so it opens at once, even offline or while
+# the server is still starting. It gets its data from the JSON routes below.
+QUICK_DIR = STATIC_DIR / "quick"
+QUICK_FILES = ("index.html", "quick.css", "quick-core.js", "quick.js", "sw.js")
+
+
+@functools.cache
+def quick_version() -> str:
+    """A short hash of the page's files and palettes. It is in the names of
+    the files the page loads and in the service worker, so a new version of
+    the page reaches the phone the next time it is opened online."""
+    digest = hashlib.sha256()
+    for name in QUICK_FILES:
+        digest.update((QUICK_DIR / name).read_bytes())
+    digest.update(json.dumps([theme.LIGHT, theme.DARK], sort_keys=True).encode())
+    return digest.hexdigest()[:12]
+
+
+def _quick_palettes() -> str:
+    """Both palettes as CSS variables: light, dark, or the device's choice
+    (the page sets data-theme from the Appearance setting)."""
+    def block(palette: dict) -> str:
+        return "".join(f"--ph-{k}:{v};" for k, v in palette.items())
+    return (f":root{{{block(theme.LIGHT)}--ph-accent:{theme.ACCENT};--ph-warn:{theme.WARN};}}"
+            f"@media (prefers-color-scheme: dark){{:root[data-theme=auto]{{{block(theme.DARK)}}}}}"
+            f":root[data-theme=dark]{{{block(theme.DARK)}}}")
+
+
+@app.get("/quick", include_in_schema=False)
+def quick_redirect() -> RedirectResponse:
+    return RedirectResponse("/quick/")
+
+
+@app.get("/quick/", include_in_schema=False)
+def quick_page() -> HTMLResponse:
+    html = ((QUICK_DIR / "index.html").read_text(encoding="utf-8")
+            .replace("{{VERSION}}", quick_version())
+            .replace("{{PALETTES}}", _quick_palettes())
+            .replace("{{LIGHT_BACK}}", theme.LIGHT["back-1"])
+            .replace("{{DARK_BACK}}", theme.DARK["back-1"]))
+    # the service worker keeps its own copy; the browser need not
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/quick/sw.js", include_in_schema=False)
+def quick_worker() -> Response:
+    js = (QUICK_DIR / "sw.js").read_text(encoding="utf-8").replace(
+        "{{VERSION}}", quick_version())
+    return Response(js, media_type="text/javascript",
+                    headers={"Cache-Control": "no-cache"})
+
+
+def _quick_json(data: dict) -> JSONResponse:
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/quick/foods", include_in_schema=False)
+def quick_foods() -> JSONResponse:
+    """The foods to offer on the quick page (see quick.foods_payload)."""
+    with db.db.transaction():
+        return _quick_json(quick.foods_payload(db))
+
+
+@app.get("/api/quick/today", include_in_schema=False)
+def quick_today(day: str = "") -> JSONResponse:
+    """What was eaten on ``day`` (the phone's today; see quick.today_payload)."""
+    with db.db.transaction():
+        return _quick_json(quick.today_payload(db, day))
 
 
 # Serve food photos at /food-images/<name>.
