@@ -29,7 +29,12 @@ from .db import NutritionDB, _now
 # kind -> the setting that switches it on or off (settings.CHOICES)
 KINDS = {"pattern": "card_pattern"}
 MODEL = chat.MODELS["fast"]   # picking and wording one finding needs no more
-MAX_TOKENS = 300
+# Thinking off. The fast model thinks by default, and thinking counts toward
+# max_tokens: with 300 it could spend them all thinking and return no text
+# (the first real card failed that way). The numbers are worked out already;
+# the card only picks one and words it.
+THINKING = {"type": "disabled"}
+MAX_TOKENS = 400
 MAX_CHARS = 600               # a longer card is cut
 STALE_MINUTES = 10            # "pending" for longer: the writer died; shown as failed
 WINDOW_DAYS = 56              # the analyses cover the 8 weeks before today
@@ -275,8 +280,9 @@ async def make(db: NutritionDB, kind: str = "pattern", today: date | None = None
         message = _message(data, earlier(db, kind, today))
         client = client or await asyncio.to_thread(chat._client)
         response = await client.messages.create(
-            model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM,
+            model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, thinking=THINKING,
             messages=[{"role": "user", "content": message}])
+        stop = getattr(response, "stop_reason", None) or "unknown"
         tokens_in = getattr(response.usage, "input_tokens", 0) or 0
         tokens_out = getattr(response.usage, "output_tokens", 0) or 0
         text = _clean("".join(b.text for b in response.content
@@ -294,5 +300,6 @@ async def make(db: NutritionDB, kind: str = "pattern", today: date | None = None
     if text:
         _finish(db, kind, day, token, "done", text, MODEL, dollars)
     else:
-        _finish(db, kind, day, token, "failed", "Claude gave no text.", MODEL, dollars)
+        _finish(db, kind, day, token, "failed",
+                f"Claude gave no text; its reply stopped with {stop}", MODEL, dollars)
     return get(db, kind, day)

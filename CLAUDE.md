@@ -308,5 +308,9 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   database (that is why `NUTRITION_PHOTOS=database` is set there). The online database is
   shared by every start, and migrations run at each start, so a migration must be safe to
   run on a database that already holds real data.
+- **The models think by default, and thinking counts toward `max_tokens`.** With a small
+  `max_tokens` a reply can stop (`stop_reason` "max_tokens") before any text. The chat has
+  room (2,000); a card switches thinking off (`cards.THINKING`, accepted by the fast
+  model at its default effort). A new call with a small `max_tokens` must do one or the other.
 - **Cold starts.** Online, the first request after a quiet spell starts the app (a few
   seconds, plus Neon waking up). Import-time work in `main.py` makes that slower.
