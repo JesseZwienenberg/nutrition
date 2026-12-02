@@ -37,6 +37,8 @@ nutrition/experiments.py a change against its baseline: means, Welch intervals  
 nutrition/backup.py      copy a whole database into another; export_file for Settings
 nutrition/day_notes.py   the note per day
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
+nutrition/static/quick/  the quick-log page (/quick/): html, css, js, service worker   no NiceGUI
+nutrition/quick.py       the quick page's data (GET /api/quick/foods, /today)    uses db, no UI
 nutrition/highlights.py  home-page highlights                                       uses db
 nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
 nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
@@ -82,7 +84,8 @@ What the tests are:
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
-  `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
+  `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
+  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node).
 
 ## Conventions
 
@@ -220,6 +223,18 @@ What the tests are:
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
   what the app remembers for itself: the day of the last backup, this month's
   assistant usage. They are not choices and not in `get_all`.
+- **The quick-log page is not NiceGUI.** `/quick/` is a static page
+  (`nutrition/static/quick/`) that a service worker (`/quick/sw.js`, scope `/quick/`)
+  keeps on the phone, so it opens without the server. main.py serves the page and the
+  worker with the version filled in (`quick_version()`, a hash of the files and
+  palettes: change a file and phones fetch it anew) and the JSON routes, each over
+  one connection (`quick.py`; a fixed number of queries). The page keeps the last
+  answers in `localStorage` and asks with `X-Requested-With: XMLHttpRequest`, so an
+  expired Google sign-in (IAP) answers 401 instead of a redirect. `quick-core.js`
+  holds its pure functions, copies of `portions.py`, `clock.today`,
+  `foodsearch.rank` and `ui.fmt`; `tests/test_quick_js.py` runs them with node
+  against the Python. Change one side, change both. Colours come from
+  `theme.LIGHT`/`DARK` as CSS variables; no web fonts (it must open offline).
 - **The add sheet and the pickers show a few foods, not all.** They ask
   `foodsearch.rank` for the best matches (`SHEET_RESULTS`, `PICKER_RESULTS`); do not go
   back to building a tile per food.

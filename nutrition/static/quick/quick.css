@@ -1,0 +1,96 @@
+/* The quick-log page. Colours are the app's palette variables (filled in
+   from core/theme.py in index.html), so it follows light and dark like the
+   rest of the app. No web fonts: the page has to open without a network. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--ph-paper); color: var(--ph-ink);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px; line-height: 1.35; -webkit-text-size-adjust: 100%;
+}
+.q-page {
+  max-width: 560px; margin: 0 auto;
+  padding: calc(14px + env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom));
+}
+.q-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.q-title, .q-day, .q-sheet-title {
+  font-family: Fraunces, Georgia, "Noto Serif", serif; letter-spacing: -.02em;
+  font-weight: 600; margin: 0;
+}
+.q-title { font-size: 28px; }
+.q-full { color: var(--ph-primary); font-weight: 600; text-decoration: none; font-size: 14px; }
+.q-muted { color: var(--ph-muted); }
+.q-small { font-size: 13px; }
+.q-num { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+.q-card {
+  background: var(--ph-surface); border: 1px solid var(--ph-line); border-radius: 18px;
+  padding: 14px 16px; margin-top: 12px;
+}
+.q-day { font-size: 17px; }
+.q-kcal { margin-top: 6px; font-size: 15px; }
+.q-kcal .q-num { font-size: 30px; font-weight: 600; }
+.q-unit { color: var(--ph-muted); }
+.q-bar { height: 8px; border-radius: 4px; background: var(--ph-track); margin: 8px 0 6px; overflow: hidden; }
+.q-bar > div { height: 100%; width: 0; background: var(--ph-primary); border-radius: 4px; transition: width .3s; }
+.q-bar.over > div { background: var(--ph-warn); }
+
+.q-entries { list-style: none; margin: 10px 0 0; padding: 0; }
+.q-entries:empty { display: none; }
+.q-entries li {
+  display: flex; align-items: center; gap: 8px; padding: 7px 0;
+  border-top: 1px solid var(--ph-line); font-size: 14px;
+}
+.q-entry-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-entry-amount { color: var(--ph-muted); white-space: nowrap; }
+.q-entry-kcal { white-space: nowrap; min-width: 64px; text-align: right; }
+.q-entry-time { color: var(--ph-muted); font-size: 12px; width: 38px; flex: 0 0 auto; }
+.q-entry-state { width: 18px; flex: 0 0 auto; display: inline-flex; justify-content: center; }
+.q-entry-state svg { width: 16px; height: 16px; }
+.q-entries li.waiting .q-entry-state { color: var(--ph-note); }
+.q-entries li.saved .q-entry-state { color: var(--ph-primary); }
+.q-entries li.failed { color: var(--ph-warn); }
+.q-entry-reason { display: block; font-size: 12px; white-space: normal; }
+
+.q-status {
+  margin: 12px 2px 0; font-size: 13px; color: var(--ph-muted);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 20px;
+}
+.q-status.note { color: var(--ph-note); }
+.q-status button, .q-link {
+  font: inherit; color: var(--ph-primary); background: var(--ph-primary-soft);
+  border: 0; border-radius: 10px; padding: 4px 10px; font-weight: 600; cursor: pointer;
+}
+
+.q-search {
+  width: 100%; margin-top: 12px; padding: 11px 16px; font: inherit; font-size: 16px;
+  color: var(--ph-ink); background: var(--ph-surface);
+  border: 1px solid var(--ph-line); border-radius: 22px; outline: none;
+}
+.q-search:focus { border-color: var(--ph-primary); }
+.q-search::-webkit-search-cancel-button { filter: grayscale(1); opacity: .6; }
+.q-hint { margin: 8px 4px 0; }
+.q-hint:empty { display: none; }
+.q-tiles {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 12px; padding-top: 10px;
+}
+.q-tile {
+  display: flex; flex-direction: column; gap: 4px; text-align: left;
+  background: none; border: 0; padding: 0; color: inherit; font: inherit;
+}
+button.q-tile { cursor: pointer; }
+button.q-tile:active .q-photo { transform: scale(.96); }
+.q-photo {
+  width: 100%; aspect-ratio: 1; border-radius: 18px; object-fit: cover; display: block;
+  background: var(--ph-primary-soft);
+}
+.q-letter {
+  width: 100%; aspect-ratio: 1; border-radius: 18px; display: flex; align-items: center;
+  justify-content: center; color: white; font-size: 30px; font-weight: 600;
+}
+.q-tile-name {
+  font-size: 13px; font-weight: 600; line-height: 1.2;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.q-tile-sub { font-size: 12px; color: var(--ph-muted); }

@@ -845,6 +845,17 @@ class NutritionDB:
             "ORDER BY day DESC, id DESC LIMIT 1", (food_id, food_id))
         return row["grams"] if row else None
 
+    def last_grams_by_food(self, days: int = 365) -> dict[int, float]:
+        """``last_grams`` for every food logged in the last ``days`` days, in
+        one query: ``{food id: grams}``, an earlier version's entries counting
+        for the food it is a version of."""
+        since = (clock.today() - timedelta(days=days)).isoformat()
+        rows = self.db.query(
+            "SELECT COALESCE(f.version_of, f.id) AS food_id, e.grams "
+            "FROM log_entries e JOIN foods f ON f.id = e.food_id "
+            "WHERE e.day >= ? AND e.planned = 0 ORDER BY e.day, e.id", (since,))
+        return {r["food_id"]: r["grams"] for r in rows}      # the last one wins
+
     def mark_entry_actual(self, entry_id: int) -> None:
         """Converts a planned entry into a real one — the food was actually
         eaten, not just intended. A no-op for an entry that's already
