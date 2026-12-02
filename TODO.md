@@ -31,16 +31,20 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 - Read-only questions about your data: the **Ask** panel (`chat.py` on top of the look-ups in `assistant.py`).
 - A monthly budget the app keeps itself, next to the limit in the Claude Console.
 - Logging by chat: the assistant proposes foods, you tap Add or Cancel (`chat_actions.py`).
+- Creating products by chat: from a label you type, or as an estimate when you ask for one. The chat shows the values; **Check and save** opens the food form filled in, and only its Save adds the food.
 - Your own message shows the moment you press Send. Before, the first question after the app started waited several seconds while the Claude SDK loaded.
 
 ### Order
 1. ~~Read-only questions about your data.~~ Done.
 2. ~~Logging with a confirm step.~~ Done.
-3. **Next:** creating products (the riskiest, so last).
-4. ~~Day notes to entries~~ Done (as a card on Home). Photos of a plate or a label: still open.
+3. ~~Creating products.~~ Done, from typed labels in the chat and from a photo of a label in the food form (**Read a label**).
+4. ~~Day notes to entries~~ Done (as a card on Home). ~~Photos of a label and of a plate~~ Done (Read a label in the food form; the camera button in the chat).
 
 ### Still to check on your phone
 - Logging by chat with real answers from Claude (only tested with scripted answers).
+- Creating a product by chat with real answers: type a label, check the form, save. Also ask for an estimate once and see that it says so.
+- **A photo of your plate** in the chat, with real meals: how close the amounts are (weigh a few plates to compare), and whether Fast recognises your food well enough or the chat should use Balanced for photos.
+- **Read a label** with real labels, on the Fast model first (Settings → Assistant → Reading a label). Watch for kJ taken as kcal, the per-portion column taken for per 100 g, and sugar or saturated fat mixed up. If Fast gets them wrong, try Balanced.
 
 ## 2. Barcode scanning
 

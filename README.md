@@ -255,6 +255,57 @@ What leaves your computer: your question, and the parts of your log the
 assistant looks up to answer it (totals, entries, goals, weigh-ins; never
 photos). Conversations are not stored by the app.
 
+### Adding a new food by chat
+
+Type a label into the chat ("add Skyr naturel from Milbona: 63 kcal, 11 g
+protein, 4 g carbs of which 4 g sugar, 0.2 g fat, 0.1 g salt, a tub is 150 g")
+and the assistant fills in a new food. Nothing is saved yet: the chat shows the
+values with **Check and save**, which opens the ordinary food form with
+everything filled in. You correct what is wrong, add a photo if you like, and
+save it there. After that you can ask it to log the food.
+
+Without a label you can ask it to estimate a food ("add a portion of
+kapsalon from the snack bar, estimate it"). It then says the values are its
+estimate, and the food is saved as an estimate (kept out of the leaderboards
+and Plan a day), just like an estimate you make yourself. It refuses
+impossible values (more than 100 g of something per 100 g, sugar above
+carbs), and a name that is already in your library.
+
+### A photo of your plate
+
+The camera button next to the chat's text box adds a photo of your plate or
+meal to your next message (with no text, it asks "What is on my plate?").
+Claude names what it sees, estimates the grams, and looks each part up in
+your library. Then it shows the foods to add, as with logging by chat, but
+now with an amount you can change on every line, and a cross to leave a line
+out. Tell it amounts you know ("the rice was 250 g"), because amounts from a
+photo are rough: large portions in particular are easily underestimated.
+
+A part that isn't in your library (a restaurant dish, a snack-bar meal) comes
+with Claude's estimated values, and you choose each time:
+
+- **Just this once:** logged for that day only and kept out of your library
+  (like a Custom food, marked as an estimate).
+- **Into my library:** the food form opens with the estimate filled in; after
+  you save it there, the line logs that food.
+
+Add stays waiting until every new food has a choice. The photo is sent with
+that one message and not stored; later messages in the conversation see
+Claude's answer about it, not the photo. It uses the chat's model.
+
+### Reading a label from a photo
+
+In the food form, **Read a label** (under Nutrients) lets you take a photo of
+the nutrition table, or pick one. Claude reads it and fills in the values per
+100 g, and the brand, name and portion when the form doesn't have them yet.
+Nothing is saved: check every number against the label, then save as usual.
+Values that weren't on the label, or weren't readable, are listed under the
+button and set to 0. The photo itself isn't kept.
+
+It shows only when there is an API key, and each photo counts toward the
+assistant's monthly budget. **Settings → Assistant → Reading a label** chooses
+the model: Fast by default; switch to Balanced if Fast misreads labels.
+
 ### Pattern of the day
 
 A card at the top of Home with one finding from your last eight weeks, such as

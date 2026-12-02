@@ -133,6 +133,11 @@ MACRO_KCAL_PER_G = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}
 # energy that a calorie/macro consistency check still needs to account for.
 ALCOHOL_KCAL_PER_G = 7.0
 
+# Salt and sodium are two ways of labelling the same thing: table salt (NaCl)
+# is ~39.3% sodium by mass, which regulators round to a fixed EU/Codex factor —
+# salt (g) = sodium (mg) / 1000 * 2.5, i.e. sodium (mg) = salt (g) * 400.
+SODIUM_MG_PER_SALT_G = 400
+
 # Ethanol's density, for converting a label's ABV% into grams of pure
 # alcohol per 100 ml (the form the app actually stores and totals):
 # g/100ml = ABV% * ALCOHOL_DENSITY_G_PER_ML.

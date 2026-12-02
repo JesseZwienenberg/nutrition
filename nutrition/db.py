@@ -1019,11 +1019,16 @@ class NutritionDB:
         return self.add_entry(day, food_id, grams, planned=planned)
 
     @_atomic
-    def add_entries(self, day: str, items: list[tuple[int, float]],
+    def add_entries(self, day: str, items: list[tuple[int | dict, float]],
                     planned: bool = False) -> list[int]:
-        """Log several foods (``(food_id, grams)``) on one day, all or nothing."""
-        return [self.add_entry(day, food_id, grams, planned=planned)
-                for food_id, grams in items]
+        """Log several foods (``(food_id, grams)``) on one day, all or nothing,
+        in this order. Instead of a food id an item may hold a dict: a food
+        logged just this once, kept out of the library (see
+        ``add_custom_entry``)."""
+        return [self.add_custom_entry(day, food, grams, planned=planned)
+                if isinstance(food, dict) else
+                self.add_entry(day, food, grams, planned=planned)
+                for food, grams in items]
 
     @_atomic
     def copy_entries_to_day(self, entry_ids: list[int], day: str,

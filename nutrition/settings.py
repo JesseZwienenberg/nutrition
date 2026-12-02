@@ -19,6 +19,8 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     "grade_formula": ("classic", ("classic", "v2")),
     # Which Claude model answers in the Ask panel; see chat.MODELS.
     "assistant_model": ("fast", ("fast", "balanced", "best")),
+    # Which one reads a photo of a label in the food form; see labels.py.
+    "label_model": ("fast", ("fast", "balanced", "best")),
     # The Pattern of the day on Home, written by Claude once a day; see cards.py.
     "card_pattern": ("on", ("on", "off")),
     # Weekly advice on the Weekly review page, once a week.

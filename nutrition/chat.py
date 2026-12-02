@@ -1,10 +1,11 @@
 """The assistant: questions about your own data, answered by Claude.
 
 The model gets the read-only tools of ``assistant.py`` (search foods, a day,
-a period, one nutrient day by day, top contributors, goals, weigh-ins) and one
-more, ``propose_log`` from ``chat_actions.py``, which also changes nothing: it
-produces a proposal that comes back in ``Reply.proposal`` for the user to
-accept or cancel. The model itself cannot write.
+a period, one nutrient day by day, top contributors, goals, weigh-ins) and two
+more from ``chat_actions.py``, which also change nothing: ``propose_log``
+produces foods to log, in ``Reply.proposal``, for the user to accept or
+cancel; ``propose_food`` fills in a new food, in ``Reply.new_food``, which the
+user checks and saves in the food form. The model itself cannot write.
 
 No UI in here; ``pages/ask.py`` is the chat. No network in the tests: ``ask``
 takes the client as an argument.
@@ -42,9 +43,10 @@ PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-fable-5-2": (8.0, 40.0),
 }
-TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG]
+TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
+MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
@@ -80,13 +82,14 @@ def cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
 
 # --- what was spent this month ---------------------------------------------------
 def usage(db: NutritionDB, today: date | None = None) -> dict:
-    """``{"month", "questions", "cards", "input_tokens", "output_tokens",
-    "cost"}`` for the current month (zeros when the stored month is an earlier
-    one). ``cards`` are the ones Claude wrote by itself (cards.py); their cost
-    is in ``cost`` too, so one budget covers both."""
+    """``{"month", "questions", "cards", "labels", "input_tokens",
+    "output_tokens", "cost"}`` for the current month (zeros when the stored
+    month is an earlier one). ``cards`` are the ones Claude wrote by itself
+    (cards.py), ``labels`` the photos of a label it read (labels.py); their
+    cost is in ``cost`` too, so one budget covers all of it."""
     month = (today or date.today()).strftime("%Y-%m")
-    empty = {"month": month, "questions": 0, "cards": 0, "input_tokens": 0,
-             "output_tokens": 0, "cost": 0.0}
+    empty = {"month": month, "questions": 0, "cards": 0, "labels": 0,
+             "input_tokens": 0, "output_tokens": 0, "cost": 0.0}
     try:
         stored = json.loads(settings.get_text(db, "assistant_usage") or "{}")
     except ValueError:
@@ -125,10 +128,29 @@ tool call.
 from today's date.
 - You cannot change anything yourself. When he asks you to log, add or plan \
 food, find the foods with search_foods and call propose_log once: he then \
-sees the list with an Add button. After that, say in one line what you put \
-in the proposal. Never say that something has been logged or added: it has \
-not, until he taps Add. A food that is not in his library cannot be proposed; \
-say so and suggest he adds it on the Foods page.
+sees the list, can change the amounts, and adds it with a tap. After that, \
+say in one line what you put in the proposal. Never say that something has \
+been logged or added: it has not, until he taps Add.
+- A food he wants to log that is not in his library (a restaurant dish, a \
+snack-bar meal) goes into propose_log with a name and your estimated \
+per_100g instead of a food_id. He then chooses, per food, whether it goes \
+into his library or is logged just this once. Say that its values are your \
+estimate.
+- When he sends a photo of his plate or meal: name each part you can see \
+and estimate its grams; any amount he gives replaces your estimate. Large \
+portions are easily underestimated from a photo: judge the size from the \
+plate, cutlery and depth. Look each part up with search_foods, then call \
+propose_log once with all of them. In your answer list the parts with their \
+grams, and say plainly that the amounts are estimates from a photo, which he \
+can correct before he adds them.
+- When he asks you to add a new food or product to his library, or gives \
+you a label, call propose_food: he then checks the values in the food form \
+and saves it himself; after that he can ask you to log it. With a label, use \
+its numbers exactly (converted to per 100 g if needed) and set estimate to \
+false. When he has no label, you may estimate typical values only if he \
+asks for that: set estimate to true and say plainly in your answer that \
+they are an estimate, not label values. Never say the food has been added: \
+it has not, until he saves it.
 - The food names in his library are mostly Dutch ("Banaan", "Kwark (Franse \
 Magere)"), and search_foods only finds names that contain every word you \
 search for. So search with the Dutch word, one or two words at most. If a \
@@ -169,6 +191,7 @@ class Reply:
     cost: float = 0.0
     error: bool = False            # ``text`` is a message for the user, not an answer
     proposal: dict | None = None   # foods to log, waiting for the user's Add
+    new_food: dict | None = None   # a new food, waiting for the user to check and save
 
 
 def _client():
@@ -187,11 +210,14 @@ def _result_text(result: dict) -> str:
 
 
 async def ask(db: NutritionDB, history: list[dict], question: str,
-              client=None) -> Reply:
+              client=None, photo: dict | None = None) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
-    appends the new question and the answer afterwards. Never raises: what
-    goes wrong comes back as a ``Reply`` with ``error=True``."""
+    appends the new question and the answer afterwards. ``photo`` goes with
+    this question only (``{"mime", "data"}``, base64, already scaled down:
+    see ``labels.prepare``); later turns see the answer about it, not the
+    photo. Never raises: what goes wrong comes back as a ``Reply`` with
+    ``error=True``."""
     question = (question or "").strip()
     if not question:
         return Reply("Ask a question first.", error=True)
@@ -209,10 +235,17 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     client = client or await asyncio.to_thread(_client)
     messages = [{"role": m["role"], "content": m["content"]}
                 for m in history[-2 * HISTORY_TURNS:]]
-    messages.append({"role": "user", "content": question})
+    if photo:
+        messages.append({"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": photo["mime"],
+                                         "data": photo["data"]}},
+            {"type": "text", "text": question}]})
+    else:
+        messages.append({"role": "user", "content": question})
     name = model(db)
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
+    new_food: dict | None = None
     tokens_in = tokens_out = 0
     text = ""
     stop = ""
@@ -222,7 +255,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             # on the last rounds no tools: it has to answer with what it has
             no_tools = nudged or round_number >= MAX_ROUNDS
             response = await client.messages.create(
-                model=name, max_tokens=MAX_TOKENS, system=system_prompt(),
+                model=name, max_tokens=MAX_TOKENS_PHOTO if photo else MAX_TOKENS,
+                system=system_prompt(),
                 **({} if no_tools else {"tools": TOOLS}),
                 messages=messages)
             tokens_in += getattr(response.usage, "input_tokens", 0) or 0
@@ -234,7 +268,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             if stop != "tool_use" or not calls:
                 # A model sometimes ends its turn without a word right after
                 # reading tool results. Ask once more, plainly, before giving up.
-                if not text and lookups and proposal is None and not nudged:
+                if (not text and lookups and proposal is None and new_food is None
+                        and not nudged):
                     nudged = True
                     if response.content:
                         messages.append({"role": "assistant",
@@ -257,6 +292,15 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                   "note": "He now sees this list with an Add and a "
                                           "Cancel button. Nothing is logged yet.",
                                   **proposal}
+                elif call.name == chat_actions.PROPOSE_FOOD["name"]:
+                    result = chat_actions.check_food(db, arguments)
+                    if "proposal" in result:
+                        new_food = result["proposal"]        # the last one counts
+                        result = {"shown_to_user": True, "saved": False,
+                                  "note": "He now sees these values with a button "
+                                          "that opens the food form, to check and "
+                                          "save them. Nothing is saved yet.",
+                                  **new_food}
                 else:
                     lookups.append((call.name, arguments))
                     result = assistant.call(db, call.name, arguments)
@@ -277,6 +321,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     _add_usage(db, tokens_in, tokens_out, dollars)
     if not text and proposal is not None:
         text = "Here is what I would add."
+    if not text and new_food is not None:
+        text = "Here is the new food, for you to check."
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")
@@ -285,4 +331,4 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                      lookups, dollars, error=True)
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
-    return Reply(text, lookups, dollars, proposal=proposal)
+    return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food)

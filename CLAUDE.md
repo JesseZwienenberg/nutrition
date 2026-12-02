@@ -27,7 +27,8 @@ nutrition/body.py        weight trend and energy-use estimate                   
 nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
-nutrition/chat_actions.py  the one thing the assistant may propose (log foods); no writes
+nutrition/chat_actions.py  what the assistant may propose (log foods, a new food); no writes
+nutrition/labels.py      a photo of a label -> food values, one call (Read a label)  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
@@ -78,7 +79,7 @@ What the tests are:
   `test_idle.py` the online idle safeguard; `test_round_trips.py` query counts per page.
 - Pure logic has a file each: `test_planner.py`, `test_foodsearch.py`, `test_levers.py`,
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
-  `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
+  `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons).
 
 ## Conventions
@@ -163,11 +164,24 @@ What the tests are:
   An answer is written to that store before the page is touched, because the user may
   have moved on while waiting.
 - **The assistant never writes.** `chat.ask` gives Claude the look-ups in
-  `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG`. That tool only validates
-  (`chat_actions.check`) and returns a proposal in `Reply.proposal`; the panel shows it
-  with Add and Cancel, and only the user's tap calls `chat_actions.apply` ->
-  `db.add_entries`. Keep it that way for anything else the assistant should be able to
-  change: a `propose_…` tool, a card, a tap. A new look-up is a function in
+  `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG` and `PROPOSE_FOOD`. Those only
+  validate (`chat_actions.check`, `check_food`) and return a proposal in
+  `Reply.proposal` / `Reply.new_food`; the panel shows foods to log with Add and
+  Cancel (only Add calls `chat_actions.apply` -> `db.add_entries`), and a new food
+  with Check and save, which opens the ordinary food form (`library._food_form`)
+  filled in; only its Save writes. A new food from the model is an estimate
+  (`is_estimate`) unless it comes from a label the user gave. **Read a label** in the
+  food form (`labels.read`) sends a photo with the same tool and checks
+  (`check_food(..., for_form=True)`: the name may be missing or known) and only fills the
+  form; its model is the `label_model` setting. A `propose_log` item may be a food
+  that is not in the library (`name` + estimated `per_100g` instead of `food_id`;
+  checked with `check_food`); the panel asks per such item "just this once" (logged
+  through `db.add_entries` with a dict: `add_custom_entry`, `is_custom` +
+  `is_estimate`) or "into my library" (the food form first). Amounts on the card
+  are editable; validate them in Python before `apply`. A photo in the chat
+  (`chat.ask(..., photo=)`, scaled by `labels.prepare`) goes with that one question
+  only. Keep it that way for
+  anything else the assistant should be able to change: a `propose_…` tool, a card, a tap. A new look-up is a function in
   `assistant.py` with a schema and a test; `tests/test_assistant.py` fails if that file
   contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the

@@ -82,6 +82,19 @@ def _model_text() -> dict[str, tuple[str, str]]:
     return out
 
 
+def _label_model_text() -> dict[str, tuple[str, str]]:
+    words = {"fast": ("Fast", "The cheapest. Try it first."),
+             "balanced": ("Balanced", "If Fast misreads labels."),
+             "best": ("Best", "The most careful, and the most expensive.")}
+    out = {}
+    for key, (label, text) in words.items():
+        # a photo is about 1,600 tokens; with the instructions and the
+        # thinking before the answer, roughly 3,000 in and 1,500 out
+        typical = chat.cost(chat.MODELS[key], 3_000, 1_500)
+        out[key] = (label, f"{text} About ${typical:.3f} a photo (an estimate).")
+    return out
+
+
 def _last_backup(day: str) -> str:
     if not day:
         return "No backup downloaded yet."
@@ -139,6 +152,12 @@ def render(db: NutritionDB) -> None:
                          "a few look-ups uses roughly 10,000 in and 300 out."
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "assistant_model", _model_text())
+                ui.label("Reading a label").classes("text-sm").style(
+                    "font-weight:600;margin-top:14px")
+                ui.label("Which model reads a photo of a label in the food form "
+                         "(Read a label).").classes("ph-muted text-xs").style(
+                    "margin-bottom:6px")
+                _choice(db, "label_model", _label_model_text())
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Claude's cards").classes("ph-display text-xl")
                 ui.label("Short cards Claude writes by itself from the app's own "
