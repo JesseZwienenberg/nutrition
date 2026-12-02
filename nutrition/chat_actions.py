@@ -170,16 +170,21 @@ def _number(value, what: str) -> float:
     return number
 
 
-def check_food(db: NutritionDB, arguments: dict) -> dict:
+def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> dict:
     """``{"proposal": {...}}`` for a new food that can be shown to the user,
     or ``{"error": ...}`` for the model to correct. The proposal holds what
     the food form needs: ``name``, ``brand``, ``is_estimate`` (0/1),
     ``serving_grams``, ``serving_label``, ``price``, ``price_grams`` and
     every nutrient key per 100 g (sodium worked out from salt, or the other
     way round). Only impossible values are refused; the form itself warns
-    about values that merely look odd. Reads only."""
+    about values that merely look odd. Reads only.
+
+    ``for_form``: values read into a food form that is already open (a photo
+    of a label, see ``labels.py``). The name may then be missing and may be
+    one already in the library: the form holds the name, and may be editing
+    that very food."""
     name = str(arguments.get("name") or "").strip()
-    if not name:
+    if not name and not for_form:
         return {"error": "the food needs a name"}
     if len(name) > MAX_NAME:
         return {"error": f"the name is longer than {MAX_NAME} characters"}
@@ -228,9 +233,10 @@ def check_food(db: NutritionDB, arguments: dict) -> dict:
     if price and not price_grams:
         return {"error": "give price_grams with the price: how many grams it is for"}
     brand = str(arguments.get("brand") or "").strip()[:MAX_NAME]
-    same = [f for f in db.foods(include_variations=True)
-            if _nocase(name) in (_nocase(f["name"]), _nocase(variation_label(f)))
-            and _nocase(brand) == _nocase(f["brand"] or "")]
+    same = [] if for_form else [
+        f for f in db.foods(include_variations=True)
+        if _nocase(name) in (_nocase(f["name"]), _nocase(variation_label(f)))
+        and _nocase(brand) == _nocase(f["brand"] or "")]
     if same:
         return {"error": f"there is already a food called {variation_label(same[0])!r} "
                          f"(id {same[0]['id']}) in his library; use that one, or "

@@ -37,12 +37,13 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 ### Order
 1. ~~Read-only questions about your data.~~ Done.
 2. ~~Logging with a confirm step.~~ Done.
-3. ~~Creating products.~~ Done (from typed labels; photos of a label are still open).
-4. ~~Day notes to entries~~ Done (as a card on Home). Photos of a plate or a label: still open.
+3. ~~Creating products.~~ Done, from typed labels in the chat and from a photo of a label in the food form (**Read a label**).
+4. ~~Day notes to entries~~ Done (as a card on Home). Photos of a label: done (Read a label). Photos of a plate: still open.
 
 ### Still to check on your phone
 - Logging by chat with real answers from Claude (only tested with scripted answers).
 - Creating a product by chat with real answers: type a label, check the form, save. Also ask for an estimate once and see that it says so.
+- **Read a label** with real labels, on the Fast model first (Settings → Assistant → Reading a label). Watch for kJ taken as kcal, the per-portion column taken for per 100 g, and sugar or saturated fat mixed up. If Fast gets them wrong, try Balanced.
 
 ## 2. Barcode scanning
 

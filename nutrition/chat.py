@@ -81,13 +81,14 @@ def cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
 
 # --- what was spent this month ---------------------------------------------------
 def usage(db: NutritionDB, today: date | None = None) -> dict:
-    """``{"month", "questions", "cards", "input_tokens", "output_tokens",
-    "cost"}`` for the current month (zeros when the stored month is an earlier
-    one). ``cards`` are the ones Claude wrote by itself (cards.py); their cost
-    is in ``cost`` too, so one budget covers both."""
+    """``{"month", "questions", "cards", "labels", "input_tokens",
+    "output_tokens", "cost"}`` for the current month (zeros when the stored
+    month is an earlier one). ``cards`` are the ones Claude wrote by itself
+    (cards.py), ``labels`` the photos of a label it read (labels.py); their
+    cost is in ``cost`` too, so one budget covers all of it."""
     month = (today or date.today()).strftime("%Y-%m")
-    empty = {"month": month, "questions": 0, "cards": 0, "input_tokens": 0,
-             "output_tokens": 0, "cost": 0.0}
+    empty = {"month": month, "questions": 0, "cards": 0, "labels": 0,
+             "input_tokens": 0, "output_tokens": 0, "cost": 0.0}
     try:
         stored = json.loads(settings.get_text(db, "assistant_usage") or "{}")
     except ValueError:

@@ -167,6 +167,8 @@ def install(db: NutritionDB) -> None:
             f"{now['questions']} question{'s' if now['questions'] != 1 else ''}, "
             + (f"{now['cards']} card{'s' if now['cards'] != 1 else ''}, "
                if now["cards"] else "")
+            + (f"{now['labels']} label{'s' if now['labels'] != 1 else ''}, "
+               if now["labels"] else "")
             + f"{_money(now['cost'])} of ${chat.budget():.0f}")
         send_button.set_enabled(not state["busy"])
         to_bottom()
@@ -241,7 +243,7 @@ def install(db: NutritionDB) -> None:
                 "ph-num text-xs ph-muted")
             ui.label(f'sugar {fmt(food["sugar_g"], "g")} g · '
                      f'saturated fat {fmt(food["saturated_g"], "g")} g · '
-                     f'fibre {fmt(food["fiber_g"], "g")} g · '
+                     f'fiber {fmt(food["fiber_g"], "g")} g · '
                      f'salt {fmt(food["salt_g"], "g")} g').classes(
                 "ph-num text-xs ph-muted")
             if estimate:

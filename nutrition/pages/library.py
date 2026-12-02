@@ -15,12 +15,12 @@ from nicegui import run, ui
 
 from nutrition.core import config, theme
 
-from .. import foodsearch, importer
+from .. import chat, foodsearch, importer, labels
 from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
-from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
-                         NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
+from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
+                         CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
 from ..ui import (barcode_dialog, confirm_dialog, fmt, fmt_price, food_square,
                   food_thumb, portion_inputs)
 
@@ -441,6 +441,47 @@ def abv_grams(abv_input) -> float:
     return float(abv_input.value or 0) * ALCOHOL_DENSITY_G_PER_ML
 
 
+def _label_reader(db, on_reading):
+    """The "Read a label" button of the food form: take or choose a photo of
+    the nutrition table, have Claude read it (``labels.read``), and hand a
+    good ``labels.Reading`` to ``on_reading``. Only shown when there is an
+    API key. Returns the note under it, which the form fills in afterwards."""
+    if not chat.available():
+        return ui.label().classes("hidden")
+
+    async def read(event) -> None:
+        data = await event.file.read()
+        picker.reset()                      # so the same photo can be picked again
+        note = ui.notification("Reading the label…", spinner=True, timeout=None)
+        try:
+            reading = await labels.read(db, data)
+        finally:
+            note.dismiss()
+        if reading.error or not reading.values:
+            ui.notify(reading.error or "Nothing could be read from the photo.",
+                      type="warning", multi_line=True)
+            return
+        on_reading(reading)
+        ui.notify("Read. Check the values before you save.", type="positive")
+
+    # The picker itself stays hidden; the button opens it in the browser, so
+    # the phone still counts it as your tap and shows the camera.
+    picker = ui.upload(auto_upload=True, max_files=1, on_upload=read,
+                       max_file_size=25_000_000).props(
+        'accept="image/*"').classes("hidden").mark("label-upload")
+    with ui.row().classes("items-center gap-2 w-full no-wrap").style("margin-top:2px"):
+        ui.button("Read a label", icon="photo_camera").props(
+            "outline no-caps dense color=primary").style(
+            "flex:0 0 auto;padding:2px 10px").on(
+            "click", js_handler=f"() => runMethod({picker.id}, 'pickFiles', [])").mark(
+            "label-read")
+        ui.label("A photo of the nutrition table: Claude fills in the values "
+                 "below, for you to check.").classes("ph-muted text-xs")
+    note = ui.label().classes("text-xs").style(f"color:{theme.NOTE}").mark("label-note")
+    note.set_visibility(False)
+    return note
+
+
 # --- product form ------------------------------------------------------------
 def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                kind: str = "product", group_id: int | None = None,
@@ -497,6 +538,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
         refresh_price_hint()
 
         ui.label("Nutrients").classes("ph-muted text-xs").style("margin-top:6px")
+        label_note = _label_reader(db, lambda reading: fill_from_label(reading))
         with ui.row().classes("items-center gap-2 w-full no-wrap").style(
                 "margin-top:2px"):
             ui.label("Amounts below are per").classes("ph-muted text-sm")
@@ -550,6 +592,33 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                 inp.on("blur", lambda _e: refresh_warnings())
         basis_input.on("blur", lambda _e: refresh_warnings())
         refresh_warnings()
+
+        def fill_from_label(reading: labels.Reading) -> None:
+            """The values read from a photo of the label, into this form.
+            Name, brand and portion only where the form has none yet; the
+            nutrients always (per 100 g). Nothing is saved."""
+            v = reading.values
+            if v["name"] and not (name.value or "").strip():
+                name.value = v["name"]
+            if v["brand"] and not (brand.value or "").strip():
+                brand.value = v["brand"]
+            if reading.serving_given:
+                serving.value = v["serving_grams"]
+                if v["serving_label"] and not (serving_label.value or "").strip():
+                    serving_label.value = v["serving_label"]
+            basis_input.value = 100
+            for key, box in inputs.items():
+                box.value = f'{v[key]:g}'
+            alcohol = v.get("alcohol_g") or 0
+            abv_input.value = round(alcohol / ALCOHOL_DENSITY_G_PER_ML, 2) if alcohol else None
+            refresh_warnings()
+            missing = [BY_KEY[k].label.lower() for k in reading.missing]
+            label_note.set_text(
+                "Filled in from the photo. Check every value against the label "
+                "before you save."
+                + (f" Not on the label, or not readable: {', '.join(missing)} "
+                   "(set to 0)." if missing else ""))
+            label_note.set_visibility(True)
 
         estimate_cb = ui.checkbox("This is just an estimate",
                                   value=is_estimate).style("margin-top:6px")

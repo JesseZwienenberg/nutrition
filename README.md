@@ -267,6 +267,19 @@ and Plan a day), just like an estimate you make yourself. It refuses
 impossible values (more than 100 g of something per 100 g, sugar above
 carbs), and a name that is already in your library.
 
+### Reading a label from a photo
+
+In the food form, **Read a label** (under Nutrients) lets you take a photo of
+the nutrition table, or pick one. Claude reads it and fills in the values per
+100 g, and the brand, name and portion when the form doesn't have them yet.
+Nothing is saved: check every number against the label, then save as usual.
+Values that weren't on the label, or weren't readable, are listed under the
+button and set to 0. The photo itself isn't kept.
+
+It shows only when there is an API key, and each photo counts toward the
+assistant's monthly budget. **Settings → Assistant → Reading a label** chooses
+the model: Fast by default; switch to Balanced if Fast misreads labels.
+
 ### Pattern of the day
 
 A card at the top of Home with one finding from your last eight weeks, such as
