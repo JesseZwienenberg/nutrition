@@ -492,6 +492,11 @@ def _variations_section(db, food: dict, food_id: int,
 
 def render(db: NutritionDB, food_id: int) -> None:
     food = db.get_food(food_id)
+    if food and food.get("version_of"):
+        # An earlier version (an entry from before a change links here):
+        # show the food itself.
+        food = db.get_food(food["version_of"])
+        food_id = food["id"] if food else food_id
     if not food:
         with theme.page_shell("Not found", active="foods"):
             ui.label("This food no longer exists.").classes("ph-muted")

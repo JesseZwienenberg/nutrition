@@ -17,7 +17,8 @@ from nutrition.core import config, theme
 
 from .. import foodsearch, importer
 from ..portions import portions_of
-from ..db import NutritionDB, display_name, price_per_100g, variation_label
+from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
+                  today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
                          NUTRIENT_KEYS, NUTRIENTS)
 from ..ui import (barcode_dialog, confirm_dialog, fmt, fmt_price, food_square,
@@ -588,13 +589,23 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     "group_id": prefill.get("group_id") if food_id else group_id,
                     **{k: value(k) for k in inputs},
                     "alcohol_g": abv_grams(abv_input)}
-            db.upsert_food(data, food_id)
-            ui.notify("Saved", type="positive")
-            dialog.close()
-            on_saved()
+
+            def write(from_day: str | None = None) -> None:
+                db.upsert_food(data, food_id, from_day=from_day)
+                ui.notify("Saved", type="positive")
+                dialog.close()
+                on_saved()
+
+            if food_id and values_differ(prefill, data):
+                today = today_iso()
+                days = db.earlier_days(food_id, today)
+                if days:
+                    _ask_which_days(data["name"], days, write, today, meal=False)
+                    return
+            write()
 
         theme.big_button("Save", "check", save,
-                         bg=theme.PRIMARY, fg="white", icon_color="white")
+                         bg=theme.PRIMARY, fg="white", icon_color="white").mark("food-save")
         if food_id:
             def do_delete() -> None:
                 db.archive_variation(food_id)
@@ -637,6 +648,42 @@ def _edit_dialog(db, food_id, on_saved, kind: str | None = None,
     dialog.open()
 
 
+def _ask_which_days(name: str, days: int, write, today: str, *, meal: bool) -> None:
+    """Saving a change to a food or meal that is already in the log: ask
+    whether the earlier days change too. ``write(from_day)`` saves; with
+    ``today`` the days before it keep what they had. For a food, fixing a
+    mistake comes first; for a meal, a new recipe does."""
+    what = "recipe" if meal else "values"
+    with ui.dialog() as ask, ui.element("div").classes("ph-card").style(
+            "width:90vw;max-width:400px;padding:20px"):
+        ui.label("Change earlier days too?").classes("ph-display text-xl")
+        ui.label(f'{name} is in your log on {days} '
+                 f'{"day" if days == 1 else "days"} before today.').classes(
+            "ph-muted text-sm").style("margin-top:4px")
+
+        def option(label: str, note: str, from_day: str | None, marker: str,
+                   first: bool) -> None:
+            with ui.column().classes("w-full gap-1").style("margin-top:14px"):
+                ui.button(label, on_click=lambda: (ask.close(), write(from_day))).props(
+                    ("unelevated" if first else "outline")
+                    + " no-caps color=primary").classes("w-full").mark(marker)
+                ui.label(note).classes("ph-muted text-xs")
+
+        fix = ("Fix a mistake",
+               f"Every day uses the new {what}, the earlier days too.",
+               None, "change-every-day")
+        new = (("The recipe changed" if meal else "The product changed"),
+               f"From today on. The earlier days keep the old {what}"
+               + ("." if meal else ", also the price."),
+               today, "change-from-today")
+        for i, (label, note, from_day, marker) in enumerate(
+                (new, fix) if meal else (fix, new)):
+            option(label, note, from_day, marker, first=i == 0)
+        with ui.row().classes("w-full justify-end").style("margin-top:12px"):
+            ui.button("Cancel", on_click=ask.close).props("flat no-caps color=grey-7")
+    ask.open()
+
+
 # --- meal builder ------------------------------------------------------------
 def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
                  copy_components_from: int | None = None) -> None:
@@ -655,6 +702,8 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
     elif copy_components_from:
         comps = [dict(c) for c in db.meal_components(copy_components_from)]
         copy_source = db.get_food(copy_components_from)
+    # The recipe as saved, to tell on Save whether it changed.
+    saved_recipe = [dict(c) for c in comps] if meal_id else []
     # A brand-new variation defaults to the source meal's current photo
     # (until you set your own) — same reasoning as _edit_dialog's
     # copy_image_from.
@@ -911,15 +960,26 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
             if not comps:
                 ui.notify("Add at least one ingredient", type="warning")
                 return
-            db.save_meal(name.value.strip(), current["image_path"], comps, meal_id,
-                        (serving_label.value or "").strip(),
-                        portions=portions_count.value or 1, group_id=group_id)
-            ui.notify("Meal saved", type="positive")
-            dialog.close()
-            on_saved()
+
+            def write(from_day: str | None = None) -> None:
+                db.save_meal(name.value.strip(), current["image_path"], comps, meal_id,
+                             (serving_label.value or "").strip(),
+                             portions=portions_count.value or 1, group_id=group_id,
+                             from_day=from_day)
+                ui.notify("Meal saved", type="positive")
+                dialog.close()
+                on_saved()
+
+            if meal_id and recipe_differs(saved_recipe, comps):
+                today = today_iso()
+                days = db.earlier_days(meal_id, today)
+                if days:
+                    _ask_which_days(name.value.strip(), days, write, today, meal=True)
+                    return
+            write()
 
         theme.big_button("Save meal", "check", save,
-                         bg=theme.PURPLE, fg="white", icon_color="white")
+                         bg=theme.PURPLE, fg="white", icon_color="white").mark("meal-save")
         if meal_id:
             def do_delete() -> None:
                 db.archive_variation(meal_id)

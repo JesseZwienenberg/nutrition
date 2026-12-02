@@ -146,20 +146,30 @@ def test_editing_a_meal_replaces_its_recipe(db, pantry):
     assert db.get_food(mid)["name"] == "Mix 2"
 
 
-def test_changing_a_product_marks_its_meals_stale_until_recomputed(db, pantry):
+def test_changing_a_product_recalculates_its_meals_straight_away(db, pantry):
     a, b, _ = pantry
     mid = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}, {"food_id": b, "grams": 100}])
     other = db.save_meal("Other", "", [{"food_id": b, "grams": 100}])
-    assert db.get_food(mid)["stale"] == 0
+    before_other = db.get_food(other)
 
     db.upsert_food({**db.get_food(a), "name": "A renamed"}, a)      # nutrients unchanged
-    assert db.get_food(mid)["stale"] == 0
+    assert db.get_food(mid)["energy_kcal"] == pytest.approx(200)
 
-    db.upsert_food({**db.get_food(a), "energy_kcal": 200}, a)
-    assert db.get_food(mid)["stale"] == 1
-    assert db.get_food(other)["stale"] == 0
-    assert db.get_food(mid)["energy_kcal"] == pytest.approx(200)    # still the cached value
+    db.upsert_food({**db.get_food(a), "energy_kcal": 200, "price": 4}, a)
+    m = db.get_food(mid)
+    assert m["stale"] == 0
+    assert m["energy_kcal"] == pytest.approx(250)                    # (200 + 300) / 2
+    assert m["price"] == pytest.approx(4 + 0.5)                      # 100 g of each
+    assert m["name"] == "Mix"
+    assert db.get_food(other) == before_other                        # B did not change
 
+
+def test_recompute_still_brings_an_old_stale_meal_up_to_date(db, pantry):
+    """Meals left stale by the app before it recalculated them itself."""
+    a, b, _ = pantry
+    mid = db.save_meal("Mix", "", [{"food_id": a, "grams": 100}, {"food_id": b, "grams": 100}])
+    db.db.execute("UPDATE foods SET energy_kcal = 200 WHERE id = ?", (a,))
+    db.db.execute("UPDATE foods SET stale = 1 WHERE id = ?", (mid,))
     db.recompute_meal(mid)
     m = db.get_food(mid)
     assert m["stale"] == 0 and m["energy_kcal"] == pytest.approx(250) and m["name"] == "Mix"

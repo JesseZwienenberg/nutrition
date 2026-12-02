@@ -859,7 +859,9 @@ def render(db: NutritionDB, day: str | None = None,
                 if e["customized"] or e["nutrients_customized"]:
                     tweaked.append(e)
                 else:
-                    m = merged.setdefault(e["food_id"], {"grams": 0.0,
+                    # A plan uses foods as they are now, also for an entry
+                    # of an earlier version (from before a change).
+                    m = merged.setdefault(e["base_id"], {"grams": 0.0,
                                                          "planned": True})
                     m["grams"] += e["grams"]
                     m["planned"] = m["planned"] and bool(e["planned"])
@@ -873,9 +875,9 @@ def render(db: NutritionDB, day: str | None = None,
                 added += 1
                 picked_ids.add(fid)
             for e in tweaked:
-                if e["food_id"] in picked_ids or food_for(e["food_id"]) is None:
+                if e["base_id"] in picked_ids or food_for(e["base_id"]) is None:
                     continue
-                item = {"food_id": e["food_id"], "grams": e["grams"],
+                item = {"food_id": e["base_id"], "grams": e["grams"],
                         "source": "loaded", "loaded_day": load_day,
                         "loaded_planned": bool(e["planned"])}
                 if e["customized"]:
@@ -887,7 +889,7 @@ def render(db: NutritionDB, day: str | None = None,
                         item["nutrients"] = {k: existing[k] for k in NUTRIENT_KEYS}
                 state["picked"].append(item)
                 added += 1
-                picked_ids.add(e["food_id"])
+                picked_ids.add(e["base_id"])
             return added
 
         def load_today() -> None:
@@ -912,7 +914,7 @@ def render(db: NutritionDB, day: str | None = None,
             planned entries."""
             already: dict[int, float] = {}
             for r in db.entries_for_day(day, include_planned=True):
-                already[r["food_id"]] = already.get(r["food_id"], 0.0) + r["grams"]
+                already[r["base_id"]] = already.get(r["base_id"], 0.0) + r["grams"]
             added = 0
             for p in state["picked"]:
                 diff = p["grams"] - already.get(p["food_id"], 0.0)

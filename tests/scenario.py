@@ -110,9 +110,12 @@ def build(db) -> dict:
                                    {"food_id": ids["lettuce"], "grams": 50}], planned=True)
     ids["entries"] = e
 
-    # Editing a product after it went into a meal marks that meal stale.
-    f = db.get_food(ids["lettuce"])
-    db.upsert_food({**f, "energy_kcal": 16}, ids["lettuce"])
+    # A meal whose ingredient changed after it was saved and that was never
+    # worked out again: "stale". Editing a product used to leave its meals
+    # like that; now they are recalculated with it, but a database can still
+    # hold such meals (and the golden snapshot was made with this one).
+    db.db.execute("UPDATE foods SET energy_kcal = 16 WHERE id = ?", (ids["lettuce"],))
+    db.db.execute("UPDATE foods SET stale = 1 WHERE id = ?", (ids["meal_wrap"],))
 
     db.set_goal("fiber_g", unhealthy_low=12, healthy_low=22, ideal=32, healthy_high=45,
                 unhealthy_high=65, enabled=True)
