@@ -2,19 +2,23 @@
 
 The page itself is a static file the phone keeps (nutrition/static/quick/,
 with a service worker), so it opens at once, even offline, while the server
-may still be starting. It asks for its data with the two functions below,
-through ``GET /api/quick/foods`` and ``GET /api/quick/today`` (main.py),
-and keeps the last answer on the phone.
+may still be starting. It asks for its data through ``GET /api/quick/foods``
+and ``GET /api/quick/today`` (main.py), and keeps the last answer on the
+phone. What you log there waits in a queue on the phone until the server
+takes it with ``POST /api/quick/entries`` (``save_entries``), each add once.
 
 Each answer costs a fixed number of queries, whatever the size of the
 library or the log. No UI here.
 """
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy.exc import IntegrityError
 
 from . import clock, settings
-from .db import NutritionDB, variation_label
+from .db import NutritionDB, clean_time, variation_label
 
 RECENT = 18                    # tiles shown before anything is typed
 MACROS = ("protein_g", "carbs_g", "fat_g")
@@ -101,3 +105,101 @@ def today_payload(db: NutritionDB, day: str | None = None) -> dict:
         **{k: _round(totals[k], 1) for k in MACROS},
         "goal_kcal": _round(goal.get("ideal"), 0) if goal.get("enabled") else None,
     }
+
+
+# --- logging from the page --------------------------------------------------------
+MAX_GRAMS = 10_000             # as today.MAX_ENTRY_GRAMS: more is a typing slip
+MAX_ITEMS = 50                 # per request; the page sends the rest after
+DAYS_BACK = 30                 # a queue older than this is not logged blindly
+_CLIENT_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
+
+
+def _added_at(value) -> str | None:
+    """When the phone added it ("2026-12-02T07:05:00.000Z"), as a
+    ``created_at`` (UTC 'YYYY-MM-DD HH:MM:SS'); None when it is not a time
+    or lies in the future (a phone with a wrong clock)."""
+    try:
+        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    moment = moment.astimezone(timezone.utc)
+    if moment > datetime.now(timezone.utc) + timedelta(minutes=5):
+        return None
+    return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _check(item, foods: dict[int, dict]) -> tuple[dict | None, str]:
+    """``(the item as add_entries_once wants it, "")`` or ``(None, why not)``."""
+    if not isinstance(item, dict):
+        return None, "not an entry"
+    try:
+        food_id = int(item.get("food_id"))
+        grams = round(float(item.get("grams")), 1)
+    except (TypeError, ValueError):
+        return None, "no food or amount"
+    if not 0 < grams <= MAX_GRAMS:
+        return None, "the amount must be above 0 g and at most 10 kg"
+    food = foods.get(food_id)
+    if not food or food["archived"]:
+        return None, "this food is no longer in your library"
+    try:
+        day = date.fromisoformat(str(item.get("day")))
+    except ValueError:
+        return None, "no day"
+    today = clock.today()
+    if not today - timedelta(days=DAYS_BACK) <= day <= today + timedelta(days=1):
+        return None, f"{day.isoformat()} is too far from today to log from here"
+    try:
+        eaten_at = clean_time(item.get("eaten_at"))
+    except ValueError:
+        eaten_at = None
+    return {"client_id": item["client_id"], "day": day.isoformat(), "food_id": food_id,
+            "grams": grams, "eaten_at": eaten_at,
+            "created_at": _added_at(item.get("added_at"))}, ""
+
+
+def save_entries(db: NutritionDB, items: list, day: str | None = None) -> dict:
+    """Log what the page queued: ``{"results": [{"client_id", "saved": True,
+    "entry_id"} or {"client_id", "saved": False, "reason"}], "today":
+    today_payload(day)}``. An item sent before (its ``client_id`` is in the
+    log) counts as saved and is not logged again. Only the first
+    ``MAX_ITEMS`` are handled; the page sends the rest next time.
+
+    One transaction, so the answer is all or nothing. When the same add
+    arrives twice at once (the phone tried again while the first request was
+    still on its way), the unique index stops the second; that request then
+    runs once more and finds it logged."""
+    items = [i for i in (items if isinstance(items, list) else [])[:MAX_ITEMS]
+             if isinstance(i, dict) and _CLIENT_ID.fullmatch(str(i.get("client_id", "")))]
+    for attempt in range(2):
+        try:
+            with db.db.transaction():
+                return _save(db, items, day)
+        except IntegrityError:
+            if attempt:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _save(db: NutritionDB, items: list[dict], day: str | None) -> dict:
+    apply_settings(db)
+    ids = []
+    for item in items:
+        try:
+            ids.append(int(item.get("food_id")))
+        except (TypeError, ValueError):
+            pass
+    foods = db.get_foods(ids)
+    results, good = [], []
+    for item in items:
+        checked, why = _check(item, foods)
+        if checked:
+            good.append(checked)
+        else:
+            results.append({"client_id": item["client_id"], "saved": False, "reason": why})
+    logged = db.add_entries_once(good)
+    results += [{"client_id": g["client_id"], "saved": True,
+                 "entry_id": logged[g["client_id"]]} for g in good]
+    return {"results": results, "today": today_payload(db, day)}

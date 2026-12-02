@@ -45,7 +45,8 @@ body {
 .q-entry-amount { color: var(--ph-muted); white-space: nowrap; }
 .q-entry-kcal { white-space: nowrap; min-width: 64px; text-align: right; }
 .q-entry-time { color: var(--ph-muted); font-size: 12px; width: 38px; flex: 0 0 auto; }
-.q-entry-state { width: 18px; flex: 0 0 auto; display: inline-flex; justify-content: center; }
+.q-entry-state { width: 16px; flex: 0 0 auto; display: inline-flex; justify-content: center; }
+.q-entry-state:empty { width: 0; margin-right: -8px; }
 .q-entry-state svg { width: 16px; height: 16px; }
 .q-entries li.waiting .q-entry-state { color: var(--ph-note); }
 .q-entries li.saved .q-entry-state { color: var(--ph-primary); }
@@ -94,3 +95,65 @@ button.q-tile:active .q-photo { transform: scale(.96); }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .q-tile-sub { font-size: 12px; color: var(--ph-muted); }
+.q-entry-remove {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 14px; border: 0; padding: 0;
+  background: none; color: var(--ph-muted); font-size: 20px; line-height: 1; cursor: pointer;
+}
+.q-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* How much? */
+body.q-locked { overflow: hidden; }
+.q-sheet-back {
+  position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-end;
+  justify-content: center; background: color-mix(in srgb, var(--ph-ink) 35%, transparent);
+}
+.q-sheet {
+  width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto;
+  background: var(--ph-surface); color: var(--ph-ink);
+  border-radius: 22px 22px 0 0; padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
+}
+@media (min-width: 600px) {
+  .q-sheet-back { align-items: center; }
+  .q-sheet { border-radius: 22px; }
+}
+.q-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.q-sheet-title { font-size: 24px; }
+.q-icon-btn {
+  width: 40px; height: 40px; border-radius: 20px; border: 0; background: none;
+  color: var(--ph-ink); font-size: 26px; line-height: 1; cursor: pointer;
+}
+.q-sheet-food { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+.q-thumb { width: 72px; height: 72px; flex: 0 0 auto; font-size: 26px; }
+.q-sheet-name { font-size: 18px; font-weight: 600; }
+.q-amounts { display: flex; justify-content: center; gap: 12px; margin-top: 14px; }
+.q-field { display: flex; flex-direction: column; gap: 4px; width: 120px; }
+.q-field input {
+  width: 100%; font-size: 18px; padding: 9px 12px; color: var(--ph-ink);
+  background: var(--ph-paper); border: 1px solid var(--ph-line); border-radius: 12px;
+}
+.q-field input:focus { outline: none; border-color: var(--ph-primary); }
+.q-amount-line { text-align: center; font-size: 14px; margin-top: 8px; }
+.q-steps { display: flex; justify-content: center; gap: 24px; margin-top: 12px; }
+.q-round {
+  width: 56px; height: 56px; border-radius: 28px; font-size: 28px; line-height: 1;
+  color: var(--ph-primary); background: none; border: 2px solid var(--ph-primary); cursor: pointer;
+}
+.q-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.q-chip {
+  min-width: 56px; padding: 8px 10px; border: 0; border-radius: 12px; font: inherit;
+  font-weight: 600; color: var(--ph-primary); background: var(--ph-primary-soft); cursor: pointer;
+}
+.q-problem { color: var(--ph-warn); text-align: center; font-size: 14px; min-height: 20px; margin-top: 8px; }
+.q-add {
+  display: block; width: 100%; margin-top: 6px; padding: 14px; border: 0; border-radius: 16px;
+  font: inherit; font-size: 17px; font-weight: 600; color: white; background: var(--ph-primary);
+  cursor: pointer;
+}
+
+.q-toast {
+  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 20;
+  transform: translate(-50%, 20px); opacity: 0; transition: opacity .2s, transform .2s;
+  background: var(--ph-ink); color: var(--ph-paper); padding: 10px 16px; border-radius: 14px;
+  font-size: 14px; pointer-events: none; max-width: 90vw;
+}
+.q-toast.show { opacity: 1; transform: translate(-50%, 0); }

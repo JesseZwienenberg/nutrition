@@ -183,8 +183,21 @@ still starting after a quiet spell, and shows today's calories, what you ate
 today and your recent foods, with a search over all your foods. Then it asks
 the server for the latest and says how that went ("Up to date", "Server
 waking up…", "Offline", or "Your sign-in has expired" with a **Sign in
-again** button). **Open the full app** takes you to Today. For now it only
-shows; logging from it comes next.
+again** button). **Open the full app** takes you to Today.
+
+Tap a food to log it: the same "How much?" as in the add sheet (grams or
+portions, − and +, ⅓ to 3×), starting from the amount you had last time.
+**Add** puts it in today's list straight away, with a clock while it hasn't
+reached the server; once the server has it, it gets a ✓. Without a
+connection your adds wait on the phone ("Offline: 2 adds waiting") and go
+as soon as the page is open with a connection again; until then today's
+total includes them and says so. Each add is logged once, even when the
+phone has to send it twice, and it keeps the time you added it. A waiting
+add can be taken out with its ×. If the server refuses one (a food you
+archived in the meantime, say), it stays in the list in red with the reason.
+The quick page only logs foods from your library, eaten today; everything
+else (custom foods, other days, planned food, changing an entry) is in the
+full app.
 
 ### Food photos
 
@@ -501,7 +514,7 @@ nutrition/
 │  ├─ cards.py       Pattern of the day: written by Claude at most once a day
 │  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py, clock.py (what "today" is)
 │  ├─ highlights.py, nutrients.py, ui.py
-│  ├─ quick.py       the data for the quick-log page (/quick/)
+│  ├─ quick.py       the data for the quick-log page (/quick/), and logging from it
 │  ├─ static/        app icons (home-screen install); quick/: the quick-log page and its service worker
 │  ├─ core/          config, theme, database plumbing, idle safeguard, log quieting
 │  ├─ pages/         home, today, foods, goals, plan, patterns, week, weight, settings, ask (the chat panel), …

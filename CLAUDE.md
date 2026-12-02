@@ -38,7 +38,7 @@ nutrition/backup.py      copy a whole database into another; export_file for Set
 nutrition/day_notes.py   the note per day
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
 nutrition/static/quick/  the quick-log page (/quick/): html, css, js, service worker   no NiceGUI
-nutrition/quick.py       the quick page's data (GET /api/quick/foods, /today)    uses db, no UI
+nutrition/quick.py       the quick page's data and logging (/api/quick/...)       uses db, no UI
 nutrition/highlights.py  home-page highlights                                       uses db
 nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
 nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
@@ -230,7 +230,13 @@ What the tests are:
   palettes: change a file and phones fetch it anew) and the JSON routes, each over
   one connection (`quick.py`; a fixed number of queries). The page keeps the last
   answers in `localStorage` and asks with `X-Requested-With: XMLHttpRequest`, so an
-  expired Google sign-in (IAP) answers 401 instead of a redirect. `quick-core.js`
+  expired Google sign-in (IAP) answers 401 instead of a redirect. What it logs waits
+  in a queue in `localStorage` until `POST /api/quick/entries` takes it
+  (`quick.save_entries` -> `db.add_entries_once`): each add carries a `client_id` made
+  on the phone (`log_entries.client_id`, unique), so an add sent twice is logged
+  once, and the phone's time when it was added (`eaten_at`, and `created_at` in UTC).
+  The server checks every add again (food in the library, 0–10 kg, a day near today)
+  and answers per add; a refused one stays on the phone with the reason. `quick-core.js`
   holds its pure functions, copies of `portions.py`, `clock.today`,
   `foodsearch.rank` and `ui.fmt`; `tests/test_quick_js.py` runs them with node
   against the Python. Change one side, change both. Colours come from
@@ -287,8 +293,8 @@ file and the hosted database by itself. Make them safe to run on real data.
 
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
 0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
-0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`.
-All additive.
+0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`,
+0014 `log_entries.client_id` (unique). All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

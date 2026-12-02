@@ -1,30 +1,54 @@
 /* The quick-log page (/quick/). It opens from the copy the phone keeps (see
    sw.js), shows what this phone last heard from the server at once, and then
-   asks the server for fresh data. Online the app sits behind Google's
-   sign-in: requests say they come from a script, so an expired sign-in
-   answers 401 instead of sending the page to the sign-in screen. */
+   asks the server for fresh data.
+
+   What you log waits in a queue on the phone (localStorage) and is sent
+   when the server answers. Each add carries an id made here, so sending it
+   twice (an answer lost during a cold start) logs it once; the time it was
+   added goes with it, so it keeps the time you ate it.
+
+   Online the app sits behind Google's sign-in: requests say they come from a
+   script, so an expired sign-in answers 401 instead of sending the page to
+   the sign-in screen, and the queue waits. */
 (function () {
   'use strict';
   var C = window.QuickCore;
-  var KEY = { foods: 'quick.foods', today: 'quick.today', theme: 'quick.theme' };
+  var KEY = { foods: 'quick.foods', today: 'quick.today', theme: 'quick.theme',
+              queue: 'quick.queue' };
   var TIMEOUT_MS = 30000;          // a cold start plus a sleeping database
   var WAKING_AFTER_MS = 1500;      // no answer by then: say the server is starting
+  var RETRY_MS = 30000;            // adds waiting and no server: try again this often
   var SEARCH_RESULTS = 24;         // as the add sheet (today.SHEET_RESULTS)
+  var MAX_GRAMS = 10000;           // quick.MAX_GRAMS
   var COLORS = ['#1f6f5c', '#e08a3c', '#2d7dd2', '#7768ae', '#c9603f',
                 '#4c9f70', '#5a7d7c', '#d64550'];      // ui._PLACEHOLDER_COLORS
   var WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
                 'Nov', 'Dec'];
+  var ICONS = {
+    waiting: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" ' +
+      'fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" ' +
+      'stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+    saved: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" ' +
+      'fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" ' +
+      'stroke-linejoin="round"/></svg>',
+    refused: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" ' +
+      'fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5v5.5M12 16.2v.3" ' +
+      'stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'
+  };
 
   var state = {
     foods: load(KEY.foods),        // GET /api/quick/foods, as last received
     today: load(KEY.today),        // GET /api/quick/today
+    queue: load(KEY.queue) || [],  // adds not yet taken by the server
     byId: {},
+    justSaved: {},                 // entry ids sent from here in this visit: a ✓
     term: '',
     status: '',                    // '', 'loading', 'waking', 'offline', 'signin', 'error'
     detail: '',
     updatedAt: null,
-    busy: false
+    busy: false,
+    again: null                    // a sync asked for while one was running
   };
 
   function $(id) { return document.getElementById(id); }
@@ -37,12 +61,30 @@
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* full or blocked */ }
   }
 
+  function saveQueue() {
+    save(KEY.queue, state.queue.map(function (q) {
+      var copy = {};
+      for (var k in q) if (k !== 'sending') copy[k] = q[k];
+      return copy;
+    }));
+  }
+
   function el(tag, cls, text) {
     var node = document.createElement(tag);
     if (cls) node.className = cls;
     if (text != null) node.textContent = text;
     return node;
   }
+
+  function button(cls, text, label, onClick) {
+    var b = el('button', cls, text);
+    b.type = 'button';
+    if (label) b.setAttribute('aria-label', label);
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
 
   function dayEnd() { return state.foods ? state.foods.day_end : '00:00'; }
   function currentDay() { return C.dayOf(new Date(), dayEnd()); }
@@ -52,15 +94,28 @@
     ((state.foods && state.foods.foods) || []).forEach(function (f) { state.byId[f.id] = f; });
   }
 
+  function waiting() {
+    return state.queue.filter(function (q) { return q.state === 'waiting'; });
+  }
+
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var out = 'q';
+    for (var i = 0; i < 24; i++) out += Math.floor(Math.random() * 16).toString(16);
+    return out + '-' + Date.now().toString(36);
+  }
+
   // --- the server ---------------------------------------------------------------
   function Problem(kind, detail) { this.kind = kind; this.detail = detail || ''; }
 
-  function api(path) {
+  function api(path, body) {
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, TIMEOUT_MS);
+    var headers = { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' };
+    if (body) headers['Content-Type'] = 'application/json';
     return fetch(path, {
-      credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
-      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin', cache: 'no-store', redirect: 'manual', headers: headers,
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
       clearTimeout(timer);
@@ -75,15 +130,9 @@
     });
   }
 
-  function refresh() {
-    if (state.busy) return;
-    state.busy = true;
-    setStatus('loading');
-    var waking = setTimeout(function () {
-      if (state.status === 'loading') setStatus('waking');
-    }, WAKING_AFTER_MS);
+  function fetchData() {
     var day = currentDay();
-    Promise.all([api('/api/quick/foods'), api('/api/quick/today?day=' + day)])
+    return Promise.all([api('/api/quick/foods'), api('/api/quick/today?day=' + day)])
       .then(function (answers) {
         state.foods = answers[0];
         save(KEY.foods, state.foods);
@@ -95,17 +144,69 @@
       .then(function (today) {
         state.today = today;
         save(KEY.today, today);
+      });
+  }
+
+  // Send what waits, up to 50 at a time; the server answers per add and
+  // with today as it is now.
+  function flush() {
+    var batch = waiting().slice(0, 50);
+    if (!batch.length) return Promise.resolve();
+    batch.forEach(function (q) { q.sending = true; });
+    var done = function () { batch.forEach(function (q) { delete q.sending; }); };
+    return api('/api/quick/entries', {
+      day: currentDay(),
+      entries: batch.map(function (q) {
+        return { client_id: q.client_id, food_id: q.food_id, grams: q.grams, day: q.day,
+                 eaten_at: q.eaten_at, added_at: q.added_at };
+      })
+    }).then(function (answer) {
+      done();
+      var byClient = {};
+      answer.results.forEach(function (r) { byClient[r.client_id] = r; });
+      state.queue = state.queue.filter(function (q) {
+        var r = byClient[q.client_id];
+        if (!r) return true;
+        if (r.saved) { state.justSaved[r.entry_id] = true; return false; }
+        q.state = 'refused';
+        q.reason = r.reason;
+        return true;
+      });
+      saveQueue();
+      state.today = answer.today;
+      save(KEY.today, answer.today);
+      if (waiting().length) return flush();
+    }, function (problem) { done(); throw problem; });
+  }
+
+  // full: fetch the foods and today first; otherwise only send what waits.
+  function sync(full) {
+    if (state.busy) {
+      state.again = state.again === 'full' || full ? 'full' : 'flush';
+      return;
+    }
+    state.busy = true;
+    setStatus('loading');
+    var waking = setTimeout(function () {
+      if (state.status === 'loading') setStatus('waking');
+    }, WAKING_AFTER_MS);
+    (full ? fetchData() : Promise.resolve())
+      .then(flush)
+      .then(function () {
         state.updatedAt = new Date();
         setStatus('');
       })
       .catch(function (problem) {
         setStatus(problem instanceof Problem ? problem.kind : 'error',
-                  problem && problem.detail);
+                  problem instanceof Problem ? problem.detail : String(problem));
       })
       .then(function () {
         clearTimeout(waking);
         state.busy = false;
         render();
+        var next = state.again;
+        state.again = null;
+        if (next) sync(next === 'full');
       });
   }
 
@@ -123,7 +224,7 @@
       api('/api/quick/today?day=' + currentDay()).then(function () {
         clearInterval(signin.timer);
         try { if (signin.window) signin.window.close(); } catch (e) { /* gone */ }
-        refresh();
+        sync(true);
       }, function () {
         if (signin.tries > 60) clearInterval(signin.timer);
       });
@@ -141,29 +242,27 @@
     var box = $('q-status');
     box.textContent = '';
     box.className = 'q-status';
+    var n = waiting().length;
+    var adds = n ? ' ' + plural(n, 'add') + ' waiting' : '';
     var saved = state.today ? ' Showing what this phone saved.' : '';
     var text = {
-      '': state.updatedAt ? 'Up to date · ' + C.timeOf(state.updatedAt) : '',
-      loading: 'Checking for news…',
-      waking: 'Server waking up…',
-      offline: 'Offline.' + saved,
-      signin: 'Your sign-in has expired.' + saved,
-      error: 'Could not load (' + state.detail + ').' + saved
+      '': n ? plural(n, 'add') + ' waiting.'
+            : state.updatedAt ? 'Up to date · ' + C.timeOf(state.updatedAt) : '',
+      loading: n ? 'Sending ' + plural(n, 'add') + '…' : 'Checking for news…',
+      waking: 'Server waking up…' + (n ? ' Then it gets your ' + plural(n, 'add') + '.' : ''),
+      offline: 'Offline.' + (n ? adds + ': they are sent when you are back online ' +
+                                 'with this page open.' : saved),
+      signin: 'Your sign-in has expired.' + (n ? adds + '.' : saved),
+      error: 'Could not reach the server (' + state.detail + ').' + (n ? adds + '.' : saved)
     }[state.status];
     if (state.status && state.status !== 'loading' && state.status !== 'waking') {
       box.className = 'q-status note';
     }
     box.appendChild(el('span', '', text));
     if (state.status === 'signin') {
-      var again = el('button', '', 'Sign in again');
-      again.type = 'button';
-      again.addEventListener('click', signInAgain);
-      box.appendChild(again);
+      box.appendChild(button('', 'Sign in again', null, signInAgain));
     } else if (state.status === 'offline' || state.status === 'error') {
-      var retry = el('button', '', 'Try again');
-      retry.type = 'button';
-      retry.addEventListener('click', refresh);
-      box.appendChild(retry);
+      box.appendChild(button('', 'Try again', null, function () { sync(true); }));
     }
   }
 
@@ -172,58 +271,100 @@
     return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
   }
 
+  function entryRow(cls, time, name, grams, kcal) {
+    var row = el('li', cls);
+    var mark = el('span', 'q-entry-state');
+    if (ICONS[cls]) mark.innerHTML = ICONS[cls];
+    row.appendChild(mark);
+    row.appendChild(el('span', 'q-entry-time q-num', time || ''));
+    row.appendChild(el('span', 'q-entry-name', name));
+    row.appendChild(el('span', 'q-entry-amount q-num', C.fmt(grams) + ' g'));
+    row.appendChild(el('span', 'q-entry-kcal q-num', C.fmt(kcal, 'kcal') + ' kcal'));
+    return row;
+  }
+
   function drawToday() {
     var day = currentDay();
     var today = state.today && state.today.day === day ? state.today : null;
+    var mine = state.queue.filter(function (q) { return q.day === day; });
+    var open = mine.filter(function (q) { return q.state === 'waiting'; });
+    var sum = function (key) {
+      return (today ? today[key] : 0) + open.reduce(function (s, q) { return s + q[key]; }, 0);
+    };
     $('q-day').textContent = 'Today · ' + niceDay(day);
-    var kcal = today ? today.kcal : null;
+    var known = today || open.length;
+    var kcal = known ? sum('kcal') : null;
     $('q-kcal').textContent = kcal == null ? '–' : C.fmt(kcal, 'kcal');
-    var goal = today && today.goal_kcal;
+    var goal = today ? today.goal_kcal : state.today && state.today.goal_kcal;
     $('q-goal').textContent = goal ? 'of ' + C.fmt(goal, 'kcal') : '';
     var bar = document.querySelector('.q-bar');
     bar.classList.toggle('over', !!(goal && kcal > goal));
     $('q-bar-fill').style.width = goal && kcal ? Math.min(100, kcal / goal * 100) + '%' : '0';
-    $('q-macros').textContent = today
-      ? 'Protein ' + C.fmt(today.protein_g) + ' g · carbs ' + C.fmt(today.carbs_g) +
-        ' g · fat ' + C.fmt(today.fat_g) + ' g'
-      : 'Nothing loaded for today yet.';
+    var lines = [];
+    if (known) {
+      lines.push('Protein ' + C.fmt(sum('protein_g')) + ' g · carbs ' +
+                 C.fmt(sum('carbs_g')) + ' g · fat ' + C.fmt(sum('fat_g')) + ' g.');
+    }
+    if (!today) {
+      lines.push(open.length ? 'Only what you added here: the rest of today has not loaded yet.'
+                             : 'Nothing loaded for today yet.');
+    } else if (open.length) {
+      lines.push('Includes ' + plural(open.length, 'add') + ' that ' +
+                 (open.length === 1 ? 'has' : 'have') + ' not reached the server yet.');
+    }
+    $('q-macros').textContent = lines.join(' ');
+
     var list = $('q-entries');
     list.textContent = '';
     (today ? today.entries : []).forEach(function (e) {
-      var row = el('li', 'saved');
-      row.appendChild(el('span', 'q-entry-time q-num', e.eaten_at || ''));
-      row.appendChild(el('span', 'q-entry-name', e.name));
-      row.appendChild(el('span', 'q-entry-amount q-num', C.fmt(e.grams) + ' g'));
-      row.appendChild(el('span', 'q-entry-kcal q-num', C.fmt(e.kcal, 'kcal') + ' kcal'));
+      list.appendChild(entryRow(state.justSaved[e.id] ? 'saved' : '', e.eaten_at, e.name,
+                                e.grams, e.kcal));
+    });
+    mine.forEach(function (q) {
+      var row = entryRow(q.state, q.eaten_at, q.name, q.grams, q.kcal);
+      var title = row.querySelector('.q-entry-name');
+      if (q.state === 'refused') {
+        title.appendChild(el('span', 'q-entry-reason', 'Not logged: ' + q.reason));
+      } else {
+        title.appendChild(el('span', 'q-hidden', ' (waiting to be sent)'));
+      }
+      if (!q.sending) {
+        row.appendChild(button('q-entry-remove', '×', 'Remove ' + q.name + ' from the queue',
+          function () {
+            state.queue = state.queue.filter(function (o) { return o !== q; });
+            saveQueue();
+            render();
+          }));
+      }
       list.appendChild(row);
     });
   }
 
-  function placeholder(name) {
+  function placeholder(name, extra) {
     var text = (name || '?').trim() || '?';
     var sum = 0;
     for (var i = 0; i < text.length; i++) sum += text.charCodeAt(i);
-    var box = el('div', 'q-letter', text.charAt(0).toUpperCase());
+    var box = el('div', 'q-letter' + (extra ? ' ' + extra : ''), text.charAt(0).toUpperCase());
     box.style.background = COLORS[sum % COLORS.length];
     box.setAttribute('aria-hidden', 'true');
     return box;
   }
 
-  function picture(food) {
-    if (!food.photo) return placeholder(food.name);
-    var img = el('img', 'q-photo');
+  function picture(food, extra) {
+    if (!food.photo) return placeholder(food.name, extra);
+    var img = el('img', 'q-photo' + (extra ? ' ' + extra : ''));
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
     img.src = food.photo;
     img.addEventListener('error', function () {      // offline, and not kept
-      img.replaceWith(placeholder(food.name));
+      img.replaceWith(placeholder(food.name, extra));
     });
     return img;
   }
 
-  function tile(food, sub) {
-    var box = el('div', 'q-tile');
+  function tile(food, sub, grams) {
+    var box = button('q-tile', null, null, function () { openSheet(food, grams); });
     box.appendChild(picture(food));
     box.appendChild(el('span', 'q-tile-name', food.name));
     box.appendChild(el('span', 'q-tile-sub', sub));
@@ -257,14 +398,14 @@
                            '. Type more to narrow it down.';
       }
       found[0].forEach(function (f) {
-        box.appendChild(tile(f, 'per ' + C.fmt(f.serving) + ' g'));
+        box.appendChild(tile(f, 'per ' + C.fmt(f.serving) + ' g', null));
       });
       return;
     }
     var recent = (state.foods.recent || []).filter(function (r) { return state.byId[r.id]; });
     hint.textContent = recent.length ? 'Recent' : 'Search for a food to log.';
     recent.forEach(function (r) {
-      box.appendChild(tile(state.byId[r.id], C.fmt(r.grams) + ' g last time'));
+      box.appendChild(tile(state.byId[r.id], C.fmt(r.grams) + ' g last time', r.grams));
     });
   }
 
@@ -282,6 +423,166 @@
     drawStatus();
   }
 
+  // --- how much? ----------------------------------------------------------------------
+  var sheet = null;
+
+  function portionPhrase(label) { return /^\d/.test(label) ? label : '1 ' + label; }
+
+  function amountProblem(grams) {             // today._amount_problem
+    if (!(grams > 0)) return 'Enter an amount above 0 g';
+    if (grams > MAX_GRAMS) {
+      return C.fmt(grams, 'kcal') + ' g looks like a typing slip (the limit is 10 kg)';
+    }
+    return '';
+  }
+
+  function openSheet(food, grams) {
+    closeSheet();
+    var serving = food.serving || 100;
+    var s = { grams: C.round(grams || food.last || serving, 1) };
+    var back = el('div', 'q-sheet-back');
+    var box = el('div', 'q-sheet');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'q-sheet-title');
+    back.appendChild(box);
+
+    var head = el('div', 'q-sheet-head');
+    var title = el('h2', 'q-sheet-title', 'How much?');
+    title.id = 'q-sheet-title';
+    head.appendChild(title);
+    head.appendChild(button('q-icon-btn', '×', 'Close', closeSheet));
+    box.appendChild(head);
+
+    var about = el('div', 'q-sheet-food');
+    about.appendChild(picture(food, 'q-thumb'));
+    var words = el('div', 'q-sheet-words');
+    words.appendChild(el('div', 'q-sheet-name', food.name));
+    words.appendChild(el('div', 'q-muted q-small', food.portion
+      ? (food.meal ? 'One portion: ' + food.portion + ' (≈ ' + C.fmt(serving) + ' g)'
+                   : portionPhrase(food.portion) + ' ≈ ' + C.fmt(serving) + ' g')
+      : '1 portion = ' + C.fmt(serving) + ' g'));
+    about.appendChild(words);
+    box.appendChild(about);
+
+    var fields = el('div', 'q-amounts');
+    function field(label, step) {
+      var wrap = el('label', 'q-field');
+      wrap.appendChild(el('span', 'q-muted q-small', label));
+      var input = el('input', 'q-num');
+      input.type = 'number';
+      input.inputMode = 'decimal';
+      input.min = '0';
+      input.step = step;
+      wrap.appendChild(input);
+      fields.appendChild(wrap);
+      return input;
+    }
+    var gramsIn = field('Grams', 'any');
+    var portionsIn = field('Portions', '0.25');
+    box.appendChild(fields);
+    var line = el('div', 'q-amount-line q-num');
+    line.setAttribute('aria-live', 'polite');
+    box.appendChild(line);
+    var problem = el('div', 'q-problem');
+    problem.setAttribute('role', 'alert');
+
+    // what this amount comes to (the food's standard values)
+    function show(syncGrams, syncPortions) {
+      if (syncGrams) gramsIn.value = s.grams;
+      if (syncPortions) portionsIn.value = C.portionsOf(s.grams, serving);
+      var g = s.grams / 100;
+      line.textContent = C.fmt(food.kcal * g, 'kcal') + ' kcal · protein ' +
+                         C.fmt(food.protein_g * g) + ' g';
+      problem.textContent = '';
+    }
+    // typed: the other field follows, the one being typed in is left alone
+    gramsIn.addEventListener('input', function () {
+      s.grams = Math.max(0, C.round(Number(gramsIn.value) || 0, 1));
+      show(false, true);
+    });
+    portionsIn.addEventListener('input', function () {
+      s.grams = Math.max(0, C.round((Number(portionsIn.value) || 0) * serving, 1));
+      show(true, false);
+    });
+    // + and − count portions, and the grams follow (portions.step)
+    function step(by) {
+      var next = C.step(s.grams, serving, by);
+      s.grams = next[1];
+      show(true, false);
+      portionsIn.value = next[0];
+    }
+    var steps = el('div', 'q-steps');
+    steps.appendChild(button('q-round', '−', 'One portion less', function () { step(-1); }));
+    steps.appendChild(button('q-round', '+', 'One portion more', function () { step(1); }));
+    box.appendChild(steps);
+
+    var chips = el('div', 'q-chips');
+    [[1 / 3, '⅓'], [0.5, '½'], [1, '1×'], [1.5, '1½'], [2, '2×'], [3, '3×']].forEach(function (m) {
+      chips.appendChild(button('q-chip', m[1], null, function () {
+        s.grams = C.round(serving * m[0], 1);
+        show(true, true);
+      }));
+    });
+    box.appendChild(chips);
+    box.appendChild(problem);
+    box.appendChild(button('q-add', 'Add', null, function () {
+      var why = amountProblem(s.grams);
+      if (why) { problem.textContent = why; return; }
+      add(food, s.grams);
+    }));
+
+    back.addEventListener('click', function (e) { if (e.target === back) closeSheet(); });
+    document.body.appendChild(back);
+    document.body.classList.add('q-locked');
+    sheet = { back: back, opener: document.activeElement };
+    show(true, true);
+  }
+
+  function closeSheet() {
+    if (!sheet) return;
+    sheet.back.remove();
+    document.body.classList.remove('q-locked');
+    var opener = sheet.opener;
+    sheet = null;
+    if (opener && opener.focus && document.contains(opener)) opener.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+
+  // --- adding ---------------------------------------------------------------------------
+  var toastTimer = null;
+
+  function toast(text) {
+    var box = $('q-toast');
+    box.textContent = text;
+    box.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { box.classList.remove('show'); }, 2500);
+  }
+
+  function add(food, grams) {
+    var now = new Date();
+    var g = grams / 100;
+    state.queue.push({
+      client_id: newId(), food_id: food.id, name: food.name, grams: grams,
+      kcal: food.kcal * g, protein_g: food.protein_g * g, carbs_g: food.carbs_g * g,
+      fat_g: food.fat_g * g, day: C.dayOf(now, dayEnd()), eaten_at: C.timeOf(now),
+      added_at: now.toISOString(), state: 'waiting'
+    });
+    saveQueue();
+    // the amount offered next time, until the server says it anew
+    food.last = grams;
+    (state.foods.recent || []).forEach(function (r) { if (r.id === food.id) r.grams = grams; });
+    save(KEY.foods, state.foods);
+    closeSheet();
+    var search = $('q-search');
+    if (search.value) { search.value = ''; state.term = ''; }
+    render();
+    toast('Added ' + food.name + ', ' + C.fmt(grams) + ' g');
+    sync(false);
+  }
+
   // --- start ------------------------------------------------------------------------
   index();
   render();
@@ -289,16 +590,20 @@
     state.term = e.target.value || '';
     drawTiles();
   });
-  window.addEventListener('online', refresh);
+  window.addEventListener('online', function () { sync(true); });
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (hiddenAt && Date.now() - hiddenAt > 30000) refresh();   // back after a while
+    if (hiddenAt && Date.now() - hiddenAt > 30000) sync(true);   // back after a while
+    else if (waiting().length) sync(false);
     else drawToday();
   });
+  setInterval(function () {
+    if (waiting().length && !state.busy && state.status !== 'signin') sync(false);
+  }, RETRY_MS);
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/quick/sw.js', { scope: '/quick/' })
       .catch(function () { /* the page still works, it just isn't kept */ });
   }
-  refresh();
+  sync(true);
 })();
