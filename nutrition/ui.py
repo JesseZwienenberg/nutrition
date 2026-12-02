@@ -1155,15 +1155,17 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
     none is due, or when it was skipped (too little data).
 
     ``day``: the day the card is filed under (default ``cards.key(kind)``).
-    ``extra(row)``: draws what a written card offers under its text (Add
-    buttons). ``generate=False`` only shows a card that already exists."""
+    ``extra(row, hide)``: draws what a written card offers under its text (Add
+    buttons); ``hide()`` puts the card away. A card marked ``dismissed``
+    (``cards.mark``) is not shown again. ``generate=False`` only shows a card
+    that already exists."""
     from nutrition import cards
 
     day = day or cards.key(kind)
     row = cards.get(db, kind, day)
     if row is None and not (generate and cards.due(db, kind, row)):
         return
-    if cards.status(row) == "skipped":
+    if cards.status(row) == "skipped" or cards.data(row).get("dismissed"):
         return
     holder = ui.element("div").classes("w-full").style(style).mark(f"{kind}-card")
 
@@ -1190,7 +1192,7 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
                         for line in (current["text"] or "").splitlines():
                             ui.label(line).classes("text-sm")
                     if extra is not None:
-                        extra(current)
+                        extra(current, lambda: holder.set_visibility(False))
                     ui.label(footnote).classes("ph-muted text-xs").style(
                         "margin-top:4px")
                 else:

@@ -325,7 +325,8 @@ def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
     most. Claude only words it; an Add button adds a food, nothing else does."""
     from .. import cards
 
-    def offers(row: dict) -> None:
+    def offers(row: dict, hide) -> None:
+        added = set(cards.data(row).get("added", []))
         with ui.column().classes("gap-1 w-full").style("margin-top:6px"):
             for item in cards.offer(row):
                 portions_ = item.get("portions")
@@ -341,8 +342,10 @@ def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
                                   type="warning")
                         return
                     chat_actions.apply(db, checked["proposal"])
-                    button.set_text("Added")      # once: a second tap adds nothing
-                    button.disable()
+                    done = set(cards.data(cards.get(db, "evening", day)).get("added", []))
+                    cards.mark(db, "evening", day, added=sorted(done | {item["food_id"]}))
+                    button.set_text("Added")      # once: a second tap adds nothing,
+                    button.disable()              # and a reload remembers it
                     ui.notify(f'Added {item["name"]}', type="positive")
                     refresh_all()
 
@@ -350,10 +353,14 @@ def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
                     ui.label(f'{item["name"]} · {amount} · '
                              f'{fmt(item.get("energy_kcal") or 0, "kcal")} kcal').classes(
                         "text-sm grow").style("min-width:0")
-                    ui.button("Add", icon="add",
-                              on_click=lambda e, add=add: add(e.sender)).props(
+                    b = ui.button("Added" if item["food_id"] in added else "Add",
+                                  icon="add",
+                                  on_click=lambda e, add=add: add(e.sender)).props(
                         f'flat dense no-caps no-wrap color=primary '
-                        f'aria-label="Add {item["name"]}"').style("flex:0 0 auto").mark("evening-add", f'evening-add-{item["food_id"]}')
+                        f'aria-label="Add {item["name"]}"').style("flex:0 0 auto").mark(
+                        "evening-add", f'evening-add-{item["food_id"]}')
+                    if item["food_id"] in added:
+                        b.disable()
 
     ui_.ai_card(db, "evening", title="Evening top-up", day=day,
                 writing="Claude is looking at what today still needs…",

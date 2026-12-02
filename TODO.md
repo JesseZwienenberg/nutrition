@@ -37,7 +37,7 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 1. ~~Read-only questions about your data.~~ Done.
 2. ~~Logging with a confirm step.~~ Done.
 3. **Next:** creating products (the riskiest, so last).
-4. Day notes to entries, and photos.
+4. ~~Day notes to entries~~ Done (as a card on Home). Photos of a plate or a label: still open.
 
 ### Still to check on your phone
 - Logging by chat with real answers from Claude (only tested with scripted answers).
@@ -71,6 +71,7 @@ Short pieces Claude writes without being asked, each on the page where it belong
 - The groundwork: the `ai_cards` table, the once-a-day claim, the budget, a switch per card in Settings (`cards.py`).
 - **Pattern of the day** on Home.
 - **Weekly advice** on the Weekly review, and the **evening top-up** on Today (from 17:00, with Add buttons). Both use the fast model, not the balanced one planned below: the planner picks the foods, Claude only words them.
+- **Yesterday's note into entries** on Home, with Add and Not now (step 4 of the chat plan).
 
 ### How
 - Made the first time you open the page that day, not on a schedule. Days you don't open the app cost nothing.

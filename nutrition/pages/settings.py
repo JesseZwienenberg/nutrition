@@ -155,7 +155,10 @@ def render(db: NutritionDB) -> None:
                          "On the Weekly review: two or three changes for the coming week."),
                         ("card_evening", "Evening top-up",
                          "On Today from 17:00: what today still lacks, and foods "
-                         "from your evenings to add.")):
+                         "from your evenings to add."),
+                        ("card_notes", "Yesterday's note",
+                         "On Home: the foods in yesterday's note, matched to your "
+                         "library, to add with one tap.")):
                     ui.label(name).classes("text-sm").style(
                         "font-weight:600;margin-top:8px")
                     ui.label(where).classes("ph-muted text-xs")

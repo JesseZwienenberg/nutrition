@@ -1,7 +1,8 @@
 """Cards: short pieces Claude writes without being asked, at most once a day
 each. The kinds (``KINDS``): "pattern", the Pattern of the day on Home;
 "weekly", advice for the coming week on the Weekly review page (once a week);
-"evening", the evening top-up on Today, which offers foods to add.
+"evening", the evening top-up on Today, which offers foods to add;
+"notes", which turns yesterday's day note into entries to add (Home).
 
 Once a day is kept by the table, not by luck. A card is one row in
 ``ai_cards``, keyed by (kind, day). Before calling Claude, ``make`` claims
@@ -59,13 +60,31 @@ def get(db: NutritionDB, kind: str, day: str) -> dict | None:
         "FROM ai_cards WHERE kind = ? AND day = ?", (kind, day))
 
 
+def data(row: dict | None) -> dict:
+    """The card's stored ``data`` (JSON) as a dict; {} when there is none."""
+    try:
+        found = json.loads(row["data"]) if row and row["data"] else {}
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def offer(row: dict | None) -> list[dict]:
     """What a card offers to add: ``[{food_id, name, grams, portions, ...}]``
     (empty for a card that offers nothing)."""
-    try:
-        return list(json.loads(row["data"]).get("offer", [])) if row and row["data"] else []
-    except (TypeError, ValueError, AttributeError):
-        return []
+    return list(data(row).get("offer", []))
+
+
+def mark(db: NutritionDB, kind: str, day: str, **changes) -> None:
+    """Remember something about a written card in its ``data``: which offered
+    foods were added (``added``), or that it was put away (``dismissed``),
+    so a reload does not offer them again."""
+    row = get(db, kind, day)
+    if row is None:
+        return
+    merged = {**data(row), **changes}
+    db.db.execute("UPDATE ai_cards SET data = ?, updated_at = ? WHERE kind = ? AND day = ?",
+                  (json.dumps(merged, ensure_ascii=False), _now(), kind, day))
 
 
 def status(row: dict | None, now: datetime | None = None) -> str | None:
@@ -353,13 +372,17 @@ async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
         message = k.message(shown, earlier(db, kind, today) if k.earlier else [])
         client = client or await asyncio.to_thread(chat._client)
         response = await client.messages.create(
-            model=MODEL, max_tokens=MAX_TOKENS, system=k.system, thinking=THINKING,
+            model=MODEL, max_tokens=k.max_tokens, system=k.system, thinking=THINKING,
             messages=[{"role": "user", "content": message}])
         stop = getattr(response, "stop_reason", None) or "unknown"
         tokens_in = getattr(response.usage, "input_tokens", 0) or 0
         tokens_out = getattr(response.usage, "output_tokens", 0) or 0
-        text = k.clean("".join(b.text for b in response.content
-                               if getattr(b, "type", "") == "text"))
+        raw = "".join(b.text for b in response.content
+                      if getattr(b, "type", "") == "text")
+        if k.parse is not None:            # an answer to read, not only to show
+            text, keep = k.parse(db, raw, data)
+        else:
+            text = k.clean(raw)
     except Exception as problem:  # noqa: BLE001  network, key, a bug in an analysis
         dollars = chat.cost(MODEL, tokens_in, tokens_out)
         if tokens_in or tokens_out:
@@ -584,6 +607,105 @@ def _name(food: dict) -> str:
     return variation_label(food)
 
 
+# --- yesterday's note into entries -------------------------------------------------
+NOTE_CANDIDATES = 40          # library foods shown to Claude for one note
+NOTE_PER_WORD = 6             # ...at most this many per word of the note
+_STOP = {"and", "with", "the", "een", "met", "van", "en", "of", "a", "an", "half",
+         "some", "wat", "beetje", "stuk", "stukjes", "plakje", "plakjes", "glas",
+         "glazen", "bord", "kom", "slice", "slices", "piece", "pieces", "bowl",
+         "glass", "cup", "handful", "handje", "gram", "grams"}
+
+
+def notes_facts(db: NutritionDB, today: date) -> dict:
+    """Yesterday's note, what yesterday already has logged, and the library
+    foods whose names match a word of the note (``foodsearch.rank``): the
+    only foods Claude may pick from."""
+    from . import day_notes, foodsearch
+
+    day = (today - timedelta(days=1)).isoformat()
+    note = day_notes.get_note(db, day)
+    if not note:
+        return {"enough": False, "why": "No note for yesterday."}
+    foods = db.foods(include_variations=True)
+    seen: dict[int, dict] = {}
+    for word in re.findall(r"[^\W\d_]{3,}", note.lower()):
+        if word in _STOP:
+            continue
+        for food in foodsearch.rank(foods, word, limit=NOTE_PER_WORD)[0]:
+            seen.setdefault(food["id"], food)
+        if len(seen) >= NOTE_CANDIDATES:
+            break
+    if not seen:
+        return {"enough": False, "why": "No food in your library matches the note."}
+    logged = db.entries_for_day(day)
+    return {
+        "enough": True, "day": day, "weekday": date.fromisoformat(day).strftime("%A"),
+        "note": note,
+        "already_logged_that_day": [{"food": e["name"], "grams": _r(e["grams"])}
+                                    for e in logged],
+        "library_foods_that_may_match": [
+            {"id": f["id"], "name": _name(f),
+             "portion": f.get("serving_label") or None,
+             "portion_g": _r(f.get("serving_grams"), 1) or None,
+             "kcal_per_100g": _r(f.get("energy_kcal"))}
+            for f in list(seen.values())[:NOTE_CANDIDATES]],
+    }
+
+
+NOTES_SYSTEM = """You turn a note Jesse wrote in his nutrition tracker into \
+log entries. He jots a note when he has no time to log, to add it properly \
+later. The message holds the note, what that day already has logged, and \
+foods from his library that may match (JSON).
+
+Answer with JSON only, no other text:
+{"items": [{"food_id": <id>, "grams": <number>}], "unmatched": ["..."], \
+"text": "<one sentence>"}
+
+Rules:
+- Use only ids from library_foods_that_may_match. Never invent one.
+- grams: the amount in the note; for "2 slices" and the like use portion_g \
+times the count; with no amount, one portion_g (or 100 g when there is none).
+- Leave out what is already logged that day, and anything you cannot match \
+with confidence: put those words in "unmatched".
+- text: one plain sentence for him, e.g. which items you found and what you \
+could not match. No Markdown."""
+
+
+def notes_parse(db: NutritionDB, raw: str, facts_: dict) -> tuple[str, dict | None]:
+    """Claude's JSON answer -> the card's text and its offer: only items that
+    pass the chat's own check (``chat_actions.check``: a real food, sensible
+    grams), for the note's day."""
+    from . import chat_actions
+
+    match = re.search(r"\{.*\}", raw or "", re.S)
+    try:
+        answer = json.loads(match.group(0)) if match else {}
+    except ValueError:
+        answer = {}
+    allowed = {f["id"] for f in facts_.get("library_foods_that_may_match", [])}
+    items = []
+    for item in answer.get("items") or []:
+        try:
+            food_id, grams = int(item["food_id"]), float(item["grams"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if food_id not in allowed:
+            continue
+        checked = chat_actions.check(db, {"day": facts_["day"], "items": [
+            {"food_id": food_id, "grams": grams}]})
+        if "proposal" in checked:
+            items.extend(checked["proposal"]["items"])
+    text = _clean(str(answer.get("text") or ""))
+    unmatched = [str(u) for u in (answer.get("unmatched") or []) if str(u).strip()]
+    if not text:
+        text = (f"Found {len(items)} item{'s' if len(items) != 1 else ''} in your note."
+                if items else "Nothing in the note matched your library.")
+    if unmatched and not any(u.lower() in text.lower() for u in unmatched):
+        text += " Not matched: " + ", ".join(unmatched[:6]) + "."
+    keep = {"offer": items, "day": facts_["day"]} if items else None
+    return text, keep
+
+
 # --- the kinds ---------------------------------------------------------------------
 @dataclass(frozen=True)
 class Kind:
@@ -595,6 +717,10 @@ class Kind:
     key: Callable[[date], str] = lambda today: today.isoformat()
     ready: Callable[[], bool] = lambda: True      # e.g. not before the evening
     earlier: bool = False                         # show it its earlier cards
+    max_tokens: int = MAX_TOKENS
+    # (db, Claude's text, facts) -> (text, data to keep): for an answer that is
+    # read, not only shown (the notes card's JSON). None: ``clean`` the text.
+    parse: Callable | None = None
 
 
 KINDS: dict[str, Kind] = {
@@ -603,4 +729,6 @@ KINDS: dict[str, Kind] = {
                    clean=_clean_lines, key=week_key),
     "evening": Kind("card_evening", evening_facts, EVENING_SYSTEM, _plain_message,
                     ready=evening_ready),
+    "notes": Kind("card_notes", notes_facts, NOTES_SYSTEM, _plain_message,
+                  max_tokens=900, parse=notes_parse),
 }

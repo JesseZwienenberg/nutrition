@@ -264,6 +264,12 @@ Claude's cards**):
   most, each at its best number of portions. Each has an **Add** button; the
   card never adds anything by itself. No card on an empty day, or when
   nothing would help.
+- **Yesterday's note**, on Home: the foods in yesterday's day note, matched by
+  Claude to foods in your library (it may only pick from the library foods
+  whose names match a word of the note), with what it could not match. The
+  amounts are checked the same way as logging by chat. **Add to (weekday)**
+  adds them all to that day; **Not now** puts the card away. Nothing is added
+  without your tap, and the note itself stays until you empty it.
 
 ## Backups
 
