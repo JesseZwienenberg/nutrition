@@ -12,11 +12,14 @@ Nothing of it is written to the database.
 """
 from __future__ import annotations
 
+import asyncio
+import base64
+
 from nicegui import app, ui
 
 from nutrition.core import theme
 
-from .. import chat, chat_actions
+from .. import chat, chat_actions, labels
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 from .library import _food_form
@@ -27,6 +30,14 @@ SUGGESTIONS = [
     "How did last week compare with the week before?",
     "On which weekdays do I eat the most sugar?",
 ]
+
+
+# What a photo is sent with when nothing is typed.
+PLATE_QUESTION = "What is on my plate? Estimate it for my log."
+
+
+def _data_uri(photo: dict) -> str:
+    return f'data:{photo["mime"]};base64,{photo["data"]}'
 
 
 def _lookup_text(name: str, arguments: dict) -> str:
@@ -91,7 +102,20 @@ def install(db: NutritionDB) -> None:
         with ui.column().classes("w-full gap-1").style(
                 f"padding:8px 12px calc(10px + env(safe-area-inset-bottom));"
                 f"border-top:1px solid {theme.LINE};flex:0 0 auto"):
+            attached = ui.row().classes("w-full items-center gap-2 no-wrap")
+            attached.set_visibility(False)
+            # The picker stays hidden; the camera button opens it in the
+            # browser, so the phone counts it as your tap and offers the camera.
+            picker = ui.upload(auto_upload=True, max_files=1,
+                               max_file_size=25_000_000).props(
+                'accept="image/*"').classes("hidden").mark("ask-photo-upload")
             with ui.row().classes("w-full items-end gap-2 no-wrap"):
+                ui.button(icon="photo_camera").props(
+                    'flat round dense color=primary '
+                    'aria-label="Add a photo of your plate"').style(
+                    "flex:0 0 auto;margin-bottom:4px").on(
+                    "click", js_handler=f"() => runMethod({picker.id}, 'pickFiles', [])"
+                    ).mark("ask-photo")
                 box = ui.textarea(placeholder="Ask about your food log…").props(
                     'outlined dense autogrow rows=1 aria-label="Your question"'
                     ).classes("grow").style("max-height:120px;overflow-y:auto").mark(
@@ -125,9 +149,10 @@ def install(db: NutritionDB) -> None:
                          "restart the app), online the nutrition-anthropic-key "
                          "secret.").classes("ph-muted text-sm").mark("ask-no-key")
             if not state["messages"]:
-                ui.label("Ask anything about what you logged, or tell it what "
-                         "you ate. It reads your data; anything it wants to add "
-                         "you confirm first.").classes("ph-muted text-sm")
+                ui.label("Ask anything about what you logged, tell it what you "
+                         "ate, or send a photo of your plate. It reads your data; "
+                         "anything it wants to add you confirm first.").classes(
+                    "ph-muted text-sm")
                 for suggestion in SUGGESTIONS:
                     ui.button(suggestion,
                               on_click=lambda s=suggestion: send(s)).props(
@@ -135,6 +160,11 @@ def install(db: NutritionDB) -> None:
                         "border-radius:999px;padding:4px 12px;text-align:left")
             for m in state["messages"]:
                 if m["role"] == "user":
+                    if m.get("photo"):
+                        with ui.row().classes("w-full justify-end"):
+                            ui.image(m["photo"]).style(
+                                "width:140px;border-radius:14px").props(
+                                'alt="Your photo"')
                     with ui.row().classes("w-full justify-end"):
                         ui.label(m["text"]).classes("text-sm").style(
                             f"background:{theme.PRIMARY_SOFT};color:{theme.INK};"
@@ -171,32 +201,161 @@ def install(db: NutritionDB) -> None:
                if now["labels"] else "")
             + f"{_money(now['cost'])} of ${chat.budget():.0f}")
         send_button.set_enabled(not state["busy"])
+        draw_attached()
         to_bottom()
 
+    def draw_attached() -> None:
+        """The photo waiting to go with the next question, if any."""
+        photo = _store().get("photo")
+        attached.clear()
+        attached.set_visibility(bool(photo))
+        if not photo:
+            return
+        with attached:
+            ui.image(_data_uri(photo)).style(
+                "width:44px;height:44px;border-radius:10px;object-fit:cover").props(
+                'alt="Photo to send"')
+            ui.label("Goes with your next message.").classes(
+                "ph-muted text-xs grow")
+            ui.button(icon="close", on_click=lambda: (
+                _store().pop("photo", None), draw_attached())).props(
+                'flat round dense color=grey-7 aria-label="Remove the photo"').mark(
+                "ask-photo-remove")
+
+    async def attach(event) -> None:
+        data = await event.file.read()
+        picker.reset()                    # so another photo can be picked later
+        try:
+            image, mime = await asyncio.to_thread(labels.prepare, data)
+        except ValueError as problem:
+            ui.notify(str(problem), type="warning")
+            return
+        _store()["photo"] = {"mime": mime,
+                             "data": base64.b64encode(image).decode("ascii")}
+        if not panel.is_deleted:
+            with panel:
+                draw_attached()
+
     def proposal_card(message: dict) -> None:
-        """Foods the assistant suggests logging. Nothing is saved until Add."""
+        """Foods the assistant suggests logging. The amounts can be changed and
+        a line left out; a food that is not in the library is put into it (in
+        the food form) or logged just this once, as you choose each time.
+        Nothing is saved until Add."""
         proposal = message["proposal"]
         state = message.get("proposal_state", "open")      # open | added | cancelled
         day = proposal["day"]
         when = "today" if day == today_iso() else day
+        items = proposal["items"]
+        is_open = state == "open"
         with ui.element("div").classes("w-full").style(
                 f"border:1px solid {theme.LINE};border-radius:16px;"
                 f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"):
             ui.label(("Plan for " if proposal["planned"] else "Add to ") + when
                      ).classes("text-sm").style("font-weight:600")
-            for item in proposal["items"]:
-                with ui.row().classes("items-baseline w-full no-wrap gap-2"):
-                    ui.label(item["name"]).classes("text-sm grow").style(
-                        "min-width:0;overflow-wrap:anywhere")
-                    ui.label(f'{fmt(item["grams"], "g")} g · '
-                             f'{item["energy_kcal"]} kcal').classes(
-                        "ph-num text-xs ph-muted").style("white-space:nowrap")
-            ui.label(f'{proposal["energy_kcal"]} kcal together').classes(
-                "ph-num text-xs").style("margin-top:2px")
+            kcal_labels: list = []
+
+            def kcal(item: dict) -> int:
+                return round((item.get("kcal_per_100") or 0) * (item["grams"] or 0) / 100)
+
+            def recount() -> None:
+                for item, label in zip(items, kcal_labels):
+                    label.set_text(f"{kcal(item)} kcal")
+                total.set_text(f"{sum(kcal(i) for i in items)} kcal together")
+
+            for index, item in enumerate(items):
+                new = not item.get("food_id")
+                with ui.column().classes("w-full gap-0").style(
+                        f"border-top:1px solid {theme.LINE};padding:6px 0"
+                        if index else "padding:6px 0"):
+                    with ui.row().classes("items-center w-full no-wrap gap-2"):
+                        with ui.column().classes("gap-0 grow").style("min-width:0"):
+                            ui.label(item["name"]).classes("text-sm").style(
+                                "overflow-wrap:anywhere")
+                            if new:
+                                ui.label("Not in your library · Claude's estimate"
+                                         ).classes("text-xs").style(f"color:{theme.NOTE}")
+                        if is_open:
+                            def set_grams(e, it=item) -> None:
+                                try:
+                                    it["grams"] = float(e.value or 0)
+                                except (TypeError, ValueError):
+                                    it["grams"] = 0.0
+                                recount()
+                            ui.number(value=item["grams"], step=5).props(
+                                'dense outlined suffix=g aria-label="Grams"').classes(
+                                "ph-num").style("width:96px;flex:0 0 auto").on_value_change(
+                                set_grams).mark(f"ask-grams-{index}")
+                        else:
+                            ui.label(f'{fmt(item["grams"], "g")} g').classes(
+                                "ph-num text-xs ph-muted").style("white-space:nowrap")
+                        kcal_labels.append(ui.label().classes(
+                            "ph-num text-xs ph-muted").style(
+                            "white-space:nowrap;min-width:58px;text-align:right"))
+                        if is_open:
+                            ui.button(icon="close", on_click=lambda i=index: leave_out(i)
+                                      ).props('flat round dense color=grey-7 '
+                                              'aria-label="Leave this one out"').mark(
+                                f"ask-leave-{index}")
+                    if new and is_open:
+                        choice = item.get("choice")
+                        with ui.row().classes("gap-2 no-wrap").style("margin-top:4px"):
+                            for value, text, marker in (
+                                    ("once", "Just this once", "ask-once"),
+                                    ("library", "Into my library", "ask-library")):
+                                on = choice == value
+                                ui.button(text, icon="check" if on else None,
+                                          on_click=lambda v=value, i=index: decide(i, v)
+                                          ).props("no-caps dense " + (
+                                              "unelevated color=primary" if on
+                                              else "outline color=primary")).style(
+                                    "padding:0 10px;border-radius:10px").mark(
+                                    f"{marker}-{index}")
+            total = ui.label().classes("ph-num text-xs").style("margin-top:2px")
+            recount()
+
+            def leave_out(index: int) -> None:
+                items.pop(index)
+                if not items:
+                    message["proposal_state"] = "cancelled"
+                draw()
+
+            def decide(index: int, value: str) -> None:
+                item = items[index]
+                if value == "once":
+                    item["choice"] = "once"
+                    draw()
+                    return
+                # Into the library: check it in the food form; only its Save
+                # adds the food, and then this line logs that food.
+                food = {**item["new"], "name": item["name"], "source": "manual",
+                        "image_path": "", "serving_grams": item["grams"]}
+
+                def saved(food_id: int) -> None:
+                    saved_food = db.get_food(food_id) or {}
+                    item.update(food_id=food_id, choice="library",
+                                name=saved_food.get("name", item["name"]),
+                                kcal_per_100=saved_food.get("energy_kcal",
+                                                            item["kcal_per_100"]))
+                    draw()
+                with panel, ui.dialog().props("persistent") as form:
+                    _food_form(db, form, None, food, lambda: None,
+                               "Check the new food", kind="estimate", on_id=saved)
+                form.open()
 
             def add() -> None:
                 if message.get("proposal_state", "open") != "open":
                     return
+                for item in items:
+                    if not 0 < (item["grams"] or 0) <= chat_actions.MAX_GRAMS:
+                        ui.notify(f'Check the amount of {item["name"]}: more than 0 '
+                                  f"and at most {chat_actions.MAX_GRAMS:.0f} g.",
+                                  type="warning")
+                        return
+                    if not item.get("food_id") and item.get("choice") != "once":
+                        ui.notify(f'{item["name"]} is not in your library: log it '
+                                  "just this once, or put it into your library first.",
+                                  type="warning")
+                        return
                 chat_actions.apply(db, proposal)
                 message["proposal_state"] = "added"
                 ui.notify("Added", type="positive")
@@ -207,7 +366,7 @@ def install(db: NutritionDB) -> None:
                 message["proposal_state"] = "cancelled"
                 draw()
 
-            if state == "open":
+            if is_open:
                 with ui.row().classes("w-full justify-end gap-2").style(
                         "margin-top:6px"):
                     ui.button("Cancel", on_click=cancel).props(
@@ -314,15 +473,20 @@ def install(db: NutritionDB) -> None:
     async def send(text: str | None = None) -> None:
         state = _store()
         question = (text if text is not None else box.value or "").strip()
+        photo = state.get("photo")
+        if photo and not question:
+            question = PLATE_QUESTION
         if not question or state["busy"]:
             return
         box.value = ""
+        state.pop("photo", None)
         earlier = _history(state["messages"])
-        state["messages"].append({"role": "user", "text": question})
+        state["messages"].append({"role": "user", "text": question,
+                                  **({"photo": _data_uri(photo)} if photo else {})})
         state["busy"] = True
         draw()
         try:
-            reply = await chat.ask(db, earlier, question)
+            reply = await chat.ask(db, earlier, question, photo=photo)
         except Exception as problem:            # chat.ask should not raise; be sure
             reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page
@@ -337,6 +501,7 @@ def install(db: NutritionDB) -> None:
         with panel:
             draw()
 
+    picker.on_upload(attach)
     launcher.on_click(show)
     new_button.on_click(start_over)
     send_button.on_click(lambda: send())

@@ -26,16 +26,25 @@ from .nutrients import NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
 MAX_ITEMS = 12
 MAX_GRAMS = 10_000.0
 MAX_DAYS_BACK = 366
+FOOD_VALUES = [k for k in NUTRIENT_KEYS if k != "sodium_mg"]   # sodium follows salt
+PER_100G = {"type": "object",
+            "description": "Nutrients per 100 g (or 100 ml). Alcohol in grams of "
+                           "pure alcohol (ABV% x 0.789).",
+            "properties": {k: {"type": "number"} for k in FOOD_VALUES}}
 
 PROPOSE_LOG = {
     "name": "propose_log",
     "description": (
         "Propose foods to add to the food log. This saves NOTHING: the user is "
-        "shown the list and adds it himself with one tap, or cancels. Call it "
-        "when he asks you to log, add or plan food. Use food ids from "
-        "search_foods; never invent an id. If he gave no amount, use the food's "
-        "portion_g when it has one, otherwise ask him. One call holds everything "
-        "for one day."),
+        "shown the list, can change the amounts, and adds it himself with one "
+        "tap, or cancels. Call it when he asks you to log, add or plan food, or "
+        "sends a photo of what he ate. Use food ids from search_foods; never "
+        "invent an id. A food that is not in his library (a restaurant dish, "
+        "say) goes in with a name and your estimated per_100g instead of a "
+        "food_id: he then chooses whether it goes into his library or is logged "
+        "just this once. If he gave no amount, use the food's portion_g when it "
+        "has one, or your estimate from a photo, otherwise ask him. One call "
+        "holds everything for one day."),
     "input_schema": {
         "type": "object",
         "properties": {
@@ -47,9 +56,17 @@ PROPOSE_LOG = {
             "items": {
                 "type": "array", "minItems": 1, "maxItems": MAX_ITEMS,
                 "items": {"type": "object",
-                          "properties": {"food_id": {"type": "integer"},
-                                         "grams": {"type": "number"}},
-                          "required": ["food_id", "grams"]}},
+                          "properties": {
+                              "food_id": {"type": "integer",
+                                          "description": "A food in his library."},
+                              "grams": {"type": "number"},
+                              "name": {"type": "string",
+                                       "description": "Only for a food that is not "
+                                                      "in his library."},
+                              "per_100g": {**PER_100G, "description": (
+                                  "Only with name: your estimate per 100 g. "
+                                  + PER_100G["description"])}},
+                          "required": ["grams"]}},
         },
         "required": ["items"],
     },
@@ -60,7 +77,10 @@ def check(db: NutritionDB, arguments: dict) -> dict:
     """``{"proposal": {...}}`` for a call that can be shown to the user, or
     ``{"error": ...}`` with what is wrong, for the model to correct. The
     proposal: ``{"day", "planned", "items": [{"food_id", "name", "grams",
-    "energy_kcal"}], "energy_kcal"}``. Reads only."""
+    "energy_kcal", "kcal_per_100"}], "energy_kcal"}``. An item for a food
+    that is not in the library has ``food_id`` None and ``new``: the food's
+    values as ``check_food`` gives them, always an estimate; the user decides
+    what becomes of it (see ``apply``). Reads only."""
     value = arguments.get("day")
     if value in (None, "", "today"):
         day = today_iso()
@@ -80,42 +100,73 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         return {"error": "items must be a list with at least one food"}
     if len(items) > MAX_ITEMS:
         return {"error": f"at most {MAX_ITEMS} foods per proposal"}
-    wanted: list[tuple[int, float]] = []
+    wanted: list[tuple[int | dict, float]] = []
     for item in items:
         try:
-            wanted.append((int(item["food_id"]), float(item["grams"])))
+            grams = float(item["grams"])
+            if item.get("food_id") is not None:
+                wanted.append((int(item["food_id"]), grams))
+                continue
         except (KeyError, TypeError, ValueError):
-            return {"error": "every item needs a food_id (integer) and grams (number)"}
-    foods = db.get_foods([fid for fid, _ in wanted])
+            return {"error": "every item needs grams (number) and a food_id (integer) "
+                             "from search_foods"}
+        if not (item.get("name") and isinstance(item.get("per_100g"), dict)):
+            return {"error": "every item needs a food_id from search_foods, or, for a "
+                             "food that is not in his library, a name and per_100g"}
+        new = check_food(db, {"name": item["name"], "estimate": True,
+                              "per_100g": item["per_100g"]})
+        if "error" in new:
+            return {"error": f"{item['name']}: {new['error']}"}
+        wanted.append((new["proposal"], grams))
+    foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
     for food_id, grams in wanted:
-        food = foods.get(food_id)
+        food = food_id if isinstance(food_id, dict) else foods.get(food_id)
         if food is None or food.get("archived"):
             return {"error": f"there is no food with id {food_id} in the library; "
                              "look it up with search_foods"}
+        label = food["name"] if food is food_id else variation_label(food)
         if not 0 < grams <= MAX_GRAMS:
-            return {"error": f"grams for {variation_label(food)} must be above 0 "
+            return {"error": f"grams for {label} must be above 0 "
                              f"and at most {MAX_GRAMS:.0f}"}
-        out.append({"food_id": food_id, "name": variation_label(food),
-                    "grams": round(grams, 1),
-                    "energy_kcal": round((food.get("energy_kcal") or 0) * grams / 100)})
+        per_100 = food.get("energy_kcal") or 0
+        out.append({"food_id": None if food is food_id else food_id, "name": label,
+                    "grams": round(grams, 1), "kcal_per_100": per_100,
+                    "energy_kcal": round(per_100 * grams / 100),
+                    **({"new": food} if food is food_id else {})})
     return {"proposal": {"day": day, "planned": bool(arguments.get("planned")),
                          "items": out,
                          "energy_kcal": sum(i["energy_kcal"] for i in out)}}
 
 
+def once(food: dict) -> dict:
+    """The food data for a new food logged just this once: kept out of the
+    library, and marked as the estimate it is."""
+    return {k: v for k, v in food.items()
+            if k not in ("price", "price_grams", "serving_label")} | {
+        "is_custom": 1, "is_estimate": 1}
+
+
 def apply(db: NutritionDB, proposal: dict) -> list[int]:
-    """Write a proposal the user accepted. Returns the new entry ids."""
-    return db.add_entries(proposal["day"],
-                          [(i["food_id"], i["grams"]) for i in proposal["items"]],
-                          planned=proposal["planned"])
+    """Write a proposal the user accepted, with the amounts as he left them.
+    Returns the new entry ids. A new food must have been decided on first:
+    saved into the library (it then has a ``food_id``) or ``choice`` "once"."""
+    rows = []
+    for item in proposal["items"]:
+        if item.get("food_id"):
+            rows.append((item["food_id"], item["grams"]))
+        elif item.get("choice") == "once":
+            rows.append((once({**item["new"], "name": item["name"],
+                               "serving_grams": item["grams"]}), item["grams"]))
+        else:
+            raise ValueError(f"{item['name']}: library or just this once?")
+    return db.add_entries(proposal["day"], rows, planned=proposal["planned"])
 
 
 # --- a new food ----------------------------------------------------------------
 MAX_NAME = 120
 MAX_KCAL = 900.0           # per 100 g: pure fat is about 900
 MAX_SODIUM_MG = 40_000.0   # per 100 g: pure salt is about 39,300
-FOOD_VALUES = [k for k in NUTRIENT_KEYS if k != "sodium_mg"]   # sodium follows salt
 
 PROPOSE_FOOD = {
     "name": "propose_food",
@@ -139,12 +190,7 @@ PROPOSE_FOOD = {
             "estimate": {"type": "boolean",
                          "description": "true when the values are your estimate, "
                                         "false when they come from a label he gave."},
-            "per_100g": {
-                "type": "object",
-                "description": "Nutrients per 100 g (or 100 ml). Alcohol in grams "
-                               "of pure alcohol (ABV% x 0.789).",
-                "properties": {k: {"type": "number"} for k in FOOD_VALUES},
-            },
+            "per_100g": PER_100G,
             "serving_grams": {"type": "number",
                               "description": "One portion in grams, if known."},
             "serving_label": {"type": "string",

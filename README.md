@@ -271,6 +271,28 @@ and Plan a day), just like an estimate you make yourself. It refuses
 impossible values (more than 100 g of something per 100 g, sugar above
 carbs), and a name that is already in your library.
 
+### A photo of your plate
+
+The camera button next to the chat's text box adds a photo of your plate or
+meal to your next message (with no text, it asks "What is on my plate?").
+Claude names what it sees, estimates the grams, and looks each part up in
+your library. Then it shows the foods to add, as with logging by chat, but
+now with an amount you can change on every line, and a cross to leave a line
+out. Tell it amounts you know ("the rice was 250 g"), because amounts from a
+photo are rough: large portions in particular are easily underestimated.
+
+A part that isn't in your library (a restaurant dish, a snack-bar meal) comes
+with Claude's estimated values, and you choose each time:
+
+- **Just this once:** logged for that day only and kept out of your library
+  (like a Custom food, marked as an estimate).
+- **Into my library:** the food form opens with the estimate filled in; after
+  you save it there, the line logs that food.
+
+Add stays waiting until every new food has a choice. The photo is sent with
+that one message and not stored; later messages in the conversation see
+Claude's answer about it, not the photo. It uses the chat's model.
+
 ### Reading a label from a photo
 
 In the food form, **Read a label** (under Nutrients) lets you take a photo of

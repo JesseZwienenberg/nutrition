@@ -46,6 +46,7 @@ PRICES = {
 TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
+MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
@@ -127,17 +128,29 @@ tool call.
 from today's date.
 - You cannot change anything yourself. When he asks you to log, add or plan \
 food, find the foods with search_foods and call propose_log once: he then \
-sees the list with an Add button. After that, say in one line what you put \
-in the proposal. Never say that something has been logged or added: it has \
-not, until he taps Add.
-- A food that is not in his library cannot be logged. When he asks you to \
-add a new food or product, or gives you a label, call propose_food: he then \
-checks the values in the food form and saves it himself; after that he can \
-ask you to log it. With a label, use its numbers exactly (converted to per \
-100 g if needed) and set estimate to false. When he has no label, you may \
-estimate typical values only if he asks for that: set estimate to true and \
-say plainly in your answer that they are an estimate, not label values. \
-Never say the food has been added: it has not, until he saves it.
+sees the list, can change the amounts, and adds it with a tap. After that, \
+say in one line what you put in the proposal. Never say that something has \
+been logged or added: it has not, until he taps Add.
+- A food he wants to log that is not in his library (a restaurant dish, a \
+snack-bar meal) goes into propose_log with a name and your estimated \
+per_100g instead of a food_id. He then chooses, per food, whether it goes \
+into his library or is logged just this once. Say that its values are your \
+estimate.
+- When he sends a photo of his plate or meal: name each part you can see \
+and estimate its grams; any amount he gives replaces your estimate. Large \
+portions are easily underestimated from a photo: judge the size from the \
+plate, cutlery and depth. Look each part up with search_foods, then call \
+propose_log once with all of them. In your answer list the parts with their \
+grams, and say plainly that the amounts are estimates from a photo, which he \
+can correct before he adds them.
+- When he asks you to add a new food or product to his library, or gives \
+you a label, call propose_food: he then checks the values in the food form \
+and saves it himself; after that he can ask you to log it. With a label, use \
+its numbers exactly (converted to per 100 g if needed) and set estimate to \
+false. When he has no label, you may estimate typical values only if he \
+asks for that: set estimate to true and say plainly in your answer that \
+they are an estimate, not label values. Never say the food has been added: \
+it has not, until he saves it.
 - The food names in his library are mostly Dutch ("Banaan", "Kwark (Franse \
 Magere)"), and search_foods only finds names that contain every word you \
 search for. So search with the Dutch word, one or two words at most. If a \
@@ -197,11 +210,14 @@ def _result_text(result: dict) -> str:
 
 
 async def ask(db: NutritionDB, history: list[dict], question: str,
-              client=None) -> Reply:
+              client=None, photo: dict | None = None) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
-    appends the new question and the answer afterwards. Never raises: what
-    goes wrong comes back as a ``Reply`` with ``error=True``."""
+    appends the new question and the answer afterwards. ``photo`` goes with
+    this question only (``{"mime", "data"}``, base64, already scaled down:
+    see ``labels.prepare``); later turns see the answer about it, not the
+    photo. Never raises: what goes wrong comes back as a ``Reply`` with
+    ``error=True``."""
     question = (question or "").strip()
     if not question:
         return Reply("Ask a question first.", error=True)
@@ -219,7 +235,13 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     client = client or await asyncio.to_thread(_client)
     messages = [{"role": m["role"], "content": m["content"]}
                 for m in history[-2 * HISTORY_TURNS:]]
-    messages.append({"role": "user", "content": question})
+    if photo:
+        messages.append({"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": photo["mime"],
+                                         "data": photo["data"]}},
+            {"type": "text", "text": question}]})
+    else:
+        messages.append({"role": "user", "content": question})
     name = model(db)
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
@@ -233,7 +255,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             # on the last rounds no tools: it has to answer with what it has
             no_tools = nudged or round_number >= MAX_ROUNDS
             response = await client.messages.create(
-                model=name, max_tokens=MAX_TOKENS, system=system_prompt(),
+                model=name, max_tokens=MAX_TOKENS_PHOTO if photo else MAX_TOKENS,
+                system=system_prompt(),
                 **({} if no_tools else {"tools": TOOLS}),
                 messages=messages)
             tokens_in += getattr(response.usage, "input_tokens", 0) or 0
