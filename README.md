@@ -242,7 +242,7 @@ works out the numbers with its own analyses (the ones on Patterns and Trends);
 Claude only picks the most interesting one and words it. It is written once a
 day, the first time you open Home, always with the Fast model (well under a
 cent), and its cost counts toward the same monthly budget. A card that could
-not be written is not tried again until the next day. Switch it off in
+not be written is never tried again by itself; tap **Try again** on it. Switch it off in
 **Settings → Pattern of the day**. It needs 14 fully logged days in the last
 eight weeks; before that there is no card and no call.
 

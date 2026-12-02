@@ -220,3 +220,80 @@ async def test_settings_switch_the_card_off(seeded, user: User):
     await user.open("/settings")
     user.find(marker="setting-card_pattern-off").click()
     assert settings.get(db, "card_pattern") == "off"
+
+
+# --- Try again ---------------------------------------------------------------------
+async def _failed(db, ids) -> None:
+    _history(db, ids)
+    await cards.make(db, "pattern", client=Scripted(RuntimeError("no network")))
+    assert cards.status(cards.get(db, "pattern", day(0))) == "failed"
+
+
+async def test_a_failed_card_can_be_tried_again(seeded):
+    db, ids = seeded
+    await _failed(db, ids)
+    client = Scripted(response(text("Second time lucky.")))
+    made = await cards.retry(db, "pattern", client=client)
+    assert made["status"] == "done" and made["text"] == "Second time lucky."
+    assert len(client.sent) == 1
+    assert chat.usage(db)["cards"] == 1         # the first failed before any tokens
+
+
+async def test_only_a_failed_card_is_tried_again(seeded):
+    db, ids = seeded
+    _history(db, ids)
+    assert await cards.retry(db, "pattern", client=Scripted()) is None    # no card yet
+    await cards.make(db, "pattern", client=Scripted(response(text("Done."))))
+    client = Scripted()
+    assert (await cards.retry(db, "pattern", client=client))["text"] == "Done."
+    assert client.sent == []
+
+
+async def test_a_double_tap_is_one_call(seeded):
+    db, ids = seeded
+    await _failed(db, ids)
+    one, two = Scripted(response(text("One."))), Scripted(response(text("Two.")))
+    await asyncio.gather(cards.retry(db, "pattern", client=one),
+                         cards.retry(db, "pattern", client=two))
+    assert len(one.sent) + len(two.sent) == 1
+    assert not cards._take_over(db, "pattern", day(0), "late")   # done: nothing to take
+
+
+async def test_no_retry_when_off_or_over_budget(seeded, monkeypatch):
+    db, ids = seeded
+    await _failed(db, ids)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    row = cards.get(db, "pattern", day(0))
+    assert cards.can_retry(db, "pattern", row)
+    settings.set_value(db, "card_pattern", "off")
+    assert not cards.can_retry(db, "pattern", row)
+    assert (await cards.retry(db, "pattern", client=Scripted()))["status"] == "failed"
+    settings.set_value(db, "card_pattern", "on")
+    monkeypatch.setenv("NUTRITION_ASSISTANT_BUDGET", "0.001")
+    chat._add_usage(db, 10_000, 1_000, 0.002)
+    assert not cards.can_retry(db, "pattern", row)
+
+
+async def test_a_card_left_pending_by_a_dead_writer_can_be_tried_again(seeded):
+    db, ids = seeded
+    _history(db, ids)
+    cards._claim(db, "pattern", day(0), "dead")
+    db.db.execute("UPDATE ai_cards SET created_at = '2000-01-01 00:00:00'")
+    assert cards.status(cards.get(db, "pattern", day(0))) == "failed"
+    made = await cards.retry(db, "pattern", client=Scripted(response(text("Back."))))
+    assert made["status"] == "done"
+
+
+async def test_home_offers_try_again_on_a_failed_card(seeded, user: User, monkeypatch):
+    db, ids = seeded
+    await _failed(db, ids)
+    await user.open("/")                                   # no key: nothing to retry with
+    await user.should_see("There is a new one tomorrow")
+    await user.should_not_see(marker="pattern-retry")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(text("Your Sundays have the most fibre.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/")
+    user.find(marker="pattern-retry").click()
+    await user.should_see("Your Sundays have the most fibre.")
+    assert len(client.sent) == 1
