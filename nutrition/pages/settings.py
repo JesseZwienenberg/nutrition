@@ -170,6 +170,13 @@ def render(db: NutritionDB) -> None:
                          "a few look-ups uses roughly 10,000 in and 300 out."
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "assistant_model", _model_text())
+                estimate = chat.cost(chat.MODELS["balanced"], 3_000, 1_000)
+                ui.label("A food that isn't in your library (from a photo of your "
+                         "plate, or a dish you name) is always estimated by Balanced, "
+                         "or by Best when the chat uses Best: Fast's estimates were "
+                         f"too far off. About ${estimate:.2f} per estimate (an "
+                         "estimate itself), on top of the question.").classes(
+                    "ph-muted text-xs").style("margin-top:8px")
                 ui.label("Reading a label").classes("text-sm").style(
                     "font-weight:600;margin-top:14px")
                 ui.label("Which model reads a photo of a label in the food form "

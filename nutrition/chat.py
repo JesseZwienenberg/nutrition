@@ -27,7 +27,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import assistant, chat_actions, clock, planner, settings
+from . import assistant, chat_actions, clock, estimates, planner, settings
 from .db import NutritionDB
 
 # The choice in Settings (settings "assistant_model") -> the model it means.
@@ -60,6 +60,15 @@ def model(db: NutritionDB | None = None) -> str:
     if db is None:
         return DEFAULT_MODEL
     return MODELS.get(settings.get(db, "assistant_model"), DEFAULT_MODEL)
+
+
+def estimate_model(chat_model: str) -> str:
+    """The model that estimates a food that is not in the library: Balanced,
+    or Best when the chat itself runs on Best. Fast is not good enough."""
+    return MODELS["best"] if chat_model == MODELS["best"] else MODELS["balanced"]
+
+
+MODEL_LABELS = {v: k.capitalize() for k, v in MODELS.items()}
 
 
 def budget() -> float:
@@ -132,10 +141,13 @@ sees the list, can change the amounts, and adds it with a tap. After that, \
 say in one line what you put in the proposal. Never say that something has \
 been logged or added: it has not, until he taps Add.
 - A food he wants to log that is not in his library (a restaurant dish, a \
-snack-bar meal) goes into propose_log with a name and your estimated \
-per_100g instead of a food_id. He then chooses, per food, whether it goes \
-into his library or is logged just this once. Say that its values are your \
-estimate.
+snack-bar meal) goes into propose_log with a name and a description (what it \
+is, what is in it, how it was made, what the photo shows) instead of a \
+food_id. The app then has its values estimated by a more capable model and \
+shows them; they come back in the tool result. Never give nutrient numbers \
+for it yourself, other than those. He then chooses, per food, whether it \
+goes into his library or is logged just this once. Say that its values are \
+an estimate.
 - When he sends a photo of his plate or meal: name each part you can see \
 and estimate its grams; any amount he gives replaces your estimate. Large \
 portions are easily underestimated from a photo: judge the size from the \
@@ -147,10 +159,11 @@ can correct before he adds them.
 you a label, call propose_food: he then checks the values in the food form \
 and saves it himself; after that he can ask you to log it. With a label, use \
 its numbers exactly (converted to per 100 g if needed) and set estimate to \
-false. When he has no label, you may estimate typical values only if he \
-asks for that: set estimate to true and say plainly in your answer that \
-they are an estimate, not label values. Never say the food has been added: \
-it has not, until he saves it.
+false. When he has no label, an estimate is made only if he asks for one: \
+set estimate to true and describe the food; a more capable model estimates \
+the values, and they come back in the tool result. Say plainly in your \
+answer that they are an estimate, not label values. Never say the food has \
+been added: it has not, until he saves it.
 - The food names in his library are mostly Dutch ("Banaan", "Kwark (Franse \
 Magere)"), and search_foods only finds names that contain every word you \
 search for. So search with the Dutch word, one or two words at most. If a \
@@ -243,6 +256,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     else:
         messages.append({"role": "user", "content": question})
     name = model(db)
+    estimator = estimate_model(name)
+    extra_in = extra_out = 0          # the estimates, at the estimator's price
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
     new_food: dict | None = None
@@ -286,14 +301,56 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 arguments = dict(call.input or {})
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     result = chat_actions.check(db, arguments)
+                    fresh = result.get("proposal")
+                    unknown = chat_actions.new_foods(fresh) if fresh else []
+                    if unknown:
+                        # their values come from a more capable model
+                        made = await estimates.refine(
+                            db, [{"name": i["name"], "description": i["description"],
+                                  "grams": i["grams"]} for i in unknown],
+                            model=estimator, client=client, question=question,
+                            photo=photo)
+                        extra_in += made.tokens_in
+                        extra_out += made.tokens_out
+                        if made.values is None:
+                            result = {"error": f"the values of {unknown[0]['name']} "
+                                               f"could not be estimated ({made.error}). "
+                                               "Tell him so, and that he can ask again; "
+                                               "give no numbers of your own."}
+                        else:
+                            chat_actions.fill_estimates(fresh, made.values,
+                                                        MODEL_LABELS.get(estimator, ""))
                     if "proposal" in result:
-                        proposal = result["proposal"]        # the last one counts
+                        proposal = fresh                     # the last one counts
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees this list with an Add and a "
                                           "Cancel button. Nothing is logged yet.",
                                   **proposal}
                 elif call.name == chat_actions.PROPOSE_FOOD["name"]:
                     result = chat_actions.check_food(db, arguments)
+                    if "proposal" in result and result["proposal"]["is_estimate"]:
+                        # an estimate, not a label: from a more capable model
+                        guess = result["proposal"]
+                        made = await estimates.refine(
+                            db, [{"name": guess["name"],
+                                  "description": str(arguments.get("description")
+                                                     or guess["brand"] or "")}],
+                            model=estimator, client=client, question=question,
+                            photo=photo)
+                        extra_in += made.tokens_in
+                        extra_out += made.tokens_out
+                        if made.values is None:
+                            result = {"error": f"the values could not be estimated "
+                                               f"({made.error}). Tell him so, and that "
+                                               "he can ask again."}
+                        else:
+                            kept = {k: guess[k] for k in (
+                                "name", "brand", "serving_grams", "serving_label",
+                                "price", "price_grams")}
+                            result = {"proposal": {**made.values[0], **kept,
+                                                   "is_estimate": 1,
+                                                   "estimated_by": MODEL_LABELS.get(
+                                                       estimator, "")}}
                     if "proposal" in result:
                         new_food = result["proposal"]        # the last one counts
                         result = {"shown_to_user": True, "saved": False,
@@ -309,16 +366,16 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                 **({"is_error": True} if "error" in result else {})})
             messages.append({"role": "user", "content": results})
     except Exception as problem:     # network, key, limit: say it, don't crash the page
-        dollars = cost(name, tokens_in, tokens_out)
+        dollars = cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
         if tokens_in or tokens_out:
-            _add_usage(db, tokens_in, tokens_out, dollars)
+            _add_usage(db, tokens_in + extra_in, tokens_out + extra_out, dollars)
         kind = type(problem).__name__
         detail = str(getattr(problem, "message", "") or problem)[:300]
         return Reply(f"The assistant could not answer ({kind}): {detail}",
                      lookups, dollars, error=True)
 
-    dollars = cost(name, tokens_in, tokens_out)
-    _add_usage(db, tokens_in, tokens_out, dollars)
+    dollars = cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
+    _add_usage(db, tokens_in + extra_in, tokens_out + extra_out, dollars)
     if not text and proposal is not None:
         text = "Here is what I would add."
     if not text and new_food is not None:

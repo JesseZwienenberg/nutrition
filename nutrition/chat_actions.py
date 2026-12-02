@@ -41,11 +41,12 @@ PROPOSE_LOG = {
         "tap, or cancels. Call it when he asks you to log, add or plan food, or "
         "sends a photo of what he ate. Use food ids from search_foods; never "
         "invent an id. A food that is not in his library (a restaurant dish, "
-        "say) goes in with a name and your estimated per_100g instead of a "
-        "food_id: he then chooses whether it goes into his library or is logged "
-        "just this once. If he gave no amount, use the food's portion_g when it "
-        "has one, or your estimate from a photo, otherwise ask him. One call "
-        "holds everything for one day."),
+        "say) goes in with a name and a description instead of a food_id: the "
+        "app has its values per 100 g estimated by a more capable model, and he "
+        "then chooses whether it goes into his library or is logged just this "
+        "once. If he gave no amount, use the food's portion_g when it has one, "
+        "or your estimate from a photo, otherwise ask him. One call holds "
+        "everything for one day."),
     "input_schema": {
         "type": "object",
         "properties": {
@@ -64,9 +65,13 @@ PROPOSE_LOG = {
                               "name": {"type": "string",
                                        "description": "Only for a food that is not "
                                                       "in his library."},
-                              "per_100g": {**PER_100G, "description": (
-                                  "Only with name: your estimate per 100 g. "
-                                  + PER_100G["description"])}},
+                              "description": {
+                                  "type": "string",
+                                  "description": "Only with name: what it is, what "
+                                                 "is in it and how it was made, and "
+                                                 "what the photo shows of it; the "
+                                                 "estimate of its values starts "
+                                                 "from this."}},
                           "required": ["grams"]}},
         },
         "required": ["items"],
@@ -79,9 +84,10 @@ def check(db: NutritionDB, arguments: dict) -> dict:
     ``{"error": ...}`` with what is wrong, for the model to correct. The
     proposal: ``{"day", "planned", "items": [{"food_id", "name", "grams",
     "energy_kcal", "kcal_per_100"}], "energy_kcal"}``. An item for a food
-    that is not in the library has ``food_id`` None and ``new``: the food's
-    values as ``check_food`` gives them, always an estimate; the user decides
-    what becomes of it (see ``apply``). Reads only."""
+    that is not in the library has ``food_id`` None, its ``description``,
+    and ``new`` None until its values are estimated (``fill_estimates``; the
+    chat does that with a more capable model, see ``estimates.py``); the
+    user then decides what becomes of it (see ``apply``). Reads only."""
     value = arguments.get("day")
     if value in (None, "", "today"):
         day = today_iso()
@@ -102,6 +108,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
     if len(items) > MAX_ITEMS:
         return {"error": f"at most {MAX_ITEMS} foods per proposal"}
     wanted: list[tuple[int | dict, float]] = []
+    library = None                     # read once, only when a new food needs it
     for item in items:
         try:
             grams = float(item["grams"])
@@ -111,33 +118,77 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         except (KeyError, TypeError, ValueError):
             return {"error": "every item needs grams (number) and a food_id (integer) "
                              "from search_foods"}
-        if not (item.get("name") and isinstance(item.get("per_100g"), dict)):
+        name = str(item.get("name") or "").strip()
+        if not name:
             return {"error": "every item needs a food_id from search_foods, or, for a "
-                             "food that is not in his library, a name and per_100g"}
-        new = check_food(db, {"name": item["name"], "estimate": True,
-                              "per_100g": item["per_100g"]})
-        if "error" in new:
-            return {"error": f"{item['name']}: {new['error']}"}
-        wanted.append((new["proposal"], grams))
+                             "food that is not in his library, a name and a "
+                             "description"}
+        if len(name) > MAX_NAME:
+            return {"error": f"{name[:40]}…: the name is longer than {MAX_NAME} characters"}
+        if library is None:
+            library = db.foods(include_variations=True)
+        same = _same_name(library, name, "")
+        if same:
+            return {"error": f"there is already a food called {variation_label(same)!r} "
+                             f"(id {same['id']}) in his library; use its food_id"}
+        wanted.append(({"name": name,
+                        "description": str(item.get("description") or "").strip()[:600]},
+                       grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
     for food_id, grams in wanted:
-        food = food_id if isinstance(food_id, dict) else foods.get(food_id)
+        new = isinstance(food_id, dict)
+        food = food_id if new else foods.get(food_id)
         if food is None or food.get("archived"):
             return {"error": f"there is no food with id {food_id} in the library; "
                              "look it up with search_foods"}
-        label = food["name"] if food is food_id else variation_label(food)
+        label = food["name"] if new else variation_label(food)
         if not 0 < grams <= MAX_GRAMS:
             return {"error": f"grams for {label} must be above 0 "
                              f"and at most {MAX_GRAMS:.0f}"}
+        if new:
+            out.append({"food_id": None, "name": label, "grams": round(grams, 1),
+                        "description": food["description"], "new": None,
+                        "kcal_per_100": 0, "energy_kcal": 0})
+            continue
         per_100 = food.get("energy_kcal") or 0
-        out.append({"food_id": None if food is food_id else food_id, "name": label,
-                    "grams": round(grams, 1), "kcal_per_100": per_100,
-                    "energy_kcal": round(per_100 * grams / 100),
-                    **({"new": food} if food is food_id else {})})
+        out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
+                    "kcal_per_100": per_100, "energy_kcal": round(per_100 * grams / 100)})
     return {"proposal": {"day": day, "planned": bool(arguments.get("planned")),
                          "items": out,
                          "energy_kcal": sum(i["energy_kcal"] for i in out)}}
+
+
+def new_foods(proposal: dict) -> list[dict]:
+    """The items of a proposal for foods that are not in the library."""
+    return [i for i in proposal["items"] if not i.get("food_id")]
+
+
+def fill_estimates(proposal: dict, values: list[dict], estimated_by: str) -> None:
+    """Put the estimated values (``check_food`` proposals, in the order of
+    ``new_foods``) into the proposal's new foods, and count their energy."""
+    for item, food in zip(new_foods(proposal), values, strict=True):
+        item["new"] = {**food, "name": item["name"], "is_estimate": 1}
+        item["kcal_per_100"] = food["energy_kcal"]
+        item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
+        item["estimated_by"] = estimated_by
+    proposal["energy_kcal"] = sum(i["energy_kcal"] for i in proposal["items"])
+
+
+def energy_mismatch(values: dict, tolerance: float = 0.15) -> str | None:
+    """Why the energy does not go with the macros (4 kcal per g protein and
+    carbs, 9 fat, 2 fibre, 7 alcohol), or None. For estimates: a label may
+    round, an estimate has no excuse."""
+    made_of = (4 * values.get("protein_g", 0) + 4 * values.get("carbs_g", 0)
+               + 9 * values.get("fat_g", 0) + 2 * values.get("fiber_g", 0)
+               + 7 * values.get("alcohol_g", 0))
+    kcal = values.get("energy_kcal", 0)
+    if max(kcal, made_of) < 20:
+        return None                     # water, tea, a few kcal: no telling
+    if abs(kcal - made_of) > tolerance * max(kcal, made_of):
+        return (f"energy_kcal {kcal:g} does not go with the macros, which make "
+                f"{made_of:.0f} kcal per 100 g")
+    return None
 
 
 def once(food: dict) -> dict:
@@ -178,8 +229,9 @@ PROPOSE_FOOD = {
         "per 100 g (per 100 ml for a drink). When he gives a label, use exactly "
         "its numbers, converted to per 100 g if the label is per portion, and "
         "set estimate to false. Only when he has no label and asks you to "
-        "estimate, give typical values for that kind of food and set estimate "
-        "to true. First check with search_foods that it is not in his library "
+        "estimate, set estimate to true and describe the food in description: "
+        "a more capable model then estimates the values, which replace any you "
+        "give. First check with search_foods that it is not in his library "
         "already. Leave out what you do not know rather than guessing: it "
         "becomes 0 and he can fill it in."),
     "input_schema": {
@@ -188,6 +240,10 @@ PROPOSE_FOOD = {
             "name": {"type": "string", "description": "As it should be in the "
                      "library, in the language he uses for it (mostly Dutch)."},
             "brand": {"type": "string"},
+            "description": {"type": "string",
+                            "description": "With estimate true: what it is, what is "
+                                           "in it and how it is made; a more capable "
+                                           "model estimates the values from this."},
             "estimate": {"type": "boolean",
                          "description": "true when the values are your estimate, "
                                         "false when they come from a label he gave."},
@@ -205,6 +261,15 @@ PROPOSE_FOOD = {
         "required": ["name", "estimate", "per_100g"],
     },
 }
+
+
+def _same_name(library: list[dict], name: str, brand: str) -> dict | None:
+    """A library food with this name (or product and variation) and brand."""
+    for f in library:
+        if (_nocase(name) in (_nocase(f["name"]), _nocase(variation_label(f)))
+                and _nocase(brand) == _nocase(f["brand"] or "")):
+            return f
+    return None
 
 
 def _number(value, what: str) -> float:
@@ -280,13 +345,11 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
     if price and not price_grams:
         return {"error": "give price_grams with the price: how many grams it is for"}
     brand = str(arguments.get("brand") or "").strip()[:MAX_NAME]
-    same = [] if for_form else [
-        f for f in db.foods(include_variations=True)
-        if _nocase(name) in (_nocase(f["name"]), _nocase(variation_label(f)))
-        and _nocase(brand) == _nocase(f["brand"] or "")]
+    same = None if for_form else _same_name(db.foods(include_variations=True),
+                                            name, brand)
     if same:
-        return {"error": f"there is already a food called {variation_label(same[0])!r} "
-                         f"(id {same[0]['id']}) in his library; use that one, or "
+        return {"error": f"there is already a food called {variation_label(same)!r} "
+                         f"(id {same['id']}) in his library; use that one, or "
                          "propose a different name"}
     return {"proposal": {
         "name": name, "brand": brand, "is_estimate": int(estimate),

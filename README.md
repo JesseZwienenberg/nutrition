@@ -274,11 +274,24 @@ everything filled in. You correct what is wrong, add a photo if you like, and
 save it there. After that you can ask it to log the food.
 
 Without a label you can ask it to estimate a food ("add a portion of
-kapsalon from the snack bar, estimate it"). It then says the values are its
+kapsalon from the snack bar, estimate it"). It then says the values are an
 estimate, and the food is saved as an estimate (kept out of the leaderboards
 and Plan a day), just like an estimate you make yourself. It refuses
 impossible values (more than 100 g of something per 100 g, sugar above
 carbs), and a name that is already in your library.
+
+**Estimates always come from Balanced (or Best).** Fast was too far off to
+log, so the chat's own model only names and describes a food that isn't in
+your library; the values per 100 g come from one more request to the
+Balanced model (Best when the chat itself runs on Best), with the photo if
+there is one. Its answer has to pass the same checks, and the calories have to
+go with the protein, carbs and fat (4, 4 and 9 kcal per gram, within 15%);
+when they don't, it gets one chance to correct them. If there is still no good
+estimate, the chat says so and shows nothing to add, rather than numbers from
+Fast. The card says which model estimated, for example "estimated by Claude
+(Balanced)". One estimate costs roughly 2 cents on Balanced and twice that on
+Best (itself an estimate: a long answer or a correction costs more), counted in
+the same monthly budget.
 
 ### A photo of your plate
 
@@ -291,7 +304,8 @@ out. Tell it amounts you know ("the rice was 250 g"), because amounts from a
 photo are rough: large portions in particular are easily underestimated.
 
 A part that isn't in your library (a restaurant dish, a snack-bar meal) comes
-with Claude's estimated values, and you choose each time:
+with estimated values (from Balanced or Best, see above), and you choose each
+time:
 
 - **Just this once:** logged for that day only and kept out of your library
   (like a Custom food, marked as an estimate).
@@ -300,7 +314,9 @@ with Claude's estimated values, and you choose each time:
 
 Add stays waiting until every new food has a choice. The photo is sent with
 that one message and not stored; later messages in the conversation see
-Claude's answer about it, not the photo. It uses the chat's model.
+Claude's answer about it, not the photo. Recognising the food and the
+amounts is done by the chat's model; the values of foods that aren't in your
+library by Balanced (or Best).
 
 ### Reading a label from a photo
 
