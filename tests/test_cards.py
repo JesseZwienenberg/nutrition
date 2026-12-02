@@ -297,3 +297,173 @@ async def test_home_offers_try_again_on_a_failed_card(seeded, user: User, monkey
     user.find(marker="pattern-retry").click()
     await user.should_see("Your Sundays have the most fibre.")
     assert len(client.sent) == 1
+
+
+# --- weekly advice -----------------------------------------------------------------
+from nutrition import db as db_module, planner, review   # noqa: E402
+
+
+def _week_logged(db, ids) -> tuple[str, str]:
+    """Log every day of the last full week (and the one before)."""
+    start, end = review.last_full_week(TODAY)
+    first = date.fromisoformat(review.week_before(start)[0])
+    d = first
+    while d.isoformat() <= end:
+        db.add_entry(d.isoformat(), ids["chicken"], 150)
+        db.add_entry(d.isoformat(), ids["oats"], 60 + 10 * (d.day % 3))
+        db.add_entry(d.isoformat(), ids["milk"], 300)
+        d += timedelta(days=1)
+    return start, end
+
+
+def test_weekly_facts_are_the_reviews_numbers(seeded):
+    db, ids = seeded
+    start, end = _week_logged(db, ids)
+    found = cards.weekly_facts(db, TODAY)
+    assert found["enough"] and found["week"]["start"] == start
+    goals = db.goals()
+    first = review.week_before(start)[0]
+    totals = {r["day"]: r for r in db.daily_totals_range(first, end)}
+    r = review.build(totals, goals, start, end)
+    assert found["mean_daily_grade"] == round(r.grade, 1)
+    assert found["week"]["fully_logged_days"] == r.days == 7
+    json.dumps(found)
+    for item in found["planner_additions_for_an_average_day"]:
+        assert set(item) >= {"food", "grams", "helps"}
+
+
+def test_weekly_needs_four_logged_days(seeded):
+    db, ids = seeded
+    db.db.execute("DELETE FROM log_entries")
+    start, _ = review.last_full_week(TODAY)
+    for n in range(3):
+        db.add_entry((date.fromisoformat(start) + timedelta(days=n)).isoformat(),
+                     ids["oats"], 60)
+    found = cards.weekly_facts(db, TODAY)
+    assert not found["enough"]
+    assert found["why"] == "Needs 4 fully logged days in the week; there are 3."
+
+
+async def test_weekly_advice_once_a_week_as_bullets(seeded):
+    db, ids = seeded
+    start, _ = _week_logged(db, ids)
+    client = Scripted(response(text("Here is my advice:\n• Swap the milk for kwark: "
+                                    "protein.\n- Eat oats daily: fibre.\nGood luck!")))
+    made = await cards.make(db, "weekly", client=client)
+    assert made["day"] == start and made["status"] == "done"
+    assert made["text"] == "• Swap the milk for kwark: protein.\n• Eat oats daily: fibre."
+    later = TODAY + timedelta(days=(6 - TODAY.weekday()))   # a later day, same week
+    if cards.key("weekly", later) == start:
+        again = await cards.make(db, "weekly", today=later, client=Scripted())
+        assert again["text"] == made["text"]
+
+
+# --- evening top-up ----------------------------------------------------------------
+def _evenings(db, ids) -> None:
+    """Dinners on earlier evenings, and a light day so far today."""
+    for n in range(1, 15):
+        eid = db.add_entry(day(n), ids["meal_wrap"], 210)
+        db.set_entry_time(eid, "19:00")
+        eid = db.add_entry(day(n), ids["yoghurt"], 150)
+        db.set_entry_time(eid, "21:30")
+        db.add_entry(day(n), ids["banana"], 120)          # no time: not an evening food
+    db.add_entry(day(0), ids["oats"], 60)
+
+
+def test_evening_foods_are_the_ones_eaten_in_the_evening(seeded):
+    db, ids = seeded
+    _evenings(db, ids)
+    found = db.evening_foods(day(30), day(1))
+    assert {f["id"] for f in found} == {ids["meal_wrap"], ids["yoghurt"]}
+    assert all(f["times"] == 14 for f in found)
+    assert db.evening_foods(day(30), day(1), from_time="20:00")[0]["id"] == ids["yoghurt"]
+    db.archive_food(ids["yoghurt"])
+    assert ids["yoghurt"] not in {f["id"] for f in db.evening_foods(day(30), day(1))}
+
+
+def test_best_additions_are_distinct_and_best_first(seeded):
+    db, ids = seeded
+    goals = db.goals()
+    totals = db.totals_for_day(day(0))
+    foods = list(db.get_foods([ids["chicken"], ids["oats"], ids["yoghurt"],
+                               ids["chicken"]]).values())
+    found = planner.best_additions(totals, goals, foods + foods, n=3)
+    assert len({a.food["id"] for a in found}) == len(found)
+    assert [a.improvement for a in found] == sorted((a.improvement for a in found),
+                                                    reverse=True)
+    one = planner.suggest(totals, goals, foods)
+    assert (found[0].food["id"] if found else None) == (one.food["id"] if one else None)
+
+
+def test_the_evening_card_waits_for_the_evening(seeded, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    assert not cards.due(db, "evening", None)                # the clock says 12:00
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    assert cards.due(db, "evening", None)
+
+
+async def test_evening_card_offers_the_planners_picks(seeded, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    found = cards.evening_facts(db, TODAY)
+    assert found["enough"] and 1 <= len(found["offer"]) <= cards.EVENING_OPTIONS
+    client = Scripted(response(text("Protein is 80 g short; the Chicken wrap fills most of it.")))
+    made = await cards.make(db, "evening", client=client)
+    assert made["status"] == "done"
+    offered = cards.offer(made)
+    assert offered == found["offer"]
+    assert {o["food_id"] for o in offered} <= {ids["meal_wrap"], ids["yoghurt"]}
+    message = client.sent[0]["messages"][0]["content"]
+    assert "food_id" not in message and "options_from_his_evenings" in message
+
+
+async def test_no_evening_card_on_an_empty_day(seeded, monkeypatch):
+    db, _ = seeded
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    db.db.execute("DELETE FROM log_entries WHERE day = ?", (day(0),))
+    client = Scripted()
+    made = await cards.make(db, "evening", client=client)
+    assert made["status"] == "skipped" and client.sent == []
+
+
+async def test_today_adds_an_offered_food_with_one_tap(seeded, user: User, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    await cards.make(db, "evening", client=Scripted(response(text("Have the wrap."))))
+    first = cards.offer(cards.get(db, "evening", day(0)))[0]
+    before = db.entries_for_day(day(0))
+    await user.open("/today")
+    await user.should_see("Have the wrap.")
+    user.find(marker=f'evening-add-{first["food_id"]}').click()
+    after = db.entries_for_day(day(0))
+    assert len(after) == len(before) + 1
+    new = next(e for e in after if e["entry_id"] not in {b["entry_id"] for b in before})
+    assert (new["food_id"], new["grams"]) == (first["food_id"], first["grams"])
+    await user.should_see("Added")
+    user.find(marker=f'evening-add-{first["food_id"]}').click()   # a second tap: nothing
+    assert len(db.entries_for_day(day(0))) == len(before) + 1
+
+
+async def test_no_evening_card_on_another_day(seeded, user: User, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    await cards.make(db, "evening", client=Scripted(response(text("Have the wrap."))))
+    await user.open(f"/today/{day(1)}")
+    await user.should_not_see("Evening top-up")
+
+
+async def test_week_page_shows_the_weekly_card(seeded, user: User):
+    db, ids = seeded
+    start, _ = _week_logged(db, ids)
+    await cards.make(db, "weekly", client=Scripted(response(text("• Eat more oats."))))
+    await user.open("/week")
+    await user.should_see("For the coming week")
+    await user.should_see("• Eat more oats.")
+    older = review.week_before(start)[0]
+    await user.open(f"/week/{older}")
+    await user.should_not_see("For the coming week")

@@ -70,6 +70,7 @@ Short pieces Claude writes without being asked, each on the page where it belong
 ### Done so far
 - The groundwork: the `ai_cards` table, the once-a-day claim, the budget, a switch per card in Settings (`cards.py`).
 - **Pattern of the day** on Home.
+- **Weekly advice** on the Weekly review, and the **evening top-up** on Today (from 17:00, with Add buttons). Both use the fast model, not the balanced one planned below: the planner picks the foods, Claude only words them.
 
 ### How
 - Made the first time you open the page that day, not on a schedule. Days you don't open the app cost nothing.

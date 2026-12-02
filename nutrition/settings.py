@@ -21,6 +21,10 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     "assistant_model": ("fast", ("fast", "balanced", "best")),
     # The Pattern of the day on Home, written by Claude once a day; see cards.py.
     "card_pattern": ("on", ("on", "off")),
+    # Weekly advice on the Weekly review page, once a week.
+    "card_weekly": ("on", ("on", "off")),
+    # The evening top-up on Today, once a day from 17:00.
+    "card_evening": ("on", ("on", "off")),
 }
 
 DEFAULTS = {key: default for key, (default, _) in CHOICES.items()}

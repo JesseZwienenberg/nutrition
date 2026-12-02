@@ -8,7 +8,8 @@ from nutrition import settings
 
 def test_defaults_until_something_is_saved(db):
     assert settings.get_all(db) == {"theme": "auto", "grade_formula": "classic",
-                                    "assistant_model": "fast", "card_pattern": "on"}
+                                    "assistant_model": "fast", "card_pattern": "on",
+                                    "card_weekly": "on", "card_evening": "on"}
 
 
 def test_saving_and_reading_back(db, reopen):
