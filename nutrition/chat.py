@@ -1,10 +1,11 @@
 """The assistant: questions about your own data, answered by Claude.
 
 The model gets the read-only tools of ``assistant.py`` (search foods, a day,
-a period, one nutrient day by day, top contributors, goals, weigh-ins) and one
-more, ``propose_log`` from ``chat_actions.py``, which also changes nothing: it
-produces a proposal that comes back in ``Reply.proposal`` for the user to
-accept or cancel. The model itself cannot write.
+a period, one nutrient day by day, top contributors, goals, weigh-ins) and two
+more from ``chat_actions.py``, which also change nothing: ``propose_log``
+produces foods to log, in ``Reply.proposal``, for the user to accept or
+cancel; ``propose_food`` fills in a new food, in ``Reply.new_food``, which the
+user checks and saves in the food form. The model itself cannot write.
 
 No UI in here; ``pages/ask.py`` is the chat. No network in the tests: ``ask``
 takes the client as an argument.
@@ -42,7 +43,7 @@ PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-fable-5-2": (8.0, 40.0),
 }
-TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG]
+TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
@@ -127,8 +128,15 @@ from today's date.
 food, find the foods with search_foods and call propose_log once: he then \
 sees the list with an Add button. After that, say in one line what you put \
 in the proposal. Never say that something has been logged or added: it has \
-not, until he taps Add. A food that is not in his library cannot be proposed; \
-say so and suggest he adds it on the Foods page.
+not, until he taps Add.
+- A food that is not in his library cannot be logged. When he asks you to \
+add a new food or product, or gives you a label, call propose_food: he then \
+checks the values in the food form and saves it himself; after that he can \
+ask you to log it. With a label, use its numbers exactly (converted to per \
+100 g if needed) and set estimate to false. When he has no label, you may \
+estimate typical values only if he asks for that: set estimate to true and \
+say plainly in your answer that they are an estimate, not label values. \
+Never say the food has been added: it has not, until he saves it.
 - The food names in his library are mostly Dutch ("Banaan", "Kwark (Franse \
 Magere)"), and search_foods only finds names that contain every word you \
 search for. So search with the Dutch word, one or two words at most. If a \
@@ -169,6 +177,7 @@ class Reply:
     cost: float = 0.0
     error: bool = False            # ``text`` is a message for the user, not an answer
     proposal: dict | None = None   # foods to log, waiting for the user's Add
+    new_food: dict | None = None   # a new food, waiting for the user to check and save
 
 
 def _client():
@@ -213,6 +222,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     name = model(db)
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
+    new_food: dict | None = None
     tokens_in = tokens_out = 0
     text = ""
     stop = ""
@@ -234,7 +244,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             if stop != "tool_use" or not calls:
                 # A model sometimes ends its turn without a word right after
                 # reading tool results. Ask once more, plainly, before giving up.
-                if not text and lookups and proposal is None and not nudged:
+                if (not text and lookups and proposal is None and new_food is None
+                        and not nudged):
                     nudged = True
                     if response.content:
                         messages.append({"role": "assistant",
@@ -257,6 +268,15 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                   "note": "He now sees this list with an Add and a "
                                           "Cancel button. Nothing is logged yet.",
                                   **proposal}
+                elif call.name == chat_actions.PROPOSE_FOOD["name"]:
+                    result = chat_actions.check_food(db, arguments)
+                    if "proposal" in result:
+                        new_food = result["proposal"]        # the last one counts
+                        result = {"shown_to_user": True, "saved": False,
+                                  "note": "He now sees these values with a button "
+                                          "that opens the food form, to check and "
+                                          "save them. Nothing is saved yet.",
+                                  **new_food}
                 else:
                     lookups.append((call.name, arguments))
                     result = assistant.call(db, call.name, arguments)
@@ -277,6 +297,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     _add_usage(db, tokens_in, tokens_out, dollars)
     if not text and proposal is not None:
         text = "Here is what I would add."
+    if not text and new_food is not None:
+        text = "Here is the new food, for you to check."
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")
@@ -285,4 +307,4 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                      lookups, dollars, error=True)
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
-    return Reply(text, lookups, dollars, proposal=proposal)
+    return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food)

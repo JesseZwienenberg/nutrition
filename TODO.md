@@ -31,16 +31,18 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 - Read-only questions about your data: the **Ask** panel (`chat.py` on top of the look-ups in `assistant.py`).
 - A monthly budget the app keeps itself, next to the limit in the Claude Console.
 - Logging by chat: the assistant proposes foods, you tap Add or Cancel (`chat_actions.py`).
+- Creating products by chat: from a label you type, or as an estimate when you ask for one. The chat shows the values; **Check and save** opens the food form filled in, and only its Save adds the food.
 - Your own message shows the moment you press Send. Before, the first question after the app started waited several seconds while the Claude SDK loaded.
 
 ### Order
 1. ~~Read-only questions about your data.~~ Done.
 2. ~~Logging with a confirm step.~~ Done.
-3. **Next:** creating products (the riskiest, so last).
+3. ~~Creating products.~~ Done (from typed labels; photos of a label are still open).
 4. ~~Day notes to entries~~ Done (as a card on Home). Photos of a plate or a label: still open.
 
 ### Still to check on your phone
 - Logging by chat with real answers from Claude (only tested with scripted answers).
+- Creating a product by chat with real answers: type a label, check the form, save. Also ask for an estimate once and see that it says so.
 
 ## 2. Barcode scanning
 

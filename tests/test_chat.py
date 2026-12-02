@@ -390,3 +390,114 @@ async def test_the_question_shows_while_the_answer_is_on_its_way(
     await user.should_not_see("Here it is.")
     release.set()
     await user.should_see("Here it is.")
+
+
+# --- a new food ---------------------------------------------------------------------
+LABEL = {"name": "Skyr naturel", "brand": "Milbona", "estimate": False,
+         "per_100g": {"energy_kcal": 63, "protein_g": 11, "carbs_g": 4, "sugar_g": 4,
+                      "fat_g": 0.2, "saturated_g": 0.1, "salt_g": 0.1},
+         "serving_grams": 150, "serving_label": "bakje"}
+
+
+def test_a_new_food_from_a_label_is_checked_and_completed(seeded):
+    from nutrition import chat_actions
+    db, _ = seeded
+    p = chat_actions.check_food(db, LABEL)["proposal"]
+    assert (p["name"], p["brand"], p["is_estimate"]) == ("Skyr naturel", "Milbona", 0)
+    assert (p["energy_kcal"], p["protein_g"], p["fiber_g"]) == (63, 11, 0)
+    assert p["sodium_mg"] == pytest.approx(40)              # follows the salt
+    assert (p["serving_grams"], p["serving_label"], p["price"]) == (150, "bakje", 0)
+    other_way = chat_actions.check_food(db, {**LABEL, "per_100g": {"sodium_mg": 400}})
+    assert other_way["proposal"]["salt_g"] == pytest.approx(1)
+    guess = chat_actions.check_food(db, {**LABEL, "estimate": True, "brand": ""})
+    assert guess["proposal"]["is_estimate"] == 1
+
+
+def test_impossible_values_for_a_new_food_go_back_to_the_model(seeded):
+    from nutrition import chat_actions
+    db, _ = seeded
+    per = LABEL["per_100g"]
+    for change, word in [
+            ({"name": " "}, "needs a name"),
+            ({"name": "x" * 200}, "longer than"),
+            ({"estimate": None}, "estimate (true or false)"),
+            ({"per_100g": {}}, "per_100g"),
+            ({"per_100g": {**per, "vitamin_c": 3}}, "unknown nutrients"),
+            ({"per_100g": {**per, "protein_g": -1}}, "0 or more"),
+            ({"per_100g": {**per, "protein_g": "lots"}}, "must be a number"),
+            ({"per_100g": {**per, "fat_g": 120}}, "more than 100 g"),
+            ({"per_100g": {**per, "energy_kcal": 1500}}, "more than 900"),
+            ({"per_100g": {**per, "protein_g": 60, "carbs_g": 60}}, "add up to"),
+            ({"per_100g": {**per, "sugar_g": 9}}, "sugar_g is more than carbs_g"),
+            ({"per_100g": {**per, "saturated_g": 2}}, "saturated_g is more than fat_g"),
+            ({"serving_grams": 50000}, "serving_grams"),
+            ({"price": 1.99}, "price_grams"),
+            ({"name": "chicken BREAST", "brand": ""}, "already a food called")]:
+        result = chat_actions.check_food(db, {**LABEL, **change})
+        assert word in result.get("error", ""), (change, result)
+
+
+async def test_a_new_food_is_proposed_and_nothing_is_saved(seeded):
+    from nutrition import chat_actions
+    db, _ = seeded
+    before = len(db.foods(include_archived=True, include_variations=True))
+    client = Scripted(
+        response(use("search_foods", {"query": "skyr"}), stop="tool_use"),
+        response(use("propose_food", LABEL, "call_2"), stop="tool_use"),
+        response(text("Here is the skyr from your label.")))
+    reply = await chat.ask(db, [], "Add skyr: 63 kcal, 11 g protein…", client=client)
+    assert not reply.error and reply.proposal is None
+    assert reply.new_food["name"] == "Skyr naturel" and reply.new_food["is_estimate"] == 0
+    assert reply.lookups == [("search_foods", {"query": "skyr"})]
+    told = json.loads(client.sent[-1]["messages"][-1]["content"][0]["content"])
+    assert told["saved"] is False and told["shown_to_user"] is True
+    assert chat_actions.PROPOSE_FOOD in client.sent[0]["tools"]
+    assert "propose_food" in client.sent[0]["system"] and "estimate" in client.sent[0]["system"]
+    assert len(db.foods(include_archived=True, include_variations=True)) == before
+    # a bad one goes back as an error, and is not shown
+    bad = Scripted(response(use("propose_food", {**LABEL, "estimate": "maybe"}),
+                            stop="tool_use"),
+                   response(text("Is that from a label?")))
+    asked = await chat.ask(db, [], "Add skyr", client=bad)
+    assert asked.new_food is None
+    assert bad.sent[-1]["messages"][-1]["content"][0]["is_error"] is True
+    # one with no words still reaches the user
+    quiet = await chat.ask(db, [], "Add skyr", client=Scripted(
+        response(use("propose_food", LABEL), stop="tool_use"), response()))
+    assert quiet.new_food is not None and not quiet.error and quiet.text
+
+
+async def test_the_panel_saves_a_new_food_only_from_the_form(seeded, user, monkeypatch):
+    db, _ = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    calls = iter([LABEL, {**LABEL, "name": "Skyr (guess)", "brand": "", "estimate": True}])
+
+    def scripted():
+        return Scripted(response(use("propose_food", next(calls)), stop="tool_use"),
+                        response(text("Check it, please.")))
+    monkeypatch.setattr(chat, "_client", scripted)
+
+    def saved(name):
+        return [f for f in db.foods() if f["name"] == name]
+
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Add skyr from this label")
+    user.find(marker="ask-send").click()
+    await user.should_see("Skyr naturel · Milbona")
+    user.find(marker="ask-food-cancel").click()
+    await user.should_see("Cancelled, nothing was saved.")
+    assert saved("Skyr naturel") == []
+
+    user.find(marker="ask-box").type("Then estimate it")
+    user.find(marker="ask-send").click()
+    await user.should_see("New food: an estimate")
+    user.find(marker="ask-food-check").click()
+    await user.should_see("Check the new food")
+    assert saved("Skyr (guess)") == []                       # not before Save
+    user.find(marker="food-save").click()
+    await user.should_see("Saved in your library.")
+    food, = saved("Skyr (guess)")
+    assert (food["energy_kcal"], food["protein_g"], food["is_estimate"]) == (63, 11, 1)
+    assert (food["serving_grams"], food["serving_label"]) == (150, "bakje")
+    assert food["sodium_mg"] == pytest.approx(40)

@@ -251,6 +251,22 @@ What leaves your computer: your question, and the parts of your log the
 assistant looks up to answer it (totals, entries, goals, weigh-ins; never
 photos). Conversations are not stored by the app.
 
+### Adding a new food by chat
+
+Type a label into the chat ("add Skyr naturel from Milbona: 63 kcal, 11 g
+protein, 4 g carbs of which 4 g sugar, 0.2 g fat, 0.1 g salt, a tub is 150 g")
+and the assistant fills in a new food. Nothing is saved yet: the chat shows the
+values with **Check and save**, which opens the ordinary food form with
+everything filled in. You correct what is wrong, add a photo if you like, and
+save it there. After that you can ask it to log the food.
+
+Without a label you can ask it to estimate a food ("add a portion of
+kapsalon from the snack bar, estimate it"). It then says the values are its
+estimate, and the food is saved as an estimate (kept out of the leaderboards
+and Plan a day), just like an estimate you make yourself. It refuses
+impossible values (more than 100 g of something per 100 g, sugar above
+carbs), and a name that is already in your library.
+
 ### Pattern of the day
 
 A card at the top of Home with one finding from your last eight weeks, such as

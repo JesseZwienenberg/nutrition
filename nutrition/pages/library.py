@@ -20,7 +20,7 @@ from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, CURRENCY,
-                         NUTRIENT_KEYS, NUTRIENTS)
+                         NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
 from ..ui import (barcode_dialog, confirm_dialog, fmt, fmt_price, food_square,
                   food_thumb, portion_inputs)
 
@@ -383,10 +383,8 @@ def parse_decimal(text: str | None) -> float:
         return 0.0
 
 
-# Salt and sodium are two ways of labelling the same thing: table salt (NaCl)
-# is ~39.3% sodium by mass, which regulators round to a fixed EU/Codex factor —
-# salt (g) = sodium (mg) / 1000 * 2.5, i.e. sodium (mg) = salt (g) * 400.
-_SODIUM_MG_PER_SALT_G = 400
+# sodium (mg) = salt (g) * 400 (see nutrients.SODIUM_MG_PER_SALT_G)
+_SODIUM_MG_PER_SALT_G = SODIUM_MG_PER_SALT_G
 
 
 def _sanity_warnings(v: dict[str, float]) -> list[str]:
@@ -445,7 +443,11 @@ def abv_grams(abv_input) -> float:
 
 # --- product form ------------------------------------------------------------
 def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
-               kind: str = "product", group_id: int | None = None) -> None:
+               kind: str = "product", group_id: int | None = None,
+               on_id=None) -> None:
+    """The form for one food: ``food_id`` None makes a new one from
+    ``prefill``. ``on_saved()`` runs after a save; ``on_id(food_id)`` too,
+    with the saved food's id, when given."""
     is_estimate = kind == "estimate"
     with ui.element("div").classes("ph-card").style(
             "width:94vw;max-width:460px;max-height:88vh;overflow-y:auto;padding:20px"):
@@ -591,10 +593,12 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     "alcohol_g": abv_grams(abv_input)}
 
             def write(from_day: str | None = None) -> None:
-                db.upsert_food(data, food_id, from_day=from_day)
+                saved_id = db.upsert_food(data, food_id, from_day=from_day)
                 ui.notify("Saved", type="positive")
                 dialog.close()
                 on_saved()
+                if on_id:
+                    on_id(saved_id)
 
             if food_id and values_differ(prefill, data):
                 today = today_iso()

@@ -19,6 +19,7 @@ from nutrition.core import theme
 from .. import chat, chat_actions
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
+from .library import _food_form
 
 SUGGESTIONS = [
     "Why was last Friday graded so low?",
@@ -148,6 +149,8 @@ def install(db: NutritionDB) -> None:
                         ui.markdown(m["text"]).classes("text-sm ph-answer")
                     if m.get("proposal"):
                         proposal_card(m)
+                    if m.get("new_food"):
+                        food_card(m)
                     looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
                     parts = ([f"Looked up: {looked}"] if looked else []) + (
                         [_money(m["cost"])] if m["cost"] else [])
@@ -218,6 +221,76 @@ def install(db: NutritionDB) -> None:
                     f"color:{theme.GOOD if state == 'added' else theme.MUTED};"
                     "margin-top:4px")
 
+    def food_card(message: dict) -> None:
+        """A new food the assistant filled in. Nothing is saved until you
+        save it in the food form, where every value can be checked first."""
+        food = message["new_food"]
+        state = message.get("new_food_state", "open")      # open | saved | cancelled
+        estimate = bool(food["is_estimate"])
+        with ui.element("div").classes("w-full").style(
+                f"border:1px solid {theme.LINE};border-radius:16px;"
+                f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"):
+            ui.label("New food: an estimate" if estimate else "New food").classes(
+                "text-sm").style("font-weight:600")
+            ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
+                     ).classes("text-sm").style("overflow-wrap:anywhere")
+            ui.label(f'Per 100 g: {fmt(food["energy_kcal"], "kcal")} kcal · '
+                     f'protein {fmt(food["protein_g"], "g")} g · '
+                     f'carbs {fmt(food["carbs_g"], "g")} g · '
+                     f'fat {fmt(food["fat_g"], "g")} g').classes(
+                "ph-num text-xs ph-muted")
+            ui.label(f'sugar {fmt(food["sugar_g"], "g")} g · '
+                     f'saturated fat {fmt(food["saturated_g"], "g")} g · '
+                     f'fibre {fmt(food["fiber_g"], "g")} g · '
+                     f'salt {fmt(food["salt_g"], "g")} g').classes(
+                "ph-num text-xs ph-muted")
+            if estimate:
+                ui.label("Claude's estimate, not from a label. It is saved as an "
+                         "estimate, so it stays out of the leaderboards and "
+                         "Plan a day.").classes(
+                    "text-xs").style(f"color:{theme.NOTE}")
+
+            def saved(food_id: int) -> None:
+                message["new_food_state"] = "saved"
+                message["new_food_id"] = food_id
+                draw()
+
+            def check() -> None:
+                if message.get("new_food_state", "open") != "open":
+                    return
+                prefill = {**food, "source": "manual", "image_path": ""}
+                with panel, ui.dialog().props("persistent") as form:
+                    _food_form(db, form, None, prefill, lambda: None,
+                               "Check the new food",
+                               kind="estimate" if estimate else "product",
+                               on_id=saved)
+                form.open()
+
+            def cancel() -> None:
+                message["new_food_state"] = "cancelled"
+                draw()
+
+            if state == "open":
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:6px"):
+                    ui.button("Cancel", on_click=cancel).props(
+                        "flat no-caps dense color=grey-7").mark("ask-food-cancel")
+                    ui.button("Check and save", icon="edit_note", on_click=check,
+                              color=None).props("unelevated no-caps dense").style(
+                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        "padding:2px 14px").mark("ask-food-check")
+            elif state == "saved":
+                with ui.row().classes("w-full items-center gap-2 no-wrap").style(
+                        "margin-top:4px"):
+                    ui.label("Saved in your library.").classes("text-xs grow").style(
+                        f"color:{theme.GOOD}")
+                    ui.button("Open", on_click=lambda: ui.navigate.to(
+                        f'/food/{message["new_food_id"]}')).props(
+                        "flat no-caps dense color=primary").mark("ask-food-open")
+            else:
+                ui.label("Cancelled, nothing was saved.").classes("text-xs").style(
+                    f"color:{theme.MUTED};margin-top:4px")
+
     def show() -> None:
         _store()["open"] = True
         panel.set_visibility(True)
@@ -255,7 +328,7 @@ def install(db: NutritionDB) -> None:
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
-            "proposal": reply.proposal})
+            "proposal": reply.proposal, "new_food": reply.new_food})
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return

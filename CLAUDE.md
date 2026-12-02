@@ -27,7 +27,7 @@ nutrition/body.py        weight trend and energy-use estimate                   
 nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
-nutrition/chat_actions.py  the one thing the assistant may propose (log foods); no writes
+nutrition/chat_actions.py  what the assistant may propose (log foods, a new food); no writes
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
@@ -163,11 +163,14 @@ What the tests are:
   An answer is written to that store before the page is touched, because the user may
   have moved on while waiting.
 - **The assistant never writes.** `chat.ask` gives Claude the look-ups in
-  `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG`. That tool only validates
-  (`chat_actions.check`) and returns a proposal in `Reply.proposal`; the panel shows it
-  with Add and Cancel, and only the user's tap calls `chat_actions.apply` ->
-  `db.add_entries`. Keep it that way for anything else the assistant should be able to
-  change: a `propose_…` tool, a card, a tap. A new look-up is a function in
+  `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG` and `PROPOSE_FOOD`. Those only
+  validate (`chat_actions.check`, `check_food`) and return a proposal in
+  `Reply.proposal` / `Reply.new_food`; the panel shows foods to log with Add and
+  Cancel (only Add calls `chat_actions.apply` -> `db.add_entries`), and a new food
+  with Check and save, which opens the ordinary food form (`library._food_form`)
+  filled in; only its Save writes. A new food from the model is an estimate
+  (`is_estimate`) unless it comes from a label the user gave. Keep it that way for
+  anything else the assistant should be able to change: a `propose_…` tool, a card, a tap. A new look-up is a function in
   `assistant.py` with a schema and a test; `tests/test_assistant.py` fails if that file
   contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the
