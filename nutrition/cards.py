@@ -532,29 +532,45 @@ def evening_ready() -> bool:
     return clock.day_hours(_db._clock()) >= clock.day_hours(EVENING_FROM)
 
 
+def _summed(rows: list[dict]) -> dict[str, float]:
+    """Nutrient totals of ``entries_for_day`` rows (as ``totals_for_day``)."""
+    from .nutrients import NUTRIENT_KEYS
+    return {k: sum(r.get(k) or 0 for r in rows) for k in NUTRIENT_KEYS}
+
+
 def evening_facts(db: NutritionDB, today: date) -> dict:
-    """What today still lacks against its goals (relative goals at today's
-    calories so far), and the foods from his own evenings of the last eight
-    weeks that the planner says improve today most, each at its best number
-    of portions. ``offer`` holds those foods for the Add buttons."""
+    """What today still lacks against its goals once the foods planned for
+    today are eaten too (relative goals at those calories), and the foods
+    from his own evenings of the last eight weeks that the planner says
+    improve that day most, each at its best number of portions. A food that
+    is already planned is not offered again. ``offer`` holds the picks for
+    the Add buttons."""
     from . import planner
     from .nutrients import DISPLAY_NUTRIENTS
 
     day = today.isoformat()
-    totals = db.totals_for_day(day)
-    if (totals.get("energy_kcal") or 0) <= 0:
+    rows = db.entries_for_day(day, include_planned=True)
+    plan = [r for r in rows if r["planned"]]
+    eaten = _summed([r for r in rows if not r["planned"]])
+    if (eaten.get("energy_kcal") or 0) <= 0:
         return {"enough": False, "why": "Nothing logged today yet."}
     goals = db.goals()
     if not any(g.get("enabled") for g in goals.values()):
         return {"enough": False, "why": "No goals switched on."}
+    totals = _summed(rows)              # the day as planned: eaten + still planned
+    planned_ids = {r["base_id"] for r in plan}
     since = (today - timedelta(days=WINDOW_DAYS)).isoformat()
     yesterday = (today - timedelta(days=1)).isoformat()
-    candidates = db.evening_foods(since, yesterday, EVENING_FROM)
+    candidates = [f for f in db.evening_foods(since, yesterday, EVENING_FROM)
+                  if f["id"] not in planned_ids]
     options = planner.best_additions(totals, goals, candidates, n=EVENING_OPTIONS)
     if not options:
         return {"enough": False,
-                "why": "Nothing from your evenings would improve today."}
+                "why": ("Nothing from your evenings would improve today on top of "
+                        "what you have planned." if plan else
+                        "Nothing from your evenings would improve today.")}
     now = planner.day_goals(goals, totals)
+    amount = "eaten_and_planned" if plan else "eaten"
     short, over = [], []
     for n in DISPLAY_NUTRIENTS:
         g = now.get(n.key)
@@ -562,13 +578,13 @@ def evening_facts(db: NutritionDB, today: date) -> dict:
             continue
         value = totals.get(n.key) or 0
         if n.low_weight > 0 and value < g["healthy_low"]:
-            short.append({"nutrient": n.label, "unit": n.unit, "eaten": _r(value),
+            short.append({"nutrient": n.label, "unit": n.unit, amount: _r(value),
                           "healthy_from": _r(g["healthy_low"]),
                           "short_by": _r(g["healthy_low"] - value)})
         elif n.high_weight > 0 and value > g["healthy_high"]:
-            over.append({"nutrient": n.label, "unit": n.unit, "eaten": _r(value),
+            over.append({"nutrient": n.label, "unit": n.unit, amount: _r(value),
                          "healthy_up_to": _r(g["healthy_high"])})
-    grade = planner.day_grade(totals, goals)
+    grade = planner.day_grade(eaten, goals)
     shown, offered = [], []
     for o in options:
         food = o.food
@@ -584,19 +600,30 @@ def evening_facts(db: NutritionDB, today: date) -> dict:
                         "grams": round(o.grams, 1), "portions": portions,
                         "serving_label": food.get("serving_label") or "portion",
                         "energy_kcal": round((food.get("energy_kcal") or 0) * o.grams / 100)})
-    return {"enough": True, "time_now": _db._clock(),
-            "grade_so_far": _r(grade.score, 1) if grade else None,
-            "eaten_so_far": {"kcal": _r(totals.get("energy_kcal")),
-                             "protein_g": _r(totals.get("protein_g"))},
-            "still_short": short, "already_over": over,
-            "options_from_his_evenings": shown, "offer": offered}
+    out = {"enough": True, "time_now": _db._clock(),
+           "grade_so_far": _r(grade.score, 1) if grade else None,
+           "eaten_so_far": {"kcal": _r(eaten.get("energy_kcal")),
+                            "protein_g": _r(eaten.get("protein_g"))}}
+    if plan:
+        with_plan = planner.day_grade(totals, goals)
+        out["planned_for_later_today"] = [
+            {"food": _name(r), "grams": _r(r["grams"]), "kcal": _r(r.get("energy_kcal")),
+             "protein_g": _r(r.get("protein_g"))} for r in plan]
+        out["with_the_planned_foods"] = {
+            "kcal": _r(totals.get("energy_kcal")), "protein_g": _r(totals.get("protein_g")),
+            "grade": _r(with_plan.score, 1) if with_plan else None}
+    out.update({"still_short": short, "already_over": over,
+                "options_from_his_evenings": shown, "offer": offered})
+    return out
 
 
 EVENING_SYSTEM = """You write the evening top-up card on the Today page of \
 Jesse's personal nutrition tracker. The message holds what he has eaten today \
-so far, what is still short or already over against his goals, and one or two \
-options from foods he often eats in the evening that the app's planner says \
-would improve today most, each with portions and his grade with it (JSON).
+so far; the foods he has planned for later today, if any \
+("planned_for_later_today"); what is still short or already over against his \
+goals once those planned foods are eaten too; and one or two options from foods \
+he often eats in the evening that the app's planner says would improve that day \
+most, each with portions and his grade with it (planned foods included) (JSON).
 
 Write one or two sentences, at most 50 words: what is still missing, and \
 which option fills it best and why. Buttons to add the options sit right \
@@ -605,6 +632,9 @@ under your text, so do not repeat every amount.
 Rules:
 - Every number must be in the data; you may round it.
 - Mention only the options given; suggest nothing else.
+- Planned foods are his plan for the rest of today: count them as eaten, \
+never suggest replacing or skipping them, and when there are any, make clear \
+the option comes on top of them.
 - No greeting, no heading, no Markdown, no lecture. Plain English; food names \
 exactly as in the data."""
 

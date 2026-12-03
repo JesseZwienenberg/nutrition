@@ -420,6 +420,43 @@ async def test_evening_card_offers_the_planners_picks(seeded, monkeypatch):
     assert "food_id" not in message and "options_from_his_evenings" in message
 
 
+def test_the_evening_card_counts_the_planned_foods(seeded, monkeypatch):
+    db, ids = seeded                        # today has a Chicken wrap planned
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    rows = db.entries_for_day(day(0), include_planned=True)
+    eaten = sum(r["energy_kcal"] for r in rows if not r["planned"])
+    planned = sum(r["energy_kcal"] for r in rows if r["planned"])
+    assert planned > 0
+    found = cards.evening_facts(db, TODAY)
+    assert found["eaten_so_far"]["kcal"] == round(eaten)
+    assert [p["food"] for p in found["planned_for_later_today"]] == ["Chicken wrap"]
+    assert found["with_the_planned_foods"]["kcal"] == round(eaten + planned)
+    kcal = next(s for s in found["still_short"] if s["nutrient"] == "Calories")
+    assert kcal["eaten_and_planned"] == round(eaten + planned)
+    # What is planned already is not offered again; the rest is on top of it.
+    assert ids["meal_wrap"] not in {o["food_id"] for o in found["offer"]}
+    assert found["offer"]
+
+    db.db.execute("DELETE FROM log_entries WHERE day = ? AND planned = 1", (day(0),))
+    without = cards.evening_facts(db, TODAY)
+    assert "planned_for_later_today" not in without
+    assert "with_the_planned_foods" not in without
+    kcal = next(s for s in without["still_short"] if s["nutrient"] == "Calories")
+    assert kcal["eaten"] == round(eaten)
+
+
+async def test_no_evening_card_when_the_plan_already_fills_the_day(seeded, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    db.add_entry(day(0), ids["oats"], 1000, planned=True)       # far past the calorie goal
+    client = Scripted()
+    made = await cards.make(db, "evening", client=client)
+    assert made["status"] == "skipped" and client.sent == []
+    assert "planned" in made["text"]
+
+
 async def test_no_evening_card_on_an_empty_day(seeded, monkeypatch):
     db, _ = seeded
     monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
@@ -562,6 +599,32 @@ async def test_the_evening_card_remembers_what_was_added(seeded, user: User, mon
     user.find(marker=f'evening-add-{first["food_id"]}').click()
     assert len(db.entries_for_day(day(0))) == count            # still disabled
     assert first["food_id"] in cards.data(cards.get(db, "evening", day(0)))["added"]
+
+
+async def test_the_evening_card_can_be_hidden_for_the_day(seeded, user: User, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    await cards.make(db, "evening", client=Scripted(response(text("Have the wrap."))))
+    await user.open("/today")
+    await user.should_see("Have the wrap.")
+    user.find(marker="evening-hide").click()
+    assert cards.data(cards.get(db, "evening", day(0)))["dismissed"] is True
+    await user.open("/today")                                # after a reload
+    await user.should_not_see("Evening top-up")
+    assert len(cards.offer(cards.get(db, "evening", day(0)))) >= 1   # its data is kept
+
+
+async def test_a_failed_evening_card_can_be_hidden_too(seeded, user: User, monkeypatch):
+    db, ids = seeded
+    _evenings(db, ids)
+    monkeypatch.setattr(db_module, "_clock", lambda: "18:30")
+    await cards.make(db, "evening", client=Scripted(RuntimeError("overloaded")))
+    await user.open("/today")
+    await user.should_see(marker="evening-failed")
+    user.find(marker="evening-hide").click()
+    await user.open("/today")
+    await user.should_not_see("Evening top-up")
 
 
 # --- an experiment's verdict --------------------------------------------------------

@@ -1149,7 +1149,7 @@ AI_CARD_POLLS = 30             # ...for at most two minutes
 def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
             day: str | None = None, extra=None, generate: bool = True,
             style: str = "", next_time: str = "There is a new one tomorrow.",
-            subject: dict | None = None) -> None:
+            subject: dict | None = None, hide_label: str | None = None) -> None:
     """A card Claude writes (cards.py): written in the background the first
     time the page opens while it is due, so the page never waits for it; a
     tab that finds it being written looks again for a while; a failed card
@@ -1161,7 +1161,10 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
     buttons); ``hide()`` puts the card away. A card marked ``dismissed``
     (``cards.mark``) is not shown again. ``generate=False`` only shows a card
     that already exists. ``subject``: what a card about one thing is about
-    (an experiment, for its verdict; see ``cards.key``)."""
+    (an experiment, for its verdict; see ``cards.key``). ``hide_label``: give
+    a written or failed card a close button (that text is its spoken name)
+    that marks it ``dismissed`` and puts it away; not while it is being
+    written, because the writer then stores the card's data over the mark."""
     from nutrition import cards
 
     day = day or cards.key(kind, subject=subject)
@@ -1209,6 +1212,14 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
                         ui.button("Try again", icon="refresh", on_click=again).props(
                             "flat dense no-caps color=primary").style(
                             "margin-top:4px;margin-left:-6px").mark(f"{kind}-retry")
+            if hide_label and state != "pending":
+                ui.button(icon="close", on_click=put_away).props(
+                    f'flat round dense size=sm color=dark aria-label="{hide_label}"'
+                    ).style("flex:0 0 auto;margin:-4px -8px 0 0").mark(f"{kind}-hide")
+
+    def put_away() -> None:
+        cards.mark(db, kind, day, dismissed=True)
+        holder.set_visibility(False)
 
     async def again() -> None:
         """Only on a tap; cards.retry makes sure a double tap is one call."""

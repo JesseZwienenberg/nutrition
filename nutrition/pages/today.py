@@ -321,9 +321,11 @@ def _day_strip(db: NutritionDB, day: str) -> None:
 
 
 def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
-    """The evening top-up (cards.py): from 17:00, what today still lacks and
-    one or two foods from your evenings that the planner says improve it
-    most. Claude only words it; an Add button adds a food, nothing else does."""
+    """The evening top-up (cards.py): from 17:00, what today still lacks once
+    the planned foods are eaten too, and one or two foods from your evenings
+    that the planner says improve it most. Claude only words it; an Add
+    button adds a food, nothing else does. The close button puts it away for
+    the day."""
     from .. import cards
 
     def offers(row: dict, hide) -> None:
@@ -366,8 +368,9 @@ def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
     ui_.ai_card(db, "evening", title="Evening top-up", day=day,
                 writing="Claude is looking at what today still needs…",
                 footnote="Worded by Claude; the foods and amounts are the planner's "
-                         "picks from what you eat in the evening",
-                extra=offers)
+                         "picks from what you eat in the evening, with your planned "
+                         "foods counted as eaten",
+                extra=offers, hide_label="Hide the evening top-up for today")
 
 
 def render(db: NutritionDB, day: str | None = None) -> None:
