@@ -35,46 +35,81 @@ def _signed(value: float, digits: int = 1) -> str:
     return f"{'+' if value > 0 else '−' if value < 0 else ''}{abs(value):.{digits}f}"
 
 
-def _entry(db: NutritionDB, weights: list[dict], refresh) -> None:
+def _entry(db: NutritionDB, weights: list[dict], refresh, saved: dict) -> None:
+    """The weigh-in form. Right after a save (``saved["day"]``) the card says
+    what was saved instead, because the form looked exactly as before and so
+    as if nothing had happened; Change brings the form back with that weigh-in
+    in it."""
     last = weights[-1] if weights else None
+    # looked up in what was loaded, so a weigh-in removed below is not shown
+    just = next((w for w in weights if w["day"] == saved.get("day")), None)
     with theme.card(pad=20, cls="w-full"):
-        ui.label("Weigh in").classes("ph-display text-xl")
-        ui.label("Same moment each time works best, for example after getting "
-                 "up.").classes("ph-muted text-sm")
-        with ui.row().classes("items-end gap-3 w-full").style(
-                "flex-wrap:wrap;margin-top:10px"):
-            kg = ui.number("Weight", value=last["weight_kg"] if last else None,
-                           step=0.1,   # no min/max: NiceGUI would quietly
-                           # clamp a typo like 804 to the maximum and save it
-                           format="%.1f", suffix="kg").props(
-                'outlined inputmode="decimal"').style(
-                "flex:1 1 130px").mark("weight-input")
-            day = ui.input("Day", value=today_iso()).props(
-                "outlined type=date").style("flex:1 1 150px").mark("weight-day")
+        done = ui.column().classes("w-full gap-3").mark("weight-saved")
+        form = ui.column().classes("w-full gap-0")
+        done.set_visibility(just is not None)
+        form.set_visibility(just is None)
 
-            def save() -> None:
-                value = kg.value
-                try:
-                    chosen = date.fromisoformat(day.value or "").isoformat()
-                except ValueError:
-                    ui.notify("Pick a day", type="warning")
-                    return
-                if chosen > today_iso():
-                    ui.notify("That day is still to come", type="warning")
-                    return
-                if not body.valid_weight(value):
-                    ui.notify(f"Enter a weight between {body.MIN_KG:.0f} and "
-                              f"{body.MAX_KG:.0f} kg", type="warning")
-                    return
-                db.set_weight(chosen, round(float(value), 2))
-                ui.notify(f"Saved {_kg(float(value))} kg for {_nice(chosen).lower()}",
-                          type="positive")
-                refresh()
+        def change() -> None:
+            saved["day"] = None
+            done.set_visibility(False)
+            form.set_visibility(True)
 
-            ui.button("Save", icon="check", on_click=save, color=None).props(
-                "unelevated no-caps").style(
-                f"background:{theme.PRIMARY};color:white;border-radius:14px;"
-                "height:56px;padding:0 22px").mark("weight-save")
+        if just:
+            with done:
+                with ui.row().classes("items-center gap-3 no-wrap"):
+                    ui.icon("check_circle").classes("text-4xl").style(
+                        f"color:{theme.GOOD}")
+                    with ui.column().classes("gap-0"):
+                        ui.label("Saved").classes("ph-display text-xl")
+                        ui.label(f'{_kg(just["weight_kg"])} kg for '
+                                 f'{_nice(just["day"]).lower()}').classes(
+                            "ph-muted text-sm")
+                ui.button("Change", icon="edit", on_click=change).props(
+                    "flat no-caps color=primary").mark("weight-change")
+        with form:
+            _form(db, just or ({"day": today_iso(), "weight_kg": last["weight_kg"]}
+                               if last else None), refresh, saved)
+
+
+def _form(db: NutritionDB, start: dict | None, refresh, saved: dict) -> None:
+    ui.label("Weigh in").classes("ph-display text-xl")
+    ui.label("Same moment each time works best, for example after getting "
+             "up.").classes("ph-muted text-sm")
+    with ui.row().classes("items-end gap-3 w-full").style(
+            "flex-wrap:wrap;margin-top:10px"):
+        kg = ui.number("Weight", value=start["weight_kg"] if start else None,
+                       step=0.1,   # no min/max: NiceGUI would quietly
+                       # clamp a typo like 804 to the maximum and save it
+                       format="%.1f", suffix="kg").props(
+            'outlined inputmode="decimal"').style(
+            "flex:1 1 130px").mark("weight-input")
+        day = ui.input("Day", value=start["day"] if start else today_iso()).props(
+            "outlined type=date").style("flex:1 1 150px").mark("weight-day")
+
+        def save() -> None:
+            value = kg.value
+            try:
+                chosen = date.fromisoformat(day.value or "").isoformat()
+            except ValueError:
+                ui.notify("Pick a day", type="warning")
+                return
+            if chosen > today_iso():
+                ui.notify("That day is still to come", type="warning")
+                return
+            if not body.valid_weight(value):
+                ui.notify(f"Enter a weight between {body.MIN_KG:.0f} and "
+                          f"{body.MAX_KG:.0f} kg", type="warning")
+                return
+            db.set_weight(chosen, round(float(value), 2))
+            ui.notify(f"Saved {_kg(float(value))} kg for {_nice(chosen).lower()}",
+                      type="positive")
+            saved["day"] = chosen
+            refresh()
+
+        ui.button("Save", icon="check", on_click=save, color=None).props(
+            "unelevated no-caps").style(
+            f"background:{theme.PRIMARY};color:white;border-radius:14px;"
+            "height:56px;padding:0 22px").mark("weight-save")
 
 
 def _summary(weights: list[dict], trend: list[dict]) -> None:
@@ -208,6 +243,8 @@ def _history(db: NutritionDB, weights: list[dict], refresh) -> None:
 def render(db: NutritionDB) -> None:
     with theme.page_shell("Weight", subtitle="Your weight, and what it says "
                           "about your energy use", active="weight"):
+        saved: dict = {"day": None}   # the weigh-in just saved, until Change
+
         @ui.refreshable
         def content() -> None:
             weights = db.weights()
@@ -216,7 +253,7 @@ def render(db: NutritionDB) -> None:
                     "grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));"
                     "align-items:start"):
                 with ui.column().classes("w-full gap-5"):
-                    _entry(db, weights, content.refresh)
+                    _entry(db, weights, content.refresh, saved)
                     if weights:
                         _history(db, weights, content.refresh)
                 with ui.column().classes("w-full gap-5"):

@@ -59,6 +59,20 @@ async def test_today_shows_what_was_logged(seeded, user: User):
     await user.should_see("Hoegaarden")
 
 
+async def test_weight_card_says_what_was_saved(db, user: User):
+    # After Save the form looked exactly as before, as if nothing had happened.
+    await user.open("/weight")
+    user.find(marker="weight-input").type("82.4")
+    user.find(marker="weight-save").click()
+    await user.should_see(marker="weight-saved")
+    await user.should_see("82.4 kg for today")
+    await user.should_not_see(marker="weight-save")
+    user.find(marker="weight-change").click()   # the form is back, with that weigh-in
+    await user.should_see(marker="weight-save")
+    await user.should_not_see(marker="weight-saved")
+    assert next(iter(user.find(marker="weight-input").elements)).value == 82.4
+
+
 async def test_add_sheet_keeps_its_height_for_a_few_search_results(seeded, user: User):
     # A centred sheet that shrank around one result slid under a phone's keyboard.
     _, ids = seeded
