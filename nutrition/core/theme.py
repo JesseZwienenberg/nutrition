@@ -313,6 +313,17 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 .ph-masonry {{ columns:4 260px; column-gap:24px; width:100%; }}
 .ph-masonry > * {{ display:inline-block; width:100%; margin:0 0 24px;
   break-inside:avoid; vertical-align:top; }}
+/* Home on a phone: the Today card (the calorie ring) above the notices and the
+   AI cards, so it shows without scrolling. The masonry steps aside so its cards
+   can be ordered together with the rows above it (pages/home.py). .ph-home
+   spaces its rows like the page column it sits in (gap-5), so wider screens
+   look exactly as before; on a phone 4px + the gap keeps the cards 24px apart. */
+.ph-home {{ display:flex; flex-direction:column; align-items:flex-start; gap:1.25rem; }}
+@media (max-width:599px) {{
+  .ph-home > .ph-masonry {{ display:contents; }}
+  .ph-home > .ph-masonry > * {{ margin-bottom:4px; }}
+  .ph-home .ph-home-today {{ order:-1; }}
+}}
 
 /* month calendar dialog (ui.open_day_picker): the close button is pinned to
    the card's top right corner, so the scrolling body leaves room for it */

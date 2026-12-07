@@ -60,3 +60,19 @@ def test_nothing_snaps_while_scrolling():
             if f.suffix in {".py", ".css", ".js", ".html"}
             and "scroll-snap" in f.read_text(encoding="utf-8")]
     assert hits == []
+
+
+async def test_todays_ring_comes_first_on_a_phone(seeded, user: User):
+    """On a phone, Home's Today card (the calorie ring) sits above the weekly
+    review, the Pattern of the day and the other rows, so it shows without
+    scrolling. Tests run no CSS, so this checks the pieces it rests on: the
+    card is marked inside .ph-home, and the phone CSS moves it first."""
+    await user.open("/")
+    today = next(iter(user.find(marker="link-today").elements))
+    assert "ph-home-today" in today.classes
+    assert "ph-home" in today.parent_slot.parent.parent_slot.parent.classes
+    phone = re.search(r"@media \(max-width:599px\) \{\s*\.ph-home > \.ph-masonry"
+                      r"[^@]*", theme._CSS)
+    assert phone, "the phone rules for Home are missing"
+    assert "display:contents" in phone.group(0)
+    assert ".ph-home .ph-home-today { order:-1; }" in phone.group(0)

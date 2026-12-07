@@ -173,7 +173,8 @@ def render(db: NutritionDB) -> None:
     goals = planner.day_goals(db.goals(), totals)    # relative goals: today's kcal
     popular = db.popular_foods(limit=6) or db.foods()[:6]
 
-    with theme.page_shell(_nice_date(day), active="home"):
+    with theme.page_shell(_nice_date(day), active="home"), \
+            ui.element("div").classes("ph-home w-full"):
         _notes_reminder(day_notes.days_with_notes(db))
         _week_link()
         _experiment_links(db)
@@ -181,10 +182,12 @@ def render(db: NutritionDB) -> None:
         _notes_card(db, day)
         # One set of balanced columns, each card at its own height (the cards
         # used to sit in rows, stretched to the tallest one and half empty).
-        # On a phone it is one column, in this order.
+        # On a phone it is one column, in this order, except that Today
+        # (``ph-home-today``) moves above everything, so the ring shows without
+        # scrolling (CSS in core/theme.py).
         with ui.element("div").classes("ph-masonry"):
             with theme.link_card("/today", pad=26, accent=theme.ACCENT,
-                                 mark="link-today"):
+                                 cls="ph-home-today", mark="link-today"):
                 ui.label("Today").classes("ph-display text-2xl")
                 ui.label("your log · tap to open").classes("ph-muted text-xs")
                 _streak_line(db.logging_streak())
