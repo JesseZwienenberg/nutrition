@@ -384,5 +384,8 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   `max_tokens` a reply can stop (`stop_reason` "max_tokens") before any text. The chat has
   room (2,000); a card switches thinking off (`cards.THINKING`, accepted by the fast
   model at its default effort). A new call with a small `max_tokens` must do one or the other.
+  With thinking off, the model may weigh its options in the reply itself; that once
+  showed up on Home as the Pattern of the day. So that card asks for the card between
+  `<card>` and `</card>` and shows only that (`cards._card`); no closed tag is a failed card.
 - **Cold starts.** Online, the first request after a quiet spell starts the app (a few
   seconds, plus Neon waking up). Import-time work in `main.py` makes that slower.

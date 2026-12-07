@@ -282,7 +282,14 @@ his grade.
 seven.
 - No greeting, no heading, no Markdown, no advice. Plain English; food names \
 exactly as in the data (they are mostly Dutch).
-- He is a mathematician: be precise (say median or mean, and n)."""
+- He is a mathematician: be precise (say median or mean, and n).
+
+You may weigh the options first; that part is never shown. Then write the \
+card, and nothing else, between <card> and </card>."""
+
+# Room for weighing the options before the card (thinking is off, so the model
+# does that in its reply; see ``_card``).
+PATTERN_MAX_TOKENS = 1000
 
 
 def _message(data: dict, before: list[str]) -> str:
@@ -299,6 +306,18 @@ def _clean(text: str) -> str:
     if len(text) > MAX_CHARS:
         text = text[:MAX_CHARS].rsplit(" ", 1)[0] + "…"
     return text
+
+
+_CARD = re.compile(r"<card>(.*?)</card>", re.S | re.I)
+
+
+def _card(text: str) -> str:
+    """The Pattern of the day: only what is between <card> and </card>. With
+    thinking off, the model sometimes weighed the options in its reply, and
+    that reasoning was shown on Home as the card. No closed tag (none at all,
+    or a reply cut off before it): no card, so it is stored as failed."""
+    found = _CARD.findall(text or "")
+    return _clean(found[-1]) if found else ""
 
 
 # --- writing one ------------------------------------------------------------------
@@ -400,6 +419,9 @@ async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
     chat._add_usage(db, tokens_in, tokens_out, dollars, what="cards")
     if text:
         _finish(db, kind, day, token, "done", text, MODEL, dollars, keep)
+    elif raw.strip():
+        _finish(db, kind, day, token, "failed",
+                f"Claude's reply held no card; it stopped with {stop}", MODEL, dollars)
     else:
         _finish(db, kind, day, token, "failed",
                 f"Claude gave no text; its reply stopped with {stop}", MODEL, dollars)
@@ -849,7 +871,8 @@ class Kind:
 
 
 KINDS: dict[str, Kind] = {
-    "pattern": Kind("card_pattern", facts, SYSTEM, _message, earlier=True),
+    "pattern": Kind("card_pattern", facts, SYSTEM, _message, clean=_card,
+                    earlier=True, max_tokens=PATTERN_MAX_TOKENS),
     "weekly": Kind("card_weekly", weekly_facts, WEEKLY_SYSTEM, _plain_message,
                    clean=_clean_lines, key=week_key),
     "evening": Kind("card_evening", evening_facts, EVENING_SYSTEM, _plain_message,
