@@ -91,13 +91,15 @@ def cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
 
 # --- what was spent this month ---------------------------------------------------
 def usage(db: NutritionDB, today: date | None = None) -> dict:
-    """``{"month", "questions", "cards", "labels", "input_tokens",
-    "output_tokens", "cost"}`` for the current month (zeros when the stored
-    month is an earlier one). ``cards`` are the ones Claude wrote by itself
-    (cards.py), ``labels`` the photos of a label it read (labels.py); their
-    cost is in ``cost`` too, so one budget covers all of it."""
+    """``{"month", "questions", "cards", "labels", "estimates",
+    "input_tokens", "output_tokens", "cost"}`` for the current month (zeros
+    when the stored month is an earlier one). ``cards`` are the ones Claude
+    wrote by itself (cards.py), ``labels`` the photos of a label it read
+    (labels.py), ``estimates`` the foods it filled in from the add sheet
+    (newfood.py); their cost is in ``cost`` too, so one budget covers all
+    of it."""
     month = (today or clock.today()).strftime("%Y-%m")
-    empty = {"month": month, "questions": 0, "cards": 0, "labels": 0,
+    empty = {"month": month, "questions": 0, "cards": 0, "labels": 0, "estimates": 0,
              "input_tokens": 0, "output_tokens": 0, "cost": 0.0}
     try:
         stored = json.loads(settings.get_text(db, "assistant_usage") or "{}")
@@ -357,8 +359,10 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                                "he can ask again."}
                         else:
                             kept = {k: guess[k] for k in (
-                                "name", "brand", "serving_grams", "serving_label",
-                                "price", "price_grams")}
+                                "name", "brand", "price", "price_grams")}
+                            if arguments.get("serving_grams"):   # his portion, if he gave one
+                                kept.update(serving_grams=guess["serving_grams"],
+                                            serving_label=guess["serving_label"])
                             result = {"proposal": {**made.values[0], **kept,
                                                    "is_estimate": 1,
                                                    "estimated_by": MODEL_LABELS.get(

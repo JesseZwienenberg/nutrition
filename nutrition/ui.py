@@ -372,12 +372,16 @@ def food_thumb(food: dict, size: int = 64, radius: int = 18) -> None:
         return
     name = (food.get("name") or "?").strip() or "?"
     color = _PLACEHOLDER_COLORS[sum(map(ord, name)) % len(_PLACEHOLDER_COLORS)]
+    icon = food.get("icon") or ""
     with ui.element("div").style(
             f"width:{size}px;height:{size}px;border-radius:{radius}px;flex:0 0 auto;"
             f"background:{color}22;display:flex;align-items:center;"
             "justify-content:center"):
-        ui.label(name[0].upper()).classes("ph-display").style(
-            f"color:{color};font-size:{size*0.42:.0f}px")
+        if icon:
+            ui.label(icon).style(f"font-size:{size*0.5:.0f}px;line-height:1")
+        else:
+            ui.label(name[0].upper()).classes("ph-display").style(
+                f"color:{color};font-size:{size*0.42:.0f}px")
 
 
 def variation_picker(variations: list[dict], default_id: int | None, on_pick) -> None:
@@ -546,11 +550,16 @@ def food_square(food: dict, radius: int = 16) -> None:
         return
     name = (food.get("name") or "?").strip() or "?"
     color = _PLACEHOLDER_COLORS[sum(map(ord, name)) % len(_PLACEHOLDER_COLORS)]
+    icon = food.get("icon") or ""
     with ui.element("div").style(
             f"width:100%;aspect-ratio:1;border-radius:{radius}px;background:{color}22;"
-            "display:flex;align-items:center;justify-content:center"):
-        ui.label(name[0].upper()).classes("ph-display").style(
-            f"color:{color};font-size:40px")
+            "display:flex;align-items:center;justify-content:center;container-type:inline-size"):
+        if icon:
+            # half the tile, whatever its size
+            ui.label(icon).style("font-size:50cqw;line-height:1")
+        else:
+            ui.label(name[0].upper()).classes("ph-display").style(
+                f"color:{color};font-size:40px")
 
 
 def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:

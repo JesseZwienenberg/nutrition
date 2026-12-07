@@ -102,7 +102,14 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
 2. **New foods without the hassle.** Not knowing the values and finding a
    photo are what make Jesse skip logging, for every kind of food:
    supermarket products, restaurant and takeaway, homemade dishes, plain
-   foods. Start from the add sheet, when a search finds nothing.
+   foods.
+   - ~~From the add sheet, when a search finds nothing: Claude fills it in
+     (with a photo if you like), Open Food Facts, or a label. No photo
+     needed: an emoji on the tile.~~ Done.
+   - **Plain foods from NEVO** (the Dutch food composition table, RIVM):
+     real values instead of estimates. Waiting for Jesse to request the
+     dataset (free, but he has to agree to RIVM's terms himself).
+   - Homemade dishes as a meal from library foods: step 7.
 3. **Voice in the chat**: a mic button with an NL/EN switch that sends when
    you stop talking (Chrome's own speech recognition).
 4. **Edits by chat**: change, move or remove an entry, with a confirm tap.
@@ -115,6 +122,10 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
 - Ask "what should I eat tonight to reach my protein?" and "plan tomorrow"
   with real answers: the foods should be the planner's, and Add should put
   the plan in as planned foods.
+- Search for something that isn't in your foods, tap **Let Claude fill it
+  in**, once with and once without a photo: are the values and the portion
+  believable, does the emoji show on Today, in Foods and on the quick-log
+  page?
 
 ## Done
 

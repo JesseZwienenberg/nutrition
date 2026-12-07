@@ -31,6 +31,7 @@ nutrition/chat.py        the conversation with Claude (tool loop, monthly budget
 nutrition/chat_actions.py  what the assistant may propose (log foods, a new food); no writes
 nutrition/labels.py      a photo of a label -> food values, one call (Read a label)  uses db, no UI
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
+nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
@@ -220,6 +221,12 @@ What the tests are:
   `subject=True` on its `Kind`) gets that thing as `subject` in `key`, `facts`,
   `make`, `retry` and `ui.ai_card`; the verdict is filed under
   `"<last day>/<experiment id>"`.
+- **A food's tile** is its photo, else its emoji (`foods.icon`, `db.clean_icon`: one
+  emoji or ""), else its initial: `ui.food_thumb` / `food_square` and the quick page's
+  `placeholder`. `upsert_food` keeps the icon on an update whose data has no `icon`
+  key, so code that rebuilds a food dict without it never wipes one. The estimator
+  (`estimates.ESTIMATES`) also gives a usual portion and an emoji; an odd one is
+  dropped, never sent back.
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
   what the app remembers for itself: the day of the last backup, this month's
   assistant usage. They are not choices and not in `get_all`.
@@ -294,7 +301,7 @@ file and the hosted database by itself. Make them safe to run on real data.
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
 0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
 0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`,
-0014 `log_entries.client_id` (unique). All additive.
+0014 `log_entries.client_id` (unique), 0015 `foods.icon`. All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

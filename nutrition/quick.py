@@ -63,6 +63,7 @@ def foods_payload(db: NutritionDB) -> dict:
             "portion": f["serving_label"] or "",
             "meal": int(f["is_meal"] or 0),
             "photo": _photo(f["image_path"]),
+            "icon": f.get("icon") or "",
             "last": last.get(f["id"]),
         })
     return {

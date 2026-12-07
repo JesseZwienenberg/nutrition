@@ -249,6 +249,13 @@ async def _save_upload(event) -> str:
     return fname
 
 
+async def _upload_with_bytes(event) -> tuple[str, bytes]:
+    """An uploaded photo saved as for the food form (``_save_upload``: its
+    name can become a food's ``image_path``), and its bytes, to send along."""
+    fname = await _save_upload(event)
+    return fname, (config.IMAGES_DIR / fname).read_bytes()
+
+
 _MAX_BROWSER_FETCH_BYTES = 10_000_000
 
 
@@ -332,7 +339,8 @@ def _photo_picker(current: dict):
             with ui.row().classes("items-center gap-3 no-wrap w-full"):
                 with ui.element("div").style("width:96px"):
                     food_square({"image_path": current.get("image_path", ""),
-                                 "name": current.get("name", "?")})
+                                 "name": current.get("name", "?"),
+                                 "icon": current.get("icon", "")})
                 with ui.column().classes("gap-2 grow"):
                     async def handle_photo(e):
                         current.update(image_path=await _save_upload(e))
@@ -499,11 +507,14 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
             "margin-top:-4px")
 
         current = {"image_path": prefill.get("image_path", ""),
-                   "name": prefill.get("name", "")}
+                   "name": prefill.get("name", ""), "icon": prefill.get("icon") or ""}
         _photo_picker(current)
 
         name = ui.input("Name", value=prefill.get("name", "")).props(
             "outlined dense").classes("w-full")
+        icon = ui.input("Emoji (shown when there is no photo)",
+                        value=prefill.get("icon") or "").props(
+            "outlined dense maxlength=16").classes("w-full").mark("food-icon")
         name.on_value_change(lambda e: current.update(name=e.value))
         with ui.row().classes("gap-2 w-full no-wrap"):
             brand = ui.input("Brand", value=prefill.get("brand", "")).props(
@@ -648,6 +659,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                     "serving_grams": serving.value or 100,
                     "serving_label": serving_label.value or "",
                     "image_path": current["image_path"], "is_meal": 0,
+                    "icon": icon.value or "",
                     "is_estimate": int(estimate_cb.value),
                     "verified": 0 if estimate_cb.value else int(verified_cb.value),
                     "standalone": 1 if estimate_cb.value else int(standalone_cb.value),
@@ -1108,7 +1120,10 @@ def scan_flow(db, on_food, on_saved=None) -> None:
     barcode_dialog(found)
 
 
-def _import_dialog(db, on_saved) -> None:
+def _import_dialog(db, on_saved, *, search: str = "", on_id=None) -> None:
+    """Search a store and import a product into the food form. ``search``:
+    start with this already searched for (from the add sheet). ``on_id``:
+    called with the new food's id once its form is saved."""
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
             "width:94vw;max-width:520px;max-height:88vh;overflow-y:auto;padding:20px"):
@@ -1120,7 +1135,7 @@ def _import_dialog(db, on_saved) -> None:
             source = ui.select({"off": "Lidl",
                                 "ah": "Albert Heijn", "jumbo": "Jumbo"},
                                value="off").props("outlined dense").classes("w-52")
-            query = ui.input(placeholder="Search a product…").props(
+            query = ui.input(placeholder="Search a product…", value=search).props(
                 "outlined dense rounded").classes("grow")
         results = ui.element("div").classes("w-full")
 
@@ -1197,9 +1212,12 @@ def _import_dialog(db, on_saved) -> None:
                        "product_id": res.product_id, "serving_grams": 100,
                        "serving_label": "", "image_path": res.image, **res.values}
             with ui.dialog().props("persistent") as d2:
-                _food_form(db, d2, None, prefill, on_saved, "Confirm imported food")
+                _food_form(db, d2, None, prefill, on_saved, "Confirm imported food",
+                           on_id=on_id)
             d2.open()
     dialog.open()
+    if search.strip():
+        ui.timer(0.1, do_search, once=True)
 
 
 # --- CSV import ----------------------------------------------------------------
