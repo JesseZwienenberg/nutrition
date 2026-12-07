@@ -17,10 +17,11 @@ import json
 from dataclasses import dataclass, field
 
 from . import chat_actions
-from .db import NutritionDB
+from .db import NutritionDB, clean_icon
 
 MAX_TOKENS = 4000          # it thinks first, and that counts here too
 TRIES = 2
+MAX_PORTION_G = 2000.0     # a usual portion above this is not believed
 
 ESTIMATES = {
     "name": "estimates",
@@ -31,8 +32,19 @@ ESTIMATES = {
             "foods": {
                 "type": "array",
                 "items": {"type": "object",
-                          "properties": {"number": {"type": "integer"},
-                                         "per_100g": chat_actions.PER_100G},
+                          "properties": {
+                              "number": {"type": "integer"},
+                              "per_100g": chat_actions.PER_100G,
+                              "portion_g": {"type": "number",
+                                            "description": "One usual portion as "
+                                                           "eaten, in grams."},
+                              "portion_name": {"type": "string",
+                                               "description": "What that portion is "
+                                                              "called, in his language: "
+                                                              "portie, bord, stuk…"},
+                              "emoji": {"type": "string",
+                                        "description": "One emoji that shows the "
+                                                       "food, for its tile."}},
                           "required": ["number", "per_100g"]}}},
         "required": ["foods"]},
 }
@@ -52,6 +64,10 @@ carbs, 9 per g of fat, 2 per g of fibre, 7 per g of alcohol.
 - Sugar is part of the carbs, saturated fat part of the fat. Salt in grams.
 - Restaurant and snack-bar food usually holds more fat and salt than the same \
 dish made at home.
+- For each food also give portion_g and portion_name: one usual portion as \
+eaten (a portion of kapsalon from a snack bar, one apple, a plate of \
+stamppot), and one emoji that shows it (🍎, 🍕, 🥗); when no emoji fits, \
+the closest kind of food (🍲 for a stew).
 - Call the estimates tool once, with every food."""
 
 
@@ -84,23 +100,39 @@ def _check(db: NutritionDB, foods: list[dict], arguments: dict) -> tuple[list | 
     given = {}
     for line in arguments.get("foods") or []:
         try:
-            given[int(line["number"])] = line["per_100g"]
+            given[int(line["number"])] = line
         except (KeyError, TypeError, ValueError):
             return None, "every food needs its number and per_100g"
     values = []
     for n, food in enumerate(foods, 1):
-        if not isinstance(given.get(n), dict):
+        line = given.get(n) or {}
+        if not isinstance(line.get("per_100g"), dict):
             return None, f"food {n} ({food['name']}) is missing"
         result = chat_actions.check_food(
-            db, {"name": food["name"], "estimate": True, "per_100g": given[n]},
-            for_form=True)
+            db, {"name": food["name"], "estimate": True, "per_100g": line["per_100g"],
+                 **_portion(line)}, for_form=True)
         if "error" in result:
             return None, f"food {n} ({food['name']}): {result['error']}"
         mismatch = chat_actions.energy_mismatch(result["proposal"])
         if mismatch:
             return None, f"food {n} ({food['name']}): {mismatch}"
-        values.append(result["proposal"])
+        values.append({**result["proposal"], "icon": clean_icon(line.get("emoji")),
+                       "portion_given": bool(_portion(line))})
     return values, ""
+
+
+def _portion(line: dict) -> dict:
+    """The usual portion the estimate gave, when it is a sensible one: as
+    ``serving_grams`` and ``serving_label``. Anything odd is left out (the
+    food then gets the usual 100 g), never a reason to send it back."""
+    try:
+        grams = float(line.get("portion_g") or 0)
+    except (TypeError, ValueError):
+        return {}
+    if not 0 < grams <= MAX_PORTION_G:
+        return {}
+    return {"serving_grams": round(grams, 1),
+            "serving_label": str(line.get("portion_name") or "").strip()[:40]}
 
 
 async def refine(db: NutritionDB, foods: list[dict], *, model: str, client,

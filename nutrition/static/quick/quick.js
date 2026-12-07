@@ -340,25 +340,27 @@
     });
   }
 
-  function placeholder(name, extra) {
+  function placeholder(name, extra, icon) {
     var text = (name || '?').trim() || '?';
     var sum = 0;
     for (var i = 0; i < text.length; i++) sum += text.charCodeAt(i);
-    var box = el('div', 'q-letter' + (extra ? ' ' + extra : ''), text.charAt(0).toUpperCase());
+    // the food's emoji when it has one, else its initial
+    var box = el('div', 'q-letter' + (icon ? ' q-emoji' : '') + (extra ? ' ' + extra : ''),
+                 icon || text.charAt(0).toUpperCase());
     box.style.background = COLORS[sum % COLORS.length];
     box.setAttribute('aria-hidden', 'true');
     return box;
   }
 
   function picture(food, extra) {
-    if (!food.photo) return placeholder(food.name, extra);
+    if (!food.photo) return placeholder(food.name, extra, food.icon);
     var img = el('img', 'q-photo' + (extra ? ' ' + extra : ''));
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
     img.src = food.photo;
     img.addEventListener('error', function () {      // offline, and not kept
-      img.replaceWith(placeholder(food.name, extra));
+      img.replaceWith(placeholder(food.name, extra, food.icon));
     });
     return img;
   }

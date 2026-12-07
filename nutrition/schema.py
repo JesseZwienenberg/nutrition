@@ -62,6 +62,8 @@ foods = sa.Table(
     sa.Column("group_id", sa.Integer,
               sa.ForeignKey("products.id", ondelete="SET NULL", use_alter=True,
                             name="fk_foods_group_id_products")),
+    # An emoji for the food's tile when it has no photo ("" = its initial).
+    sa.Column("icon", sa.Text, server_default=""),
     sa.Index("idx_foods_group", "group_id"),
 )
 

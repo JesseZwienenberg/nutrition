@@ -338,6 +338,28 @@ Fast. The card says which model estimated, for example "estimated by Claude
 Best (itself an estimate: a long answer or a correction costs more), counted in
 the same monthly budget.
 
+### A food that isn't in your foods yet
+
+Type it in the add sheet's search. When nothing matches (or not the right
+thing), three ways to add it appear under the results, and each one ends with
+the food in your log:
+
+- **Let Claude fill in "…"**: add a few words if you like ("from the snack
+  bar", "homemade, with beef") and a photo of the food or the dish if you have
+  one. Claude (Balanced, or Best when the chat is on Best) estimates its values
+  per 100 g and a usual portion, with the same checks as the chat's estimates.
+  You see the values and the amount, then choose **Add, and keep it in my
+  foods** (saved as an estimate, kept out of leaderboards and Plan a day) or
+  **Add just this once**. **Check the values first** opens the food form.
+  One estimate costs roughly 2 cents, counted in the assistant's budget.
+- **Find "…" on Open Food Facts**: the import, already searched.
+- **New food from its label**: the food form with the name filled in; **Read
+  a label** fills in the rest from a photo.
+
+A food needs no photo: Claude picks an emoji for it, and its tile shows that
+instead of the first letter (a photo you took for the estimate becomes its
+photo). Any food can have an emoji: it's a field in the food form.
+
 ### A photo of your plate
 
 The camera button next to the chat's text box adds a photo of your plate or

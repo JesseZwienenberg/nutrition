@@ -7,7 +7,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import chat_actions, clock, day_notes, daytypes, foodsearch, planner, portions
+from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, newfood,
+               planner, portions)
 from .. import ui as ui_
 from ..db import (NutritionDB, _clock, clean_time, display_name, today_iso,
                   variation_label)
@@ -17,8 +18,9 @@ from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
                   undo_bar, variation_picker, zone_color)
-from .library import (_abv_input, _nutrient_inputs, _photo_picker, abv_grams,
-                      parse_decimal, scan_flow)
+from .library import (_abv_input, _food_form, _import_dialog, _nutrient_inputs,
+                      _photo_picker, _upload_with_bytes, abv_grams, parse_decimal,
+                      scan_flow)
 
 
 GRADE_COUNTS_FROM_HOUR = 20
@@ -641,7 +643,7 @@ def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
     foods = db.foods()
     sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned,
                    "recents": db.recent_foods(), "show_all": False,
-                   "day_before": _day_before(state["day"])}
+                   "day_before": _day_before(state["day"]), "term": "", "fill": None}
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -665,6 +667,10 @@ def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
                 _sheet_custom(db, state, sheet_state, body, dialog, refresh_all)
             elif sheet_state["mode"] == "day_before":
                 _sheet_day_before(db, state, sheet_state, body, dialog, refresh_all)
+            elif sheet_state["mode"] == "fill":
+                _sheet_fill(db, sheet_state, body)
+            elif sheet_state["mode"] == "filled":
+                _sheet_filled(db, state, sheet_state, body, dialog, refresh_all)
             else:
                 _sheet_amount(db, state, sheet_state, body, dialog, refresh_all)
         body()
@@ -757,7 +763,8 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
             boost[f["id"]] = max(boost.get(f["id"], 0.0), by_group.get(f["group_id"], 0.0))
 
     # debounce: one redraw when you pause typing, not one per letter
-    search = ui.input(placeholder=f"Search {len(foods)} foods…").props(
+    search = ui.input(placeholder=f"Search {len(foods)} foods…",
+                      value=sheet_state["term"]).props(
         "outlined dense rounded clearable debounce=200").classes(
         "w-full").style("margin-top:6px").mark("sheet-search")
     holder = ui.element("div").classes("w-full")
@@ -785,6 +792,7 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
     def draw(term: str = "") -> None:
         holder.clear()
         term = (term or "").strip()
+        sheet_state["term"] = term
         with holder:
             if term:
                 shown, total = foodsearch.rank(foods, term, SHEET_RESULTS, boost)
@@ -797,6 +805,7 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                         ui.label(f"Showing {len(shown)} of {total}. Type more to "
                                  "narrow it down.").classes(
                             "ph-muted text-xs").style("padding:10px 4px 0")
+                _not_in_foods(db, term, sheet_state, body, pick, found=bool(shown))
             elif sheet_state["show_all"] or not recents:
                 library_tiles(foods)
             else:
@@ -838,7 +847,7 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
                                         body.refresh())).props(
                 "flat no-caps dense color=primary").classes("w-full").style(
                 "margin-top:0")
-    draw()
+    draw(sheet_state["term"])
     search.on_value_change(lambda e: draw(e.value))
     # With a keyboard and mouse, start in the search field. Not on a touch
     # screen: there the keyboard would slide over the recent foods.
@@ -846,6 +855,198 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
         "if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) "
         f"setTimeout(() => getHtmlElement({search.id})?.querySelector('input')"
         "?.focus(), 150);")
+
+
+def _not_in_foods(db, term: str, sheet_state, body, pick, *, found: bool) -> None:
+    """Under a search: the ways to add a food that is not in the library
+    yet, each ending on "How much?" (or straight in the log)."""
+    def open_new(food_id: int) -> None:
+        pick(db.get_food(food_id))
+
+    def form() -> None:
+        with ui.dialog().props("persistent") as d:
+            _food_form(db, d, None, {"name": term}, lambda: None, "New food",
+                       on_id=open_new)
+        d.open()
+
+    with ui.column().classes("w-full gap-1").style("margin-top:14px").mark(
+            "sheet-new-food"):
+        ui.label("Not what you meant?" if found else "Add it as a new food:").classes(
+            "ph-muted text-xs font-medium").style("padding:0 2px")
+        if newfood.available():
+            ui.button(f"Let Claude fill in “{term}”", icon="auto_awesome",
+                      on_click=lambda: (sheet_state.update(
+                          mode="fill", fill={"name": term, "description": "",
+                                             "photo": "", "values": None}),
+                          body.refresh())).props(
+                "unelevated no-caps color=primary").classes("w-full").mark("sheet-fill")
+        ui.button(f"Find “{term}” on Open Food Facts", icon="shopping_cart",
+                  on_click=lambda: _import_dialog(db, lambda: None, search=term,
+                                                  on_id=open_new)).props(
+            "flat no-caps dense color=primary").classes("w-full").mark("sheet-off")
+        ui.button("New food from its label" if chat.available() else "New food",
+                  icon="photo_camera" if chat.available() else "add",
+                  on_click=form).props(
+            "flat no-caps dense color=primary").classes("w-full").mark("sheet-new-form")
+
+
+def _sheet_fill(db, sheet_state, body) -> None:
+    """Let Claude fill it in: the name, a few words if he likes, and a photo
+    if he has one. Claude's values come back on the next step; nothing is
+    added here."""
+    fill = sheet_state["fill"]
+    with ui.row().classes("items-center gap-2 w-full no-wrap"):
+        ui.button(icon="arrow_back_ios_new",
+                  on_click=lambda: (sheet_state.update(mode="list"),
+                                    body.refresh())).props("flat round dense color=dark")
+        ui.label("Let Claude fill it in").classes("ph-display text-2xl")
+    ui.label("Claude estimates its values per 100 g and a usual portion. You see "
+             "them before anything is added.").classes("ph-muted text-sm")
+    name = ui.input("Name", value=fill["name"]).props("outlined dense").classes(
+        "w-full").style("margin-top:8px").mark("fill-name")
+    about = ui.input("What is it? (optional)", value=fill["description"],
+                     placeholder="from the snack bar, with garlic sauce").props(
+        "outlined dense").classes("w-full").mark("fill-about")
+
+    photo_row = ui.row().classes("items-center gap-3 w-full no-wrap").style(
+        "margin-top:6px")
+
+    def draw_photo() -> None:
+        photo_row.clear()
+        with photo_row:
+            if fill["photo"]:
+                food_thumb({"image_path": fill["photo"], "name": fill["name"]}, size=56)
+            ui.button("Another photo" if fill["photo"] else "Add a photo (optional)",
+                      icon="photo_camera").props(
+                "outline no-caps dense color=primary").style(
+                "padding:2px 10px").on(
+                "click", js_handler=f"() => runMethod({picker.id}, 'pickFiles', [])"
+            ).mark("fill-photo")
+            if not fill["photo"]:
+                ui.label("Of the food or the dish: it helps the estimate and "
+                         "becomes its photo.").classes("ph-muted text-xs")
+
+    async def got_photo(event) -> None:
+        fill["photo"], fill["bytes"] = await _upload_with_bytes(event)
+        picker.reset()
+        draw_photo()
+
+    picker = ui.upload(auto_upload=True, max_files=1, on_upload=got_photo,
+                       max_file_size=25_000_000).props(
+        'accept="image/*"').classes("hidden").mark("fill-upload")
+    draw_photo()
+    problem = ui.label().classes("text-sm").style(f"color:{theme.WARN}").mark(
+        "fill-problem")
+    problem.set_visibility(False)
+
+    async def go() -> None:
+        fill["name"] = (name.value or "").strip()
+        fill["description"] = (about.value or "").strip()
+        if not fill["name"]:
+            ui.notify("Give it a name", type="warning")
+            return
+        button.disable()
+        busy = ui.notification("Claude is filling it in…", spinner=True, timeout=None)
+        try:
+            made = await newfood.fill_in(db, fill["name"], fill["description"],
+                                         fill.get("bytes"))
+        finally:
+            busy.dismiss()
+        if made.values is None:
+            if not button.is_deleted:
+                button.enable()
+                problem.set_text(made.error)
+                problem.set_visibility(True)
+            return
+        fill["values"] = {**made.values,
+                          "estimated_by": chat.MODEL_LABELS.get(made.model, "")}
+        sheet_state["mode"] = "filled"
+        body.refresh()
+
+    button = theme.big_button("Fill it in", "auto_awesome", go, bg=theme.PRIMARY,
+                              fg="white", icon_color="white").mark(
+        "fill-go").style("margin-top:14px")
+
+
+def _sheet_filled(db, state, sheet_state, body, dialog, refresh_all) -> None:
+    """Claude's values, an amount, and the choice: keep it in the library,
+    or log it just this once. Only a tap here writes."""
+    fill = sheet_state["fill"]
+    values = fill["values"]
+    serving = float(values.get("serving_grams") or 100)
+    amount = {"grams": serving if values.get("portion_given") else 100.0}
+    planned_add = bool(sheet_state["planned"])
+
+    with ui.row().classes("items-center gap-2 w-full no-wrap"):
+        ui.button(icon="arrow_back_ios_new",
+                  on_click=lambda: (sheet_state.update(mode="fill"),
+                                    body.refresh())).props("flat round dense color=dark")
+        ui.label("How much?").classes("ph-display text-2xl")
+    with ui.row().classes("items-center gap-3 w-full no-wrap").style("margin-top:4px"):
+        food_thumb({"image_path": fill["photo"], "name": values["name"],
+                    "icon": values.get("icon")}, size=80)
+        with ui.column().classes("gap-0"):
+            ui.label(values["name"]).classes("text-xl font-medium").mark("filled-name")
+            ui.label(f'ESTIMATE · by Claude ({values.get("estimated_by") or "?"})'
+                     ).classes("text-xs font-semibold").style(
+                f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
+                "border-radius:9px;padding:1px 8px;align-self:flex-start")
+            if values.get("portion_given"):
+                ui.label(f'{portion_phrase(values.get("serving_label") or "portion")} '
+                         f'≈ {fmt(serving, "g")} g').classes("ph-muted text-sm")
+    ui.label("Per 100 g: " + macro_line(values)).classes("ph-num text-sm").style(
+        "margin-top:8px").mark("filled-per100")
+
+    with ui.row().classes("items-end justify-center gap-3 w-full no-wrap").style(
+            "margin-top:10px"):
+        grams_input = ui.number("Grams", value=amount["grams"], min=0, step=5).props(
+            "outlined dense suffix=g").classes("w-28 ph-num").mark("filled-grams")
+    amount_line = ui.label().classes("ph-num text-sm w-full text-center").style(
+        "margin-top:6px")
+
+    def show() -> None:
+        amount["grams"] = float(grams_input.value or 0)
+        g = amount["grams"] / 100.0
+        amount_line.set_text(f'= {fmt((values.get("energy_kcal") or 0) * g, "kcal")} kcal'
+                             f' · {fmt((values.get("protein_g") or 0) * g, "g")} g protein')
+    grams_input.on_value_change(lambda _e: show())
+    show()
+
+    def add(keep: bool) -> None:
+        if problem := _amount_problem(amount["grams"]):
+            ui.notify(problem, type="warning")
+            return
+        newfood.add(db, values, amount["grams"], state["day"], keep=keep,
+                    planned=planned_add, image_path=fill["photo"])
+        ui.notify(f'Added {values["name"]}' + (" as planned" if planned_add else "")
+                  + (", and kept it in your foods" if keep else ""), type="positive")
+        dialog.close()
+        refresh_all()
+
+    def check_first() -> None:
+        def saved(food_id: int) -> None:
+            sheet_state["food"] = db.get_food(food_id)
+            sheet_state["grams"] = amount["grams"]
+            sheet_state["mode"] = "amount"
+            body.refresh()
+
+        prefill = {**values, "image_path": fill["photo"]}
+        with ui.dialog().props("persistent") as d:
+            _food_form(db, d, None, prefill, lambda: None, "Check the estimate",
+                       kind="estimate", on_id=saved)
+        d.open()
+
+    theme.big_button("Add, and keep it in my foods", "bookmark_add",
+                     lambda: add(True), bg=theme.PRIMARY, fg="white",
+                     icon_color="white").mark("filled-keep").style("margin-top:14px")
+    ui.button("Add just this once", icon="check", on_click=lambda: add(False)).props(
+        "flat no-caps color=primary").classes("w-full").mark("filled-once")
+    ui.button("Check the values first", icon="edit", on_click=check_first).props(
+        "flat no-caps dense color=primary").classes("w-full").mark("filled-check")
+    ui.label("Typical values for this kind of food, not measured: it is saved as "
+             "an estimate, kept out of leaderboards and Plan a day."
+             + ("" if fill["photo"] else " No photo needed: its tile shows the emoji.")
+             ).classes("ph-muted text-xs").style("margin-top:4px")
 
 
 def _day_before(day: str) -> str:

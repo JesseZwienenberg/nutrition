@@ -90,6 +90,8 @@ button.q-tile:active .q-photo { transform: scale(.96); }
   width: 100%; aspect-ratio: 1; border-radius: 18px; display: flex; align-items: center;
   justify-content: center; color: white; font-size: 30px; font-weight: 600;
 }
+.q-emoji { font-size: 40px; font-weight: 400; }
+.q-thumb.q-emoji { font-size: 26px; }
 .q-tile-name {
   font-size: 13px; font-weight: 600; line-height: 1.2;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;

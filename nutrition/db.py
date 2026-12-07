@@ -104,6 +104,18 @@ def variation_label(food: dict) -> str:
     return f'{group_name} - {food["name"]}' if group_name else food["name"]
 
 
+MAX_ICON = 16     # characters: one emoji, flags and joined ones included
+
+
+def clean_icon(value) -> str:
+    """A food's tile emoji as stored: trimmed, no letters or digits (that is
+    what the initial is for), at most MAX_ICON characters; "" for none."""
+    text = "" if value is None else str(value).strip()
+    if not text or len(text) > MAX_ICON or any(ch.isalnum() for ch in text):
+        return ""
+    return text
+
+
 def price_per_100g(food: dict) -> float | None:
     """What 100 g/ml of this food costs, or None if no price is on file."""
     grams = food.get("price_grams") or 0
@@ -480,14 +492,16 @@ class NutritionDB:
             data = {**data, "image_path": self._keep_photo(data["image_path"])}
 
         text_cols = {"name", "brand", "source", "product_id", "serving_label",
-                     "image_path"}
+                     "image_path", "icon"}
         # standalone/recipe_portions default when callers (import, CSV, meal
         # saves that don't go through save_meal) don't set them explicitly.
         defaults = {"standalone": 1, "recipe_portions": 1}
         cols = ["name", "brand", "source", "product_id", "serving_grams",
                 "serving_label", "image_path", "is_meal", "is_estimate",
                 "is_custom", "verified", "standalone", "recipe_portions",
-                "price", "price_grams", "stale", "group_id", *NUTRIENT_KEYS]
+                "price", "price_grams", "stale", "group_id", *NUTRIENT_KEYS, "icon"]
+        if food_id and "icon" not in data:
+            cols.remove("icon")       # an update that doesn't mention it keeps it
 
         def _default_for(col: str):
             if col in text_cols:
@@ -502,6 +516,8 @@ class NutritionDB:
             """The value as the column's type, so Postgres (which doesn't
             guess like SQLite does) accepts whatever a form handed over."""
             v = data.get(col, _default_for(col))
+            if col == "icon":
+                return clean_icon(v)
             if col in text_cols:
                 return "" if v is None else str(v)
             if col == "group_id":
@@ -1056,6 +1072,14 @@ class NutritionDB:
         food_id = self.upsert_food(data)
         self.archive_food(food_id)
         return self.add_entry(day, food_id, grams, planned=planned)
+
+    @_atomic
+    def add_food_and_entry(self, data: dict, day: str, grams: float,
+                           planned: bool = False) -> tuple[int, int]:
+        """Put a new food in the library and log it, all or nothing (the add
+        sheet's "Add, and keep it in my foods"). Returns (food id, entry id)."""
+        food_id = self.upsert_food(data)
+        return food_id, self.add_entry(day, food_id, grams, planned=planned)
 
     @_atomic
     def add_entries(self, day: str, items: list[tuple[int | dict, float]],
