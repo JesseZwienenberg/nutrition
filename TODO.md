@@ -139,6 +139,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
   that, and Apply should do it.
 - Give the chat a recipe (typed, and once as a photo): are the ingredients
   matched to the right foods, and the grams believable?
+- **Choose photo** on the Toblerone's page: are the photos there, is
+  Claude's pick the nicest, does the crop sit around the bar?
 - The microphone in the chat, in Dutch and in English: does it stop and send
   when you stop talking, and does it hear food names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)

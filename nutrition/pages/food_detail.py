@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from nicegui import ui
+from nicegui import run, ui
 
 from nutrition.core import theme
 
@@ -17,7 +17,7 @@ from ..ui import (confirm_dialog, fmt, fmt_price, food_square, food_thumb,
                   nutrient_breakdown, nutrient_pie_chart, rank_color,
                   portion_inputs, serving_text, nutrient_menu)
 from .ask import where as ask_where
-from .library import _edit_dialog, _meal_dialog
+from .library import _edit_dialog, _meal_dialog, _photo_chooser
 from .today import _amount_problem
 
 
@@ -576,25 +576,35 @@ def render(db: NutritionDB, food_id: int) -> None:
             "flat no-caps dense color=dark").style(
             "margin-bottom:6px;padding-left:0")
 
+        async def picked(path: str) -> None:
+            await run.io_bound(db.set_food_photo, food_id, path)
+            ui.navigate.reload()
+
         with ui.row().classes("items-start gap-5 w-full").style("flex-wrap:wrap"):
-            if food.get("image_path"):
-                # Tap the picture to crop it.
-                with ui.element("div").style(
-                        "width:140px;flex:0 0 auto;position:relative;"
-                        "cursor:pointer").on(
-                        "click", lambda: open_crop_dialog(
-                            db, food, lambda: ui.navigate.reload())).mark(
-                        "food-photo"):
-                    food_square(food, radius=18)
+            with ui.column().classes("gap-1").style("width:140px;flex:0 0 auto"):
+                if food.get("image_path"):
+                    # Tap the picture to crop it.
                     with ui.element("div").style(
-                            "position:absolute;right:6px;bottom:6px;width:28px;"
-                            "height:28px;border-radius:50%;background:rgba(0,0,0,.55);"
-                            "color:#fff;display:flex;align-items:center;"
-                            "justify-content:center"):
-                        ui.icon("crop").classes("text-base")
-            else:
-                with ui.element("div").style("width:140px;flex:0 0 auto"):
-                    food_square(food, radius=18)
+                            "width:140px;flex:0 0 auto;position:relative;"
+                            "cursor:pointer").on(
+                            "click", lambda: open_crop_dialog(
+                                db, food, lambda: ui.navigate.reload())).mark(
+                            "food-photo"):
+                        food_square(food, radius=18)
+                        with ui.element("div").style(
+                                "position:absolute;right:6px;bottom:6px;width:28px;"
+                                "height:28px;border-radius:50%;background:rgba(0,0,0,.55);"
+                                "color:#fff;display:flex;align-items:center;"
+                                "justify-content:center"):
+                            ui.icon("crop").classes("text-base")
+                else:
+                    with ui.element("div").style("width:140px;flex:0 0 auto"):
+                        food_square(food, radius=18)
+                if not is_meal and not food.get("archived"):
+                    ui.button("Choose photo", icon="image_search",
+                              on_click=lambda: _photo_chooser(db, food, picked)).props(
+                        "flat no-caps dense color=primary").style(
+                        "align-self:center").mark("food-choose-photo")
 
             with ui.column().classes("gap-2").style("flex:1 1 280px"):
                 with ui.row().classes("items-center gap-2"):

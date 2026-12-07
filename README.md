@@ -224,6 +224,17 @@ see [Photo storage](#photo-storage)) and shown everywhere that food appears. Foo
 Supermarket imports pull in the product photo automatically when one is
 available.
 
+**A better photo from Open Food Facts.** On a food's page, **Choose photo**
+(and **From Open Food Facts** in the food form) shows the photos Open Food
+Facts has: for a scanned product all of its photos (the front ones first,
+never the shots of the label or ingredients), for another food the front
+photos of products with its name. Claude looks at them once (Fast, well
+under a cent, in the assistant's budget) and marks the one that makes the
+best tile, chosen for you, with a switch to **Crop to the product**. You can
+pick any other one, and nothing changes until **Use this photo**. Without
+the Claude key you still get the photos, just no pick. A photo can still be
+cropped by hand afterwards (tap it on the food's page).
+
 A food you logged just once (**Custom food** in the add sheet) isn't in the
 library, so it has no form of its own: tap its entry on Today and use
 **Change photo** there.
