@@ -17,6 +17,7 @@ from nicegui import ui
 from nutrition.core import theme
 
 from ..db import NutritionDB
+from ..pages.ask import where as ask_where
 from . import headlines
 from .data import TrendData, shift_days
 from .calendar import Calendar
@@ -121,6 +122,10 @@ def render(db: NutritionDB) -> None:
         rel = Relations(td, rs)
         comp = Composition(td, rs, db)
         drivers = Drivers(td, rs, db)
+        def tell_the_chat() -> None:     # "this period" is the range picked here
+            ask_where(f"the range picked is {rs.start} to {rs.end}")
+        tell_the_chat()
+        rs.subscribe(tell_the_chat)
         rs.subscribe(chips.refresh)
         rs.subscribe(headline_section.refresh)
         rs.subscribe(explorer.on_range)

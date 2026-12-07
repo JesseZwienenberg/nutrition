@@ -123,13 +123,59 @@ def _add_usage(db: NutritionDB, input_tokens: int, output_tokens: int,
 
 
 # --- the conversation -------------------------------------------------------------
-def system_prompt(today: date | None = None, about: str = "") -> str:
+def system_prompt(today: date | None = None, about: str = "", where: str = "") -> str:
     """The chat's instructions; ``about`` is what he wrote about himself in
-    Settings (``settings.about_me``), added at the end when there is any."""
-    return _instructions(today) + (
-        "\n\nAbout him, in his own words (Settings → Assistant). Take it into "
-        "account, but his data and the planner still decide every number:\n"
-        + about if about else "")
+    Settings (``settings.about_me``), added at the end when there is any;
+    ``where`` the page he has the chat open on (``where_text``)."""
+    out = _instructions(today)
+    if where:
+        out += (f"\n\nHe has the chat open on {where}. When he says \"this\", "
+                "\"here\", \"this day\", \"this food\", \"this week\" or \"this "
+                "period\", he means what that page shows.")
+    if about:
+        out += ("\n\nAbout him, in his own words (Settings → Assistant). Take it "
+                "into account, but his data and the planner still decide every "
+                "number:\n" + about)
+    return out
+
+
+# The pages, by the first part of their address: what the chat is told.
+_PAGES = {"": "Home", "today": "Today", "library": "his food library (Foods)",
+          "food": "the page of one food", "trends": "Trends", "goals": "Goals",
+          "leaderboards": "Leaderboards", "compare": "Compare", "patterns": "Patterns",
+          "plan": "Plan a day", "diary": "the Diary", "alcohol": "Alcohol",
+          "experiments": "Experiments", "week": "the Weekly review", "weight": "Weight",
+          "settings": "Settings"}
+
+
+def _iso(value: str) -> str | None:
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        return None
+
+
+def where_text(path: str, detail: str = "") -> str:
+    """The page at ``path`` in words, for the chat: "Today, the day
+    2026-12-01", "the Weekly review of the week from 2026-11-24". ``detail``:
+    what the page itself says it shows (a food's name, the range picked on
+    Trends). "" for an address that is no page of the app."""
+    parts = [p for p in (path or "/").split("/") if p]
+    head = parts[0] if parts else ""
+    text = _PAGES.get(head)
+    if text is None:
+        return ""
+    day = _iso(parts[1]) if len(parts) > 1 else None
+    if head == "today":
+        day = day or clock.today_iso()
+        text = (f"Insights for the day {day}" if "insights" in parts[2:]
+                else f"Today, the day {day}")
+    elif head == "plan":
+        text = f"Plan a day, for {day or clock.today_iso()}"
+    elif head == "week":
+        text = (f"the Weekly review of the week from {day}" if day
+                else "the Weekly review of the last full week")
+    return text + (f" ({detail})" if detail else "")
 
 
 def _instructions(today: date | None = None) -> str:
@@ -255,14 +301,14 @@ def _result_text(result: dict) -> str:
 
 
 async def ask(db: NutritionDB, history: list[dict], question: str,
-              client=None, photo: dict | None = None) -> Reply:
+              client=None, photo: dict | None = None, where: str = "") -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
     appends the new question and the answer afterwards. ``photo`` goes with
     this question only (``{"mime", "data"}``, base64, already scaled down:
     see ``labels.prepare``); later turns see the answer about it, not the
-    photo. Never raises: what goes wrong comes back as a ``Reply`` with
-    ``error=True``."""
+    photo. ``where``: the page he asks from (``where_text``). Never raises:
+    what goes wrong comes back as a ``Reply`` with ``error=True``."""
     question = (question or "").strip()
     if not question:
         return Reply("Ask a question first.", error=True)
@@ -289,7 +335,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         messages.append({"role": "user", "content": question})
     name = model(db)
     estimator = estimate_model(name)
-    instructions = system_prompt(about=settings.about_me(db))
+    instructions = system_prompt(about=settings.about_me(db), where=where)
     extra_in = extra_out = 0          # the estimates, at the estimator's price
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None

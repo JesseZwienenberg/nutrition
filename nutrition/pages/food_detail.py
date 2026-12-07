@@ -10,12 +10,13 @@ from nutrition.core import theme
 
 from .. import clock
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
-                  price_per_100g, rank_of, value_ordered)
+                  price_per_100g, rank_of, value_ordered, variation_label)
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
 from ..photo_crop import open_crop_dialog
 from ..ui import (confirm_dialog, fmt, fmt_price, food_square, food_thumb,
                   nutrient_breakdown, nutrient_pie_chart, rank_color,
                   serving_text, nutrient_menu)
+from .ask import where as ask_where
 from .library import _edit_dialog, _meal_dialog
 
 
@@ -506,6 +507,8 @@ def render(db: NutritionDB, food_id: int) -> None:
                 "flat no-caps color=primary").style("margin-top:8px")
         return
 
+    # for the chat: "this food" is this one
+    ask_where(f'{variation_label(food)}, food_id {food["id"]}')
     is_meal = bool(food["is_meal"])
     is_estimate = bool(food["is_estimate"])
     # Estimates are rough guesses, so they're excluded from the ranking pool

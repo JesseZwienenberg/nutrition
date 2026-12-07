@@ -609,3 +609,65 @@ async def test_about_me_is_written_in_settings(seeded, user):
     user.find(marker="about-save").click()
     await user.should_see("Saved")
     assert settings.about_me(db) == "No pork, please."
+
+
+# --- the page he asks from ------------------------------------------------------------
+def test_each_page_in_words():
+    today = date.today().isoformat()
+    assert chat.where_text("/") == "Home"
+    assert chat.where_text("/today") == f"Today, the day {today}"
+    assert chat.where_text("/today/2026-11-30") == "Today, the day 2026-11-30"
+    assert chat.where_text("/today/2026-11-30/insights") == "Insights for the day 2026-11-30"
+    assert chat.where_text("/week/2026-11-24") == "the Weekly review of the week from 2026-11-24"
+    assert chat.where_text("/week") == "the Weekly review of the last full week"
+    assert chat.where_text("/plan/2026-12-08") == "Plan a day, for 2026-12-08"
+    assert chat.where_text("/food/12", "Kwark, food_id 12") == (
+        "the page of one food (Kwark, food_id 12)")
+    assert chat.where_text("/today/not-a-day") == f"Today, the day {today}"
+    assert chat.where_text("/quick/") == "" and chat.where_text("/nonsense") == ""
+    system = chat.system_prompt(where="Trends (the range picked is 2026-11-01 to 2026-11-30)")
+    assert "open on Trends (the range picked is 2026-11-01 to 2026-11-30)" in system
+    assert "this period" in system
+    assert "open on" not in chat.system_prompt()
+
+
+async def _ask_on(user, monkeypatch, path: str) -> Scripted:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(text("Sure.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open(path)
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("And this?")
+    user.find(marker="ask-send").click()
+    await user.should_see("Sure.")
+    return client
+
+
+async def test_the_chat_knows_the_food_page_it_is_on(seeded, user, monkeypatch):
+    _, ids = seeded
+    client = await _ask_on(user, monkeypatch, f'/food/{ids["chicken"]}')
+    assert f'open on the page of one food (Chicken breast, food_id {ids["chicken"]})' \
+        in client.sent[0]["system"]
+
+
+async def test_the_chat_knows_the_day_and_the_trends_range(seeded, user, monkeypatch):
+    client = await _ask_on(user, monkeypatch, f"/today/{day(2)}")
+    assert f"open on Today, the day {day(2)}" in client.sent[0]["system"]
+
+
+async def test_the_chat_knows_the_range_on_trends(seeded, user, monkeypatch):
+    client = await _ask_on(user, monkeypatch, "/trends")
+    assert "open on Trends (the range picked is " in client.sent[0]["system"]
+
+
+async def test_an_empty_chat_offers_questions_about_the_page(seeded, user, monkeypatch):
+    from nutrition.pages import ask
+    _, ids = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    await user.open(f'/food/{ids["chicken"]}')
+    user.find(marker="ask-open").click()
+    await user.should_see("How much of this food did I eat in the last 30 days?")
+    assert ask.suggestions("/today")[:2] == ["How is this day going so far?",
+                                            "Why was last Friday graded so low?"]
+    assert ask.suggestions("/settings") == ask.SUGGESTIONS[:ask.SHOWN_SUGGESTIONS]
+    assert len(set(ask.suggestions("/trends"))) == ask.SHOWN_SUGGESTIONS
