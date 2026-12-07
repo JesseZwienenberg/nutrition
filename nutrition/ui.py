@@ -1205,9 +1205,12 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
                 if folded:
                     first = next((line for line in (current["text"] or "").splitlines()
                                   if line.strip()), "")
+                    # max-width: a column lines its children up at the start, so
+                    # without it the line is as wide as its text and runs out of
+                    # the card instead of ending in "…".
                     ui.label(first).classes("ph-muted text-sm").style(
                         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
-                        "cursor:pointer").on("click", lambda: fold(False)).mark(
+                        "max-width:100%;cursor:pointer").on("click", lambda: fold(False)).mark(
                         f"{kind}-folded")
                 elif state == "pending":
                     with ui.row().classes("items-center gap-2 no-wrap").style(
