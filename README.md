@@ -93,6 +93,8 @@ everything else.
   Facts knows about it; a product you scanned before is found in your library
   at once. The camera needs the online version (https) and Chrome on Android;
   anywhere else you can type the number under the barcode.
+  Tap a food for its own page; **Log today** there asks how much (what you
+  had last time, else one portion) and adds it to today.
 - **Worth a look** (on Foods, folded away, only when there is something):
   foods whose values don't add up. The calories don't go with the protein,
   carbs, fat and fibre (often kJ typed as kcal, or a per-portion number), or

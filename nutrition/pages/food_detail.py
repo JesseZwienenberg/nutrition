@@ -15,9 +15,10 @@ from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
 from ..photo_crop import open_crop_dialog
 from ..ui import (confirm_dialog, fmt, fmt_price, food_square, food_thumb,
                   nutrient_breakdown, nutrient_pie_chart, rank_color,
-                  serving_text, nutrient_menu)
+                  portion_inputs, serving_text, nutrient_menu)
 from .ask import where as ask_where
 from .library import _edit_dialog, _meal_dialog
+from .today import _amount_problem
 
 
 def _last_eaten_text(last_day: str | None) -> str:
@@ -492,6 +493,48 @@ def _variations_section(db, food: dict, food_id: int,
             "flat no-caps color=primary").style("margin-top:8px")
 
 
+def _log_today(db: NutritionDB, food: dict, on_added) -> None:
+    """"Log today": how much (what you had of it last time, else one
+    portion; grams and portions kept in step), then Add. Nothing is logged
+    before Add."""
+    serving = float(food["serving_grams"] or 100)
+    amount = {"grams": float(db.last_grams(food["id"]) or serving)}
+    kcal_100 = float(food["energy_kcal"] or 0)
+    with ui.dialog() as dialog, ui.card().style(
+            "width:min(360px,92vw);border-radius:18px;padding:18px"):
+        ui.label("Log today").classes("ph-display text-xl")
+        with ui.row().classes("items-center gap-3 no-wrap w-full"):
+            food_thumb(food, size=48)
+            ui.label(variation_label(food)).classes("text-sm font-medium").style(
+                "overflow-wrap:anywhere")
+        with ui.row().classes("items-end gap-2").style("margin-top:6px"):
+            grams_input, _ = portion_inputs(serving, amount["grams"],
+                                            lambda g: (amount.update(grams=g), show()))
+        grams_input.mark("log-today-grams")
+        line = ui.label().classes("ph-num text-sm ph-muted")
+
+        def show() -> None:
+            line.set_text(f'= {fmt(kcal_100 * amount["grams"] / 100, "kcal")} kcal')
+        show()
+
+        def add() -> None:
+            if problem := _amount_problem(amount["grams"]):
+                ui.notify(problem, type="warning")
+                return
+            db.add_entry(clock.today_iso(), food["id"], amount["grams"])
+            ui.notify(f'Added {fmt(amount["grams"], "g")} g of {variation_label(food)} '
+                      "to today", type="positive")
+            dialog.close()
+            on_added()
+
+        with ui.row().classes("w-full justify-end gap-2").style("margin-top:8px"):
+            ui.button("Cancel", on_click=dialog.close).props(
+                "flat no-caps color=grey-7")
+            ui.button("Add", icon="add", on_click=add).props(
+                "unelevated no-caps color=primary").mark("log-today-add")
+    dialog.open()
+
+
 def render(db: NutritionDB, food_id: int) -> None:
     food = db.get_food(food_id)
     if food and food.get("version_of"):
@@ -578,20 +621,34 @@ def render(db: NutritionDB, food_id: int) -> None:
                         f"color:{theme.PRIMARY}")
                 ui.label(serving_text(food)).classes("ph-muted text-sm")
 
-                with ui.row().classes("w-full gap-1").style(
-                        "flex-wrap:wrap;margin-top:6px"):
-                    _stat_tile("Last eaten", _last_eaten_text(stats["last_day"]))
-                    _stat_tile("This week", str(stats["week"]))
-                    _stat_tile("This month", str(stats["month"]))
-                    _stat_tile("This year", str(stats["year"]))
-                    _stat_tile("All time", str(stats["total"]))
+                shown = {"stats": stats}
+
+                @ui.refreshable
+                def stat_tiles() -> None:
+                    st = shown["stats"]
+                    with ui.row().classes("w-full gap-1").style(
+                            "flex-wrap:wrap;margin-top:6px"):
+                        _stat_tile("Last eaten", _last_eaten_text(st["last_day"]))
+                        _stat_tile("This week", str(st["week"]))
+                        _stat_tile("This month", str(st["month"]))
+                        _stat_tile("This year", str(st["year"]))
+                        _stat_tile("All time", str(st["total"]))
+                stat_tiles()
+
+                def logged() -> None:
+                    shown["stats"] = db.food_log_stats(food_id)
+                    stat_tiles.refresh()
 
                 def open_edit() -> None:
                     dialog_fn = _meal_dialog if is_meal else _edit_dialog
                     dialog_fn(db, food_id, lambda: ui.navigate.reload())
-                ui.button("Edit", icon="edit", on_click=open_edit).props(
-                    "unelevated no-caps color=primary").style(
-                    "margin-top:4px;align-self:flex-start")
+                with ui.row().classes("gap-2").style("margin-top:4px"):
+                    if not food.get("archived"):
+                        ui.button("Log today", icon="add",
+                                  on_click=lambda: _log_today(db, food, logged)).props(
+                            "unelevated no-caps color=primary").mark("food-log-today")
+                    ui.button("Edit", icon="edit", on_click=open_edit).props(
+                        "unelevated no-caps color=primary")
 
             with ui.column().classes("gap-1").style("flex:1 1 220px;min-width:200px"):
                 ui.label("Macros").classes("ph-muted text-xs")
