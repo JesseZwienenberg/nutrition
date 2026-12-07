@@ -28,7 +28,7 @@ nutrition/body.py        weight trend and energy-use estimate                   
 nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
-nutrition/chat_actions.py  what the assistant may propose (log foods, a new food, changes); no writes
+nutrition/chat_actions.py  what the assistant may propose (log foods, a new food, changes, a meal); no writes
 nutrition/labels.py      a photo of a label -> food values, one call (Read a label)  uses db, no UI
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
@@ -202,7 +202,9 @@ What the tests are:
   only. `propose_changes` (entries already logged: a new amount, another day,
   out, eaten; ids from `day_summary`'s `entry_id`) goes the same way:
   `check_changes` validates, `Reply.changes`, and only the panel's Apply
-  writes (`apply_changes` -> `db.apply_entry_changes`, atomic). Keep it that way for
+  writes (`apply_changes` -> `db.apply_entry_changes`, atomic). `propose_meal` (a
+  recipe of library foods; `check_meal`, `Reply.meal`) opens the meal builder filled in
+  (`library._meal_dialog(prefill=..., on_id=...)`); only its Save writes. Keep it that way for
   anything else the assistant should be able to change: a `propose_…` tool, a card, a tap. A new look-up is a function in
   `assistant.py` with a schema and a test; `tests/test_assistant.py` fails if that file
   contains a write. Tests never call the API: pass a scripted `client` to

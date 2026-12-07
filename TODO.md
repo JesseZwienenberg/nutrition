@@ -109,7 +109,7 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
    - **Plain foods from NEVO** (the Dutch food composition table, RIVM):
      real values instead of estimates. Waiting for Jesse to request the
      dataset (free, but he has to agree to RIVM's terms himself).
-   - Homemade dishes as a meal from library foods: step 7.
+   - ~~Homemade dishes as a meal from library foods: step 7.~~ Done.
 3. ~~**Voice in the chat**: a mic button with an NL/EN switch that sends when
    you stop talking (Chrome's own speech recognition).~~ Done.
 4. ~~**Edits by chat**: change, move or remove an entry, or mark a planned
@@ -119,7 +119,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
 6. ~~**Ask about this**: the chat knows the page and range you are on.~~ Done:
    the day, the food, the week, the range on Trends; an empty chat offers a
    question about the page.
-7. **Recipe → meal** (may become part of 2).
+7. ~~**Recipe → meal**~~ Done, in the chat: a recipe (typed or a photo)
+   becomes a meal of library foods, checked and saved in the meal builder.
 8. **Library check, experiment ideas, a card on the Weight page.**
 
 ### Still to check on your phone
@@ -133,6 +134,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
 - Ask the chat to change something you logged ("the rice was 200 g"), move
   something to yesterday, take something out: the card should show exactly
   that, and Apply should do it.
+- Give the chat a recipe (typed, and once as a photo): are the ingredients
+  matched to the right foods, and the grams believable?
 - The microphone in the chat, in Dutch and in English: does it stop and send
   when you stop talking, and does it hear food names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)
