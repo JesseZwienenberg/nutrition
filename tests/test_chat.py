@@ -582,6 +582,20 @@ async def test_a_blocked_microphone_says_how_to_fix_it(seeded, user):
     await user.should_see("The microphone is blocked")
 
 
+async def test_the_microphone_is_hidden_by_a_class_not_by_its_own_style(seeded, user):
+    """The script shows the buttons by marking <html>. With display:none in
+    their own style, every redraw of the panel (opening it, an answer) put
+    that back, and the microphone vanished again."""
+    from nutrition.core import theme
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    for marker in ("ask-voice", "ask-voice-lang"):
+        button = next(iter(user.find(marker=marker).elements))
+        assert "ph-voice" in button.classes
+        assert "display" not in button.style
+    assert "html:not(.ph-voice-ok) .ph-voice" in theme._CSS
+
+
 # --- about him ---------------------------------------------------------------------
 async def test_what_he_wrote_about_himself_goes_with_every_question(seeded):
     db, _ = seeded
