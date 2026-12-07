@@ -18,6 +18,11 @@ from tests.test_chat import Scripted, response, text
 TODAY = date.today()
 
 
+def card(value: str):
+    """A Pattern of the day reply: the card between its tags."""
+    return text(f"<card>{value}</card>")
+
+
 @pytest.fixture(autouse=True)
 def _defaults(monkeypatch):
     for name in ("ANTHROPIC_API_KEY", "NUTRITION_ASSISTANT_MODEL",
@@ -61,7 +66,7 @@ def test_facts_come_from_the_apps_own_analyses(seeded):
 async def test_a_card_is_written_once_a_day(seeded):
     db, ids = seeded
     _history(db, ids)
-    client = Scripted(response(text('  "Your protein rose 12%\nover four weeks."  '),
+    client = Scripted(response(card('  "Your protein rose 12%\nover four weeks."  '),
                                tokens=(5000, 60)))
     made = await cards.make(db, "pattern", client=client)
     assert made["status"] == "done"
@@ -89,7 +94,7 @@ def test_only_one_caller_can_claim_a_day(seeded):
 async def test_two_tabs_at_once_call_once(seeded):
     db, ids = seeded
     _history(db, ids)
-    one, two = Scripted(response(text("One."))), Scripted(response(text("Two.")))
+    one, two = Scripted(response(card("One."))), Scripted(response(card("Two.")))
     rows = await asyncio.gather(cards.make(db, "pattern", client=one),
                                 cards.make(db, "pattern", client=two))
     assert len(one.sent) + len(two.sent) == 1
@@ -104,7 +109,7 @@ async def test_a_failed_card_is_not_tried_again_that_day(seeded):
     assert made["status"] == "failed" and "no network" in made["text"]
     assert (await cards.make(db, "pattern", client=Scripted()))["status"] == "failed"
     tomorrow = await cards.make(db, "pattern", today=TODAY + timedelta(days=1),
-                                client=Scripted(response(text("Fine."))))
+                                client=Scripted(response(card("Fine."))))
     assert tomorrow["status"] == "done"
 
 
@@ -118,6 +123,43 @@ async def test_a_reply_without_text_says_where_it_stopped(seeded):
     assert made["status"] == "failed"
     assert made["text"] == "Claude gave no text; its reply stopped with max_tokens"
     assert chat.usage(db)["cards"] == 1                  # it was paid for, so it counts
+
+
+# What Home once showed: the model weighing its options, cut off at MAX_CHARS.
+REASONING = ("Kwark is off the table as an interesting pick (most common food, "
+             "obvious), and Friday, grade, sugar, protein, and energy have all been "
+             "covered recently. Remaining fresh angle: the eating window.")
+
+
+async def test_only_the_card_is_shown_not_the_reasoning_before_it(seeded):
+    db, ids = seeded
+    _history(db, ids)
+    client = Scripted(response(
+        text(REASONING + "\n\n<card>In the last 7 days with times logged, the evening "
+                         "held a mean of 907 kcal a day against 54 in the morning."
+                         "</card>")))
+    made = await cards.make(db, "pattern", client=client)
+    assert made["status"] == "done"
+    assert made["text"] == ("In the last 7 days with times logged, the evening held a "
+                            "mean of 907 kcal a day against 54 in the morning.")
+    sent = client.sent[0]
+    assert "<card>" in sent["system"]
+    assert sent["max_tokens"] == cards.PATTERN_MAX_TOKENS  # room to weigh, then the card
+
+
+@pytest.mark.parametrize("reply, stop", [
+    (REASONING, "end_turn"),                              # no tags at all
+    (REASONING + " <card>The evening held a mean of", "max_tokens"),  # cut off
+])
+async def test_a_reply_without_a_closed_card_is_never_shown(seeded, reply, stop):
+    db, ids = seeded
+    _history(db, ids)
+    made = await cards.make(db, "pattern",
+                            client=Scripted(response(text(reply), stop=stop)))
+    assert made["status"] == "failed"
+    assert made["text"] == f"Claude's reply held no card; it stopped with {stop}"
+    assert "Kwark" not in made["text"]
+    assert chat.usage(db)["cards"] == 1                  # paid for, so it counts
 
 
 async def test_too_few_days_skips_without_a_call(seeded):
@@ -153,8 +195,8 @@ async def test_earlier_cards_are_sent_along(seeded):
     _history(db, ids)
     for n, words in ((3, "Older card."), (1, "Yesterday's card.")):
         await cards.make(db, "pattern", today=TODAY - timedelta(days=n),
-                         client=Scripted(response(text(words))))
-    client = Scripted(response(text("Today's card.")))
+                         client=Scripted(response(card(words))))
+    client = Scripted(response(card("Today's card.")))
     await cards.make(db, "pattern", client=client)
     message = client.sent[0]["messages"][0]["content"]
     assert message.index("- Older card.") < message.index("- Yesterday's card.")
@@ -205,7 +247,7 @@ async def test_home_writes_the_card_in_the_background(seeded, user: User, monkey
     db, ids = seeded
     _history(db, ids)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    client = Scripted(response(text("You eat most between 17:30 and 21:00.")))
+    client = Scripted(response(card("You eat most between 17:30 and 21:00.")))
     monkeypatch.setattr(chat, "_client", lambda: client)
     await user.open("/")
     await user.should_see("Pattern of the day")
@@ -232,7 +274,7 @@ async def _failed(db, ids) -> None:
 async def test_a_failed_card_can_be_tried_again(seeded):
     db, ids = seeded
     await _failed(db, ids)
-    client = Scripted(response(text("Second time lucky.")))
+    client = Scripted(response(card("Second time lucky.")))
     made = await cards.retry(db, "pattern", client=client)
     assert made["status"] == "done" and made["text"] == "Second time lucky."
     assert len(client.sent) == 1
@@ -243,7 +285,7 @@ async def test_only_a_failed_card_is_tried_again(seeded):
     db, ids = seeded
     _history(db, ids)
     assert await cards.retry(db, "pattern", client=Scripted()) is None    # no card yet
-    await cards.make(db, "pattern", client=Scripted(response(text("Done."))))
+    await cards.make(db, "pattern", client=Scripted(response(card("Done."))))
     client = Scripted()
     assert (await cards.retry(db, "pattern", client=client))["text"] == "Done."
     assert client.sent == []
@@ -252,7 +294,7 @@ async def test_only_a_failed_card_is_tried_again(seeded):
 async def test_a_double_tap_is_one_call(seeded):
     db, ids = seeded
     await _failed(db, ids)
-    one, two = Scripted(response(text("One."))), Scripted(response(text("Two.")))
+    one, two = Scripted(response(card("One."))), Scripted(response(card("Two.")))
     await asyncio.gather(cards.retry(db, "pattern", client=one),
                          cards.retry(db, "pattern", client=two))
     assert len(one.sent) + len(two.sent) == 1
@@ -280,7 +322,7 @@ async def test_a_card_left_pending_by_a_dead_writer_can_be_tried_again(seeded):
     cards._claim(db, "pattern", day(0), "dead")
     db.db.execute("UPDATE ai_cards SET created_at = '2000-01-01 00:00:00'")
     assert cards.status(cards.get(db, "pattern", day(0))) == "failed"
-    made = await cards.retry(db, "pattern", client=Scripted(response(text("Back."))))
+    made = await cards.retry(db, "pattern", client=Scripted(response(card("Back."))))
     assert made["status"] == "done"
 
 
@@ -291,7 +333,7 @@ async def test_home_offers_try_again_on_a_failed_card(seeded, user: User, monkey
     await user.should_see("There is a new one tomorrow")
     await user.should_not_see(marker="pattern-retry")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    client = Scripted(response(text("Your Sundays have the most fibre.")))
+    client = Scripted(response(card("Your Sundays have the most fibre.")))
     monkeypatch.setattr(chat, "_client", lambda: client)
     await user.open("/")
     user.find(marker="pattern-retry").click()
