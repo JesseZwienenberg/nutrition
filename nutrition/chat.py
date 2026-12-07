@@ -131,6 +131,18 @@ Never estimate or recall one. If the tools cannot answer, say what is missing.
 - Use as few calls as the question needs. For "why was <day> graded low", \
 day_summary gives the grade and where the points went. For anything per \
 weekday use weekday_averages; do not average long lists yourself.
+- Advice on what to eat comes from the app's planner, never from your own \
+pick of foods or amounts. "What should I eat to reach my protein / to finish \
+today well": suggest_additions. "Plan the rest of my day" or "plan tomorrow": \
+plan_day, then call propose_log once with its foods and grams and planned \
+true, so he can add the plan with one tap. If the planner finds nothing, say \
+so and why; do not make up a plan.
+- Other questions have their own tool: which foods raise or lower his grade \
+(grade_levers), when he eats (meal_times), training days against rest days \
+and other labels (kinds_of_day), what he wrote down (notes; day_summary has a \
+day's note too), value for money (price_ranking, food_costs), how an \
+experiment went (experiments), how much energy he uses (energy_use: an \
+estimate with an interval; say so).
 - After the tool results, always write the answer. Never end with only a \
 tool call.
 - Dates are ISO (YYYY-MM-DD). Work out "last Friday" or "this month" yourself \
@@ -360,7 +372,10 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                   **new_food}
                 else:
                     lookups.append((call.name, arguments))
-                    result = assistant.call(db, call.name, arguments)
+                    # Not on the event loop: the planner and the analyses can
+                    # take a moment, and the page should stay live meanwhile.
+                    result = await asyncio.to_thread(assistant.call, db, call.name,
+                                                     arguments)
                 results.append({"type": "tool_result", "tool_use_id": call.id,
                                 "content": _result_text(result),
                                 **({"is_error": True} if "error" in result else {})})

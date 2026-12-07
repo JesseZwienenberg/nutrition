@@ -33,6 +33,14 @@ def set_note(db: NutritionDB, day: str, note: str) -> str:
     return note
 
 
+def notes_between(db: NutritionDB, start: str, end: str, limit: int = 50) -> list[dict]:
+    """The notes of the days from ``start`` to ``end`` (ISO dates, both
+    included), newest first: ``{day, note}``."""
+    return db.db.query(
+        "SELECT day, note FROM day_notes WHERE day >= ? AND day <= ? "
+        "ORDER BY day DESC LIMIT ?", (start, end, limit))
+
+
 def days_with_notes(db: NutritionDB, limit: int = 30) -> list[dict]:
     """Days that still carry a note, newest first: ``{day, note}``. A note is
     a reminder to log something properly, so Home lists these until each note
