@@ -1162,6 +1162,59 @@ class NutritionDB:
                 WHERE e.day = ?{where_extra} ORDER BY e.created_at, e.id""",
             (day,))
 
+    def entries_by_id(self, entry_ids) -> dict[int, dict]:
+        """``{entry_id: row}`` for these entries, planned ones too, each with
+        its day, grams, name (as on Today), whether it is planned and its
+        energy, and ``customized`` when it has its own ingredient amounts.
+        One query, whatever the number."""
+        ids = sorted({int(i) for i in entry_ids})
+        if not ids:
+            return {}
+        rows = self.db.query(
+            f"""{self._override_ctes()}
+                SELECT e.id AS entry_id, e.day, e.grams, e.food_id, e.planned,
+                       e.eaten_at, f.is_meal,
+                       CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
+                           AS customized,
+                       COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
+                       p.name AS group_name,
+                       COALESCE(ct.energy_kcal, nt.energy_kcal,
+                                f.energy_kcal * e.grams / 100.0) AS energy_kcal
+                FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN products p ON p.id = f.group_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
+                WHERE e.id IN ({','.join('?' * len(ids))})""", ids)
+        return {r["entry_id"]: r for r in rows}
+
+    @_atomic
+    def apply_entry_changes(self, changes: list[dict]) -> None:
+        """Change entries that are already logged, all or nothing (what the
+        assistant proposed and he applied). Each change is ``{"entry_id",
+        "action"}`` with ``action``: "amount" (``grams``: an entry with its
+        own ingredient amounts keeps them, scaled), "move" (``day``),
+        "remove", or "eaten" (a planned entry becomes a real one)."""
+        for c in changes:
+            entry_id, action = int(c["entry_id"]), c["action"]
+            if action == "amount":
+                parts = self.entry_components(entry_id)
+                grams = float(c["grams"])
+                if parts:
+                    total = sum(p["grams"] for p in parts) or 1.0
+                    self.update_entry_components(entry_id, [
+                        {"food_id": p["food_id"], "grams": p["grams"] * grams / total}
+                        for p in parts])
+                else:
+                    self.update_entry_grams(entry_id, grams)
+            elif action == "move":
+                self.move_entry_to_day(entry_id, c["day"])
+            elif action == "remove":
+                self.delete_entry(entry_id)
+            elif action == "eaten":
+                self.mark_entry_actual(entry_id)
+            else:
+                raise ValueError(f"unknown change {action!r}")
+
     def entries_for_range(self, start: str, end: str) -> list[dict]:
         """Like entries_for_day, but across a day range: every entry's day,
         food, and per-entry nutrient totals, newest day first (chronological

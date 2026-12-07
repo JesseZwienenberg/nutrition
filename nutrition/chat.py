@@ -1,11 +1,13 @@
 """The assistant: questions about your own data, answered by Claude.
 
 The model gets the read-only tools of ``assistant.py`` (search foods, a day,
-a period, one nutrient day by day, top contributors, goals, weigh-ins) and two
-more from ``chat_actions.py``, which also change nothing: ``propose_log``
-produces foods to log, in ``Reply.proposal``, for the user to accept or
-cancel; ``propose_food`` fills in a new food, in ``Reply.new_food``, which the
-user checks and saves in the food form. The model itself cannot write.
+a period, one nutrient day by day, top contributors, goals, weigh-ins, the
+planner and the app's analyses) and three more from ``chat_actions.py``,
+which also change nothing: ``propose_log`` produces foods to log, in
+``Reply.proposal``, for the user to accept or cancel; ``propose_food`` fills
+in a new food, in ``Reply.new_food``, which the user checks and saves in the
+food form; ``propose_changes`` changes logged entries, in ``Reply.changes``,
+for the user to apply or cancel. The model itself cannot write.
 
 No UI in here; ``pages/ask.py`` is the chat. No network in the tests: ``ask``
 takes the client as an argument.
@@ -43,7 +45,8 @@ PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-fable-5-2": (8.0, 40.0),
 }
-TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD]
+TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
+                           chat_actions.PROPOSE_CHANGES]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
@@ -183,7 +186,12 @@ Magere)"), and search_foods only finds names that contain every word you \
 search for. So search with the Dutch word, one or two words at most. If a \
 search finds nothing, try again with another word (the English or Dutch \
 name, a synonym, the singular) before you say a food is not in his library.
-- You cannot edit or delete entries, goals or foods; say so if asked.
+- When he asks to change an amount, move something to another day, take \
+something out of his log, or says he ate something he had planned: find the \
+entries with day_summary (each has an entry_id) and call propose_changes once \
+with every change. He sees the changes and applies them with one tap. Never \
+say anything has been changed: it has not, until he taps Apply.
+- You cannot change goals or the foods in his library; say so if asked.
 
 About the data:
 - The day grade runs from 1 to 10 and compares a day's totals with his goals \
@@ -219,6 +227,7 @@ class Reply:
     error: bool = False            # ``text`` is a message for the user, not an answer
     proposal: dict | None = None   # foods to log, waiting for the user's Add
     new_food: dict | None = None   # a new food, waiting for the user to check and save
+    changes: dict | None = None    # changes to logged entries, waiting for his Apply
 
 
 def _client():
@@ -275,6 +284,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
     new_food: dict | None = None
+    changes: dict | None = None
     tokens_in = tokens_out = 0
     text = ""
     stop = ""
@@ -298,7 +308,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 # A model sometimes ends its turn without a word right after
                 # reading tool results. Ask once more, plainly, before giving up.
                 if (not text and lookups and proposal is None and new_food is None
-                        and not nudged):
+                        and changes is None and not nudged):
                     nudged = True
                     if response.content:
                         messages.append({"role": "assistant",
@@ -374,6 +384,14 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                           "that opens the food form, to check and "
                                           "save them. Nothing is saved yet.",
                                   **new_food}
+                elif call.name == chat_actions.PROPOSE_CHANGES["name"]:
+                    result = chat_actions.check_changes(db, arguments)
+                    if "proposal" in result:
+                        changes = result["proposal"]                # the last one counts
+                        result = {"shown_to_user": True, "saved": False,
+                                  "note": "He now sees these changes with an Apply "
+                                          "and a Cancel button. Nothing is changed "
+                                          "yet.", **changes}
                 else:
                     lookups.append((call.name, arguments))
                     # Not on the event loop: the planner and the analyses can
@@ -399,6 +417,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         text = "Here is what I would add."
     if not text and new_food is not None:
         text = "Here is the new food, for you to check."
+    if not text and changes is not None:
+        text = "Here is what I would change."
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")
@@ -407,4 +427,5 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                      lookups, dollars, error=True)
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
-    return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food)
+    return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food,
+                 changes=changes)

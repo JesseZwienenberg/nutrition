@@ -112,7 +112,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
    - Homemade dishes as a meal from library foods: step 7.
 3. ~~**Voice in the chat**: a mic button with an NL/EN switch that sends when
    you stop talking (Chrome's own speech recognition).~~ Done.
-4. **Edits by chat**: change, move or remove an entry, with a confirm tap.
+4. ~~**Edits by chat**: change, move or remove an entry, or mark a planned
+   one as eaten, with a confirm tap.~~ Done.
 5. **About me**: a short text in Settings that goes with every question.
 6. **Ask about this**: the chat knows the page and range you are on.
 7. **Recipe → meal** (may become part of 2).
@@ -126,6 +127,9 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
   in**, once with and once without a photo: are the values and the portion
   believable, does the emoji show on Today, in Foods and on the quick-log
   page?
+- Ask the chat to change something you logged ("the rice was 200 g"), move
+  something to yesterday, take something out: the card should show exactly
+  that, and Apply should do it.
 - The microphone in the chat, in Dutch and in English: does it stop and send
   when you stop talking, and does it hear food names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)
