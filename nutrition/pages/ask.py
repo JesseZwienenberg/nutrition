@@ -82,8 +82,10 @@ _VOICE_JS = """
   const mic = getHtmlElement(%(mic)d), lang = getHtmlElement(%(lang)d);
   const box = getHtmlElement(%(box)d);
   if (!mic || !lang) return;
-  if (!Rec) { mic.style.display = 'none'; lang.style.display = 'none'; return; }
-  mic.style.display = ''; lang.style.display = '';
+  if (!Rec) return;
+  // Shows both buttons (theme: .ph-voice). On <html>, because a redraw of the
+  // panel would put the buttons' own style back.
+  document.documentElement.classList.add('ph-voice-ok');
   const KEY = 'ph-voice-lang';
   const chosen = () => { try { return localStorage.getItem(KEY) || 'nl-NL'; }
                          catch (e) { return 'nl-NL'; } };
@@ -96,9 +98,7 @@ _VOICE_JS = """
   const field = () => box && box.querySelector('textarea');
   let rec = null, heard = '';
   const listening = (on) => {
-    mic.style.background = on ? '%(warn)s' : 'transparent';
-    mic.style.color = on ? '#fff' : '%(primary)s';
-    mic.classList.toggle('ph-listening', on);
+    mic.classList.toggle('ph-listening', on);      // red, pulsing (theme)
     mic.setAttribute('aria-label', on ? 'Stop listening' : 'Ask by voice');
     const f = field();
     if (f) { if (on) { f.dataset.placeholder = f.placeholder; f.placeholder = 'Listening…'; }
@@ -263,19 +263,22 @@ def install(db: NutritionDB) -> None:
                     'outlined dense autogrow rows=1 aria-label="Your question"'
                     ).classes("grow").style("max-height:120px;overflow-y:auto").mark(
                     "ask-box")
-                # Hidden until the script below finds speech recognition.
+                # Hidden (class ph-voice) until the script below finds speech
+                # recognition. Never with display:none in their own style: every
+                # redraw of the panel would put that back.
                 with ui.column().classes("gap-0 items-center").style(
                         "flex:0 0 auto;margin-bottom:2px"):
                     voice_lang = ui.button("NL", color=None).props(
                         'flat dense no-caps aria-label="Speaking Dutch: switch to '
-                        'English"').style(
-                        f"display:none;color:{theme.MUTED};font-size:11px;"
+                        'English"').classes("ph-voice").style(
+                        f"color:{theme.MUTED};font-size:11px;"
                         "min-height:18px;padding:0 6px;line-height:1").on(
                         "click", js_handler="() => window.phVoiceLang && "
                                             "window.phVoiceLang()").mark("ask-voice-lang")
                     mic = ui.button(icon="mic", color=None).props(
-                        'flat round dense aria-label="Ask by voice"').style(
-                        f"display:none;color:{theme.PRIMARY};transition:background .2s"
+                        'flat round dense aria-label="Ask by voice"').classes(
+                        "ph-voice").style(
+                        f"color:{theme.PRIMARY};transition:background .2s"
                         ).on("click", js_handler="() => window.phVoice && "
                                                  "window.phVoice()").mark("ask-voice")
                 send_button = ui.button(icon="send", color=None).props(
@@ -819,8 +822,7 @@ def install(db: NutritionDB) -> None:
         except TimeoutError:
             return
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
-                                       "box": box.id, "warn": theme.WARN,
-                                       "primary": theme.PRIMARY})
+                                       "box": box.id})
         if _store()["open"]:
             with panel:
                 show()

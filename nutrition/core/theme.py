@@ -176,8 +176,13 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   border-radius:22px 22px 0 0; box-shadow:0 -10px 40px rgba(0,0,0,.25); }}
 .ph-chat-thread {{ flex:1 1 auto; min-height:0; overflow-y:auto;
   padding:14px 16px; overscroll-behavior:contain; }}
+/* The microphone and its NL/EN switch stay hidden until the chat's script finds
+   speech recognition and marks <html> with ph-voice-ok. Not by their own style:
+   a redraw of the panel puts an element's style back as the server has it. */
+html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
 /* the microphone while it listens */
-.ph-listening {{ animation:ph-listen 1.2s ease-in-out infinite; }}
+.ph-listening {{ background:{WARN} !important; color:white !important;
+  animation:ph-listen 1.2s ease-in-out infinite; }}
 @keyframes ph-listen {{ 0%, 100% {{ box-shadow:0 0 0 0 rgba(201,96,63,.55); }}
   50% {{ box-shadow:0 0 0 9px rgba(201,96,63,0); }} }}
 @media (min-width:600px) {{
