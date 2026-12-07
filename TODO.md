@@ -110,8 +110,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
      real values instead of estimates. Waiting for Jesse to request the
      dataset (free, but he has to agree to RIVM's terms himself).
    - Homemade dishes as a meal from library foods: step 7.
-3. **Voice in the chat**: a mic button with an NL/EN switch that sends when
-   you stop talking (Chrome's own speech recognition).
+3. ~~**Voice in the chat**: a mic button with an NL/EN switch that sends when
+   you stop talking (Chrome's own speech recognition).~~ Done.
 4. **Edits by chat**: change, move or remove an entry, with a confirm tap.
 5. **About me**: a short text in Settings that goes with every question.
 6. **Ask about this**: the chat knows the page and range you are on.
@@ -126,6 +126,9 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
   in**, once with and once without a photo: are the values and the portion
   believable, does the emoji show on Today, in Foods and on the quick-log
   page?
+- The microphone in the chat, in Dutch and in English: does it stop and send
+  when you stop talking, and does it hear food names right? (Only the
+  page's side is tested here; the speech recognition itself needs Chrome.)
 
 ## Done
 

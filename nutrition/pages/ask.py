@@ -35,6 +35,82 @@ SUGGESTIONS = [
 # What a photo is sent with when nothing is typed.
 PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 
+# Talking to the chat: the browser's own speech recognition (Chrome has it, on
+# the phone and on the PC; it sends the sound to Google to be written out).
+# One question at a time: it stops listening when you stop talking, and what
+# it heard is sent as the question ("ph_voice_text"). Dutch or English, a
+# switch beside the microphone, remembered per device. Where the browser has
+# no speech recognition, both buttons stay hidden.
+VOICE_LANGS = {"nl-NL": "NL", "en-US": "EN"}
+_VOICE_JS = """
+(() => {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const mic = getHtmlElement(%(mic)d), lang = getHtmlElement(%(lang)d);
+  const box = getHtmlElement(%(box)d);
+  if (!mic || !lang) return;
+  if (!Rec) { mic.style.display = 'none'; lang.style.display = 'none'; return; }
+  mic.style.display = ''; lang.style.display = '';
+  const KEY = 'ph-voice-lang';
+  const chosen = () => { try { return localStorage.getItem(KEY) || 'nl-NL'; }
+                         catch (e) { return 'nl-NL'; } };
+  const label = lang.querySelector('.block') || lang;
+  const showLang = () => { label.textContent = chosen().startsWith('nl') ? 'NL' : 'EN';
+                           lang.setAttribute('aria-label', chosen().startsWith('nl')
+                             ? 'Speaking Dutch: switch to English'
+                             : 'Speaking English: switch to Dutch'); };
+  showLang();
+  const field = () => box && box.querySelector('textarea');
+  let rec = null, heard = '';
+  const listening = (on) => {
+    mic.style.background = on ? '%(warn)s' : 'transparent';
+    mic.style.color = on ? '#fff' : '%(primary)s';
+    mic.classList.toggle('ph-listening', on);
+    mic.setAttribute('aria-label', on ? 'Stop listening' : 'Ask by voice');
+    const f = field();
+    if (f) { if (on) { f.dataset.placeholder = f.placeholder; f.placeholder = 'Listening…'; }
+             else if (f.dataset.placeholder !== undefined) f.placeholder = f.dataset.placeholder; }
+  };
+  window.phVoiceLang = () => {
+    if (rec) return;
+    try { localStorage.setItem(KEY, chosen().startsWith('nl') ? 'en-US' : 'nl-NL'); }
+    catch (e) {}
+    showLang();
+  };
+  window.phVoice = () => {
+    if (rec) { rec.stop(); return; }
+    rec = new Rec();
+    rec.lang = chosen(); rec.interimResults = true; rec.continuous = false;
+    rec.maxAlternatives = 1; heard = '';
+    rec.onresult = (ev) => {
+      let text = '';
+      for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
+      heard = text.trim();
+      const f = field(); if (f && heard) f.placeholder = heard;
+    };
+    rec.onerror = (ev) => {
+      if (ev.error !== 'no-speech' && ev.error !== 'aborted')
+        emitEvent('ph_voice_error', {error: ev.error});
+    };
+    rec.onend = () => {
+      rec = null; listening(false);
+      if (heard) emitEvent('ph_voice_text', {text: heard});
+      heard = '';
+    };
+    listening(true);
+    try { rec.start(); } catch (e) { rec = null; listening(false); }
+  };
+})();
+"""
+_VOICE_ERRORS = {
+    "not-allowed": "The microphone is blocked. Allow it for this site in the "
+                   "browser (the icon left of the address), then try again.",
+    "service-not-allowed": "The browser doesn't allow speech recognition here.",
+    "audio-capture": "No microphone was found.",
+    "network": "Speech recognition needs a connection (the browser sends the "
+               "sound to Google to write it out).",
+    "language-not-supported": "This browser can't recognise that language.",
+}
+
 
 def _data_uri(photo: dict) -> str:
     return f'data:{photo["mime"]};base64,{photo["data"]}'
@@ -120,6 +196,21 @@ def install(db: NutritionDB) -> None:
                     'outlined dense autogrow rows=1 aria-label="Your question"'
                     ).classes("grow").style("max-height:120px;overflow-y:auto").mark(
                     "ask-box")
+                # Hidden until the script below finds speech recognition.
+                with ui.column().classes("gap-0 items-center").style(
+                        "flex:0 0 auto;margin-bottom:2px"):
+                    voice_lang = ui.button("NL", color=None).props(
+                        'flat dense no-caps aria-label="Speaking Dutch: switch to '
+                        'English"').style(
+                        f"display:none;color:{theme.MUTED};font-size:11px;"
+                        "min-height:18px;padding:0 6px;line-height:1").on(
+                        "click", js_handler="() => window.phVoiceLang && "
+                                            "window.phVoiceLang()").mark("ask-voice-lang")
+                    mic = ui.button(icon="mic", color=None).props(
+                        'flat round dense aria-label="Ask by voice"').style(
+                        f"display:none;color:{theme.PRIMARY};transition:background .2s"
+                        ).on("click", js_handler="() => window.phVoice && "
+                                                 "window.phVoice()").mark("ask-voice")
                 send_button = ui.button(icon="send", color=None).props(
                     'unelevated round aria-label="Send"').style(
                     f"background:{theme.PRIMARY};color:white;width:42px;"
@@ -507,6 +598,24 @@ def install(db: NutritionDB) -> None:
         with panel:
             draw()
 
+    async def heard(e) -> None:
+        """What the speech recognition wrote out: sent as the question."""
+        text = str((e.args or {}).get("text") or "").strip()
+        if not text:
+            return
+        if _store()["busy"]:
+            box.value = text            # still answering: keep it for Send
+            ui.notify("Still answering the last question: tap Send when it's done.")
+            return
+        await send(text)
+
+    def voice_problem(e) -> None:
+        error = str((e.args or {}).get("error") or "")
+        ui.notify(_VOICE_ERRORS.get(error, f"Speech recognition stopped ({error})."),
+                  type="warning", multi_line=True)
+
+    ui.on("ph_voice_text", heard)
+    ui.on("ph_voice_error", voice_problem)
     picker.on_upload(attach)
     launcher.on_click(show)
     new_button.on_click(start_over)
@@ -514,11 +623,15 @@ def install(db: NutritionDB) -> None:
     box.on("keydown.enter.exact.prevent", lambda: send())
 
     async def restore() -> None:
-        """After moving to another page: open again if it was open."""
+        """After moving to another page: open again if it was open. Also
+        wires up the microphone, once the browser is there to ask."""
         try:
             await client.connected(timeout=30)
         except TimeoutError:
             return
+        ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
+                                       "box": box.id, "warn": theme.WARN,
+                                       "primary": theme.PRIMARY})
         if _store()["open"]:
             with panel:
                 show()
