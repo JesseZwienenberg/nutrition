@@ -23,7 +23,7 @@ from nutrition.core import theme
 from .. import chat, chat_actions, clock, labels
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
-from .library import _food_form
+from .library import _food_form, _meal_dialog
 
 SUGGESTIONS = [
     "Why was last Friday graded so low?",
@@ -341,6 +341,8 @@ def install(db: NutritionDB) -> None:
                         food_card(m)
                     if m.get("changes"):
                         changes_card(m)
+                    if m.get("meal"):
+                        meal_card(m)
                     looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
                     parts = ([f"Looked up: {looked}"] if looked else []) + (
                         [_money(m["cost"])] if m["cost"] else [])
@@ -597,6 +599,69 @@ def install(db: NutritionDB) -> None:
                     f"color:{theme.GOOD if state == 'applied' else theme.MUTED};"
                     "margin-top:4px")
 
+    def meal_card(message: dict) -> None:
+        """A meal from a recipe, made of library foods. Nothing is saved until
+        you save it in the meal builder, where everything can be changed."""
+        meal = message["meal"]
+        state = message.get("meal_state", "open")      # open | saved | cancelled
+        with ui.element("div").classes("w-full").style(
+                f"border:1px solid {theme.LINE};border-radius:16px;"
+                f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"
+                ).mark("ask-meal"):
+            portions = meal["portions"]
+            ui.label(f'New meal: {meal["name"]}').classes("text-sm").style(
+                "font-weight:600;overflow-wrap:anywhere")
+            ui.label(f'{fmt(portions, "g")} portion{"s" if portions != 1 else ""} · '
+                     f'{meal["kcal_per_portion"]} kcal each').classes(
+                "ph-num text-xs ph-muted")
+            for item in meal["ingredients"]:
+                ui.label(f'{item["name"]}, {fmt(item["grams"], "g")} g').classes(
+                    "text-xs").style("overflow-wrap:anywhere")
+            if meal["missing"]:
+                ui.label("Not in your library yet: " + ", ".join(meal["missing"])
+                         + ". Add them first, or leave them out.").classes(
+                    "text-xs").style(f"color:{theme.NOTE}").mark("ask-meal-missing")
+
+            def saved(meal_id: int) -> None:
+                message["meal_state"] = "saved"
+                message["meal_id"] = meal_id
+                draw()
+
+            def check() -> None:
+                if message.get("meal_state", "open") != "open":
+                    return
+                prefill = {"name": meal["name"], "serving_label": meal["portion_name"],
+                           "recipe_portions": portions,
+                           "components": [{"food_id": i["food_id"], "grams": i["grams"]}
+                                          for i in meal["ingredients"]]}
+                with panel:
+                    _meal_dialog(db, None, lambda: None, prefill=prefill, on_id=saved)
+
+            def cancel() -> None:
+                message["meal_state"] = "cancelled"
+                draw()
+
+            if state == "open":
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:6px"):
+                    ui.button("Cancel", on_click=cancel).props(
+                        "flat no-caps dense color=grey-7").mark("ask-meal-cancel")
+                    ui.button("Check and save", icon="edit_note", on_click=check,
+                              color=None).props("unelevated no-caps dense").style(
+                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        "padding:2px 14px").mark("ask-meal-check")
+            elif state == "saved":
+                with ui.row().classes("w-full items-center gap-2 no-wrap").style(
+                        "margin-top:4px"):
+                    ui.label("Saved in your library.").classes("text-xs grow").style(
+                        f"color:{theme.GOOD}")
+                    ui.button("Open", on_click=lambda: ui.navigate.to(
+                        f'/food/{message["meal_id"]}')).props(
+                        "flat no-caps dense color=primary").mark("ask-meal-open")
+            else:
+                ui.label("Cancelled, nothing was saved.").classes("text-xs").style(
+                    f"color:{theme.MUTED};margin-top:4px")
+
     def food_card(message: dict) -> None:
         """A new food the assistant filled in. Nothing is saved until you
         save it in the food form, where every value can be checked first."""
@@ -713,7 +778,7 @@ def install(db: NutritionDB) -> None:
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
             "proposal": reply.proposal, "new_food": reply.new_food,
-            "changes": reply.changes})
+            "changes": reply.changes, "meal": reply.meal})
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return

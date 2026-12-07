@@ -46,7 +46,7 @@ PRICES = {
     "claude-fable-5-2": (8.0, 40.0),
 }
 TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
-                           chat_actions.PROPOSE_CHANGES]
+                           chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
@@ -246,6 +246,12 @@ something out of his log, or says he ate something he had planned: find the \
 entries with day_summary (each has an entry_id) and call propose_changes once \
 with every change. He sees the changes and applies them with one tap. Never \
 say anything has been changed: it has not, until he taps Apply.
+- When he gives a recipe or describes a dish he made (typed, or on a photo \
+of the recipe), look up each ingredient with search_foods and call \
+propose_meal once: he checks it in the meal builder and saves it himself, \
+and can then log it like any food. Ingredients that are not in his library \
+go in missing; tell him which, so he can add them first. Never say the meal \
+has been saved.
 - You cannot change goals or the foods in his library; say so if asked.
 
 About the data:
@@ -283,6 +289,7 @@ class Reply:
     proposal: dict | None = None   # foods to log, waiting for the user's Add
     new_food: dict | None = None   # a new food, waiting for the user to check and save
     changes: dict | None = None    # changes to logged entries, waiting for his Apply
+    meal: dict | None = None       # a new meal, waiting for him to check and save
 
 
 def _client():
@@ -341,6 +348,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     proposal: dict | None = None
     new_food: dict | None = None
     changes: dict | None = None
+    meal: dict | None = None
     tokens_in = tokens_out = 0
     text = ""
     stop = ""
@@ -364,7 +372,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 # A model sometimes ends its turn without a word right after
                 # reading tool results. Ask once more, plainly, before giving up.
                 if (not text and lookups and proposal is None and new_food is None
-                        and changes is None and not nudged):
+                        and changes is None and meal is None and not nudged):
                     nudged = True
                     if response.content:
                         messages.append({"role": "assistant",
@@ -448,6 +456,14 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                   "note": "He now sees these changes with an Apply "
                                           "and a Cancel button. Nothing is changed "
                                           "yet.", **changes}
+                elif call.name == chat_actions.PROPOSE_MEAL["name"]:
+                    result = chat_actions.check_meal(db, arguments)
+                    if "proposal" in result:
+                        meal = result["proposal"]                   # the last one counts
+                        result = {"shown_to_user": True, "saved": False,
+                                  "note": "He now sees this meal with a button that "
+                                          "opens the meal builder, to check and save "
+                                          "it. Nothing is saved yet.", **meal}
                 else:
                     lookups.append((call.name, arguments))
                     # Not on the event loop: the planner and the analyses can
@@ -475,6 +491,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         text = "Here is the new food, for you to check."
     if not text and changes is not None:
         text = "Here is what I would change."
+    if not text and meal is not None:
+        text = "Here is the meal, for you to check."
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")
@@ -484,4 +502,4 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
     return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food,
-                 changes=changes)
+                 changes=changes, meal=meal)

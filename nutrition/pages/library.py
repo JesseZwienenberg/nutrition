@@ -772,14 +772,19 @@ def _ask_which_days(name: str, days: int, write, today: str, *, meal: bool) -> N
 
 # --- meal builder ------------------------------------------------------------
 def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
-                 copy_components_from: int | None = None) -> None:
+                 copy_components_from: int | None = None,
+                 prefill: dict | None = None, on_id=None) -> None:
     """``group_id`` tags a brand-new meal (``meal_id`` is None) as another
     variation of an existing meal-product. ``copy_components_from``
     prefills the ingredient list from another meal's current recipe —
     used when starting that new variation, so a recipe that only swaps
     one ingredient ("beef instead of turkey") doesn't mean rebuilding the
-    whole thing from scratch; you just edit or replace the one row."""
-    meal = db.get_food(meal_id) if meal_id else {}
+    whole thing from scratch; you just edit or replace the one row.
+    ``prefill``: a new meal as the assistant proposed it (``name``,
+    ``serving_label``, ``recipe_portions``, ``components`` [{food_id,
+    grams}]); nothing is saved until Save. ``on_id`` is called with the
+    saved meal's id."""
+    meal = db.get_food(meal_id) if meal_id else dict(prefill or {})
     # working list of components: {food_id, grams, name, image_path}
     comps = []
     copy_source = None
@@ -788,6 +793,11 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
     elif copy_components_from:
         comps = [dict(c) for c in db.meal_components(copy_components_from)]
         copy_source = db.get_food(copy_components_from)
+    elif prefill:
+        found = db.get_foods([c["food_id"] for c in prefill.get("components", [])])
+        comps = [{**found[c["food_id"]], "food_id": c["food_id"],
+                  "grams": float(c["grams"])}
+                 for c in prefill.get("components", []) if c["food_id"] in found]
     # The recipe as saved, to tell on Save whether it changed.
     saved_recipe = [dict(c) for c in comps] if meal_id else []
     # A brand-new variation defaults to the source meal's current photo
@@ -1048,13 +1058,15 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
                 return
 
             def write(from_day: str | None = None) -> None:
-                db.save_meal(name.value.strip(), current["image_path"], comps, meal_id,
-                             (serving_label.value or "").strip(),
-                             portions=portions_count.value or 1, group_id=group_id,
-                             from_day=from_day)
+                saved_id = db.save_meal(name.value.strip(), current["image_path"], comps,
+                                        meal_id, (serving_label.value or "").strip(),
+                                        portions=portions_count.value or 1,
+                                        group_id=group_id, from_day=from_day)
                 ui.notify("Meal saved", type="positive")
                 dialog.close()
                 on_saved()
+                if on_id:
+                    on_id(saved_id)
 
             if meal_id and recipe_differs(saved_recipe, comps):
                 today = today_iso()

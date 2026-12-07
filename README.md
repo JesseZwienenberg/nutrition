@@ -392,6 +392,17 @@ A food needs no photo: Claude picks an emoji for it, and its tile shows that
 instead of the first letter (a photo you took for the estimate becomes its
 photo). Any food can have an emoji: it's a field in the food form.
 
+### A recipe into a meal
+
+Give the chat a recipe, typed or as a photo of it ("my lasagne: 500 g mince,
+…, makes 4 plates"), or describe a dish you cooked. It looks up each
+ingredient in your foods and shows the meal: its ingredients, the portions
+and the calories per portion, plus any ingredients that aren't in your
+library yet (add those first, or leave them out). **Check and save** opens
+the meal builder filled in; nothing is saved until you save it there. After
+that you log it like any meal, and its values are the sum of your own
+foods, not an estimate.
+
 ### A photo of your plate
 
 The camera button next to the chat's text box adds a photo of your plate or

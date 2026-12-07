@@ -1,6 +1,6 @@
 """What the assistant may *propose* to change. It never changes anything.
 
-Three tools, and none of them writes:
+Four tools, and none of them writes:
 
 - ``propose_log``: the model names foods and amounts for a day. ``check``
   validates it and turns it into a proposal the chat panel shows as a card;
@@ -13,6 +13,9 @@ Three tools, and none of them writes:
   becomes of them (a new amount, another day, out, eaten). ``check_changes``
   validates it; the panel shows each change, and only "Apply" writes,
   through ``NutritionDB.apply_entry_changes``.
+- ``propose_meal``: a recipe made of library foods. ``check_meal`` validates
+  it; the panel opens the meal builder filled in, and only its Save writes,
+  through ``NutritionDB.save_meal``.
 
 So a mistake by the model costs one tap on "Cancel", never a wrong entry or a
 wrong food.
@@ -479,3 +482,97 @@ def apply_changes(db: NutritionDB, proposal: dict) -> None:
         {"entry_id": c["entry_id"], "action": c["action"],
          "grams": c.get("grams_after"), "day": c.get("day_after")}
         for c in proposal["changes"]])
+
+
+# --- a meal from a recipe -------------------------------------------------------------
+MAX_MEAL_PARTS = 30
+MAX_PORTIONS = 50
+
+PROPOSE_MEAL = {
+    "name": "propose_meal",
+    "description": (
+        "Propose a new meal for his library: a recipe made of foods that are in "
+        "his library. This saves NOTHING: he sees it, opens it in the meal "
+        "builder, checks it and saves it himself. Call it when he gives a recipe "
+        "or describes a dish he made, typed or on a photo. Look every ingredient "
+        "up with search_foods and use its food_id, with the grams the recipe "
+        "uses (convert spoons, pieces and cups to grams). An ingredient that is "
+        "not in his library goes in missing, by name: he adds it first. "
+        "portions: how many plates the amounts make."),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "The meal's name, in the "
+                     "language he uses for it."},
+            "portions": {"type": "number", "description": "How many plates or "
+                         "servings the recipe's amounts make."},
+            "portion_name": {"type": "string", "description": "What one serving "
+                             "is called: bord, kom, stuk…"},
+            "ingredients": {
+                "type": "array", "minItems": 1, "maxItems": MAX_MEAL_PARTS,
+                "items": {"type": "object",
+                          "properties": {"food_id": {"type": "integer"},
+                                         "grams": {"type": "number"}},
+                          "required": ["food_id", "grams"]}},
+            "missing": {"type": "array", "items": {"type": "string"},
+                        "description": "Ingredients that are not in his library."},
+        },
+        "required": ["name", "ingredients"],
+    },
+}
+
+
+def check_meal(db: NutritionDB, arguments: dict) -> dict:
+    """``{"proposal": {...}}`` for a meal that can be shown to him, or
+    ``{"error": ...}`` for the model to correct. The proposal: ``name``,
+    ``portions``, ``portion_name``, ``ingredients`` [{food_id, name, grams,
+    energy_kcal}], ``missing`` [names], ``energy_kcal`` (the whole recipe)
+    and ``kcal_per_portion``. Reads only."""
+    name = str(arguments.get("name") or "").strip()
+    if not name:
+        return {"error": "the meal needs a name"}
+    if len(name) > MAX_NAME:
+        return {"error": f"the name is longer than {MAX_NAME} characters"}
+    library = db.foods(include_variations=True)
+    same = _same_name(library, name, "")
+    if same:
+        return {"error": f"there is already a food called {variation_label(same)!r} "
+                         f"(id {same['id']}) in his library; propose another name"}
+    raw = arguments.get("portions")
+    try:
+        portions = 1.0 if raw in (None, "") else float(raw)
+    except (TypeError, ValueError):
+        return {"error": "portions must be a number"}
+    if not 1 <= portions <= MAX_PORTIONS:
+        return {"error": f"portions must be from 1 to {MAX_PORTIONS}"}
+    parts = arguments.get("ingredients")
+    if not isinstance(parts, list) or not parts:
+        return {"error": "ingredients must be a list with at least one food"}
+    if len(parts) > MAX_MEAL_PARTS:
+        return {"error": f"at most {MAX_MEAL_PARTS} ingredients"}
+    try:
+        wanted = [(int(p["food_id"]), float(p["grams"])) for p in parts]
+    except (KeyError, TypeError, ValueError):
+        return {"error": "every ingredient needs a food_id (integer) from "
+                         "search_foods and grams (a number)"}
+    foods = db.get_foods([fid for fid, _ in wanted])
+    out = []
+    for food_id, grams in wanted:
+        food = foods.get(food_id)
+        if food is None or food.get("archived"):
+            return {"error": f"there is no food with id {food_id} in the library; "
+                             "look it up with search_foods, or put it in missing"}
+        if not 0 < grams <= MAX_GRAMS:
+            return {"error": f"grams for {variation_label(food)} must be above 0 "
+                             f"and at most {MAX_GRAMS:.0f}"}
+        out.append({"food_id": food_id, "name": variation_label(food),
+                    "grams": round(grams, 1),
+                    "energy_kcal": round((food.get("energy_kcal") or 0) * grams / 100)})
+    missing = [str(m).strip()[:MAX_NAME] for m in (arguments.get("missing") or [])
+               if str(m).strip()][:MAX_MEAL_PARTS]
+    total = sum(i["energy_kcal"] for i in out)
+    return {"proposal": {
+        "name": name, "portions": portions,
+        "portion_name": str(arguments.get("portion_name") or "").strip()[:40],
+        "ingredients": out, "missing": missing, "energy_kcal": total,
+        "kcal_per_portion": round(total / portions)}}
