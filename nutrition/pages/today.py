@@ -239,39 +239,65 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
     Without a note it is a plain "Add note" card at the bottom of the page, out
     of the way. Once there is a note it moves up to ``top`` (under the add
     buttons), where it is hard to miss. ``top`` and ``bottom`` are the two
-    containers laid out by the page."""
+    containers laid out by the page.
+
+    A written note shows as plain text; tapping it turns it into a text box.
+    "Save note" only shows while the text differs from what is saved, and
+    saving turns the box back into text, so a saved note looks saved. Leaving
+    the box without a change does the same."""
     note = {"text": day_notes.get_note(db, state["day"])}
 
-    def draw() -> None:
+    def header(title: str, editable: bool = False) -> None:
+        with ui.row().classes("items-center gap-2 no-wrap w-full"):
+            ui.icon("sticky_note_2").style(f"color:{theme.MUTED}")
+            ui.label(title).classes("ph-muted text-sm")
+            if editable:
+                ui.space()
+                ui.icon("edit").style(f"color:{theme.MUTED};font-size:18px")
+
+    def draw(editing: bool = False) -> None:
         top.clear()
         bottom.clear()
         has_note = bool(note["text"])
         top.set_visibility(has_note)
         bottom.set_visibility(not has_note)
         with (top if has_note else bottom):
+            if has_note and not editing:
+                edit = lambda: draw(editing=True)      # noqa: E731
+                with ui.element("div").classes(
+                        "ph-card ph-lift ph-link w-full").style("padding:18px").props(
+                        'role="button" tabindex="0" aria-label="Edit note"').on(
+                        "click", edit).on("keydown.enter", edit).mark("day-note"):
+                    header("Note for this day", editable=True)
+                    ui.label(note["text"]).style(
+                        "margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere"
+                    ).mark("day-note-text")
+                return
             with theme.card(pad=18, cls="w-full"):
-                with ui.row().classes("items-center gap-2 no-wrap"):
-                    ui.icon("sticky_note_2").style(f"color:{theme.MUTED}")
-                    ui.label("Note for this day" if has_note else "Add note"
-                             ).classes("ph-muted text-sm")
+                header("Note for this day" if has_note else "Add note")
                 area = ui.textarea(value=note["text"]).props(
-                    f"outlined autogrow maxlength={day_notes.MAX_LENGTH}").classes(
+                    f"outlined autogrow maxlength={day_notes.MAX_LENGTH}"
+                    + (" autofocus" if editing else "")).classes(
                     "w-full").style("margin-top:6px").mark("day-note-input")
+
+                def changed() -> bool:
+                    # set_note strips the text, so trailing spaces are no change
+                    return (area.value or "").strip() != note["text"]
 
                 def save() -> None:
                     stored = day_notes.set_note(db, state["day"], area.value or "")
                     ui.notify("Note saved" if stored else "Note removed",
                               type="positive" if stored else "info")
-                    moved = bool(stored) != has_note
                     note["text"] = stored
-                    if moved:
-                        draw()          # empty <-> written: switch place
-                    else:
-                        area.value = stored
+                    draw()              # back to plain text (or to "Add note")
 
-                ui.button("Save note", icon="check", on_click=save).props(
+                save_button = ui.button("Save note", icon="check", on_click=save).props(
                     "unelevated no-caps color=primary").style(
                     "margin-top:6px").mark("save-day-note")
+                save_button.set_visibility(False)
+                area.on_value_change(lambda: save_button.set_visibility(changed()))
+                if has_note:
+                    area.on("blur", lambda: None if changed() else draw())
 
     draw()
 
