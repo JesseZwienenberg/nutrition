@@ -17,13 +17,21 @@ from __future__ import annotations
 import statistics
 from datetime import date, timedelta
 
-from . import clock, foodsearch, planner
-from .db import NutritionDB, today_iso, variation_label
-from .nutrients import BY_KEY, NUTRIENT_KEYS, THRESHOLDS, goal_unit_label
+from . import body, clock, day_notes, daytypes, foodsearch, levers, mealtimes, planner
+from .db import NutritionDB, price_per_100g, today_iso, value_ordered, variation_label
+from .nutrients import (BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS, THRESHOLDS,
+                        goal_unit_label)
+from .portions import portions_of
 
 MAX_RANGE_DAYS = 400
 MAX_ROWS = 50
 _CORE = ("energy_kcal", "protein_g", "carbs_g", "fat_g")
+ANALYSIS_DAYS = 56       # habits (levers, meal times, kinds of day): the last 8 weeks
+COST_DAYS = 30           # spending: the last 30 days
+NOTE_DAYS = 30           # notes: the last 30 days
+PLANNER_FROM_DAYS = 56   # the planner picks from what he ate in the last 8 weeks
+PLANNER_FOODS = 60       # ...at most this many foods
+MAX_SUGGESTIONS = 5
 
 
 class ToolError(ValueError):
@@ -42,7 +50,15 @@ def _day(value, name: str = "day") -> str:
                         "'today' or 'yesterday'") from None
 
 
-def _range(start, end) -> tuple[str, str]:
+def _range(start, end, default_days: int | None = None) -> tuple[str, str]:
+    """``start`` and ``end`` as ISO dates. Without ``default_days`` both
+    default to today; with it, a missing start is that many days back and a
+    missing end is yesterday (today is still being eaten)."""
+    if default_days is not None:
+        if start in (None, ""):
+            start = (clock.today() - timedelta(days=default_days)).isoformat()
+        if end in (None, ""):
+            end = "yesterday"
     s, e = _day(start, "start"), _day(end, "end")
     if s > e:
         raise ToolError("start is after end")
@@ -131,6 +147,7 @@ def day_summary(db: NutritionDB, day=None) -> dict:
     return {"day": d, "is_today": d == today_iso(),
             "not_fully_logged": db.is_day_partial(d),
             "kind_of_day": db.day_kind(d),      # his own label, or null
+            "note": day_notes.get_note(db, d) or None,   # what he jotted down, or null
             "totals": _nutrients(totals),
             "grade": _grade(totals, db.goals()) if actual else None,
             "entries": [{"food_id": r["food_id"], "name": variation_label(r),
@@ -226,12 +243,335 @@ def weight_log(db: NutritionDB, start=None, end=None) -> dict:
                           for w in db.weights(s, e)][-MAX_ROWS:]}
 
 
+# --- the planner -------------------------------------------------------------------
+def _summed(rows: list[dict]) -> dict[str, float]:
+    return {k: sum(r.get(k) or 0 for r in rows) for k in NUTRIENT_KEYS}
+
+
+def _day_as_planned(db: NutritionDB, d: str) -> tuple[list[dict], dict, dict]:
+    """A day's entries (planned ones too), the goals, and its totals counting
+    what is planned as eaten."""
+    rows = db.entries_for_day(d, include_planned=True)
+    return rows, db.goals(), _summed(rows)
+
+
+def _planner_foods(db: NutritionDB, leave_out: set) -> list[dict]:
+    """What the planner may pick: foods he ate in the last PLANNER_FROM_DAYS
+    days, as on Plan a day: meals and foods eaten on their own, no estimates."""
+    return [f for f in db.recent_foods(limit=PLANNER_FOODS, days=PLANNER_FROM_DAYS)
+            if f["id"] not in leave_out and (f["is_meal"] or f["standalone"])
+            and not f["is_estimate"]]
+
+
+def _gaps(goals: dict, totals: dict) -> dict:
+    """Which goals the day misses, at its own calories."""
+    now = planner.day_goals(goals, totals)
+    short, over = [], []
+    for n in DISPLAY_NUTRIENTS:
+        g = now.get(n.key)
+        if not g or not g.get("enabled"):
+            continue
+        value = totals.get(n.key) or 0
+        if n.low_weight > 0 and value < g["healthy_low"]:
+            short.append({"nutrient": n.key, "now": _round(value),
+                          "healthy_from": _round(g["healthy_low"]), "unit": n.unit})
+        elif n.high_weight > 0 and value > g["healthy_high"]:
+            over.append({"nutrient": n.key, "now": _round(value),
+                         "healthy_up_to": _round(g["healthy_high"]), "unit": n.unit})
+    return {"still_short": short, "already_over": over}
+
+
+def _grade_of(totals: dict, goals: dict) -> float | None:
+    g = planner.day_grade(totals, goals)
+    return None if g is None else round(g.score, 1)
+
+
+def _pick(food: dict, grams: float) -> dict:
+    serving = float(food.get("serving_grams") or 0)
+    return {"food_id": food["id"], "name": variation_label(food), "grams": _round(grams),
+            "portions": portions_of(grams, serving) if serving > 0 else None,
+            "portion_name": food.get("serving_label") or None,
+            "kcal": _round((food.get("energy_kcal") or 0) * grams / 100),
+            "protein_g": _round((food.get("protein_g") or 0) * grams / 100)}
+
+
+def suggest_additions(db: NutritionDB, day=None, limit=None) -> dict:
+    """The app's planner: single foods that would improve a day most if he
+    added one of them, each at its best whole number of portions, with the
+    day's grade with it. It counts what is eaten and what is planned, and
+    picks only from foods he ate in the last 8 weeks. Use this for "what
+    should I eat to reach my protein / to finish today well": never pick
+    foods or amounts yourself."""
+    d = _day(day)
+    rows, goals, totals = _day_as_planned(db, d)
+    if not any(g.get("enabled") for g in goals.values()):
+        return {"day": d, "suggestions": [], "why": "no goals are switched on"}
+    planned = {r["base_id"] for r in rows if r["planned"]}
+    n = min(_limit(limit, 3), MAX_SUGGESTIONS)
+    found = planner.best_additions(totals, goals, _planner_foods(db, planned), n=n)
+    out = {"day": d, "counted": "eaten and planned", "grade_now": _grade_of(totals, goals),
+           **_gaps(goals, totals),
+           "suggestions": [{**_pick(s.food, s.grams), "helps": s.reason,
+                            "grade_with_it": _grade_of(planner.with_food(
+                                totals, s.food, s.grams), goals)} for s in found]}
+    if not found:
+        out["why"] = ("the calorie goal is already reached, or nothing he ate in "
+                      "the last 8 weeks would improve the day")
+    return out
+
+
+def plan_day(db: NutritionDB, day=None) -> dict:
+    """The app's planner ("Compute best planning" on Plan a day): the
+    combination of foods, each in whole portions, that brings a day closest
+    to his goals on top of what is already eaten and planned, from foods he
+    ate in the last 8 weeks. Use it to plan the rest of a day or a whole day
+    ahead; then hand its foods and grams to propose_log with planned true."""
+    d = _day(day)
+    rows, goals, totals = _day_as_planned(db, d)
+    if not any(g.get("enabled") for g in goals.values()):
+        return {"day": d, "plan": [], "why": "no goals are switched on"}
+    planned = {r["base_id"] for r in rows if r["planned"]}
+    items = planner.compute_best_plan(totals, goals, _planner_foods(db, planned),
+                                      None, None, None)
+    after = planner.plan_totals([(i.food, i.grams) for i in items])
+    after = {k: totals.get(k, 0) + after[k] for k in NUTRIENT_KEYS}
+    out = {"day": d, "already_counted": {
+               "entries": sum(1 for r in rows if not r["planned"]),
+               "planned": sum(1 for r in rows if r["planned"]),
+               "kcal": _round(totals.get("energy_kcal"))},
+           "grade_now": _grade_of(totals, goals),
+           "plan": [_pick(i.food, i.grams) for i in items],
+           "grade_with_plan": _grade_of(after, goals),
+           "totals_with_plan": _nutrients(after, _CORE + ("fiber_g",)),
+           **{f"{k}_with_plan": v for k, v in _gaps(goals, after).items()}}
+    if not items:
+        out["why"] = ("the calorie goal is already reached, or nothing he ate in "
+                      "the last 8 weeks would improve the day")
+    return out
+
+
+# --- habits ------------------------------------------------------------------------
+def grade_levers(db: NutritionDB, start=None, end=None, limit=None) -> dict:
+    """Which foods move his day grade (the Trends section "What moves your
+    grade"): per food, his average grade had he eaten half as much of it
+    every time, and the mean grade on days with and without it. Only foods
+    eaten on at least 8 fully logged days. Default: the last 8 weeks.
+    With-and-without is company, not cause."""
+    s, e = _range(start, end, ANALYSIS_DAYS)
+    n = _limit(limit, 5)
+    days = db.daily_totals_range(s, e)
+    totals = {r["day"]: r for r in days}
+    goals = db.goals()
+    grades = {d: g.score for d, t in totals.items()
+              if (g := planner.day_grade(t, goals)) is not None}
+    foods = levers.by_food(db.expanded_entries(s, e))
+    found = levers.levers(totals, foods, goals)
+    company = levers.companions(grades, foods)
+
+    def lever(x) -> dict:
+        return {"food": x.name, "food_id": x.food_id, "days_eaten": x.days,
+                "average_grade_change": round(x.gain, 2)}
+
+    def pair(c) -> dict:
+        return {"food": c.name, "food_id": c.food_id, "days_eaten": c.days,
+                "grade_with": round(c.with_avg, 1), "grade_without": round(c.without_avg, 1)}
+
+    return {"start": s, "end": e, "fully_logged_days": len(days),
+            "mean_daily_grade": round(statistics.fmean(grades.values()), 1)
+            if grades else None,
+            "min_days_per_food": levers.MIN_DAYS,
+            "half_as_much_would_raise_grade": [lever(x) for x in found if x.gain > 0][:n],
+            "half_as_much_would_lower_grade": [lever(x) for x in reversed(found)
+                                               if x.gain < 0][:n],
+            "higher_grade_on_days_with": [pair(c) for c in company if c.diff > 0][:n],
+            "lower_grade_on_days_with": [pair(c) for c in reversed(company)
+                                         if c.diff < 0][:n],
+            "how_to_read": "average_grade_change: his mean daily grade over the "
+                           "whole period had he eaten half as much of that food each "
+                           "time, minus the real one. grade_with/without: mean daily "
+                           "grade on days with and without the food; company, not "
+                           "cause."}
+
+
+def meal_times(db: NutritionDB, start=None, end=None) -> dict:
+    """When he eats (the Patterns section "When you eat"): calories per day
+    by part of the day and by hour, the median first and last bite and the
+    eating window, over the days that have times. Default: the last 8
+    weeks. Only entries logged on the day itself have a time."""
+    s, e = _range(start, end, ANALYSIS_DAYS)
+    found = mealtimes.summarize(db.entries_for_range(s, e))
+    out = {"start": s, "end": e, "days_with_times": found.days}
+    if not found.enough:
+        out["why"] = f"needs {mealtimes.MIN_DAYS} days with times"
+        return out
+    out.update({"share_of_kcal_with_a_time_pct": round(100 * found.coverage),
+                "median_first_bite": found.first, "median_last_bite": found.last,
+                "median_eating_window_hours": _round(found.window_hours),
+                "kcal_per_day_by_part_of_day": {k: round(v) for k, v in
+                                                found.by_part.items()},
+                "kcal_per_day_by_hour": {f"{h:02d}:00": round(v)
+                                         for h, v in enumerate(found.by_hour) if v >= 1}})
+    return out
+
+
+def kinds_of_day(db: NutritionDB, start=None, end=None) -> dict:
+    """His kinds of day (the labels he gives days, such as Training or Rest)
+    compared: fully logged days, mean intake per day and grades per kind.
+    Default: the last 8 weeks."""
+    s, e = _range(start, end, ANALYSIS_DAYS)
+    totals = {r["day"]: r for r in db.daily_totals_range(s, e)}
+    keys = [n.key for n in DISPLAY_NUTRIENTS]
+    found = daytypes.compare(totals, db.day_kinds(s, e), db.goals(), keys,
+                             order=daytypes.kinds(db))
+    return {"start": s, "end": e, "unlabelled_days_are_called": daytypes.UNLABELLED,
+            "kinds": [{"kind": k.kind, "days": k.days,
+                       "mean_per_day": {key: _round(v) for key, v in k.means.items()},
+                       "grade_of_the_average_day": None if k.grade is None
+                       else round(k.grade, 1),
+                       "mean_daily_grade": None if k.daily_grade is None
+                       else round(k.daily_grade, 1)} for k in found]}
+
+
+def notes(db: NutritionDB, start=None, end=None) -> dict:
+    """The notes he wrote on days (what he ate when he had no time to log
+    it, or anything else), newest first. Default: the last 30 days."""
+    s, e = _range(start or (clock.today() - timedelta(days=NOTE_DAYS)).isoformat(), end)
+    return {"start": s, "end": e,
+            "notes": day_notes.notes_between(db, s, e, limit=MAX_ROWS)}
+
+
+# --- money -------------------------------------------------------------------------
+def price_ranking(db: NutritionDB, nutrient: str, limit=None) -> dict:
+    """Foods in his library that have a price, ranked by how much of a
+    nutrient one euro buys ("most protein per euro"), with the price per
+    100 g. A meal has a price when all its ingredients have one. Estimates
+    are left out."""
+    key = _nutrient(nutrient)
+    foods = db.foods(include_variations=True)
+    priced = [f for f in foods if price_per_100g(f) is not None
+              and not f["is_estimate"] and (f.get(key) or 0) > 0]
+    ranked = value_ordered(priced, key)[:_limit(limit, 10)]
+    return {"nutrient": key, "unit": BY_KEY[key].unit, "currency": "EUR",
+            "foods_with_a_price": sum(1 for f in foods if price_per_100g(f) is not None),
+            "foods_without_a_price": sum(1 for f in foods if price_per_100g(f) is None),
+            "foods": [{"food_id": f["id"], "name": variation_label(f),
+                       "kind": "meal" if f["is_meal"] else "food",
+                       "amount_per_euro": _round(per_euro),
+                       "price_per_100g": round(price_per_100g(f), 2),
+                       "per_100g": _round(f.get(key))} for f, per_euro in ranked]}
+
+
+def food_costs(db: NutritionDB, start=None, end=None, limit=None) -> dict:
+    """What his food cost over a range (fully logged days only): the total
+    and mean per day of the foods that have a price, which share of his
+    calories that covers, the foods he spent most on, and the most eaten
+    foods without a price. Default: the last 30 days."""
+    s, e = _range(start, end, COST_DAYS)
+    partial = db.partial_days()
+    days = [d for d in db.daily_cost_range(s, e) if d["day"] not in partial]
+    if not days:
+        return {"start": s, "end": e, "logged_days": 0}
+    spent = sum(d["cost"] for d in days)
+    priced = sum(d["priced_kcal"] for d in days)
+    unpriced = sum(d["unpriced_kcal"] for d in days)
+    by_food = db.product_cost_breakdown(s, e)
+    top = sorted(by_food.items(), key=lambda kv: (-kv[1], kv[0]))[:_limit(limit, 10)]
+    missing: dict[int, int] = {}
+    for d in days:
+        for fid in d["unpriced_foods"]:
+            missing[fid] = missing.get(fid, 0) + 1
+    missing_top = sorted(missing.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    names = db.get_foods([fid for fid, _ in top] + [fid for fid, _ in missing_top])
+    total = sum(by_food.values())
+    return {"start": s, "end": e, "logged_days": len(days), "currency": "EUR",
+            "spent_on_priced_foods": round(spent, 2),
+            "mean_per_day_priced_foods": round(spent / len(days), 2),
+            "share_of_kcal_with_a_price_pct": round(100 * priced / (priced + unpriced))
+            if priced + unpriced else None,
+            "spent_most_on": [{"food_id": fid, "name": variation_label(names[fid])
+                               if fid in names else "?", "spent": round(amount, 2),
+                               "share_pct": round(100 * amount / total) if total else 0}
+                              for fid, amount in top],
+            "eaten_most_without_a_price": [
+                {"food_id": fid, "name": variation_label(names[fid]) if fid in names
+                 else "?", "days": n} for fid, n in missing_top],
+            "note": "Meals in spent_most_on count as one food; a meal is priced "
+                    "when all its ingredients are."}
+
+
+# --- experiments and body ---------------------------------------------------------
+def _experiment_status(row: dict, today: str) -> str:
+    if row["start_day"] > today:
+        return "not started"
+    return "running" if row["end_day"] >= today else "ended"
+
+
+def experiments(db: NutritionDB, experiment_id=None) -> dict:
+    """His experiments (a change tried for a while), and the result of one:
+    by id, or else the latest that has started. The result is the
+    Experiments page's: means per fully logged day before and during, each
+    difference with its 95% interval, and whether it moved towards his
+    healthy range."""
+    from .cards import verdict_facts      # imported here: cards imports chat, which imports this
+    today = clock.today()
+    rows = db.experiments()
+    listed = [{"experiment_id": r["id"], "name": r["name"], "first_day": r["start_day"],
+               "last_day": r["end_day"],
+               "status": _experiment_status(r, today.isoformat())} for r in rows]
+    if experiment_id is not None:
+        try:
+            wanted = int(experiment_id)
+        except (TypeError, ValueError):
+            raise ToolError("experiment_id must be a whole number") from None
+        chosen = next((r for r in rows if r["id"] == wanted), None)
+        if chosen is None:
+            raise ToolError(f"no experiment with id {wanted}")
+    else:
+        chosen = next((r for r in rows if r["start_day"] <= today.isoformat()), None)
+    out: dict = {"experiments": listed[:MAX_ROWS]}
+    if chosen is not None:
+        result = verdict_facts(db, today, chosen)
+        out["result"] = {"experiment_id": chosen["id"],
+                         "status": _experiment_status(chosen, today.isoformat()),
+                         **result}
+    return out
+
+
+def energy_use(db: NutritionDB) -> dict:
+    """His estimated energy use per day (the Weight page): logged intake
+    minus what the weight trend says he stored or lost, over the last six
+    weeks, with a 95% interval. An estimate, never a measurement."""
+    today = clock.today()
+    start = (today - timedelta(days=body.WINDOW_DAYS)).isoformat()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    weights = db.weights(start, today.isoformat())
+    intake = {r["day"]: r["energy_kcal"] or 0
+              for r in db.daily_totals_range(start, yesterday)}
+    found = body.energy_estimate(weights, intake)
+    out = {"start": start, "end": today.isoformat(), "kcal_per_kg_assumed": body.KCAL_PER_KG}
+    if not found["ok"]:
+        return {**out, "ok": False, "why": found["reason"]}
+    return {**out, "ok": True,
+            "energy_use_kcal_per_day": round(found["expenditure"]),
+            "interval_95": [round(found["low"]), round(found["high"])],
+            "mean_intake_kcal_per_day": round(found["intake"]),
+            "weight_change_kg_per_week": round(found["kg_per_week"], 2),
+            "weight_change_interval_95": [round(found["kg_low"], 2),
+                                          round(found["kg_high"], 2)],
+            "weigh_ins": found["weigh_ins"], "span_days": found["span_days"],
+            "fully_logged_days": found["intake_days"]}
+
+
 # --- descriptions, in the shape tool-calling APIs take -------------------------
 _DAY = {"type": "string",
         "description": "ISO date (YYYY-MM-DD), 'today' or 'yesterday'. "
                        "Default: today."}
+_DATE = {"type": "string",
+         "description": "ISO date (YYYY-MM-DD), 'today' or 'yesterday'. Leave it "
+                        "out for the tool's own default period."}
 _NUTRIENT = {"type": "string", "enum": list(NUTRIENT_KEYS)}
 _LIMIT = {"type": "integer", "minimum": 1, "maximum": MAX_ROWS}
+_FEW = {"type": "integer", "minimum": 1, "maximum": MAX_SUGGESTIONS}
 
 
 def _tool(fn, properties: dict, required: tuple = ()) -> dict:
@@ -242,7 +582,9 @@ def _tool(fn, properties: dict, required: tuple = ()) -> dict:
 
 _FUNCTIONS = {f.__name__: f for f in (
     list_nutrients, get_goals, search_foods, day_summary, period_summary,
-    daily_values, weekday_averages, top_contributors, weight_log)}
+    daily_values, weekday_averages, top_contributors, weight_log,
+    suggest_additions, plan_day, grade_levers, meal_times, kinds_of_day, notes,
+    price_ranking, food_costs, experiments, energy_use)}
 
 TOOLS = [
     _tool(list_nutrients, {}),
@@ -257,6 +599,16 @@ TOOLS = [
     _tool(top_contributors, {"nutrient": _NUTRIENT, "start": _DAY, "end": _DAY,
                              "limit": _LIMIT}, ("nutrient",)),
     _tool(weight_log, {"start": _DAY, "end": _DAY}),
+    _tool(suggest_additions, {"day": _DAY, "limit": _FEW}),
+    _tool(plan_day, {"day": _DAY}),
+    _tool(grade_levers, {"start": _DATE, "end": _DATE, "limit": _LIMIT}),
+    _tool(meal_times, {"start": _DATE, "end": _DATE}),
+    _tool(kinds_of_day, {"start": _DATE, "end": _DATE}),
+    _tool(notes, {"start": _DATE, "end": _DATE}),
+    _tool(price_ranking, {"nutrient": _NUTRIENT, "limit": _LIMIT}, ("nutrient",)),
+    _tool(food_costs, {"start": _DATE, "end": _DATE, "limit": _LIMIT}),
+    _tool(experiments, {"experiment_id": {"type": "integer"}}),
+    _tool(energy_use, {}),
 ]
 
 

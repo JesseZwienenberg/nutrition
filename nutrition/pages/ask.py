@@ -26,9 +26,9 @@ from .library import _food_form
 
 SUGGESTIONS = [
     "Why was last Friday graded so low?",
-    "What gave me the most saturated fat in the last 30 days?",
+    "What should I eat tonight to reach my protein?",
     "How did last week compare with the week before?",
-    "On which weekdays do I eat the most sugar?",
+    "Which food gives me the most protein per euro?",
 ]
 
 

@@ -506,3 +506,34 @@ async def test_the_panel_saves_a_new_food_only_from_the_form(seeded, user, monke
     assert (food["energy_kcal"], food["protein_g"], food["is_estimate"]) == (62, 11, 1)
     assert (food["serving_grams"], food["serving_label"]) == (150, "bakje")
     assert food["sodium_mg"] == pytest.approx(40)
+
+
+async def test_planning_a_day_goes_through_the_planner_and_a_planned_proposal(seeded):
+    db, ids = seeded
+    first = response(use("plan_day", {"day": SOON}), stop="tool_use")
+    client = Scripted(first)
+    # the second reply depends on what the planner said: script it after the call
+    planned_items: list[dict] = []
+
+    async def create(**kwargs):
+        client.sent.append({**kwargs, "messages": list(kwargs["messages"])})
+        if len(client.sent) == 1:
+            return first
+        if len(client.sent) == 2:
+            plan = json.loads(kwargs["messages"][-1]["content"][0]["content"])["plan"]
+            planned_items.extend({"food_id": p["food_id"], "grams": p["grams"]}
+                                 for p in plan)
+            return response(use("propose_log", {"day": SOON, "planned": True,
+                                                "items": planned_items}, "call_2"),
+                            stop="tool_use")
+        return response(text("Here is a plan for that day."))
+
+    client.create = create
+    reply = await chat.ask(db, [], "Plan that day for me", client=client)
+    assert not reply.error and reply.lookups == [("plan_day", {"day": SOON})]
+    assert planned_items, "the planner found something for an empty day"
+    assert reply.proposal["planned"] is True
+    assert [i["food_id"] for i in reply.proposal["items"]] == [
+        i["food_id"] for i in planned_items]
+    assert "plan_day" in client.sent[0]["system"]
+    assert db.entries_for_day(SOON, include_planned=True) == []     # nothing written

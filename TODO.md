@@ -92,6 +92,30 @@ Short pieces Claude writes without being asked, each on the page where it belong
 ### Cost (estimate)
 Assuming about 6,000 tokens in and 400 out per call, at the prices in `chat.PRICES`: about $0.001 per card on the fast model, so about $0.03 a month for a daily card. Weekly advice on the balanced model: about $0.07 a month. All five together: roughly $0.15–0.20 a month.
 
+## 5. AI, round two
+
+From the brainstorm of 7 December 2026, in this order; each step is its own PR.
+
+1. ~~**Chat look-ups**: the planner, prices, what moves the grade, meal times,
+   kinds of day, notes, experiments, energy use.~~ Done. Plan by chat came
+   with it: `plan_day`, then `propose_log` with planned foods.
+2. **New foods without the hassle.** Not knowing the values and finding a
+   photo are what make Jesse skip logging, for every kind of food:
+   supermarket products, restaurant and takeaway, homemade dishes, plain
+   foods. Start from the add sheet, when a search finds nothing.
+3. **Voice in the chat**: a mic button with an NL/EN switch that sends when
+   you stop talking (Chrome's own speech recognition).
+4. **Edits by chat**: change, move or remove an entry, with a confirm tap.
+5. **About me**: a short text in Settings that goes with every question.
+6. **Ask about this**: the chat knows the page and range you are on.
+7. **Recipe → meal** (may become part of 2).
+8. **Library check, experiment ideas, a card on the Weight page.**
+
+### Still to check on your phone
+- Ask "what should I eat tonight to reach my protein?" and "plan tomorrow"
+  with real answers: the foods should be the planner's, and Add should put
+  the plan in as planned foods.
+
 ## Done
 
 - **Home on desktop:** the cards sit in balanced columns at their own height, so none is stretched half empty; Goals shows every goal that is on (not calories: the Today ring has them). Phones look as before.

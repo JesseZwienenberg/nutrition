@@ -13,7 +13,7 @@ from .. import body, clock
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 
-WINDOW_DAYS = 42          # the estimate looks at the last six weeks
+WINDOW_DAYS = body.WINDOW_DAYS     # the estimate looks at the last six weeks
 LIST_SHOWN = 10
 
 

@@ -121,3 +121,186 @@ def test_weekday_averages_group_the_daily_values(seeded):
         else:
             assert w["mean"] is None and w["median"] is None and w["days"] == 0
     assert "error" in assistant.call(db, "weekday_averages", {})
+
+
+# --- the planner, habits, money, experiments and energy use (look-ups added later)
+def _history(db, ids, days: int = 30) -> None:
+    """Fully logged days with a different mix every day (as in test_cards)."""
+    for n in range(1, days + 1):
+        db.add_entry(day(n), ids["chicken"], 100 + 20 * (n % 4))
+        db.add_entry(day(n), ids["oats"], 40 + 10 * (n % 3))
+        if n % 2:
+            db.add_entry(day(n), ids["milk"], 250)
+
+
+def test_suggestions_are_the_planners_and_count_planned_food(seeded):
+    from nutrition import planner
+    db, ids = seeded
+    out = assistant.call(db, "suggest_additions", {"limit": 3})
+    json.dumps(out)
+    assert out["day"] == day(0) and out["counted"] == "eaten and planned"
+    rows = db.entries_for_day(day(0), include_planned=True)
+    totals = assistant._summed(rows)
+    goals = db.goals()
+    planned = {r["base_id"] for r in rows if r["planned"]}
+    expected = planner.best_additions(totals, goals,
+                                      assistant._planner_foods(db, planned), n=3)
+    assert [s["food_id"] for s in out["suggestions"]] == [s.food["id"] for s in expected]
+    assert out["grade_now"] == round(planner.day_grade(totals, goals).score, 1)
+    for s in out["suggestions"]:
+        assert s["food_id"] not in planned                  # planned food is not offered again
+        assert s["food_id"] != ids["estimate"]              # never an estimate
+        assert s["grade_with_it"] >= out["grade_now"]
+        assert s["helps"]
+    for key in db.goals():
+        db.set_goal(key, **{k: v for k, v in db.goals()[key].items()
+                            if k in ("unhealthy_low", "healthy_low", "ideal",
+                                     "healthy_high", "unhealthy_high")}, enabled=False)
+    off = assistant.call(db, "suggest_additions", {})
+    assert off["suggestions"] == [] and "goals" in off["why"]
+
+
+def test_plan_day_is_the_planners_best_plan(seeded):
+    from nutrition import planner
+    db, ids = seeded
+    out = assistant.call(db, "plan_day", {"day": "2031-01-01"})   # an empty day ahead
+    json.dumps(out)
+    expected = planner.compute_best_plan(assistant._summed([]), db.goals(),
+                                         assistant._planner_foods(db, set()),
+                                         None, None, None)
+    assert [p["food_id"] for p in out["plan"]] == [i.food["id"] for i in expected]
+    assert out["plan"], "a day with nothing in it has room for a plan"
+    assert out["already_counted"] == {"entries": 0, "planned": 0, "kcal": 0.0}
+    assert out["grade_with_plan"] is not None
+    for p in out["plan"]:
+        assert p["portions"] is None or p["portions"] == int(p["portions"])
+    # today counts what is planned: its plan never repeats a planned food
+    today = assistant.call(db, "plan_day", {})
+    planned = {r["base_id"] for r in db.entries_for_day(day(0), include_planned=True)
+               if r["planned"]}
+    assert not planned & {p["food_id"] for p in today["plan"]}
+    assert today["already_counted"]["planned"] == len(planned)
+
+
+def test_grade_levers_are_the_trends_section(seeded):
+    from nutrition import levers
+    db, ids = seeded
+    _history(db, ids)
+    out = assistant.call(db, "grade_levers", {})
+    json.dumps(out)
+    assert out["end"] == day(1) and out["start"] == day(assistant.ANALYSIS_DAYS)
+    totals = {r["day"]: r for r in db.daily_totals_range(out["start"], out["end"])}
+    found = levers.levers(totals, levers.by_food(
+        db.expanded_entries(out["start"], out["end"])), db.goals())
+    named = {x.name for x in found}
+    listed = out["half_as_much_would_raise_grade"] + out["half_as_much_would_lower_grade"]
+    assert listed and {x["food"] for x in listed} <= named
+    assert all(x["days_eaten"] >= levers.MIN_DAYS for x in listed)
+    assert all(x["average_grade_change"] > 0 for x in out["half_as_much_would_raise_grade"])
+    assert out["fully_logged_days"] == len(totals)
+
+
+def test_meal_times_need_enough_days_with_times(seeded):
+    db, ids = seeded
+    early = assistant.call(db, "meal_times", {})
+    assert "why" in early and "median_first_bite" not in early
+    for n in range(1, 7):
+        breakfast = db.add_entry(day(n), ids["oats"], 50)
+        dinner = db.add_entry(day(n), ids["chicken"], 150)
+        db.set_entry_time(breakfast, "08:00")
+        db.set_entry_time(dinner, "19:00")
+    out = assistant.call(db, "meal_times", {})
+    json.dumps(out)
+    assert out["days_with_times"] == 6
+    assert out["median_first_bite"] == "08:00" and out["median_last_bite"] == "19:00"
+    assert out["median_eating_window_hours"] == 11
+    assert set(out["kcal_per_day_by_hour"]) == {"08:00", "19:00"}
+
+
+def test_kinds_of_day_and_notes(seeded):
+    from nutrition import day_notes, daytypes
+    db, ids = seeded
+    db.set_day_kind(day(2), "Training")
+    db.set_day_kind(day(7), "Training")
+    out = assistant.call(db, "kinds_of_day", {"start": day(10)})
+    json.dumps(out)
+    training = next(k for k in out["kinds"] if k["kind"] == "Training")
+    assert training["days"] == 2
+    assert out["kinds"][-1]["kind"] == daytypes.UNLABELLED
+    day_notes.set_note(db, day(3), "pizza with friends")
+    day_notes.set_note(db, day(1), "two beers")
+    day_notes.set_note(db, day(60), "long ago")
+    found = assistant.call(db, "notes", {})["notes"]
+    assert [n["day"] for n in found] == [day(1), day(3)]          # newest first, 30 days
+    assert assistant.call(db, "day_summary", {"day": day(3)})["note"] == "pizza with friends"
+    assert assistant.call(db, "day_summary", {"day": day(4)})["note"] is None
+
+
+def test_price_ranking_is_value_for_money(seeded):
+    from nutrition.db import price_per_100g
+    db, ids = seeded
+    out = assistant.call(db, "price_ranking", {"nutrient": "protein_g"})
+    json.dumps(out)
+    values = [f["amount_per_euro"] for f in out["foods"]]
+    assert values == sorted(values, reverse=True) and values
+    chicken = next(f for f in out["foods"] if f["food_id"] == ids["chicken"])
+    food = db.get_food(ids["chicken"])
+    assert chicken["price_per_100g"] == round(price_per_100g(food), 2)
+    assert chicken["amount_per_euro"] == pytest.approx(
+        food["protein_g"] / price_per_100g(food), abs=0.06)
+    assert ids["estimate"] not in {f["food_id"] for f in out["foods"]}
+    assert out["foods_without_a_price"] > 0
+    assert "error" in assistant.call(db, "price_ranking", {})
+
+
+def test_food_costs_leave_out_days_not_fully_logged(seeded):
+    db, ids = seeded
+    out = assistant.call(db, "food_costs", {"start": day(10)})
+    json.dumps(out)
+    days = db.daily_cost_range(day(10), day(1))
+    assert out["logged_days"] == len(days)
+    assert out["spent_on_priced_foods"] == round(sum(d["cost"] for d in days), 2)
+    assert out["spent_most_on"][0]["spent"] >= out["spent_most_on"][-1]["spent"]
+    assert ids["banana"] in {f["food_id"] for f in out["eaten_most_without_a_price"]}
+    db.set_day_partial(days[0]["day"], True)
+    again = assistant.call(db, "food_costs", {"start": day(10)})
+    assert again["logged_days"] == out["logged_days"] - 1
+
+
+def test_experiments_give_the_pages_result(seeded):
+    db, ids = seeded
+    assert assistant.call(db, "experiments", {}) == {"experiments": []}
+    _history(db, ids)
+    first = db.add_experiment("More oats", day(14), day(1), "", ids["oats"])
+    later = db.add_experiment("Next month", day(-5), day(-30))
+    out = assistant.call(db, "experiments", {})
+    json.dumps(out)
+    assert {e["experiment_id"]: e["status"] for e in out["experiments"]} == {
+        first: "ended", later: "not started"}
+    result = out["result"]
+    assert result["experiment_id"] == first and result["enough"] is True
+    assert result["experiment"]["followed_food"] == "Oats"
+    assert "daily_grade" in result and result["nutrients"]
+    assert assistant.call(db, "experiments", {"experiment_id": first})["result"][
+        "experiment_id"] == first
+    assert "error" in assistant.call(db, "experiments", {"experiment_id": 999})
+    assert "error" in assistant.call(db, "experiments", {"experiment_id": "x"})
+
+
+def test_energy_use_is_the_weight_pages_estimate(seeded):
+    from nutrition import body
+    db, ids = seeded
+    assert assistant.call(db, "energy_use", {})["ok"] is False
+    _history(db, ids, days=40)
+    for n in range(0, 36, 3):
+        db.set_weight(day(n), 80 + 0.02 * n)                 # slowly losing weight
+    out = assistant.call(db, "energy_use", {})
+    json.dumps(out)
+    assert out["ok"] is True
+    weights = db.weights(day(body.WINDOW_DAYS), day(0))
+    intake = {r["day"]: r["energy_kcal"]
+              for r in db.daily_totals_range(day(body.WINDOW_DAYS), day(1))}
+    expected = body.energy_estimate(weights, intake)
+    assert out["energy_use_kcal_per_day"] == round(expected["expenditure"])
+    assert out["interval_95"][0] <= out["energy_use_kcal_per_day"] <= out["interval_95"][1]
+    assert out["weight_change_kg_per_week"] < 0

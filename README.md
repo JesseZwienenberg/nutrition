@@ -284,8 +284,30 @@ cheapest), Balanced or Best. `NUTRITION_ASSISTANT_MODEL` overrides it with any
 model id.
 
 What leaves your computer: your question, and the parts of your log the
-assistant looks up to answer it (totals, entries, goals, weigh-ins; never
-photos). Conversations are not stored by the app.
+assistant looks up to answer it (totals, entries, notes, goals, prices,
+weigh-ins, experiments; never your food photos). Conversations are not stored
+by the app.
+
+### What it can look up
+
+Besides a day, a period and one nutrient over time, the chat uses the app's
+own analyses, so its numbers are the ones the pages show:
+
+- **What to eat.** "What should I eat tonight to reach my protein?" asks the
+  planner for the single foods that would help today most, counting what you
+  have planned, at whole portions and with your grade with each. "Plan the
+  rest of my day" or "plan tomorrow" runs Plan a day's **Compute best
+  planning** and shows the result as planned foods with **Add** and
+  **Cancel**. The planner picks from what you ate in the last eight weeks
+  (meals and foods eaten on their own, no estimates); Claude never picks
+  foods or amounts itself.
+- **Habits.** What moves your grade (as on Trends), when you eat (as on
+  Patterns), your kinds of day compared, and your day notes.
+- **Money.** Which foods give the most of a nutrient per euro, and what your
+  food cost over a period: only foods with a price count, and it says how
+  much of your calories that covers.
+- **Experiments** (the Experiments page's numbers) and **energy use** (the
+  Weight page's estimate, with its interval).
 
 ### Adding a new food by chat
 

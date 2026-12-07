@@ -21,6 +21,7 @@ MIN_SPAN_DAYS = 14
 MIN_INTAKE_DAYS = 10
 SMOOTHING_DAYS = 7.0     # the trend line forgets at about this pace
 MIN_KG, MAX_KG = 20.0, 400.0
+WINDOW_DAYS = 42         # the estimate looks at the last six weeks (Weight page, chat)
 
 # Two-sided 95% points of Student's t, by degrees of freedom.
 _T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31,
