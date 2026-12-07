@@ -93,6 +93,12 @@ everything else.
   Facts knows about it; a product you scanned before is found in your library
   at once. The camera needs the online version (https) and Chrome on Android;
   anywhere else you can type the number under the barcode.
+- **Worth a look** (on Foods, folded away, only when there is something):
+  foods whose values don't add up. The calories don't go with the protein,
+  carbs, fat and fibre (often kJ typed as kcal, or a per-portion number), or
+  there is more sugar than carbs, more saturated fat than fat, more than
+  100 g of nutrients in 100 g, or the same name and brand twice. Plain
+  arithmetic, no Claude. Tap one to open it.
 - **Trends** — your history, interactive. It opens on all of history; pick a
   shorter range (7 / 30 / 90 days, a year) or drag the explorer's slider, and every section follows:
   - **Headlines** — what changed, best and toughest days, streaks.
@@ -140,6 +146,10 @@ everything else.
   days. The page compares those days with the same number of days before:
   the grade, every nutrient with a goal, and optionally one food, each with
   the difference and its 95% interval. A running experiment shows on Home.
+  **Ideas from your data** at the top of the form: the foods whose half
+  portion would have raised your mean daily grade most over the last eight
+  weeks, all else the same (as in Trends' "What moves your grade"). **Use**
+  fills in the form; you start it yourself.
   Once it has ended, Claude writes a short verdict under it ("What it did"):
   whether the change did what it was about, the clearest differences, and
   which ones are too small to tell from day-to-day noise. It uses only the

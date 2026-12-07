@@ -9,13 +9,17 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock, experiments
+from .. import clock, experiments, levers
 from .. import ui as ui_
 from ..db import NutritionDB, display_name, today_iso
 from ..ui import fmt, food_picker_dialog, grade_band
 
 DEFAULT_DAYS = 14
 MAX_DAYS = 120
+IDEA_DAYS = 56            # ideas come from what moved the grade in the last 8 weeks
+IDEA_MIN_DAYS = 14        # ...when at least this many of them were fully logged
+IDEA_MIN_GAIN = 0.05      # a mean grade this much higher at half as much: worth trying
+IDEAS = 3
 
 
 def _short(day: str) -> str:
@@ -140,12 +144,56 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
                     style="margin-top:-8px")
 
 
-def _new(db: NutritionDB, foods: dict[int, dict], refresh) -> None:
+def ideas(db: NutritionDB, goals: dict, rows: list[dict]) -> list[levers.Lever]:
+    """Experiments worth trying, from the Trends section "What moves your
+    grade": foods whose half portion would have raised his mean daily grade
+    over the last IDEA_DAYS days the most. A food that a running or coming
+    experiment already follows is left out."""
+    today = clock.today()
+    start = (today - timedelta(days=IDEA_DAYS)).isoformat()
+    end = (today - timedelta(days=1)).isoformat()
+    totals = {r["day"]: r for r in db.daily_totals_range(start, end)}
+    if len(totals) < IDEA_MIN_DAYS:
+        return []
+    found = levers.levers(totals, levers.by_food(db.expanded_entries(start, end)), goals)
+    busy = {e["food_id"] for e in rows if e["food_id"] and e["end_day"] >= today.isoformat()}
+    return [x for x in found if x.gain >= IDEA_MIN_GAIN and x.food_id not in busy][:IDEAS]
+
+
+def _new(db: NutritionDB, foods: dict[int, dict], refresh,
+         found: list[levers.Lever] = ()) -> None:
     chosen: dict = {"food": None}
     with theme.card(pad=18, cls="w-full"):
         ui.label("New experiment").classes("ph-display text-xl")
         ui.label("Name the change, pick how long. It is compared with the same "
                  "number of days before it starts.").classes("ph-muted text-sm")
+
+        def use(idea: levers.Lever) -> None:
+            name.value = f"Half as much {idea.name}"
+            note.value = (f"From your data: over the last {IDEA_DAYS // 7} weeks, half as "
+                          f"much {idea.name} would have given a mean daily grade "
+                          f"{idea.gain:+.2f} higher ({idea.days} days with it).")
+            chosen["food"] = db.get_food(idea.food_id)
+            food_line.refresh()
+            ui.notify("Filled in: check it, then Start", type="positive")
+
+        if found:
+            with ui.column().classes("w-full gap-1").style("margin-top:10px").mark(
+                    "exp-ideas"):
+                ui.label("Ideas from your data").classes("text-sm").style(
+                    "font-weight:600")
+                for idea in found:
+                    with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                        with ui.column().classes("gap-0 grow").style("min-width:0"):
+                            ui.label(f"Half as much {idea.name}").classes(
+                                "text-sm").style("overflow-wrap:anywhere")
+                            ui.label(f"Mean daily grade {idea.gain:+.2f} at half as much "
+                                     f"and the rest the same, last {IDEA_DAYS // 7} weeks "
+                                     f"({idea.days} days with it)").classes(
+                                "ph-muted text-xs")
+                        ui.button("Use", on_click=lambda i=idea: use(i)).props(
+                            "flat no-caps dense color=primary").mark(
+                            f"exp-idea-{idea.food_id}")
         name = ui.input("What will you change?",
                         placeholder="No cookies on weekdays").props(
             "outlined dense").classes("w-full").style("margin-top:10px").mark("exp-name")
@@ -233,5 +281,5 @@ def render(db: NutritionDB) -> None:
                     for exp in rows:
                         _report(db, exp, totals, goals, foods, content.refresh)
                 with ui.column().classes("w-full gap-5"):
-                    _new(db, foods, content.refresh)
+                    _new(db, foods, content.refresh, ideas(db, goals, rows))
         content()

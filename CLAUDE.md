@@ -35,6 +35,7 @@ nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no wr
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
+nutrition/checkup.py     the library check on Foods: values that don't add up, duplicates  pure
 nutrition/backup.py      copy a whole database into another; export_file for Settings
 nutrition/day_notes.py   the note per day
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest

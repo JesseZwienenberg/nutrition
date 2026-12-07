@@ -14,7 +14,7 @@ from nicegui import run, ui
 
 from nutrition.core import config, theme
 
-from .. import chat, clock, foodsearch, importer, labels
+from .. import chat, checkup, clock, foodsearch, importer, labels
 from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
@@ -213,6 +213,8 @@ def render(db: NutritionDB) -> None:
                        sub="Back up your library", bg=theme.GOOD).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-export-csv")
 
+        _checkup(db.foods(include_variations=True))
+
         search = ui.input(placeholder="Search your foods…").props(
             "outlined dense rounded clearable debounce=200").classes(
             "w-full").style("max-width:520px").mark("foods-search")
@@ -242,6 +244,30 @@ def render(db: NutritionDB) -> None:
 
 
 # --- shared bits -------------------------------------------------------------
+def _checkup(foods: list[dict]) -> None:
+    """The library check (``checkup.findings``), folded away: foods whose
+    values are worth another look, each opening its page."""
+    found = checkup.findings(foods)
+    if not found:
+        return
+    n = len({f.food_id for f in found})
+    with ui.expansion(f"Worth a look: {n} food{'s' if n != 1 else ''}",
+                      icon="fact_check").classes("w-full").style(
+            f"border:1px solid {theme.LINE};border-radius:14px;max-width:520px"
+            ).props("dense").mark("checkup"):
+        ui.label("Values that don't add up, or a food that is in your library "
+                 "twice. Usually a typo, or a per-portion number where per 100 g "
+                 "was meant.").classes("ph-muted text-xs")
+        for f in found:
+            with ui.row().classes("ph-lift w-full items-baseline gap-2 no-wrap").style(
+                    "cursor:pointer;padding:6px 4px;border-radius:10px").on(
+                    "click", lambda fid=f.food_id: ui.navigate.to(f"/food/{fid}")
+                    ).mark(f"checkup-{f.food_id}"):
+                ui.label(f.name).classes("text-sm font-medium").style(
+                    "flex:0 1 auto;overflow-wrap:anywhere")
+                ui.label(f.what).classes("ph-muted text-xs grow")
+
+
 async def _save_upload(event) -> str:
     ext = os.path.splitext(event.file.name)[1].lower() or ".jpg"
     fname = f"{uuid4().hex}{ext}"
