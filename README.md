@@ -288,6 +288,17 @@ assistant looks up to answer it (totals, entries, notes, goals, prices,
 weigh-ins, experiments; never your food photos). Conversations are not stored
 by the app.
 
+### Talking to it
+
+The microphone next to the chat's text box listens for one question: tap it,
+speak, and when you stop talking what it heard is sent, as if you had typed
+it (the box shows what it hears meanwhile; tap the microphone again to stop
+early). **NL / EN** above it switches the language it listens for; your
+phone remembers the choice. It uses the browser's own speech recognition
+(Chrome, on the phone and the PC), which sends the sound to Google to write
+it out; the first time, Chrome asks whether the site may use the microphone.
+In a browser without speech recognition the microphone doesn't show.
+
 ### What it can look up
 
 Besides a day, a period and one nutrient over time, the chat uses the app's

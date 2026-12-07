@@ -176,6 +176,10 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   border-radius:22px 22px 0 0; box-shadow:0 -10px 40px rgba(0,0,0,.25); }}
 .ph-chat-thread {{ flex:1 1 auto; min-height:0; overflow-y:auto;
   padding:14px 16px; overscroll-behavior:contain; }}
+/* the microphone while it listens */
+.ph-listening {{ animation:ph-listen 1.2s ease-in-out infinite; }}
+@keyframes ph-listen {{ 0%, 100% {{ box-shadow:0 0 0 0 rgba(201,96,63,.55); }}
+  50% {{ box-shadow:0 0 0 9px rgba(201,96,63,0); }} }}
 @media (min-width:600px) {{
   .ph-chat-fab {{ left:auto; right:24px; bottom:24px; }}
   .ph-chat {{ left:auto; right:24px; bottom:24px; width:430px;

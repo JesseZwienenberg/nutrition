@@ -537,3 +537,46 @@ async def test_planning_a_day_goes_through_the_planner_and_a_planned_proposal(se
         i["food_id"] for i in planned_items]
     assert "plan_day" in client.sent[0]["system"]
     assert db.entries_for_day(SOON, include_planned=True) == []     # nothing written
+
+
+# --- talking to it ------------------------------------------------------------------
+def _browser_says(user, event: str, args: dict) -> None:
+    """What the page's script would send: a global event on the layout."""
+    layout = user.current_layout
+    found = [lid for lid, listener in layout._event_listeners.items()
+             if listener.type == event]
+    assert found, f"nothing listens to {event}"
+    for lid in found:
+        layout._handle_event({"listener_id": lid, "args": args})
+
+
+async def test_what_was_heard_is_sent_as_the_question(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(text("Mostly on Saturdays.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    await user.should_see(marker="ask-voice")
+    await user.should_see(marker="ask-voice-lang")
+    _browser_says(user, "ph_voice_text", {"text": "  Wanneer eet ik de meeste suiker?  "})
+    await user.should_see("Mostly on Saturdays.")
+    await user.should_see("Wanneer eet ik de meeste suiker?")
+    assert client.sent[0]["messages"][-1] == {
+        "role": "user", "content": "Wanneer eet ik de meeste suiker?"}
+
+
+async def test_nothing_heard_sends_nothing(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted()
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    _browser_says(user, "ph_voice_text", {"text": "   "})
+    assert client.sent == []
+
+
+async def test_a_blocked_microphone_says_how_to_fix_it(seeded, user):
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    _browser_says(user, "ph_voice_error", {"error": "not-allowed"})
+    await user.should_see("The microphone is blocked")
