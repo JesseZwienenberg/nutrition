@@ -128,7 +128,12 @@ everything else.
   handful of read-only look-ups into your log and cannot change anything.
   You can also tell it what you ate ("log 300 g kwark and a banana"): it
   looks the foods up in your library and shows a list with **Add** and
-  **Cancel**. Nothing is saved until you tap Add.
+  **Cancel**. Nothing is saved until you tap Add. The same goes for what is
+  already logged: "the rice was 200 g, not 300", "move the yoghurt to
+  yesterday", "take the cake out", "I ate the planned kwark" show each
+  change with **Apply** and **Cancel**, and nothing changes until you tap
+  Apply. A new amount for an entry with its own ingredient amounts keeps
+  them in proportion.
   Under each answer you see what it looked up and what it cost. Needs an API
   key, see below.
 - **Experiments** — name a change ("no cookies on weekdays"), pick how many

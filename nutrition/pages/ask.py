@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import date
 
 from nicegui import app, ui
 
 from nutrition.core import theme
 
-from .. import chat, chat_actions, labels
+from .. import chat, chat_actions, clock, labels
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 from .library import _food_form
@@ -119,6 +120,37 @@ def _data_uri(photo: dict) -> str:
 def _lookup_text(name: str, arguments: dict) -> str:
     inside = ", ".join(str(v) for v in arguments.values())
     return f"{name.replace('_', ' ')}" + (f" ({inside})" if inside else "")
+
+
+_CHANGE_ICONS = {"amount": "edit", "move": "event", "remove": "delete_outline",
+                 "eaten": "check_circle"}
+
+
+def _day_name(day: str) -> str:
+    """'today', 'yesterday', or 'Mon 1 Dec'."""
+    ago = (clock.today() - date.fromisoformat(day)).days
+    if ago == 0:
+        return "today"
+    if ago == 1:
+        return "yesterday"
+    if ago == -1:
+        return "tomorrow"
+    d = date.fromisoformat(day)
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def _change_text(c: dict) -> str:
+    """One proposed change as he will read it."""
+    what = f'{c["name"]}, {fmt(c["grams"], "g")} g'
+    when = _day_name(c["day"])
+    if c["action"] == "amount":
+        return (f'{c["name"]} ({when}): {fmt(c["grams"], "g")} g → '
+                f'{fmt(c["grams_after"], "g")} g, {c["kcal"]} → {c["kcal_after"]} kcal')
+    if c["action"] == "move":
+        return f'{what}: {when} → {_day_name(c["day_after"])}'
+    if c["action"] == "eaten":
+        return f'{what} ({when}): planned → eaten'
+    return f'Take out {what} ({when}), {c["kcal"]} kcal'
 
 
 def _money(dollars: float) -> str:
@@ -272,6 +304,8 @@ def install(db: NutritionDB) -> None:
                         proposal_card(m)
                     if m.get("new_food"):
                         food_card(m)
+                    if m.get("changes"):
+                        changes_card(m)
                     looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
                     parts = ([f"Looked up: {looked}"] if looked else []) + (
                         [_money(m["cost"])] if m["cost"] else [])
@@ -477,6 +511,57 @@ def install(db: NutritionDB) -> None:
                     f"color:{theme.GOOD if state == 'added' else theme.MUTED};"
                     "margin-top:4px")
 
+    def changes_card(message: dict) -> None:
+        """Changes to entries already logged, each spelled out as it will be.
+        Nothing changes until Apply."""
+        changes = message["changes"]["changes"]
+        state = message.get("changes_state", "open")      # open | applied | cancelled
+        with ui.element("div").classes("w-full").style(
+                f"border:1px solid {theme.LINE};border-radius:16px;"
+                f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"
+                ).mark("ask-changes"):
+            ui.label("Change in your log").classes("text-sm").style("font-weight:600")
+            for c in changes:
+                with ui.row().classes("w-full items-baseline gap-2 no-wrap"):
+                    ui.icon(_CHANGE_ICONS[c["action"]]).style(
+                        f"color:{theme.WARN if c['action'] == 'remove' else theme.PRIMARY};"
+                        "font-size:16px;flex:0 0 auto;align-self:center")
+                    ui.label(_change_text(c)).classes("text-sm grow").style(
+                        "overflow-wrap:anywhere").mark("ask-change-line")
+
+            def apply() -> None:
+                if message.get("changes_state", "open") != "open":
+                    return
+                try:
+                    chat_actions.apply_changes(db, message["changes"])
+                except Exception as problem:      # an entry gone meanwhile, say
+                    ui.notify(f"Could not change it: {problem}", type="warning")
+                    return
+                message["changes_state"] = "applied"
+                ui.notify("Changed", type="positive")
+                first = changes[0]
+                ui.navigate.to(f'/today/{first.get("day_after") or first["day"]}')
+
+            def cancel() -> None:
+                message["changes_state"] = "cancelled"
+                draw()
+
+            if state == "open":
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:6px"):
+                    ui.button("Cancel", on_click=cancel).props(
+                        "flat no-caps dense color=grey-7").mark("ask-changes-cancel")
+                    ui.button("Apply", icon="check", on_click=apply, color=None).props(
+                        "unelevated no-caps dense").style(
+                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        "padding:2px 14px").mark("ask-changes-apply")
+            else:
+                ui.label("Changed in your log." if state == "applied"
+                         else "Cancelled, nothing was changed.").classes(
+                    "text-xs").style(
+                    f"color:{theme.GOOD if state == 'applied' else theme.MUTED};"
+                    "margin-top:4px")
+
     def food_card(message: dict) -> None:
         """A new food the assistant filled in. Nothing is saved until you
         save it in the food form, where every value can be checked first."""
@@ -591,7 +676,8 @@ def install(db: NutritionDB) -> None:
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
-            "proposal": reply.proposal, "new_food": reply.new_food})
+            "proposal": reply.proposal, "new_food": reply.new_food,
+            "changes": reply.changes})
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return

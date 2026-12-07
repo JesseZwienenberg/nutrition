@@ -1,6 +1,6 @@
 """What the assistant may *propose* to change. It never changes anything.
 
-Two tools, and neither call writes:
+Three tools, and none of them writes:
 
 - ``propose_log``: the model names foods and amounts for a day. ``check``
   validates it and turns it into a proposal the chat panel shows as a card;
@@ -9,6 +9,10 @@ Two tools, and neither call writes:
   or an estimate it says is one). ``check_food`` validates it; the panel opens
   the ordinary food form with those values, and only the user's Save there
   writes, through ``NutritionDB.upsert_food``.
+- ``propose_changes``: the model names entries already logged and what
+  becomes of them (a new amount, another day, out, eaten). ``check_changes``
+  validates it; the panel shows each change, and only "Apply" writes,
+  through ``NutritionDB.apply_entry_changes``.
 
 So a mistake by the model costs one tap on "Cancel", never a wrong entry or a
 wrong food.
@@ -357,3 +361,121 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
         "serving_label": str(arguments.get("serving_label") or "").strip()[:40],
         "price": round(price, 2), "price_grams": round(price_grams, 1) if price else 0,
         **{k: round(v, 3) for k, v in values.items()}}}
+
+
+# --- changing what is already logged ----------------------------------------------
+CHANGE_ACTIONS = ("amount", "move", "remove", "eaten")
+
+PROPOSE_CHANGES = {
+    "name": "propose_changes",
+    "description": (
+        "Propose changes to entries that are already in his log: a new amount "
+        "(action amount, with grams), another day (action move, with day), "
+        "taking one out (action remove), or a planned entry that he has now "
+        "eaten (action eaten). This saves NOTHING: he sees every change and "
+        "applies them with one tap, or cancels. Take entry_id from "
+        "day_summary (entries and planned); never invent one. One call holds "
+        "every change."),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "changes": {
+                "type": "array", "minItems": 1, "maxItems": MAX_ITEMS,
+                "items": {"type": "object",
+                          "properties": {
+                              "entry_id": {"type": "integer"},
+                              "action": {"type": "string", "enum": list(CHANGE_ACTIONS)},
+                              "grams": {"type": "number",
+                                        "description": "With amount: the new amount "
+                                                       "in grams."},
+                              "day": {"type": "string",
+                                      "description": "With move: the day it belongs "
+                                                     "to, ISO (YYYY-MM-DD), 'today' or "
+                                                     "'yesterday'."}},
+                          "required": ["entry_id", "action"]}}},
+        "required": ["changes"]},
+}
+
+
+def _parse_day(value) -> str:
+    """'today', 'yesterday' or an ISO date within a year of today; raises
+    ValueError with what is wrong."""
+    if value in (None, "", "today"):
+        return today_iso()
+    if value == "yesterday":
+        return (clock.today() - timedelta(days=1)).isoformat()
+    try:
+        day = date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        raise ValueError("day must be an ISO date like 2026-11-18, 'today' or "
+                         "'yesterday'") from None
+    if abs((clock.today() - date.fromisoformat(day)).days) > MAX_DAYS_BACK:
+        raise ValueError("that day is more than a year away")
+    return day
+
+
+def check_changes(db: NutritionDB, arguments: dict) -> dict:
+    """``{"proposal": {"changes": [...]}}`` that can be shown to him, or
+    ``{"error": ...}`` for the model to correct. Each change names the entry
+    as he sees it on Today (name, day, grams, kcal) and what becomes of it:
+    ``grams_after`` / ``kcal_after`` for an amount, ``day_after`` for a move.
+    One entry is changed at most once per proposal. Reads only."""
+    wanted = arguments.get("changes")
+    if not isinstance(wanted, list) or not wanted:
+        return {"error": "changes must be a list with at least one change"}
+    if len(wanted) > MAX_ITEMS:
+        return {"error": f"at most {MAX_ITEMS} changes per proposal"}
+    try:
+        ids = [int(c["entry_id"]) for c in wanted]
+    except (KeyError, TypeError, ValueError):
+        return {"error": "every change needs an entry_id (integer) from day_summary"}
+    if len(set(ids)) != len(ids):
+        return {"error": "change each entry once: put everything for one entry in "
+                         "one change"}
+    entries = db.entries_by_id(ids)
+    out = []
+    for change, entry_id in zip(wanted, ids):
+        entry = entries.get(entry_id)
+        if entry is None:
+            return {"error": f"there is no entry with id {entry_id}; take entry_id "
+                             "from day_summary"}
+        action = change.get("action")
+        name = (f'{entry["group_name"]} - {entry["name"]}' if entry["group_name"]
+                else entry["name"])
+        kcal = round(entry["energy_kcal"] or 0)
+        line = {"entry_id": entry_id, "action": action, "name": name,
+                "day": entry["day"], "grams": round(entry["grams"], 1),
+                "kcal": kcal, "planned": bool(entry["planned"])}
+        if action == "amount":
+            try:
+                grams = float(change["grams"])
+            except (KeyError, TypeError, ValueError):
+                return {"error": f"the amount change of {name} needs grams (a number)"}
+            if not 0 < grams <= MAX_GRAMS:
+                return {"error": f"grams for {name} must be above 0 and at most "
+                                 f"{MAX_GRAMS:.0f}"}
+            line.update(grams_after=round(grams, 1),
+                        kcal_after=round(kcal * grams / entry["grams"])
+                        if entry["grams"] else 0)
+        elif action == "move":
+            try:
+                line["day_after"] = _parse_day(change.get("day"))
+            except ValueError as problem:
+                return {"error": f"moving {name}: {problem}"}
+            if line["day_after"] == entry["day"]:
+                return {"error": f"{name} is already on {entry['day']}"}
+        elif action == "eaten":
+            if not entry["planned"]:
+                return {"error": f"{name} is not planned: it is already eaten"}
+        elif action != "remove":
+            return {"error": f"action must be one of {', '.join(CHANGE_ACTIONS)}"}
+        out.append(line)
+    return {"proposal": {"changes": out}}
+
+
+def apply_changes(db: NutritionDB, proposal: dict) -> None:
+    """Make the changes of a proposal he applied, all or nothing."""
+    db.apply_entry_changes([
+        {"entry_id": c["entry_id"], "action": c["action"],
+         "grams": c.get("grams_after"), "day": c.get("day_after")}
+        for c in proposal["changes"]])
