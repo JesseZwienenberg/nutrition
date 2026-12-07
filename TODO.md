@@ -121,7 +121,10 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
    question about the page.
 7. ~~**Recipe → meal**~~ Done, in the chat: a recipe (typed or a photo)
    becomes a meal of library foods, checked and saved in the meal builder.
-8. **Library check, experiment ideas, a card on the Weight page.**
+8. ~~**Library check, experiment ideas**~~ Done, both without Claude: plain
+   arithmetic is exact and free. The card on the Weight page was left out:
+   that page already says what your calorie goal means against the energy
+   estimate, and the chat can now answer it (`energy_use`).
 
 ### Still to check on your phone
 - Ask "what should I eat tonight to reach my protein?" and "plan tomorrow"
