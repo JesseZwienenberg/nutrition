@@ -33,6 +33,39 @@ SUGGESTIONS = [
 ]
 
 
+# Questions about what the page shows, offered first on that page.
+PAGE_SUGGESTIONS = {
+    "today": ["How is this day going so far?"],
+    "food": ["How much of this food did I eat in the last 30 days?"],
+    "trends": ["What stands out in this period?"],
+    "week": ["What should I change next week?"],
+    "experiments": ["How did my last experiment go?"],
+    "weight": ["How much energy do I use per day?"],
+    "patterns": ["When do I eat most of my calories?"],
+    "plan": ["Plan the rest of this day for me"],
+}
+SHOWN_SUGGESTIONS = 4
+
+
+def suggestions(path: str) -> list[str]:
+    """The questions offered in an empty chat: the page's own first."""
+    parts = [p for p in (path or "/").split("/") if p]
+    own = PAGE_SUGGESTIONS.get(parts[0] if parts else "", [])
+    return (own + [q for q in SUGGESTIONS if q not in own])[:SHOWN_SUGGESTIONS]
+
+
+def where(detail: str) -> None:
+    """Let the chat know what this page shows besides its address (a food's
+    name, the range picked on Trends), so "this food" or "this period" means
+    it. Call it while the page is built, or again when that changes."""
+    _here(ui.context.client)["detail"] = detail
+
+
+def _here(client) -> dict:
+    """``{"path", "detail"}``: the page this client is, for the chat."""
+    return client.__dict__.setdefault("_ph_where", {"path": "", "detail": ""})
+
+
 # What a photo is sent with when nothing is typed.
 PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 
@@ -183,6 +216,8 @@ def _history(messages: list[dict]) -> list[dict]:
 
 def install(db: NutritionDB) -> None:
     client = ui.context.client
+    here = _here(client)
+    here["path"] = client.request.url.path if client.request is not None else ""
 
     launcher = ui.button(icon="forum", color=None).props(
         'round unelevated aria-label="Ask the assistant"').classes(
@@ -276,7 +311,7 @@ def install(db: NutritionDB) -> None:
                          "ate, or send a photo of your plate. It reads your data; "
                          "anything it wants to add you confirm first.").classes(
                     "ph-muted text-sm")
-                for suggestion in SUGGESTIONS:
+                for suggestion in suggestions(here["path"]):
                     ui.button(suggestion,
                               on_click=lambda s=suggestion: send(s)).props(
                         "outline no-caps dense color=primary").style(
@@ -668,7 +703,8 @@ def install(db: NutritionDB) -> None:
         state["busy"] = True
         draw()
         try:
-            reply = await chat.ask(db, earlier, question, photo=photo)
+            reply = await chat.ask(db, earlier, question, photo=photo,
+                                   where=chat.where_text(here["path"], here["detail"]))
         except Exception as problem:            # chat.ask should not raise; be sure
             reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page

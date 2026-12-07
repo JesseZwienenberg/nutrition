@@ -174,7 +174,9 @@ What the tests are:
   tab), so it survives moving between pages and nothing else; it is only reachable once
   the client is connected, i.e. in event handlers or after `await client.connected()`.
   An answer is written to that store before the page is touched, because the user may
-  have moved on while waiting.
+  have moved on while waiting. The chat is told the page it is opened on
+  (`chat.where_text` from the address); a page adds what it shows with
+  `pages.ask.where(...)` (the food page its food, Trends its range, again on change).
 - **The assistant never writes.** `chat.ask` gives Claude the look-ups in
   `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG` and `PROPOSE_FOOD`. Those only
   validate (`chat_actions.check`, `check_food`) and return a proposal in

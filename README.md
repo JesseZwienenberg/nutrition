@@ -293,6 +293,14 @@ assistant looks up to answer it (totals, entries, notes, goals, prices,
 weigh-ins, experiments; never your food photos). Conversations are not stored
 by the app.
 
+### It knows the page you're on
+
+The chat is told which page you have it open on, and what that page shows:
+the day on Today, the food on a food's page, the week on the Weekly review,
+the range you picked on Trends. So "how did this day go?", "how much of this
+did I eat last month?" or "what stands out in this period?" mean what's on
+your screen. An empty chat offers a question about the page first.
+
 ### About you
 
 **Settings → Assistant → About you** is a short text (up to 1,000 characters)
