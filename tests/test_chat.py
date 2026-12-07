@@ -580,3 +580,32 @@ async def test_a_blocked_microphone_says_how_to_fix_it(seeded, user):
     user.find(marker="ask-open").click()
     _browser_says(user, "ph_voice_error", {"error": "not-allowed"})
     await user.should_see("The microphone is blocked")
+
+
+# --- about him ---------------------------------------------------------------------
+async def test_what_he_wrote_about_himself_goes_with_every_question(seeded):
+    db, _ = seeded
+    client = Scripted(response(text("ok")), response(text("ok")))
+    await chat.ask(db, [], "hello", client=client)
+    assert "About him" not in client.sent[0]["system"]        # nothing written yet
+    settings.set_about_me(db, "  Vegetarian on weekdays. I play padel.  ")
+    await chat.ask(db, [], "hello again", client=client)
+    system = client.sent[1]["system"]
+    assert system.endswith("Vegetarian on weekdays. I play padel.")
+    assert "the planner still decide every number" in system
+
+
+def test_about_me_is_trimmed_and_capped(db):
+    assert settings.about_me(db) == ""
+    long = "x" * (settings.ABOUT_ME_MAX + 50)
+    assert settings.set_about_me(db, long) == "x" * settings.ABOUT_ME_MAX
+    assert settings.set_about_me(db, "   ") == "" and settings.about_me(db) == ""
+
+
+async def test_about_me_is_written_in_settings(seeded, user):
+    db, _ = seeded
+    await user.open("/settings")
+    user.find(marker="about-me").type("No pork, please.")
+    user.find(marker="about-save").click()
+    await user.should_see("Saved")
+    assert settings.about_me(db) == "No pork, please."

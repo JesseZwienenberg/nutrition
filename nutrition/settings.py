@@ -80,7 +80,8 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
 # --- free text ----------------------------------------------------------------
 # A few facts the app keeps for itself, in the same table. Not choices, so
 # ``get_all`` leaves them out.
-TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds")
+TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me")
+ABOUT_ME_MAX = 1000       # characters of "About you" the assistant gets
 
 
 def get_text(db: NutritionDB, key: str, default: str = "") -> str:
@@ -98,3 +99,17 @@ def set_text(db: NutritionDB, key: str, value: str) -> None:
         "INSERT INTO settings(key, value, updated_at) VALUES(?,?,?) "
         "ON CONFLICT(key) DO UPDATE SET value=?, updated_at=?",
         (key, value, now, value, now))
+
+
+def about_me(db: NutritionDB) -> str:
+    """What he wrote about himself for the assistant (Settings → Assistant):
+    sent with every question in the chat. "" when there is nothing."""
+    return get_text(db, "about_me").strip()
+
+
+def set_about_me(db: NutritionDB, text: str) -> str:
+    """Save "About you", trimmed and cut at ``ABOUT_ME_MAX``; returns what was
+    stored."""
+    text = (text or "").strip()[:ABOUT_ME_MAX].strip()
+    set_text(db, "about_me", text)
+    return text

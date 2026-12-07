@@ -293,6 +293,14 @@ assistant looks up to answer it (totals, entries, notes, goals, prices,
 weigh-ins, experiments; never your food photos). Conversations are not stored
 by the app.
 
+### About you
+
+**Settings → Assistant → About you** is a short text (up to 1,000 characters)
+that goes with every question in the chat: your training days, what you
+don't eat, what you're aiming for. Then you don't have to say it each time.
+It shapes how the chat answers, not the numbers: those still come from your
+log and the planner.
+
 ### Talking to it
 
 The microphone next to the chat's text box listens for one question: tap it,

@@ -232,7 +232,8 @@ What the tests are:
   dropped, never sent back.
 - **Free-text settings** (`settings.get_text` / `set_text`, keys in `TEXT_KEYS`) hold
   what the app remembers for itself: the day of the last backup, this month's
-  assistant usage. They are not choices and not in `get_all`.
+  assistant usage, and "About you" (`settings.about_me`, which `chat.ask` appends to
+  the system prompt). They are not choices and not in `get_all`.
 - **The quick-log page is not NiceGUI.** `/quick/` is a static page
   (`nutrition/static/quick/`) that a service worker (`/quick/sw.js`, scope `/quick/`)
   keeps on the phone, so it opens without the server. main.py serves the page and the

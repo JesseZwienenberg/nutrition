@@ -114,7 +114,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
    you stop talking (Chrome's own speech recognition).~~ Done.
 4. ~~**Edits by chat**: change, move or remove an entry, or mark a planned
    one as eaten, with a confirm tap.~~ Done.
-5. **About me**: a short text in Settings that goes with every question.
+5. ~~**About me**: a short text in Settings that goes with every question.~~
+   Done (Settings → Assistant → About you).
 6. **Ask about this**: the chat knows the page and range you are on.
 7. **Recipe → meal** (may become part of 2).
 8. **Library check, experiment ideas, a card on the Weight page.**
