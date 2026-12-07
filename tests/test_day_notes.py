@@ -67,6 +67,81 @@ async def test_a_note_can_be_written_on_the_today_page(db, reopen, user: User):
     await user.should_see("Note for this day")                 # and it moved up under the buttons
 
 
+def _only(user: User, marker: str):
+    elements = user.find(marker=marker).elements
+    assert len(elements) == 1, (marker, elements)
+    return next(iter(elements))
+
+
+async def test_a_saved_note_shows_as_text_until_tapped(db, user: User):
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    await user.should_see(marker="day-note-text")
+    await user.should_not_see(marker="day-note-input")
+    await user.should_not_see(marker="save-day-note")
+
+    user.find(marker="day-note").click()
+    await user.should_see(marker="day-note-input")
+    await user.should_not_see(marker="day-note-text")
+    await user.should_not_see(marker="save-day-note")       # nothing changed yet
+    assert _only(user, "day-note-input").value == "Two stroopwafels"
+
+
+async def test_save_shows_only_for_a_change_and_saving_goes_back_to_text(db, reopen, user: User):
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note").click()
+    user.find(marker="day-note-input").type("   ")           # spaces alone change nothing
+    await user.should_not_see(marker="save-day-note")
+    user.find(marker="day-note-input").type(" and a coffee")
+    await user.should_see(marker="save-day-note")
+
+    user.find(marker="save-day-note").click()
+    assert day_notes.get_note(reopen(), day(1)) == "Two stroopwafels    and a coffee"
+    await user.should_see("Note saved")
+    await user.should_see("Two stroopwafels    and a coffee")
+    await user.should_not_see(marker="day-note-input")       # plain text again
+    await user.should_not_see(marker="save-day-note")
+
+
+async def test_leaving_the_box_unchanged_goes_back_to_text(db, user: User):
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note").click()
+    user.find(marker="day-note-input").trigger("blur")
+    await user.should_see(marker="day-note-text")
+    await user.should_not_see(marker="day-note-input")
+
+
+async def test_leaving_the_box_with_a_change_keeps_it_open(db, reopen, user: User):
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note").click()
+    user.find(marker="day-note-input").type(", one apple").trigger("blur")
+    await user.should_see(marker="day-note-input")           # not lost
+    await user.should_see(marker="save-day-note")
+    assert day_notes.get_note(reopen(), day(1)) == "Two stroopwafels"
+
+
+async def test_emptying_a_note_removes_it(db, reopen, user: User):
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note").click()
+    with user.client:
+        _only(user, "day-note-input").value = ""
+    user.find(marker="save-day-note").click()
+    assert day_notes.get_note(reopen(), day(1)) == ""
+    await user.should_see("Add note")
+
+
+async def test_the_empty_note_shows_save_only_once_something_is_typed(db, user: User):
+    await user.open(f"/today/{day(1)}")
+    await user.should_see(marker="day-note-input")
+    await user.should_not_see(marker="save-day-note")
+    user.find(marker="day-note-input").type("Croissant")
+    await user.should_see(marker="save-day-note")
+
+
 def test_days_with_notes_are_listed_newest_first_until_emptied(db):
     assert day_notes.days_with_notes(db) == []
     day_notes.set_note(db, day(3), "Pizza at the club")
