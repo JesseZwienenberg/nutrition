@@ -123,7 +123,16 @@ def _add_usage(db: NutritionDB, input_tokens: int, output_tokens: int,
 
 
 # --- the conversation -------------------------------------------------------------
-def system_prompt(today: date | None = None) -> str:
+def system_prompt(today: date | None = None, about: str = "") -> str:
+    """The chat's instructions; ``about`` is what he wrote about himself in
+    Settings (``settings.about_me``), added at the end when there is any."""
+    return _instructions(today) + (
+        "\n\nAbout him, in his own words (Settings → Assistant). Take it into "
+        "account, but his data and the planner still decide every number:\n"
+        + about if about else "")
+
+
+def _instructions(today: date | None = None) -> str:
     today = today or clock.today()
     return f"""You are the assistant inside Jesse's personal nutrition tracker. \
 You answer questions about his own food log, using the tools.
@@ -280,6 +289,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         messages.append({"role": "user", "content": question})
     name = model(db)
     estimator = estimate_model(name)
+    instructions = system_prompt(about=settings.about_me(db))
     extra_in = extra_out = 0          # the estimates, at the estimator's price
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
@@ -295,7 +305,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             no_tools = nudged or round_number >= MAX_ROUNDS
             response = await client.messages.create(
                 model=name, max_tokens=MAX_TOKENS_PHOTO if photo else MAX_TOKENS,
-                system=system_prompt(),
+                system=instructions,
                 **({} if no_tools else {"tools": TOOLS}),
                 messages=messages)
             tokens_in += getattr(response.usage, "input_tokens", 0) or 0

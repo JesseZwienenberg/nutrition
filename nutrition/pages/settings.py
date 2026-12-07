@@ -170,6 +170,27 @@ def render(db: NutritionDB) -> None:
                          "a few look-ups uses roughly 10,000 in and 300 out."
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "assistant_model", _model_text())
+                ui.label("About you").classes("text-sm").style(
+                    "font-weight:600;margin-top:14px")
+                ui.label("Sent with every question in the chat, so it knows what "
+                         "you would otherwise have to say each time. Numbers still "
+                         "come from your log and the planner.").classes(
+                    "ph-muted text-xs").style("margin-bottom:6px")
+                about = ui.textarea(
+                    value=settings.about_me(db),
+                    placeholder="I play padel twice a week and lift on Mondays and "
+                                "Thursdays. Vegetarian on weekdays, no pork. I want "
+                                "to lose about 0.25 kg a week without losing muscle."
+                ).props(f'outlined dense autogrow maxlength={settings.ABOUT_ME_MAX} '
+                        'aria-label="About you"').classes("w-full").mark("about-me")
+
+                def save_about() -> None:
+                    about.value = settings.set_about_me(db, about.value or "")
+                    ui.notify("Saved", type="positive")
+
+                ui.button("Save", on_click=save_about).props(
+                    "flat no-caps dense color=primary").style(
+                    "margin:4px 0 0 -6px").mark("about-save")
                 estimate = chat.cost(chat.MODELS["balanced"], 3_000, 1_000)
                 ui.label("A food that isn't in your library (from a photo of your "
                          "plate, or a dish you name) is always estimated by Balanced, "
