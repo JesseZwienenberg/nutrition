@@ -14,7 +14,7 @@ from nicegui import run, ui
 
 from nutrition.core import config, theme
 
-from .. import chat, checkup, clock, foodsearch, importer, labels
+from .. import chat, checkup, clock, foodsearch, importer, labels, photopick
 from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
@@ -328,7 +328,137 @@ async def _fetch_via_browser(url: str) -> str | None:
     return fname
 
 
-def _photo_picker(current: dict):
+def _photo_chooser(db, food: dict, on_pick) -> None:
+    """Choose a photo from Open Food Facts: the product's own photos when it
+    has a barcode from there, else the front photos of products with its
+    name. Claude's pick is marked and chosen first, with a switch to crop
+    it to the product (photopick.py). ``on_pick(image_path)`` (may be async)
+    gets the chosen photo, stored like an upload; nothing changes before
+    "Use this photo"."""
+    code = str(food.get("product_id") or "") if food.get("source") == "off" else ""
+    query = " ".join(str(x) for x in (food.get("name"), food.get("brand")) if x).strip()
+    state = {"photos": [], "loading": True, "error": None, "chosen": None,
+             "pick": None, "thinking": False, "crop": True}
+    with ui.dialog() as dialog, ui.card().style(
+            "width:min(560px,94vw);border-radius:18px;padding:16px"):
+        ui.label("Choose a photo").classes("ph-display text-xl")
+        ui.label("Photos of this product on Open Food Facts" if code else
+                 f"Front photos of products called “{query}” on Open Food Facts"
+                 ).classes("ph-muted text-xs")
+        body = ui.column().classes("w-full gap-2").mark("chooser")
+        with ui.row().classes("w-full justify-end gap-2").style("margin-top:6px"):
+            ui.button("Cancel", on_click=dialog.close).props("flat no-caps color=grey-7")
+            use_button = ui.button("Use this photo", icon="check", on_click=lambda: use()
+                                   ).props("unelevated no-caps color=primary").mark(
+                "chooser-use")
+
+    def claudes() -> object | None:
+        made = state["pick"]
+        return made if made is not None and made.index is not None else None
+
+    def choose(i: int) -> None:
+        state["chosen"] = i
+        draw()
+
+    def draw() -> None:
+        if body.is_deleted:
+            return
+        body.clear()
+        use_button.set_enabled(state["chosen"] is not None)
+        with body:
+            if state["loading"]:
+                with ui.row().classes("items-center gap-2"):
+                    ui.spinner(size="sm", color="primary")
+                    ui.label("Looking on Open Food Facts…").classes("ph-muted text-sm")
+                return
+            if not state["photos"]:
+                ui.label("Open Food Facts didn't answer: " + state["error"]
+                         if state["error"] else
+                         "Open Food Facts has no photos of this product.").classes(
+                    "text-sm").mark("chooser-none")
+                ui.label("You can take one yourself, or leave it: the tile then "
+                         "shows its emoji.").classes("ph-muted text-xs")
+                return
+            made = claudes()
+            with ui.element("div").classes("w-full").style(
+                    "display:grid;grid-template-columns:repeat(3,1fr);gap:8px"):
+                for i, photo in enumerate(state["photos"]):
+                    on = state["chosen"] == i
+                    with ui.element("div").style(
+                            "position:relative;aspect-ratio:1;border-radius:12px;"
+                            f"overflow:hidden;cursor:pointer;background:{theme.TRACK};"
+                            f"outline:3px solid {theme.PRIMARY if on else 'transparent'};"
+                            "outline-offset:-3px").on(
+                            "click", lambda i=i: choose(i)).mark(f"chooser-photo-{i}"):
+                        ui.image(photo["thumb"]).props("fit=contain").style(
+                            "width:100%;height:100%")
+                        if made is not None and made.index == i:
+                            ui.label("Claude's pick").classes(
+                                "text-xs font-semibold").style(
+                                f"position:absolute;left:6px;top:6px;background:{theme.PRIMARY};"
+                                "color:white;border-radius:8px;padding:1px 7px").mark(
+                                "chooser-claude")
+                        if photo.get("title"):
+                            ui.label(photo["title"]).classes("text-xs").style(
+                                "position:absolute;left:0;right:0;bottom:0;padding:2px 6px;"
+                                "background:rgba(0,0,0,.55);color:white;white-space:nowrap;"
+                                "overflow:hidden;text-overflow:ellipsis")
+            if state["thinking"]:
+                with ui.row().classes("items-center gap-2"):
+                    ui.spinner(size="xs", color="primary")
+                    ui.label("Claude is picking the best one…").classes("ph-muted text-xs")
+            elif made is not None and made.why:
+                ui.label(f"Claude: {made.why}").classes("ph-muted text-xs")
+            if made is not None and made.box is not None and state["chosen"] == made.index:
+                ui.switch("Crop to the product", value=state["crop"],
+                          on_change=lambda e: state.update(crop=bool(e.value))).props(
+                    "dense color=primary").classes("text-sm").mark("chooser-crop")
+
+    async def use() -> None:
+        i = state["chosen"]
+        if i is None:
+            return
+        made = claudes()
+        box = (made.box if made is not None and made.index == i and state["crop"]
+               else None)
+        use_button.disable()
+        try:
+            path = await run.io_bound(photopick.prepare, state["photos"][i], box)
+        except ValueError as problem:
+            ui.notify(f"Couldn't use that photo: {problem}", type="warning")
+            use_button.enable()
+            return
+        dialog.close()
+        done = on_pick(path)
+        if asyncio.iscoroutine(done):
+            await done
+
+    async def load() -> None:
+        if code:
+            found = await run.io_bound(importer.off_photos, code)
+        else:
+            found = await run.io_bound(importer.off_photo_search, query)
+        state.update(photos=found["photos"], error=found["error"], loading=False)
+        state["thinking"] = bool(state["photos"]) and chat.available()
+        draw()
+        if not state["thinking"]:
+            return
+        made = await photopick.pick(db, query or "this food", state["photos"])
+        state.update(pick=made, thinking=False)
+        if made.index is not None and state["chosen"] is None:
+            state["chosen"] = made.index
+        draw()
+
+    draw()
+    dialog.open()
+    with body:
+        ui.timer(0.05, load, once=True)
+
+
+def _photo_picker(current: dict, lookup=None, db=None):
+    """The photo part of a form. ``lookup()``: the food as typed so far
+    (name, brand, source, product_id); with ``db`` it offers "From Open Food
+    Facts" (``_photo_chooser``)."""
     holder = ui.element("div").classes("w-full")
 
     def use_url(value: str):
@@ -375,6 +505,24 @@ def _photo_picker(current: dict):
                               on_upload=handle_photo).props(
                         'accept="image/*" flat label="Choose photo"').classes(
                         "max-w-full")
+                    if lookup is not None and db is not None:
+                        def from_off() -> None:
+                            food = lookup()
+                            if not (food.get("name") or "").strip() and not (
+                                    food.get("source") == "off" and food.get("product_id")):
+                                ui.notify("Give it a name first", type="warning")
+                                return
+
+                            def chosen(path: str) -> None:
+                                current.update(image_path=path)
+                                if not holder.is_deleted:
+                                    draw()
+                            _photo_chooser(db, food, chosen)
+                        ui.button("From Open Food Facts", icon="image_search",
+                                  on_click=from_off).props(
+                            "flat no-caps dense color=primary").style(
+                            "align-self:flex-start;margin-top:-4px").mark(
+                            "photo-from-off")
                     image_path = current.get("image_path", "")
                     # Still a raw URL means a server-side download never
                     # succeeded for it (see _fetch_via_browser) — offer to
@@ -534,7 +682,11 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
 
         current = {"image_path": prefill.get("image_path", ""),
                    "name": prefill.get("name", ""), "icon": prefill.get("icon") or ""}
-        _photo_picker(current)
+        _photo_picker(current, db=db, lookup=lambda: {
+            # as typed so far: name and brand are filled in below
+            "name": name.value, "brand": brand.value,
+            "source": prefill.get("source", "manual"),
+            "product_id": prefill.get("product_id", "")})
 
         name = ui.input("Name", value=prefill.get("name", "")).props(
             "outlined dense").classes("w-full")

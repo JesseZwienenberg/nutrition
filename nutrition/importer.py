@@ -343,7 +343,8 @@ def _off_search(query: str, limit: int = 12) -> dict:
             "id": str(p["code"]),
             "title": name,
             "brand": brand,
-            "image": p.get("image_front_small_url") or p.get("image_front_url") or "",
+            # the 400 px front: the 200 px one became a blurry tile
+            "image": p.get("image_front_url") or p.get("image_front_small_url") or "",
         })
     return {"hits": hits, "error": None}
 
@@ -405,6 +406,101 @@ def _off_import(code: str, title: str = "", brand: str = "",
         result.warnings.append(
             "No nutrition on file for this product — please fill it in.")
     return result
+
+
+# --- photos -------------------------------------------------------------------
+_OFF_IMAGES = "https://images.openfoodfacts.org/images/products/"
+MAX_PHOTOS = 12
+_LABEL_SHOTS = ("ingredients", "nutrition", "packaging")    # not for a tile
+
+
+def off_folder(code: str) -> str:
+    """Where Open Food Facts keeps a product's photos: a code longer than 8
+    digits is padded to 13 and split 3/3/3/rest (343/566/076/8163)."""
+    code = "".join(ch for ch in str(code) if ch.isdigit())
+    if len(code) <= 8:
+        return code
+    code = code.zfill(13)
+    return f"{code[:3]}/{code[3:6]}/{code[6:9]}/{code[9:]}"
+
+
+def _photo(code: str, key: str, rev=None) -> dict:
+    """A photo as the chooser shows it: ``thumb`` (400 px) for the grid and for
+    Claude, ``full`` for the food. ``rev`` makes it a selected photo (front_nl),
+    cropped by Open Food Facts; without it, a photo as uploaded."""
+    base = _OFF_IMAGES + off_folder(code) + "/"
+    if rev is None:
+        return {"key": key, "thumb": f"{base}{key}.400.jpg", "full": f"{base}{key}.jpg"}
+    return {"key": key, "thumb": f"{base}{key}.{rev}.400.jpg",
+            "full": f"{base}{key}.{rev}.full.jpg"}
+
+
+def off_photo_list(code: str, images: dict) -> list[dict]:
+    """The photos worth offering for a tile, from a product's ``images``
+    field: its selected front photos first (Dutch and English before other
+    languages), then the other uploads, newest first. Uploads that were
+    chosen as the ingredients, nutrition or packaging photo are left out:
+    those show a label, not the product. At most MAX_PHOTOS."""
+    if not isinstance(images, dict):
+        return []
+    if "uploaded" in images or "selected" in images:        # the API's newer shape
+        flat = dict(images.get("uploaded") or {})
+        for kind, langs in (images.get("selected") or {}).items():
+            for lang, entry in (langs or {}).items():
+                flat[f"{kind}_{lang}"] = entry
+        images = flat
+    fronts, label_ids, uploads = [], set(), []
+    for key, entry in images.items():
+        if not isinstance(entry, dict):
+            continue
+        if key.isdigit():
+            uploads.append(key)
+            continue
+        kind, _, lang = key.partition("_")
+        if kind == "front" and entry.get("rev") is not None:
+            fronts.append((0 if lang in ("nl", "en") else 1, lang, key, entry["rev"]))
+        elif kind in _LABEL_SHOTS and entry.get("imgid") is not None:
+            label_ids.add(str(entry["imgid"]))
+    out = [_photo(code, key, rev) for _, _, key, rev in sorted(fronts)]
+    for key in sorted(uploads, key=int, reverse=True):
+        if key not in label_ids:
+            out.append(_photo(code, key))
+    return out[:MAX_PHOTOS]
+
+
+def off_photos(code: str) -> dict:
+    """``{"photos": [...], "error": None}`` for the product with this barcode
+    on Open Food Facts (see ``off_photo_list``), or an empty list and the
+    reason. Never raises."""
+    try:
+        r = requests.get(_OFF_PRODUCT.format(code=code),
+                         params={"fields": "code,images"},
+                         headers={"User-Agent": _OFF_UA}, timeout=12)
+        if r.status_code == 404:
+            return {"photos": [], "error": None}
+        r.raise_for_status()
+        prod = r.json().get("product") or {}
+    except Exception as exc:  # noqa: BLE001
+        reason = _describe(exc)
+        print(f"[import] Open Food Facts photos failed: {reason}")
+        return {"photos": [], "error": reason}
+    return {"photos": off_photo_list(prod.get("code") or code, prod.get("images")),
+            "error": None}
+
+
+def off_photo_search(query: str) -> dict:
+    """For a food without a barcode: the front photos of the products Open
+    Food Facts finds for ``query`` (its name and brand), each with the
+    product's name. Same shape as ``off_photos``. Never raises."""
+    found = _off_search(query, limit=MAX_PHOTOS)
+    photos = []
+    for hit in found["hits"]:
+        url = hit.get("image") or ""
+        if url:
+            photos.append({"key": hit["id"], "thumb": url,
+                           "full": url.replace(".400.jpg", ".full.jpg"),
+                           "title": " · ".join(x for x in (hit["title"], hit["brand"]) if x)})
+    return {"photos": photos, "error": found["error"]}
 
 
 # --- barcodes -----------------------------------------------------------------

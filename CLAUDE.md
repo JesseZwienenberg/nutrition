@@ -32,6 +32,7 @@ nutrition/chat_actions.py  what the assistant may propose (log foods, a new food
 nutrition/labels.py      a photo of a label -> food values, one call (Read a label)  uses db, no UI
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
+nutrition/photopick.py   a food's photo from Open Food Facts: Claude's pick + crop, prepare  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure

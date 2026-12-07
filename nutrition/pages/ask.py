@@ -363,6 +363,8 @@ def install(db: NutritionDB) -> None:
                if now["labels"] else "")
             + (f"{now['estimates']} food{'s' if now['estimates'] != 1 else ''} "
                "filled in, " if now["estimates"] else "")
+            + (f"{now['photos']} photo pick{'s' if now['photos'] != 1 else ''}, "
+               if now["photos"] else "")
             + f"{_money(now['cost'])} of ${chat.budget():.0f}")
         send_button.set_enabled(not state["busy"])
         draw_attached()
