@@ -66,12 +66,13 @@ def _week_link() -> None:
 def _pattern_card(db: NutritionDB, day: str) -> None:
     """Pattern of the day: one finding from the app's own analyses, worded by
     Claude once a day (cards.py). Written in the background the first time
-    Home opens on a day, so the page itself never waits for it."""
+    Home opens on a day, so the page itself never waits for it. Once read it
+    folds to one line, and stays folded for the rest of the day."""
     ui_.ai_card(db, "pattern", title="Pattern of the day", day=day,
                 writing="Claude is looking at your last eight weeks…",
                 footnote="Written by Claude from the app's own analyses of "
                          "your last eight weeks",
-                style="margin-bottom:18px")
+                style="margin-bottom:18px", foldable=True)
 
 
 def _notes_card(db: NutritionDB, day: str) -> None:

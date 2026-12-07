@@ -1158,7 +1158,8 @@ AI_CARD_POLLS = 30             # ...for at most two minutes
 def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
             day: str | None = None, extra=None, generate: bool = True,
             style: str = "", next_time: str = "There is a new one tomorrow.",
-            subject: dict | None = None, hide_label: str | None = None) -> None:
+            subject: dict | None = None, hide_label: str | None = None,
+            foldable: bool = False) -> None:
     """A card Claude writes (cards.py): written in the background the first
     time the page opens while it is due, so the page never waits for it; a
     tab that finds it being written looks again for a while; a failed card
@@ -1173,7 +1174,10 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
     (an experiment, for its verdict; see ``cards.key``). ``hide_label``: give
     a written or failed card a close button (that text is its spoken name)
     that marks it ``dismissed`` and puts it away; not while it is being
-    written, because the writer then stores the card's data over the mark."""
+    written, because the writer then stores the card's data over the mark.
+    ``foldable``: a written card gets a chevron that folds it to its title
+    and first line once read (and opens it again); remembered as ``folded``
+    in its ``data``, so a reload keeps it folded and the next card opens."""
     from nutrition import cards
 
     day = day or cards.key(kind, subject=subject)
@@ -1194,9 +1198,18 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
                 "padding:12px 16px"):
             ui.icon("auto_awesome").style(
                 f"color:{theme.PRIMARY};font-size:22px;margin-top:1px")
+            folded = (foldable and state == "done"
+                      and bool(cards.data(current).get("folded")))
             with ui.column().classes("gap-0 grow").style("min-width:0"):
                 ui.label(title).classes("text-sm").style("font-weight:600")
-                if state == "pending":
+                if folded:
+                    first = next((line for line in (current["text"] or "").splitlines()
+                                  if line.strip()), "")
+                    ui.label(first).classes("ph-muted text-sm").style(
+                        "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+                        "cursor:pointer").on("click", lambda: fold(False)).mark(
+                        f"{kind}-folded")
+                elif state == "pending":
                     with ui.row().classes("items-center gap-2 no-wrap").style(
                             "margin-top:2px"):
                         ui.spinner(size="xs", color="primary")
@@ -1221,6 +1234,12 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
                         ui.button("Try again", icon="refresh", on_click=again).props(
                             "flat dense no-caps color=primary").style(
                             "margin-top:4px;margin-left:-6px").mark(f"{kind}-retry")
+            if foldable and state == "done":
+                ui.button(icon="expand_more" if folded else "expand_less",
+                          on_click=lambda: fold(not folded)).props(
+                    'flat round dense size=sm color=dark aria-label="'
+                    + ("Show the whole card" if folded else "Fold the card") + '"'
+                    ).style("flex:0 0 auto;margin:-4px -8px 0 0").mark(f"{kind}-fold")
             if hide_label and state != "pending":
                 ui.button(icon="close", on_click=put_away).props(
                     f'flat round dense size=sm color=dark aria-label="{hide_label}"'
@@ -1229,6 +1248,10 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
     def put_away() -> None:
         cards.mark(db, kind, day, dismissed=True)
         holder.set_visibility(False)
+
+    def fold(value: bool) -> None:
+        cards.mark(db, kind, day, folded=value)
+        draw(cards.get(db, kind, day))
 
     async def again() -> None:
         """Only on a tap; cards.retry makes sure a double tap is one call."""

@@ -744,3 +744,43 @@ async def test_experiments_page_shows_the_verdict_of_a_finished_one(db, user, mo
     await user.should_see("• Sugar fell clearly.", retries=30)
     assert len(clients) == 1                             # the running one has none
     assert cards.get(db, "verdict", f'{exp["end_day"]}/{exp["id"]}')["status"] == "done"
+
+
+async def test_the_pattern_card_folds_once_read_and_stays_folded(seeded, user: User):
+    db, _ = seeded
+    cards._claim(db, "pattern", day(0), "t")
+    cards._finish(db, "pattern", day(0), "t", "done",
+                  "Fibre is up 18% on four weeks ago.\nMost of it came from oats.")
+    await user.open("/")
+    await user.should_see("Most of it came from oats.")
+    user.find(marker="pattern-fold").click()
+    await user.should_see(marker="pattern-folded")
+    await user.should_not_see("Most of it came from oats.")
+    assert cards.data(cards.get(db, "pattern", day(0)))["folded"] is True
+    await user.open("/")                                   # a reload keeps it folded
+    await user.should_see(marker="pattern-folded")
+    await user.should_see("Pattern of the day")
+    await user.should_not_see("Most of it came from oats.")
+    user.find(marker="pattern-folded").click()             # tap the line to open it
+    await user.should_see("Most of it came from oats.")
+    assert cards.data(cards.get(db, "pattern", day(0)))["folded"] is False
+
+
+async def test_tomorrows_card_opens_unfolded(seeded, user: User):
+    db, _ = seeded
+    cards._claim(db, "pattern", day(1), "t")
+    cards._finish(db, "pattern", day(1), "t", "done", "Yesterday's finding.")
+    cards.mark(db, "pattern", day(1), folded=True)
+    cards._claim(db, "pattern", day(0), "t")
+    cards._finish(db, "pattern", day(0), "t", "done", "Today's finding.")
+    await user.open("/")
+    await user.should_see("Today's finding.")
+    await user.should_not_see(marker="pattern-folded")
+
+
+async def test_only_the_pattern_card_folds(seeded, user: User):
+    db, _ = seeded
+    cards._claim(db, "evening", day(0), "t")
+    cards._finish(db, "evening", day(0), "t", "done", "Some kwark would help.")
+    await user.open("/today")
+    await user.should_not_see(marker="evening-fold")

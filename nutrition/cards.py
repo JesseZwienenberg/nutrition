@@ -77,8 +77,8 @@ def offer(row: dict | None) -> list[dict]:
 
 def mark(db: NutritionDB, kind: str, day: str, **changes) -> None:
     """Remember something about a written card in its ``data``: which offered
-    foods were added (``added``), or that it was put away (``dismissed``),
-    so a reload does not offer them again."""
+    foods were added (``added``), that it was put away (``dismissed``) or
+    folded once read (``folded``), so a reload shows it the same way."""
     row = get(db, kind, day)
     if row is None:
         return
