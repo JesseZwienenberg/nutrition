@@ -558,6 +558,19 @@ def _credit(*parts) -> str:
     return " · ".join(str(p).strip() for p in parts if p and str(p).strip())[:120]
 
 
+def _quick_thumb(url: str, fallback: str) -> str:
+    """A small version of a photo straight from where it lives, because
+    Openverse's own thumbnail service resizes on request and is slow: Flickr's
+    500 px size, or Wikimedia's 400 px one. Anything else: ``fallback``."""
+    flickr = re.match(r"(https://live\.staticflickr\.com/\d+/\d+_[0-9a-f]+)(_[a-z])?\.jpg$", url)
+    if flickr:
+        return flickr.group(1) + ".jpg"
+    wiki = re.match(r"(https://upload\.wikimedia\.org/wikipedia/commons)/(\w/\w\w)/([^/]+)$", url)
+    if wiki and not wiki.group(3).lower().endswith((".svg", ".tif", ".tiff")):
+        return f"{wiki.group(1)}/thumb/{wiki.group(2)}/{wiki.group(3)}/400px-{wiki.group(3)}"
+    return fallback
+
+
 def openverse_photos(query: str, limit: int = WEB_PHOTOS) -> dict:
     """Photos with an open licence that allows changes (we crop them), from
     Openverse (Flickr, Wikimedia Commons and more). Same shape as
@@ -566,7 +579,7 @@ def openverse_photos(query: str, limit: int = WEB_PHOTOS) -> dict:
         r = requests.get(_OPENVERSE, params={
             "q": query, "page_size": limit, "license_type": "modification",
             "extension": "jpg,png,webp", "mature": "false"},
-            headers={"User-Agent": _OFF_UA}, timeout=12)
+            headers={"User-Agent": _OFF_UA}, timeout=(3, 6))
         r.raise_for_status()
         results = r.json().get("results") or []
     except Exception as exc:  # noqa: BLE001
@@ -580,7 +593,8 @@ def openverse_photos(query: str, limit: int = WEB_PHOTOS) -> dict:
         licence = ("Public domain" if kind == "pdm" else "CC0" if kind == "cc0" else
                    f"CC {kind.upper()} {hit.get('license_version') or ''}".strip()
                    if kind else "")
-        photos.append({"key": f"ov:{hit.get('id')}", "thumb": hit.get("thumbnail") or url,
+        photos.append({"key": f"ov:{hit.get('id')}",
+                       "thumb": _quick_thumb(url, hit.get("thumbnail") or url),
                         "full": url, "source": "openverse",
                         "title": _credit(hit.get("title")),
                         "credit": _credit(hit.get("creator"), licence),
@@ -597,7 +611,7 @@ def commons_photos(query: str, limit: int = WEB_PHOTOS) -> dict:
             "gsrsearch": f"{query} filetype:bitmap", "gsrnamespace": 6,
             "gsrlimit": limit * 2, "prop": "imageinfo",
             "iiprop": "url|mime|extmetadata", "iiurlwidth": 800},
-            headers={"User-Agent": _OFF_UA}, timeout=12)
+            headers={"User-Agent": _OFF_UA}, timeout=(3, 6))
         r.raise_for_status()
         pages = (r.json().get("query") or {}).get("pages") or {}
     except Exception as exc:  # noqa: BLE001

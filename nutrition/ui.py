@@ -1176,6 +1176,15 @@ async def _card_apart_from_page(db, kind: str, subject: dict | None,
     return await asyncio.shield(task)
 
 
+def photo_in_background(db, food_id: int) -> None:
+    """Find a photo for a new food in a task of its own, apart from the page
+    (like ``_card_apart_from_page``): the form has closed by the time it is
+    ready, and closing the app must not stop it (photopick.auto_photo)."""
+    from nutrition import photopick
+    background_tasks.create(photopick.auto_photo(db, food_id),
+                            name=f"photo for food {food_id}")
+
+
 def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
             day: str | None = None, extra=None, generate: bool = True,
             style: str = "", next_time: str = "There is a new one tomorrow.",

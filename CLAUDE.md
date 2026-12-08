@@ -34,7 +34,7 @@ nutrition/estimates.py   values of a food not in the library, from Balanced/Best
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
 nutrition/chat_history.py  the chat's conversations kept for a day: as JSON without photos  pure
 nutrition/voice.py       a spoken question tidied (misheard words, punctuation) by Fast; never raises  uses db, no UI
-nutrition/photopick.py   a food's photo online (find: Open Food Facts + Openverse/Commons, search_terms), Claude's pick + crop, prepare  uses db, no UI
+nutrition/photopick.py   a food's photo online (find: Open Food Facts + Openverse/Commons, search_terms), Claude's pick + crop, prepare, auto_photo; time limits TERMS/SEARCH/PICK_SECONDS  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
@@ -242,7 +242,12 @@ What the tests are:
   `propose_log` may carry `together_name` and `as_one`: the card's "As one
   product" switch logs the whole as one custom entry (`chat_actions.combine`:
   values weighted by the parts' grams, an estimate if any part is; `apply`
-  then writes one line), with a photo for the whole (`ask.find_whole_photo`). `propose_changes` (entries already logged: a new amount, another day,
+  then writes one line), with a photo for the whole (`ask.find_whole_photo`). A
+  new food saved without a photo (food form, add sheet "keep") gets one in the
+  background: `ui.photo_in_background` -> `photopick.auto_photo` (setting
+  `auto_photo`), written with `db.set_food_photo_if_none` so a photo chosen
+  meanwhile wins. Every call to an outside service here has a time limit; the
+  SDK's default is ten minutes with two retries. `propose_changes` (entries already logged: a new amount, another day,
   out, eaten; ids from `day_summary`'s `entry_id`) goes the same way:
   `check_changes` validates, `Reply.changes`, and only the panel's Apply
   writes (`apply_changes` -> `db.apply_entry_changes`, atomic). `propose_meal` (a

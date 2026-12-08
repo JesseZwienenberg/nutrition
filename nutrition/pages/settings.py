@@ -235,6 +235,16 @@ def render(db: NutritionDB) -> None:
                         "on": ("On", f"About ${typical:.3f} each time."),
                         "off": ("Off", "No card, and no calls for it.")})
             with theme.card(pad=20, cls="w-full"):
+                ui.label("Photos for new foods").classes("ph-display text-xl")
+                ui.label("A food you save without a photo gets one by itself: the "
+                         "app looks online (Open Food Facts and free photo sites) "
+                         "and Claude picks and crops the best, in the background. "
+                         "You can always choose another on the food's page."
+                         ).classes("ph-muted text-sm").style("margin-bottom:10px")
+                _choice(db, "auto_photo", {
+                    "on": ("On", "Well under a cent per food (an estimate)."),
+                    "off": ("Off", "No photo unless you choose one.")})
+            with theme.card(pad=20, cls="w-full"):
                 ui.label("Diagnostics").classes("ph-display text-xl")
                 ui.label("For finding out why something is slow. Nothing "
                          "changes in the app itself.").classes(

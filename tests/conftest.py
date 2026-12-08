@@ -56,9 +56,10 @@ def no_photo_search(request, monkeypatch):
     would use a test's scripted client (or the real API): stubbed to the name
     itself, and the web's photo sites to none. A test marked ``photo_search``
     gets the real ones (with its own mocks)."""
+    from nutrition import importer, photopick
+    photopick._terms_cache.clear()          # remembered terms: per test, not across
     if "photo_search" in request.keywords:
         return
-    from nutrition import importer, photopick
 
     async def terms(db, name, client=None):
         return [name] if name else []

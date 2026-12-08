@@ -20,7 +20,7 @@ from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
                          CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
-from ..ui import (barcode_dialog, confirm_dialog, fmt, fmt_price, food_square,
+from ..ui import (barcode_dialog, photo_in_background, confirm_dialog, fmt, fmt_price, food_square,
                   food_thumb, portion_inputs)
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
@@ -411,6 +411,10 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
                     ui.label("Claude is picking the best one…").classes("ph-muted text-xs")
             elif made is not None and made.why:
                 ui.label(f"Claude: {made.why}").classes("ph-muted text-xs")
+            elif state["pick"] is not None and state["pick"].index is None and \
+                    state["pick"].error not in ("no key", ""):
+                ui.label("Claude couldn't pick one this time; choose one yourself."
+                         ).classes("ph-muted text-xs").mark("chooser-no-pick")
             if state["chosen"] is not None:
                 photo = state["photos"][state["chosen"]]
                 where = {"off": "Open Food Facts", "openverse": "Openverse",
@@ -861,6 +865,8 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
 
             def write(from_day: str | None = None) -> None:
                 saved_id = db.upsert_food(data, food_id, from_day=from_day)
+                if not food_id and not data.get("image_path"):
+                    photo_in_background(db, saved_id)        # a new food, no photo
                 ui.notify("Saved", type="positive")
                 dialog.close()
                 on_saved()

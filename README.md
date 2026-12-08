@@ -247,6 +247,18 @@ photo can still be cropped by hand afterwards (tap it on the food's page).
 The photos are for your own app; the credit line is there if you ever want
 to share one.
 
+It never waits long: the search terms get 5 seconds, the photo sites 7 (a
+slower one is left out that time), and Claude's pick 15, fetching the
+photos included; when the pick doesn't come in time the chooser says so and
+you choose yourself. The grid loads small photos straight from Flickr and
+Wikimedia rather than through Openverse's slow resizer.
+
+**Photos for new foods by themselves.** A food you save without a photo
+(in the food form, or kept from the add sheet) gets one in the background:
+the same search, Claude's pick, cropped. It shows up a little later; one you
+chose yourself in the meantime is never replaced. **Settings → Photos for new
+foods** switches it off. Well under a cent per food (an estimate).
+
 A food you logged just once (**Custom food** in the add sheet) isn't in the
 library, so it has no form of its own: tap its entry on Today and use
 **Change photo** there.
