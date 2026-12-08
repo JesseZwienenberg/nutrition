@@ -502,7 +502,13 @@ Claude's cards**):
   whose names match a word of the note), with what it could not match. The
   amounts are checked the same way as logging by chat. **Add to (weekday)**
   adds them all to that day; **Not now** puts the card away. Nothing is added
-  without your tap, and the note itself stays until you empty it.
+  without your tap, and the note itself stays until you empty it. Like the
+  Pattern of the day, its chevron folds it to its first line, and it stays
+  folded after a reload.
+
+A card is written on the server, not in the open page: once it has started,
+closing the app does not stop it, and it is there the next time you open
+the page.
 
 ## Backups
 

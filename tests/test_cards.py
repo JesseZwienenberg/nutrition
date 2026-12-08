@@ -257,6 +257,46 @@ async def test_home_writes_the_card_in_the_background(seeded, user: User, monkey
     assert len(client.sent) == 1
 
 
+class Slow(Scripted):
+    """A client whose answer takes a moment, to close the page meanwhile."""
+
+    def __init__(self, *replies):
+        super().__init__(*replies)
+        self.asked = asyncio.Event()
+        self.answer = asyncio.Event()
+
+    async def create(self, **kwargs):
+        self.asked.set()
+        await self.answer.wait()
+        return await super().create(**kwargs)
+
+
+async def test_closing_the_page_does_not_stop_the_card(seeded, user: User, monkeypatch):
+    """The app was closed while the card was being written: it used to stay
+    "pending" and then show as "Could not be written"."""
+    from nutrition import ui as ui_
+    db, ids = seeded
+    _history(db, ids)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Slow(response(card("Fibre is up on four weeks ago.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    page = asyncio.create_task(ui_._card_apart_from_page(db, "pattern", None))
+    await asyncio.wait_for(client.asked.wait(), 5)
+    page.cancel()                                        # the page goes away
+    with pytest.raises(asyncio.CancelledError):
+        await page
+    client.answer.set()
+    for _ in range(100):                                 # the writing goes on
+        if cards.status(cards.get(db, "pattern", day(0))) != "pending":
+            break
+        await asyncio.sleep(0.02)
+    row = cards.get(db, "pattern", day(0))
+    assert row["status"] == "done" and row["text"] == "Fibre is up on four weeks ago."
+    await user.open("/")                                 # there when you come back
+    await user.should_see("Fibre is up on four weeks ago.")
+    assert len(client.sent) == 1
+
+
 async def test_settings_switch_the_card_off(seeded, user: User):
     db, _ = seeded
     await user.open("/settings")
@@ -778,7 +818,27 @@ async def test_tomorrows_card_opens_unfolded(seeded, user: User):
     await user.should_not_see(marker="pattern-folded")
 
 
-async def test_only_the_pattern_card_folds(seeded, user: User):
+async def test_yesterdays_note_folds_and_stays_folded(seeded, user: User):
+    db, ids = seeded
+    _note(db, "chicken")
+    answer = json.dumps({"items": [{"food_id": ids["chicken"], "grams": 150}],
+                         "text": "Found chicken.\nNothing else matched."})
+    await cards.make(db, "notes", client=Scripted(response(text(answer))))
+    await user.open("/")
+    await user.should_see(marker="notes-add")
+    user.find(marker="notes-fold").click()
+    await user.should_see(marker="notes-folded")
+    await user.should_not_see(marker="notes-add")
+    assert cards.data(cards.get(db, "notes", day(0)))["folded"] is True
+    await user.open("/")                                   # a reload keeps it folded
+    await user.should_see(marker="notes-folded")
+    await user.should_see("Yesterday's note")
+    user.find(marker="notes-folded").click()               # open it: Add is back
+    await user.should_see(marker="notes-add")
+    assert cards.data(cards.get(db, "notes", day(0)))["folded"] is False
+
+
+async def test_only_the_pattern_and_notes_cards_fold(seeded, user: User):
     db, _ = seeded
     cards._claim(db, "evening", day(0), "t")
     cards._finish(db, "evening", day(0), "t", "done", "Some kwark would help.")

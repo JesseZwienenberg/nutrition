@@ -78,7 +78,9 @@ def _pattern_card(db: NutritionDB, day: str) -> None:
 def _notes_card(db: NutritionDB, day: str) -> None:
     """Yesterday's note turned into entries (cards.py, "notes"): Claude
     matches it to foods in the library, the chat's check keeps only real
-    foods and sensible amounts, and nothing is added until you tap Add."""
+    foods and sensible amounts, and nothing is added until you tap Add.
+    Folds to one line like the Pattern of the day (the Add buttons come back
+    when you open it again)."""
     from .. import cards, chat_actions
 
     def offers(row: dict, hide) -> None:
@@ -129,7 +131,7 @@ def _notes_card(db: NutritionDB, day: str) -> None:
                 writing="Claude is reading yesterday's note…",
                 footnote="Matched by Claude to foods in your library; check the "
                          "amounts before adding",
-                extra=offers, style="margin-bottom:18px")
+                extra=offers, style="margin-bottom:18px", foldable=True)
 
 
 def _notes_reminder(noted: list[dict]) -> None:
