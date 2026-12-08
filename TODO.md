@@ -141,8 +141,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
   matched to the right foods, and the grams believable?
 - **Choose photo** on the Toblerone's page: are the photos there, is
   Claude's pick the nicest, does the crop sit around the bar?
-- The microphone in the chat, in Dutch and in English: does it stop and send
-  when you stop talking, and does it hear food names right? (Only the
+- The microphone in the chat, in Dutch and in English: does it keep listening
+  through short pauses and only send after 4 quiet seconds (or a tap), and does it hear food names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)
 
 ## Done
