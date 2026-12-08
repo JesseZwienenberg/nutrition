@@ -32,6 +32,7 @@ nutrition/chat_actions.py  what the assistant may propose (log foods, a new food
 nutrition/labels.py      a photo of a label -> food values, one call (Read a label)  uses db, no UI
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
+nutrition/voice.py       a spoken question tidied (misheard words, punctuation) by Fast; never raises  uses db, no UI
 nutrition/photopick.py   a food's photo from Open Food Facts: Claude's pick + crop, prepare  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
@@ -89,7 +90,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, with node and a fake speech recognition).
+  4 quiet seconds, with node and a fake speech recognition), `test_voice.py` (tidying what was heard).
 
 ## Conventions
 
@@ -180,6 +181,10 @@ What the tests are:
   have moved on while waiting. The chat is told the page it is opened on
   (`chat.where_text` from the address); a page adds what it shows with
   `pages.ask.where(...)` (the food page its food, Trends its range, again on change).
+  The microphone's words go through `voice.tidy` first (Fast, thinking off, a forced
+  `tidy_question` call): the model only lists misheard words and a sentence; code
+  applies the swaps (few, alike, no capitalised word) and takes the sentence only when
+  its words equal his. Any trouble sends the words as heard; cost as `voice` in usage.
 - **The assistant never writes.** `chat.ask` gives Claude the look-ups in
   `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG` and `PROPOSE_FOOD`. Those only
   validate (`chat_actions.check`, `check_food`) and return a proposal in

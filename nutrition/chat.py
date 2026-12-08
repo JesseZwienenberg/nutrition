@@ -110,11 +110,12 @@ def usage(db: NutritionDB, today: date | None = None) -> dict:
     when the stored month is an earlier one). ``cards`` are the ones Claude
     wrote by itself (cards.py), ``labels`` the photos of a label it read
     (labels.py), ``estimates`` the foods it filled in from the add sheet
-    (newfood.py), ``photos`` the photo choices it helped with (photopick.py);
+    (newfood.py), ``photos`` the photo choices it helped with (photopick.py), ``voice``
+    the spoken questions it tidied (voice.py);
     their cost is in ``cost`` too, so one budget covers all of it."""
     month = (today or clock.today()).strftime("%Y-%m")
     empty = {"month": month, "questions": 0, "cards": 0, "labels": 0, "estimates": 0,
-             "photos": 0, "input_tokens": 0, "output_tokens": 0, "cost": 0.0}
+             "photos": 0, "voice": 0, "input_tokens": 0, "output_tokens": 0, "cost": 0.0}
     try:
         stored = json.loads(settings.get_text(db, "assistant_usage") or "{}")
     except ValueError:
