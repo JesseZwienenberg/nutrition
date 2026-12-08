@@ -250,6 +250,11 @@ is the same thing he names, never as the weight of the whole.
 - When he corrects something on a card that is still open (an amount, a \
 food), call propose_log again with the whole corrected list: the new card \
 replaces the old one. Do not ask him to change it on the card himself.
+- When the parts you log make one dish or snack (a wrap, a sandwich, a \
+bowl), give together_name: the card then lets him log the whole as one \
+product, just this once. When he asks for it as one product, also set \
+as_one; still list the parts as items, with their grams, so the app can \
+work out the values of the whole.
 - Lines in your earlier answers that start with "[Card" say what the card \
 he was shown held and where its values came from; rely on them.
 - When he sends a photo of his plate or meal: name each part you can see \
