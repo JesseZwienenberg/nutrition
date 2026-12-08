@@ -20,7 +20,7 @@ from nicegui import app, ui
 
 from nutrition.core import theme
 
-from .. import chat, chat_actions, clock, labels
+from .. import chat, chat_actions, clock, labels, voice
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 from .library import _food_form, _meal_dialog
@@ -73,7 +73,8 @@ PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 # the phone and on the PC; it sends the sound to Google to be written out).
 # One question at a time: it keeps listening until nothing new has been heard
 # for VOICE_QUIET_SECONDS, or the microphone is tapped again, and then what it
-# heard is sent as the question ("ph_voice_text"). The browser ends a session
+# heard is tidied (voice.py: misheard words, punctuation) and sent as the
+# question ("ph_voice_text"). The browser ends a session
 # by itself after a short pause (on phones especially); then a new one starts
 # straight away and its words are added to what was heard before. Dutch or
 # English, a switch beside the microphone, remembered per device. Where the
@@ -418,6 +419,8 @@ def install(db: NutritionDB) -> None:
                "filled in, " if now["estimates"] else "")
             + (f"{now['photos']} photo pick{'s' if now['photos'] != 1 else ''}, "
                if now["photos"] else "")
+            + (f"{now['voice']} spoken question{'s' if now['voice'] != 1 else ''} "
+               "tidied, " if now["voice"] else "")
             + f"{_money(now['cost'])} of ${chat.budget():.0f}")
         send_button.set_enabled(not state["busy"])
         draw_attached()
@@ -899,7 +902,7 @@ def install(db: NutritionDB) -> None:
             draw()
 
     async def heard(e) -> None:
-        """What the speech recognition wrote out: sent as the question."""
+        """What the speech recognition wrote out: tidied, then sent as the question."""
         text = str((e.args or {}).get("text") or "").strip()
         if not text:
             return
@@ -907,7 +910,13 @@ def install(db: NutritionDB) -> None:
             box.value = text            # still answering: keep it for Send
             ui.notify("Still answering the last question: tap Send when it's done.")
             return
-        await send(text)
+        # Shown in the box while the Fast model puts misheard words right
+        # and makes it a sentence (voice.py); on any trouble it goes as heard.
+        box.value = text
+        tidied = await voice.tidy(db, text)
+        if box.value != text:           # typed over, or sent by hand meanwhile
+            return
+        await send(tidied.text)
 
     def voice_problem(e) -> None:
         error = str((e.args or {}).get("error") or "")

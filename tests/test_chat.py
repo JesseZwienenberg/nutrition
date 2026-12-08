@@ -552,17 +552,33 @@ def _browser_says(user, event: str, args: dict) -> None:
 
 async def test_what_was_heard_is_sent_as_the_question(seeded, user, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    client = Scripted(response(text("Mostly on Saturdays.")))
+    tidied = response(use("tidy_question", {
+        "misheard": [{"heard": "suiter", "meant": "suiker"}],
+        "sentence": "Wanneer eet ik de meeste suiker?"}))
+    client = Scripted(tidied, response(text("Mostly on Saturdays.")))
     monkeypatch.setattr(chat, "_client", lambda: client)
     await user.open("/today")
     user.find(marker="ask-open").click()
     await user.should_see(marker="ask-voice")
     await user.should_see(marker="ask-voice-lang")
-    _browser_says(user, "ph_voice_text", {"text": "  Wanneer eet ik de meeste suiker?  "})
+    _browser_says(user, "ph_voice_text", {"text": "  wanneer eet ik de meeste suiter  "})
     await user.should_see("Mostly on Saturdays.")
     await user.should_see("Wanneer eet ik de meeste suiker?")
-    assert client.sent[0]["messages"][-1] == {
+    assert "wanneer eet ik de meeste suiter" in client.sent[0]["messages"][0]["content"]
+    assert client.sent[1]["messages"][-1] == {
         "role": "user", "content": "Wanneer eet ik de meeste suiker?"}
+
+
+async def test_what_was_heard_goes_as_heard_when_tidying_fails(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(RuntimeError("no network"), response(text("About 80 g.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    _browser_says(user, "ph_voice_text", {"text": "hoeveel eiwit vandaag"})
+    await user.should_see("About 80 g.")
+    assert client.sent[1]["messages"][-1] == {
+        "role": "user", "content": "hoeveel eiwit vandaag"}
 
 
 async def test_nothing_heard_sends_nothing(seeded, user, monkeypatch):
