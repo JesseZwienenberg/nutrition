@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from nutrition.pages.ask import VOICE_QUIET_SECONDS, _VOICE_JS
+from nutrition.pages.ask import VOICE_FIRST_WORD_SECONDS, VOICE_QUIET_SECONDS, _VOICE_JS
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
@@ -40,9 +40,11 @@ globalThis.document = { documentElement: el() };
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.emitEvent = (name, args) => (name === 'ph_voice_text' ? sent : errors).push(args);
 class FakeRec {
-  constructor() { this.results = []; this.running = false; sessions.push(this); }
+  constructor() { this.results = []; this.running = false; this.stuck = false;
+                  this.aborted = false; sessions.push(this); }
   start() { this.running = true; }
-  stop() { this.end(); }
+  stop() { if (!this.stuck) this.end(); }            // a stuck Chrome never ends
+  abort() { this.aborted = true; this.stuck = false; this.end(); }
   say(text, final = true) {
     this.results.push(Object.assign([{transcript: text}], {isFinal: final}));
     this.onresult({results: this.results});
@@ -57,7 +59,8 @@ const last = () => sessions[sessions.length - 1];
 def _run(steps: str) -> dict:
     script = (_HARNESS
               + _VOICE_JS % {"mic": 1, "lang": 2, "box": 3,
-                             "quiet_ms": VOICE_QUIET_SECONDS * 1000}
+                             "quiet_ms": VOICE_QUIET_SECONDS * 1000,
+                             "first_ms": VOICE_FIRST_WORD_SECONDS * 1000}
               + steps
               + "\nconsole.log(JSON.stringify({sent, errors, sessions: sessions.length,"
                 " listening: last() ? last().running : false}));")
@@ -116,12 +119,61 @@ window.phVoice();
     assert result["listening"] is False
 
 
-def test_saying_nothing_stops_after_the_quiet_time_and_sends_nothing():
+def test_before_the_first_word_it_waits_eight_seconds():
+    assert VOICE_FIRST_WORD_SECONDS == 8
     result = _run("""
 window.phVoice();
+tick(7000);
+last().say('hoeveel eiwit vandaag');
 tick(4000);
 """)
+    assert result["sent"] == [{"text": "hoeveel eiwit vandaag"}]
+
+
+def test_saying_nothing_stops_after_eight_seconds_and_sends_nothing():
+    result = _run("""
+window.phVoice();
+tick(7900);
+if (!last().running) throw new Error('stopped too early');
+tick(100);
+""")
     assert result["sent"] == []
+    assert result["listening"] is False
+
+
+def test_android_repeating_and_correcting_earlier_words_is_not_doubled():
+    result = _run("""
+window.phVoice();
+last().say('ik heb een');
+last().say('ik heb een apple');        // the whole utterance again
+last().say('ik heb een appel gegeten'); // with a word corrected
+tick(4000);
+""")
+    assert result["sent"] == [{"text": "ik heb een appel gegeten"}]
+
+
+def test_results_that_follow_each_other_are_joined():
+    result = _run("""
+window.phVoice();
+last().say('hoeveel eiwit');
+last().say('zat er in mijn ontbijt');
+tick(4000);
+""")
+    assert result["sent"] == [{"text": "hoeveel eiwit zat er in mijn ontbijt"}]
+
+
+def test_when_chrome_hangs_after_stop_it_is_aborted_after_three_seconds():
+    result = _run("""
+window.phVoice();
+last().say('hoeveel eiwit');
+last().stuck = true;
+window.phVoice();                     // tap: stop, but Chrome never ends
+tick(2900);
+if (sent.length) throw new Error('sent too early');
+tick(100);
+if (!last().aborted) throw new Error('not aborted');
+""")
+    assert result["sent"] == [{"text": "hoeveel eiwit"}]
     assert result["listening"] is False
 
 

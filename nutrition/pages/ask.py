@@ -72,7 +72,8 @@ PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 # Talking to the chat: the browser's own speech recognition (Chrome has it, on
 # the phone and on the PC; it sends the sound to Google to be written out).
 # One question at a time: it keeps listening until nothing new has been heard
-# for VOICE_QUIET_SECONDS, or the microphone is tapped again, and then what it
+# for VOICE_QUIET_SECONDS (VOICE_FIRST_WORD_SECONDS before the first word), or
+# the microphone is tapped again, and then what it
 # heard is tidied (voice.py: misheard words, punctuation) and sent as the
 # question ("ph_voice_text"). The browser ends a session
 # by itself after a short pause (on phones especially); then a new one starts
@@ -81,6 +82,7 @@ PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 # browser has no speech recognition, both buttons stay hidden.
 VOICE_LANGS = {"nl-NL": "NL", "en-US": "EN"}
 VOICE_QUIET_SECONDS = 4
+VOICE_FIRST_WORD_SECONDS = 8      # before the first word it waits longer
 _VOICE_JS = """
 (() => {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -91,7 +93,8 @@ _VOICE_JS = """
   // Shows both buttons (theme: .ph-voice). On <html>, because a redraw of the
   // panel would put the buttons' own style back.
   document.documentElement.classList.add('ph-voice-ok');
-  const KEY = 'ph-voice-lang', QUIET_MS = %(quiet_ms)d;
+  const KEY = 'ph-voice-lang', QUIET_MS = %(quiet_ms)d, FIRST_MS = %(first_ms)d;
+  const STUCK_MS = 3000;      // Chrome said nothing after stop(): abort
   const chosen = () => { try { return localStorage.getItem(KEY) || 'nl-NL'; }
                          catch (e) { return 'nl-NL'; } };
   const label = lang.querySelector('.block') || lang;
@@ -106,11 +109,28 @@ _VOICE_JS = """
   // the silence said stop, so an ending session is not followed by a new one.
   let rec = null, done = '', now = '', stopping = false, failed = false, quiet = null;
   const join = (a, b) => (a && b) ? a + ' ' + b : (a || b);
-  // Chrome on Android can hand back a final result that repeats the ones
-  // before it; then it replaces them instead of being added.
-  const addFinal = (a, b) => {
-    b = b.trim();
-    return a && b.toLowerCase().startsWith(a.toLowerCase()) ? b : join(a, b);
+  // Everything one session heard, in order (as in the unforget app). Chrome on
+  // Android repeats the whole utterance so far in every result ("ik", "ik heb",
+  // "ik heb een appel"), sometimes with earlier words corrected: a result that
+  // holds at least half of the previous one's words replaces it. Other results
+  // follow each other and are joined.
+  const words = (s) => s.toLowerCase().replace(/[^\\p{L}\\p{N}\\s]/gu, '')
+                        .split(/\\s+/).filter(Boolean);
+  const revises = (part, next) => {
+    const left = words(next), a = words(part);
+    const shared = a.filter((w) => { const i = left.indexOf(w);
+                                     if (i < 0) return false; left.splice(i, 1); return true; });
+    return shared.length * 2 >= a.length;
+  };
+  const sessionText = (results) => {
+    let said = '', current = '';
+    for (let i = 0; i < results.length; i++) {
+      const part = ((results[i] && results[i][0] && results[i][0].transcript) || '').trim();
+      if (!part) continue;
+      if (current && !revises(current, part)) said = join(said, current);
+      current = part;
+    }
+    return join(said, current);
   };
   const heard = () => join(done, now);
   const listening = (on) => {
@@ -121,11 +141,20 @@ _VOICE_JS = """
              else if (f.dataset.placeholder !== undefined) f.placeholder = f.dataset.placeholder; }
   };
   const stop = () => {
+    if (stopping) return;
     stopping = true; clearTimeout(quiet);
-    if (rec) { try { rec.stop(); } catch (e) {} }
+    const r = rec;
+    if (!r) return;
+    try { r.stop(); } catch (e) {}
+    // If Chrome never says it has stopped, don't leave the microphone listening.
+    setTimeout(() => {
+      if (rec !== r) return;
+      try { r.abort(); } catch (e) {}
+      if (rec === r) finish();
+    }, STUCK_MS);
   };
-  // Every new word starts the quiet time again.
-  const hush = () => { clearTimeout(quiet); quiet = setTimeout(stop, QUIET_MS); };
+  // Every new word starts the quiet time again; before the first word it is longer.
+  const wait = (ms) => { clearTimeout(quiet); quiet = setTimeout(stop, ms); };
   const finish = () => {
     rec = null; clearTimeout(quiet); listening(false);
     const text = heard().trim(); done = ''; now = '';
@@ -137,15 +166,9 @@ _VOICE_JS = """
     r.maxAlternatives = 1;
     r.onresult = (ev) => {
       if (r !== rec) return;
-      let finals = '', interim = '';
-      for (let i = 0; i < ev.results.length; i++) {
-        const t = ev.results[i][0].transcript;
-        if (ev.results[i].isFinal) finals = addFinal(finals, t);
-        else interim += t;
-      }
-      now = join(finals, interim.trim());
+      now = sessionText(ev.results);
       const f = field(), text = heard(); if (f && text) f.placeholder = text;
-      hush();
+      wait(QUIET_MS);
     };
     r.onerror = (ev) => {
       if (ev.error === 'no-speech' || ev.error === 'aborted') return;
@@ -171,7 +194,7 @@ _VOICE_JS = """
     if (rec) { stop(); return; }
     done = ''; now = ''; stopping = false; failed = false;
     listening(true);
-    if (begin()) hush(); else listening(false);
+    if (begin()) wait(FIRST_MS); else listening(false);
   };
 })();
 """
@@ -943,7 +966,8 @@ def install(db: NutritionDB) -> None:
             return
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
                                        "box": box.id,
-                                       "quiet_ms": VOICE_QUIET_SECONDS * 1000})
+                                       "quiet_ms": VOICE_QUIET_SECONDS * 1000,
+                                       "first_ms": VOICE_FIRST_WORD_SECONDS * 1000})
         if _store()["open"]:
             with panel:
                 show()
