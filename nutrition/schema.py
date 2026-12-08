@@ -266,5 +266,5 @@ chat_conversations = sa.Table(
 COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
-              settings, day_flags, body_log, experiments, ai_cards,
-              chat_conversations]
+              settings, day_flags, body_log, experiments, ai_cards]
+# Not copied: chat_conversations (kept for a day only; its id is text).

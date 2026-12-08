@@ -93,6 +93,11 @@ def test_saving_to_one_that_is_gone_starts_a_new_one(db):
     assert again != old and db.get_conversation(again)["messages"] == "[1]"
 
 
+def test_backups_leave_the_conversations_out():
+    from nutrition import schema
+    assert schema.chat_conversations not in schema.COPY_ORDER
+
+
 # --- the panel ---------------------------------------------------------------------
 async def test_an_earlier_conversation_can_be_opened_again(seeded, user, monkeypatch):
     db, _ = seeded
