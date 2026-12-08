@@ -248,8 +248,23 @@ ai_cards = sa.Table(
     sa.Column("data", sa.Text),
 )
 
+# The chat's conversations, kept for a day so one can be opened again
+# (pages/ask.py). messages is the panel's list as JSON, without photos.
+# Rows not updated for CHAT_KEEP_HOURS are deleted by db.save_conversation.
+chat_conversations = sa.Table(
+    "chat_conversations", metadata,
+    # a random key, not a number: SQLite hands a deleted row's number out
+    # again, and a tab still holding it would write over another conversation
+    sa.Column("id", sa.Text, primary_key=True),
+    sa.Column("title", sa.Text, nullable=False),
+    sa.Column("messages", sa.Text, nullable=False),
+    _created_at(),
+    sa.Column("updated_at", sa.Text, nullable=False),   # UTC, with microseconds
+)
+
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
 COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
               settings, day_flags, body_log, experiments, ai_cards]
+# Not copied: chat_conversations (kept for a day only; its id is text).

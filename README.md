@@ -132,7 +132,10 @@ everything else.
   "Why was last Friday graded so low?", "On which weekdays do I eat the most
   sugar?". Put it away with the arrow to look something up yourself and open
   it again: the conversation stays while you move between pages, until you
-  close the tab or start a new one. Answers come from Claude, which gets a
+  close the tab or start a new one. Each conversation is also kept for 24
+  hours (without its photos): the clock button at the top of the chat lists
+  them, and a tap opens one again to read back or carry on. After 24 hours
+  without a new message it is deleted. Answers come from Claude, which gets a
   handful of read-only look-ups into your log and cannot change anything.
   You can also tell it what you ate ("log 300 g kwark and a banana"): it
   looks the foods up in your library and shows a list with **Add** and
@@ -696,7 +699,8 @@ nutrition/
 │  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
 │  ├─ planner.py     day grade and Plan-a-day maths
 │  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
-│  ├─ assistant.py (the look-ups), chat.py (the conversation), chat_actions.py
+│  ├─ assistant.py (the look-ups), chat.py (the conversation), chat_actions.py,
+│  │  chat_history.py (conversations kept for a day)
 │  ├─ cards.py       Pattern of the day: written by Claude at most once a day
 │  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py, clock.py (what "today" is)
 │  ├─ highlights.py, nutrients.py, ui.py

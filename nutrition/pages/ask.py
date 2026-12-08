@@ -7,20 +7,21 @@ The conversation loop is ``chat.py``; this only shows it. ``install`` is
 called for every page by the page wrapper in ``main.py``.
 
 The conversation is kept in the server's memory for this browser tab
-(``app.storage.tab``): closing the tab, or a restart of the app, ends it.
-Nothing of it is written to the database.
+(``app.storage.tab``), and for a day in the database as well
+(``chat_history``, ``db.save_conversation``), without its photos: the
+history button in the panel's header opens one of those again.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
-from datetime import date
+from datetime import date, datetime, timezone
 
 from nicegui import app, background_tasks, run, ui
 
 from nutrition.core import theme, timing
 
-from .. import chat, chat_actions, clock, labels, photopick, voice
+from .. import chat, chat_actions, chat_history, clock, labels, photopick, voice
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 from .library import _food_form, _meal_dialog
@@ -290,6 +291,19 @@ def _money(dollars: float) -> str:
     return f"${dollars:.2f}" if dollars >= 0.005 or dollars == 0 else "under $0.01"
 
 
+def _when(utc: str) -> str:
+    """'14:05' today, 'yesterday 21:40' before: a kept conversation's last change
+    (stored in UTC) in local time."""
+    try:
+        at = datetime.strptime(utc[:19], "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=timezone.utc).astimezone()
+    except (TypeError, ValueError):
+        return ""
+    today = datetime.now().astimezone().date()
+    return (at.strftime("%H:%M") if at.date() == today
+            else "yesterday " + at.strftime("%H:%M"))
+
+
 def _store() -> dict:
     """This tab's conversation: ``{"open": bool, "busy": bool, "messages":
     [{"role", "text", "lookups", "cost", "error"}]}``."""
@@ -338,6 +352,11 @@ def install(db: NutritionDB) -> None:
                 'flat round dense color=grey-7 aria-label="Start a new conversation"'
                 ).mark("ask-new")
             new_button.tooltip("New conversation")
+            history_button = ui.button(icon="history",
+                                       on_click=lambda: show_history()).props(
+                'flat round dense color=grey-7 '
+                'aria-label="Open an earlier conversation"').mark("ask-history")
+            history_button.tooltip("Earlier conversations (last 24 hours)")
             ui.button(icon="expand_more", on_click=lambda: put_away()).props(
                 'flat round dense color=grey-7 aria-label="Put the assistant away"'
                 ).mark("ask-close")
@@ -476,6 +495,74 @@ def install(db: NutritionDB) -> None:
         send_button.set_enabled(not state["busy"])
         draw_attached()
         to_bottom()
+        keep(state)
+
+    def keep(state: dict) -> None:
+        """Into the database when the conversation changed since it was last
+        kept: one write, none on a redraw that changed nothing."""
+        if not state["messages"]:
+            return
+        kept = chat_history.for_keeping(state["messages"])
+        if kept == state.get("kept"):
+            return
+        try:
+            state["conversation_id"] = db.save_conversation(
+                state.get("conversation_id"), chat_history.title_of(state["messages"]),
+                kept)
+            state["kept"] = kept
+        except Exception as problem:          # keeping it must never break the chat
+            print(f"chat: could not keep the conversation: {problem}")
+
+    def show_history() -> None:
+        """The conversations of the last 24 hours; one tap opens it here."""
+        state = _store()
+        try:
+            rows = db.recent_conversations()
+        except Exception:
+            rows = []
+        with ui.dialog() as dialog, ui.card().classes("ph-card").style(
+                "min-width:300px;max-width:440px"):
+            ui.label("Earlier conversations").classes("text-lg ph-display")
+            ui.label("Kept for 24 hours, without photos.").classes(
+                "ph-muted text-sm")
+            if not rows:
+                ui.label("None yet.").classes("ph-muted text-sm").mark(
+                    "ask-history-empty")
+            for n, row in enumerate(rows):
+                current = row["id"] == state.get("conversation_id")
+                with ui.button(on_click=lambda r=row: open_kept(r["id"], dialog)
+                               ).props("flat no-caps align=left").classes(
+                        "w-full").style("text-align:left").mark(
+                        f"ask-history-item ask-history-{n}"):
+                    with ui.column().classes("gap-0 items-start w-full"):
+                        ui.label(row["title"]).classes("text-sm").style(
+                            f"color:{theme.INK}")
+                        ui.label(_when(row["updated_at"])
+                                 + (" · open now" if current else "")).classes(
+                            "ph-muted").style("font-size:11px")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Close", on_click=dialog.close).props("flat")
+        dialog.open()
+
+    def open_kept(conversation_id: str, dialog) -> None:
+        state = _store()
+        dialog.close()
+        if state["busy"]:
+            ui.notify("Still answering: open it when the answer is in.")
+            return
+        if conversation_id == state.get("conversation_id"):
+            return
+        row = db.get_conversation(conversation_id)
+        messages = chat_history.from_kept(row["messages"]) if row else []
+        if not messages:
+            ui.notify("That conversation is no longer kept.")
+            return
+        state["messages"] = messages
+        state["conversation_id"] = conversation_id
+        state["kept"] = chat_history.for_keeping(messages)
+        state.pop("last_photo", None)
+        state.pop("photo", None)
+        draw()
 
     def draw_attached() -> None:
         """The photo waiting to go with the next question, if any; else the
@@ -971,6 +1058,8 @@ def install(db: NutritionDB) -> None:
             return
         state["messages"] = []
         state.pop("last_photo", None)
+        state.pop("conversation_id", None)     # the next question starts a new one
+        state.pop("kept", None)
         draw()
 
     async def send(text: str | None = None) -> None:
