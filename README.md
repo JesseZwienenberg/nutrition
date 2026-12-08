@@ -457,8 +457,8 @@ The photo also goes along with your follow-up messages, so "it was just this
 once" or "what about the bread?" can still look at it. A small line above the
 text box says so; its cross stops sending it, and a new photo or a new
 conversation replaces or forgets it. Each follow-up with the photo costs a
-little more (the photo is read again; roughly a tenth of a cent on Fast, an
-estimate). Recognising the food and the amounts is done by the chat's model;
+little more (the photo is read again in each step of the answer: roughly a
+tenth of a cent on Fast and 2 cents on Balanced, an estimate). Recognising the food and the amounts is done by the chat's model;
 the values of foods that aren't in your library by Balanced (or Best).
 
 ### Reading a label from a photo
