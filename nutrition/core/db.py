@@ -21,6 +21,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine, event, exc, inspect, text
 from sqlalchemy.engine import Connection, Engine
 
+from nutrition.core import timing
+
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 # The schema the app created by itself before Alembic was introduced.
 BASELINE_REVISION = "0001"
@@ -48,10 +50,12 @@ def make_engine(url: str, autocommit: bool = False) -> Engine:
             cursor.execute("PRAGMA foreign_keys = ON")
             cursor.close()
 
+        timing.install_db(engine)
         return engine
     engine = (create_engine(url, isolation_level="AUTOCOMMIT", pool_size=2)
               if autocommit else create_engine(url))
     _ping_when_idle(engine)
+    timing.install_db(engine)
     return engine
 
 
@@ -78,11 +82,14 @@ def _ping_when_idle(engine: Engine) -> None:
         idle = time.monotonic() - record.info.get("last_used", 0.0)
         if idle < PING_AFTER_IDLE_SECONDS:
             return
+        start = time.perf_counter()
         try:
             alive = engine.dialect.do_ping(dbapi_connection)
         except Exception as problem:  # noqa: BLE001
+            timing.ping(start, alive=False)
             # the pool throws this connection away and hands out a new one
             raise exc.DisconnectionError() from problem
+        timing.ping(start, alive=bool(alive))
         if not alive:
             raise exc.DisconnectionError()
 

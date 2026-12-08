@@ -5,7 +5,7 @@ from datetime import date
 
 from nicegui import ui
 
-from nutrition.core import theme
+from nutrition.core import theme, timing
 
 from .. import cards, chat, clock, daytypes, planner, settings
 from ..db import NutritionDB
@@ -234,6 +234,17 @@ def render(db: NutritionDB) -> None:
                     _choice(db, key_, {
                         "on": ("On", f"About ${typical:.3f} each time."),
                         "off": ("Off", "No card, and no calls for it.")})
+            with theme.card(pad=20, cls="w-full"):
+                ui.label("Diagnostics").classes("ph-display text-xl")
+                ui.label("For finding out why something is slow. Nothing "
+                         "changes in the app itself.").classes(
+                    "ph-muted text-sm").style("margin-bottom:10px")
+                _choice(db, "timing_logs", {
+                    "on": ("Timing logs on", "The server's log notes how long pages, "
+                           "opening the chat and slow database questions take, and "
+                           "when the server was busy."),
+                    "off": ("Off", "Nothing extra in the log.")},
+                    on_change=lambda v: timing.set_enabled(v == "on"))
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Backup").classes("ph-display text-xl")
                 ui.label("One file with everything: foods, photos, every day "

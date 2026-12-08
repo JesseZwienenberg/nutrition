@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.background import BackgroundTask
 from nicegui import app, ui
 
-from nutrition.core import asyncio_quiet, config, theme
+from nutrition.core import asyncio_quiet, config, theme, timing
 
 from nutrition.db import NutritionDB, today_iso
 from nutrition.pages import (alcohol, compare, diary, food_detail, goals,
@@ -196,8 +196,10 @@ def page(path: str):
                 planner.set_formula(chosen["grade_formula"])
                 clock.set_day_end(chosen["day_end"])
                 theme.apply_theme(chosen["theme"])
-                result = func(*args, **kwargs)
-                ask_page.install(db)       # the assistant's button, on every page
+                timing.set_enabled(chosen["timing_logs"] == "on")
+                with timing.timed(f"page {path} built on the server"):
+                    result = func(*args, **kwargs)
+                    ask_page.install(db)   # the assistant's button, on every page
                 return result
         return ui.page(path)(build)
     return decorate
@@ -315,6 +317,7 @@ def page_settings():
 
 def main() -> None:
     asyncio_quiet.install()
+    app.on_startup(timing.start_watchdog)
     ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon=STATIC_DIR / "favicon.png",
            reconnect_timeout=RECONNECT_SECONDS)
 

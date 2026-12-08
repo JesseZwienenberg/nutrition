@@ -35,6 +35,9 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     # When a day ends: a snack at 00:30 still counts for the day before when
     # this is 01:00 or later. See clock.py.
     "day_end": ("00:00", DAY_ENDS),
+    # Timing logs: how long pages, the chat and database queries take, in the
+    # server's log. For finding slow spots; see core/timing.py.
+    "timing_logs": ("on", ("on", "off")),
 }
 
 DEFAULTS = {key: default for key, (default, _) in CHOICES.items()}
