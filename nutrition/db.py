@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import mimetypes
 import threading
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import requests
@@ -1999,6 +2000,52 @@ class NutritionDB:
 
     def delete_saved_plan(self, plan_id: int) -> None:
         self.db.execute("DELETE FROM saved_plans WHERE id = ?", (plan_id,))
+
+
+    # ---- the chat's conversations, kept for a day (pages/ask.py) ---------------
+    CHAT_KEEP_HOURS = 24
+
+    def _chat_cutoff(self) -> str:
+        return (datetime.now(timezone.utc) - timedelta(hours=self.CHAT_KEEP_HOURS)
+                ).strftime("%Y-%m-%d %H:%M:%S")
+
+    @_atomic
+    def save_conversation(self, conversation_id: str | None, title: str,
+                          messages: str) -> str:
+        """Keep a conversation (``messages`` as JSON text) and return its id
+        (a random key): a new row when ``conversation_id`` is None or no longer
+        kept. Every save also deletes the conversations not touched for
+        CHAT_KEEP_HOURS."""
+        # to the microsecond: newest first must hold for two saves in one second
+        # (the id is random, so it cannot break the tie); still compares as text
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
+        self.db.execute("DELETE FROM chat_conversations WHERE updated_at < ?",
+                        (self._chat_cutoff(),))
+        if conversation_id is not None and self.db.query_one(
+                "SELECT id FROM chat_conversations WHERE id = ?", (conversation_id,)):
+            self.db.execute("UPDATE chat_conversations SET title = ?, messages = ?, "
+                            "updated_at = ? WHERE id = ?",
+                            (title, messages, now, conversation_id))
+            return conversation_id
+        new_id = uuid.uuid4().hex
+        self.db.execute("INSERT INTO chat_conversations(id, title, messages, "
+                        "created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                        (new_id, title, messages, now[:19], now))
+        return new_id
+
+    def recent_conversations(self) -> list[dict]:
+        """The conversations kept (touched in the last CHAT_KEEP_HOURS), newest
+        first: id, title, created_at, updated_at (UTC). Without their messages."""
+        return self.db.query("SELECT id, title, created_at, updated_at "
+                             "FROM chat_conversations WHERE updated_at >= ? "
+                             "ORDER BY updated_at DESC", (self._chat_cutoff(),))
+
+    def get_conversation(self, conversation_id: str) -> dict | None:
+        """One kept conversation with its messages (JSON text), or None when
+        it is gone or older than CHAT_KEEP_HOURS."""
+        return self.db.query_one("SELECT id, title, messages, updated_at "
+                                 "FROM chat_conversations WHERE id = ? AND updated_at >= ?",
+                                 (conversation_id, self._chat_cutoff()))
 
 
 def today_iso() -> str:

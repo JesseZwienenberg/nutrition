@@ -32,6 +32,7 @@ nutrition/chat_actions.py  what the assistant may propose (log foods, a new food
 nutrition/labels.py      a photo of a label -> food values, one call (Read a label)  uses db, no UI
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
+nutrition/chat_history.py  the chat's conversations kept for a day: as JSON without photos  pure
 nutrition/voice.py       a spoken question tidied (misheard words, punctuation) by Fast; never raises  uses db, no UI
 nutrition/photopick.py   a food's photo online (find: Open Food Facts + Openverse/Commons, search_terms), Claude's pick + crop, prepare  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
@@ -92,7 +93,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo).
 
 ## Conventions
 
@@ -187,6 +188,13 @@ What the tests are:
   `tidy_question` call): the model only lists misheard words and a sentence; code
   applies the swaps (few, alike, no capitalised word) and takes the sentence only when
   its words equal his. Any trouble sends the words as heard; cost as `voice` in usage.
+  Each conversation is also kept for a day (`chat_conversations`, migration 0016):
+  the panel's `keep` writes `chat_history.for_keeping(messages)` (no photos) with
+  `db.save_conversation` when it changed since the last draw, under a random key in
+  the tab store (`conversation_id`; not a number, SQLite reuses those). Every save
+  deletes rows not updated for `CHAT_KEEP_HOURS` (24); `recent_conversations` and
+  `get_conversation` never hand out older ones. The history button opens one into
+  the tab store; cards keep their state, a new food on one has no photo.
 - **The assistant never writes.** `chat.ask` gives Claude the look-ups in
   `assistant.TOOLS` plus `chat_actions.PROPOSE_LOG` and `PROPOSE_FOOD`. Those only
   validate (`chat_actions.check`, `check_food`) and return a proposal in
@@ -340,7 +348,8 @@ file and the hosted database by itself. Make them safe to run on real data.
 Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`,
 0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
 0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`,
-0014 `log_entries.client_id` (unique), 0015 `foods.icon`. All additive.
+0014 `log_entries.client_id` (unique), 0015 `foods.icon`, 0016 `chat_conversations`
+(deletes its own rows after a day). All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in
