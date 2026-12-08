@@ -32,6 +32,9 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     "card_notes": ("on", ("on", "off")),
     # Claude's read of an experiment's result, once it has ended.
     "card_verdict": ("on", ("on", "off")),
+    # A new food saved without a photo gets Claude's pick from online photos,
+    # in the background; see photopick.auto_photo.
+    "auto_photo": ("on", ("on", "off")),
     # When a day ends: a snack at 00:30 still counts for the day before when
     # this is 01:00 or later. See clock.py.
     "day_end": ("00:00", DAY_ENDS),

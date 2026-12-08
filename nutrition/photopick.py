@@ -43,7 +43,12 @@ MAX_TOKENS = 400
 THINKING = {"type": "disabled"}
 MAX_SHOWN = 9                      # photos shown and looked at (a 3 x 3 grid)
 MIN_SIDE = 0.15                    # a crop narrower than this is not believed
-_FETCH_TIMEOUT = 8
+_FETCH_TIMEOUT = (3, 4)            # connect, read: a slow photo is skipped
+# Time limits, so the chooser never hangs: the SDK's own default is ten
+# minutes with two retries, and once a pick took longer than five minutes.
+TERMS_SECONDS = 5                  # the search terms (else: the name)
+SEARCH_SECONDS = 7                 # the photo sites (what came back by then)
+PICK_SECONDS = 15                  # Claude's pick, fetching the photos included
 _UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
 SYSTEM = """You choose the photo for a food in someone's personal food log. \
@@ -144,10 +149,22 @@ async def pick(db: NutritionDB, name: str, photos: list[dict], client=None,
         return Pick(error="this month's budget is used up")
     photos = photos[:MAX_SHOWN]
     if thumbs is None:
-        thumbs = await asyncio.to_thread(fetch_thumbs, photos)
+        try:
+            thumbs = await asyncio.wait_for(asyncio.to_thread(fetch_thumbs, photos),
+                                            PICK_SECONDS / 2)
+        except asyncio.TimeoutError:
+            return Pick(error="the photos took too long to fetch")
     shown = [(i, data) for i, data in enumerate(thumbs[:len(photos)]) if data]
     if not shown:
         return Pick(error="none of the photos could be fetched")
+    try:
+        return await asyncio.wait_for(_ask_pick(db, name, photos, shown, client),
+                                      PICK_SECONDS)
+    except asyncio.TimeoutError:
+        return Pick(error="Claude took too long")
+
+
+async def _ask_pick(db, name, photos, shown, client) -> Pick:
 
     content: list[dict] = []
     from .storage import sniff_mime
@@ -166,7 +183,8 @@ async def pick(db: NutritionDB, name: str, photos: list[dict], client=None,
         response = await client.messages.create(
             model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, thinking=THINKING,
             tools=[PICK], tool_choice={"type": "tool", "name": PICK["name"]},
-            messages=[{"role": "user", "content": content}])
+            messages=[{"role": "user", "content": content}],
+            timeout=PICK_SECONDS, max_retries=0)
     except Exception as exc:  # noqa: BLE001
         return Pick(error=f"{type(exc).__name__}: {exc}")
     tokens_in = getattr(response.usage, "input_tokens", 0) or 0
@@ -218,13 +236,16 @@ async def search_terms(db: NutritionDB, name: str, client=None) -> list[str]:
         return [name]
     if chat.usage(db)["cost"] >= chat.budget():
         return [name]
+    if name.lower() in _terms_cache:
+        return list(_terms_cache[name.lower()])
     client = client or await asyncio.to_thread(chat._client)
     try:
-        response = await client.messages.create(
+        response = await asyncio.wait_for(client.messages.create(
             model=MODEL, max_tokens=100, thinking=THINKING, tools=[TERMS],
             tool_choice={"type": "tool", "name": TERMS["name"]},
-            messages=[{"role": "user", "content": f"The food: {name}"}])
-    except Exception:  # noqa: BLE001
+            messages=[{"role": "user", "content": f"The food: {name}"}],
+            timeout=TERMS_SECONDS, max_retries=0), TERMS_SECONDS)
+    except Exception:  # noqa: BLE001 - a timeout too: search with the name
         return [name]
     tokens_in = getattr(response.usage, "input_tokens", 0) or 0
     tokens_out = getattr(response.usage, "output_tokens", 0) or 0
@@ -233,8 +254,12 @@ async def search_terms(db: NutritionDB, name: str, client=None) -> list[str]:
     call = next((b for b in response.content if getattr(b, "type", "") == "tool_use"),
                 None)
     terms = (getattr(call, "input", None) or {}).get("terms") or []
-    terms = [str(t).strip()[:40] for t in terms if str(t).strip()][:2]
-    return terms or [name]
+    terms = [str(t).strip()[:40] for t in terms if str(t).strip()][:2] or [name]
+    _terms_cache[name.lower()] = terms
+    return list(terms)
+
+
+_terms_cache: dict[str, list[str]] = {}     # name -> terms, while the app runs
 
 
 @dataclass
@@ -253,10 +278,20 @@ async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -
     code = str(food.get("product_id") or "") if food.get("source") == "off" else ""
     name = " ".join(str(x) for x in (food.get("name"), food.get("brand")) if x).strip()
     terms = await search_terms(db, str(food.get("name") or ""), client=client)
-    off = asyncio.to_thread(importer.off_photos, code) if code else \
-        asyncio.to_thread(importer.off_photo_search, name)
-    web = [asyncio.to_thread(importer.web_photos, t) for t in terms]
-    results = await asyncio.gather(off, *web)
+    empty = {"photos": [], "error": None}
+    tasks = [asyncio.ensure_future(asyncio.to_thread(importer.off_photos, code) if code
+                                   else asyncio.to_thread(importer.off_photo_search, name))]
+    tasks += [asyncio.ensure_future(asyncio.to_thread(importer.web_photos, t))
+              for t in terms]
+    # what came back in time; a site that is slower is left out this once
+    await asyncio.wait(tasks, timeout=SEARCH_SECONDS)
+    results = []
+    for task in tasks:
+        if task.done() and not task.cancelled() and task.exception() is None:
+            results.append(task.result())
+        else:
+            task.cancel()
+            results.append({**empty, "error": "too slow"})
     photos = [dict(p, source=p.get("source") or "off") for p in
               results[0]["photos"][:OFF_SHOWN]]
     seen = {p["full"] for p in photos}
@@ -272,3 +307,29 @@ async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -
         return Found(photos, Pick(error="no photos" if not photos else "not asked"), error)
     made = await pick(db, name or "this food", photos, client=client)
     return Found(photos, made, error)
+
+
+async def auto_photo(db: NutritionDB, food_id: int, client=None) -> str | None:
+    """Give a new food without a photo Claude's pick, cropped, in the
+    background (setting ``auto_photo``). Only a food that still has no photo
+    when the photo is ready gets it, so one chosen meanwhile is never
+    replaced. Returns the photo's name, or None. Never raises."""
+    from . import settings
+    try:
+        if settings.get(db, "auto_photo") != "on":
+            return None
+        if client is None and not chat.available():
+            return None
+        food = db.get_food(food_id)
+        if (not food or food.get("image_path") or food.get("is_meal")
+                or food.get("archived") or food.get("is_custom")):
+            return None
+        found = await find(db, food, client=client)
+        made = found.pick
+        if made.index is None:
+            return None
+        path = await asyncio.to_thread(prepare, found.photos[made.index], made.box)
+        return path if db.set_food_photo_if_none(food_id, path) else None
+    except Exception as exc:  # noqa: BLE001 - a photo is a nicety
+        print(f"[nutrition] no automatic photo for food {food_id}: {exc}")
+        return None

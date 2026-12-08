@@ -568,6 +568,19 @@ class NutritionDB:
             storage.photos.adopt(image_path)
         return image_path
 
+    def set_food_photo_if_none(self, food_id: int, image_path: str) -> bool:
+        """Give a food this photo only if it still has none (the photo found
+        in the background must not replace one chosen meanwhile). Returns
+        whether it did."""
+        if not self.db.query_one(
+                "SELECT id FROM foods WHERE id = ? AND COALESCE(image_path, '') = ''",
+                (food_id,)):
+            return False
+        self.db.execute("UPDATE foods SET image_path = ? WHERE id = ? "
+                        "AND COALESCE(image_path, '') = ''",
+                        (self._keep_photo(image_path), food_id))
+        return True
+
     def set_food_photo(self, food_id: int, image_path: str) -> None:
         """Give a food another photo, or none with "", and change nothing
         else: for a food logged just once, which has no form of its own.

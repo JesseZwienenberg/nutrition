@@ -1042,8 +1042,10 @@ def _sheet_filled(db, state, sheet_state, body, dialog, refresh_all) -> None:
         if problem := _amount_problem(amount["grams"]):
             ui.notify(problem, type="warning")
             return
-        newfood.add(db, values, amount["grams"], state["day"], keep=keep,
-                    planned=planned_add, image_path=fill["photo"])
+        food_id, _ = newfood.add(db, values, amount["grams"], state["day"], keep=keep,
+                                 planned=planned_add, image_path=fill["photo"])
+        if food_id and not fill["photo"]:
+            ui_.photo_in_background(db, food_id)     # kept in your foods, no photo
         ui.notify(f'Added {values["name"]}' + (" as planned" if planned_add else "")
                   + (", and kept it in your foods" if keep else ""), type="positive")
         dialog.close()

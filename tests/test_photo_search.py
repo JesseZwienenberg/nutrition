@@ -183,3 +183,138 @@ async def test_the_found_photo_can_be_left_off(seeded, user: User, monkeypatch):
     await _until(lambda: db.entries_for_day(today_iso())[-1]["name"] == "Corndog")
     assert used == {}
     assert not db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])["image_path"]
+
+
+# --- fast enough, never stuck --------------------------------------------------------------
+
+def test_small_photos_straight_from_where_they_live():
+    q = importer._quick_thumb
+    assert q("https://live.staticflickr.com/65535/123_abc12_b.jpg", "x") == \
+        "https://live.staticflickr.com/65535/123_abc12.jpg"
+    assert q("https://upload.wikimedia.org/wikipedia/commons/a/ab/Corn_dog.jpg", "x") == \
+        ("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Corn_dog.jpg/"
+         "400px-Corn_dog.jpg")
+    assert q("https://example.org/photo.jpg", "slow-thumb") == "slow-thumb"
+
+
+async def test_a_slow_photo_site_is_left_out(db, monkeypatch):
+    import time
+    monkeypatch.setattr(photopick, "SEARCH_SECONDS", 0.3)
+    off = [{"key": "o1", "thumb": "https://off/1.jpg", "full": "https://off/1f.jpg"}]
+    monkeypatch.setattr(importer, "off_photo_search", lambda q: {"photos": off, "error": None})
+    monkeypatch.setattr(importer, "web_photos",
+                        lambda q, limit=6: time.sleep(2) or {"photos": [], "error": None})
+    started = time.monotonic()
+    found = await photopick.find(db, {"name": "Corndog"}, pick_it=False)
+    assert time.monotonic() - started < 1.5
+    assert [p["key"] for p in found.photos] == ["o1"]
+
+
+async def test_a_pick_that_takes_too_long_gives_up(db, monkeypatch):
+    monkeypatch.setattr(photopick, "PICK_SECONDS", 0.3)
+
+    class Slow:
+        class messages:
+            @staticmethod
+            async def create(**kwargs):
+                await asyncio.sleep(5)
+    photos = [{"key": "a", "thumb": "t", "full": "f"}]
+    made = await photopick.pick(db, "Corndog", photos, client=Slow(), thumbs=[b"\xff\xd8x"])
+    assert made.index is None and made.error == "Claude took too long"
+
+
+@pytest.mark.photo_search
+async def test_search_terms_are_remembered_and_limited(db, monkeypatch):
+    photopick._terms_cache.clear()
+    client = Scripted(response(use("search_terms", {"terms": ["baguette"]}), stop="tool_use"))
+    assert await photopick.search_terms(db, "Stokbrood", client=client) == ["baguette"]
+    assert await photopick.search_terms(db, "stokbrood", client=client) == ["baguette"]
+    assert len(client.sent) == 1                                    # asked once
+    assert client.sent[0]["timeout"] == photopick.TERMS_SECONDS
+    assert client.sent[0]["max_retries"] == 0
+    photopick._terms_cache.clear()
+
+
+# --- a photo for a new food, in the background --------------------------------------------
+
+def _auto(monkeypatch, photo_key="w1"):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    photo = {"key": photo_key, "thumb": "https://web/1t.jpg", "full": "https://web/1.jpg"}
+
+    async def fake_find(db, food, client=None, pick_it=True):
+        return photopick.Found([photo], photopick.Pick(index=0, box=(.1, .1, .9, .9)))
+    monkeypatch.setattr(photopick, "find", fake_find)
+    used = {}
+
+    def fake_prepare(p, box=None):
+        from nutrition.core import config
+        config.IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+        (config.IMAGES_DIR / "auto.jpg").write_bytes(b"\xff\xd8\xff\xe0 photo")
+        used.update(key=p["key"], box=box)
+        return "auto.jpg"
+    monkeypatch.setattr(photopick, "prepare", fake_prepare)
+    return used
+
+
+async def test_a_new_food_gets_a_photo_by_itself(db, monkeypatch, data_dir):
+    used = _auto(monkeypatch)
+    food = db.upsert_food({"name": "Corndog", "energy_kcal": 289})
+    assert await photopick.auto_photo(db, food) == "auto.jpg"
+    assert db.get_food(food)["image_path"] and used["box"] == (.1, .1, .9, .9)
+
+
+async def test_a_photo_chosen_meanwhile_is_kept(db, monkeypatch, data_dir):
+    _auto(monkeypatch)
+    food = db.upsert_food({"name": "Corndog", "energy_kcal": 289})
+    real_find = photopick.find
+
+    async def chosen_meanwhile(db_, f, client=None, pick_it=True):
+        db.set_food_photo(food, "mine.jpg")
+        return await real_find(db_, f, client=client, pick_it=pick_it)
+    monkeypatch.setattr(photopick, "find", chosen_meanwhile)
+    assert await photopick.auto_photo(db, food) is None
+    assert db.get_food(food)["image_path"] == "mine.jpg"
+
+
+async def test_no_photo_by_itself_when_switched_off_or_not_wanted(seeded, monkeypatch):
+    from nutrition import settings
+    db, ids = seeded
+    _auto(monkeypatch)
+    food = db.upsert_food({"name": "Corndog", "energy_kcal": 289})
+    settings.set_value(db, "auto_photo", "off")
+    assert await photopick.auto_photo(db, food) is None
+    settings.set_value(db, "auto_photo", "on")
+    assert await photopick.auto_photo(db, ids["meal_wrap"]) is None        # a meal
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert await photopick.auto_photo(db, food) is None                     # no key
+    assert not db.get_food(food)["image_path"]
+
+
+async def test_saving_a_new_food_starts_it(seeded, user: User, monkeypatch):
+    db, _ = seeded
+    _auto(monkeypatch)
+    await user.open("/today")
+    user.find(marker="add-food").click()
+    await user.should_see("Browse all")
+    user.find(marker="sheet-search").type("Corndog")
+    user.find(marker="sheet-new-form").click()
+    await user.should_see(marker="food-save")
+    user.find(marker="food-save").click()
+    await user.should_see("How much?")
+    food = next(f for f in db.foods() if f["name"] == "Corndog")
+    await _until(lambda: db.get_food(food["id"])["image_path"])
+
+
+async def test_the_chooser_says_when_claude_could_not_pick(seeded, user: User, monkeypatch):
+    db, _ = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    food = db.upsert_food({"name": "Corndog", "energy_kcal": 289, "image_path": "x.jpg"})
+    off = [{"key": "o1", "thumb": "https://off/1.jpg", "full": "https://off/1f.jpg"}]
+    monkeypatch.setattr(importer, "off_photo_search", lambda q: {"photos": off, "error": None})
+
+    async def no_pick(db_, name, photos, client=None, thumbs=None):
+        return photopick.Pick(error="Claude took too long")
+    monkeypatch.setattr(photopick, "pick", no_pick)
+    await user.open(f"/food/{food}")
+    user.find(marker="food-choose-photo").click()
+    await user.should_see(marker="chooser-no-pick")
