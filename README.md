@@ -364,6 +364,34 @@ own analyses, so its numbers are the ones the pages show:
 - **Experiments** (the Experiments page's numbers) and **energy use** (the
   Weight page's estimate, with its interval).
 
+### It looks things up online
+
+For a product that isn't in your library ("dip en smeer van de Jumbo"), the
+chat first searches **Open Food Facts** (free). When it finds the product,
+the app takes the label values from there itself, by barcode, and the card
+says "label values from Open Food Facts"; Into my library then keeps the
+barcode and the product photo. Not on Open Food Facts: it **searches the
+web** (Claude's own web search, at most three searches per question, from
+the Netherlands), for instance the shop's product page. Values it reads on a
+page show as "values from jumbo.com (read by Claude)", and the app only
+accepts them from a page that search really found. Only when neither has
+the product are the values estimated (Balanced or Best, see below). Your own
+values always come first.
+
+It also estimates amounts itself: "three quarters of a baguette" becomes
+grams from what a baguette usually weighs (searching the web if unsure), and
+it says which weight it assumed, so you can correct it. A food's portion
+(one slice, say) is no longer taken for the whole thing.
+
+A web search costs about 1 cent ($10 per 1,000) on top of the tokens, and
+the pages it reads count as input; it is in the panel's monthly total. If web
+search is switched off for your key (Claude Console → Settings →
+Capabilities), the chat simply goes on without it.
+
+Later questions know what the cards above held (which foods, amounts and
+where their values came from), and when the chat makes a corrected card, it
+replaces the one still waiting, so there is never more than one to add.
+
 ### Adding a new food by chat
 
 Type a label into the chat ("add Skyr naturel from Milbona: 63 kcal, 11 g

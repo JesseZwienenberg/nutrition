@@ -349,6 +349,50 @@ def _off_search(query: str, limit: int = 12) -> dict:
     return {"hits": hits, "error": None}
 
 
+def off_products(query: str, limit: int = 5, details: int = 3) -> dict:
+    """Products on Open Food Facts with their label values, for the chat:
+    ``{"hits": [{"barcode", "name", "brand", "image", "per_100g"}], "error"}``.
+    The search asks for the nutriments too; a hit that comes without them is
+    looked up one by one (at most ``details`` of them). Hits without any
+    values are left out. Never raises."""
+    query = (query or "").strip()
+    if not query:
+        return {"hits": [], "error": None}
+    try:
+        r = requests.get(
+            _OFF_SEARCH,
+            params={"q": query, "page_size": limit,
+                    "fields": "code,product_name,brands,image_front_url,"
+                              "image_front_small_url,nutriments"},
+            headers={"User-Agent": _OFF_UA}, timeout=12)
+        r.raise_for_status()
+        data = r.json()
+    except Exception as exc:  # noqa: BLE001
+        reason = _describe(exc)
+        print(f"[import] Open Food Facts search failed: {reason}")
+        return {"hits": [], "error": reason}
+    hits, looked_up = [], 0
+    for p in (data.get("hits") or [])[:limit]:
+        name = (p.get("product_name") or "").strip()
+        code = str(p.get("code") or "")
+        if not name or not code:
+            continue
+        brand = p.get("brands") or ""
+        if isinstance(brand, list):
+            brand = ", ".join(brand)
+        image = p.get("image_front_url") or p.get("image_front_small_url") or ""
+        values = _map_off_nutriments(p.get("nutriments") or {})
+        if not any(values.values()) and looked_up < details:
+            looked_up += 1
+            found = _off_import(code, name, brand, image)
+            values, image = found.values, found.image or image
+        if not any(values.values()):
+            continue
+        hits.append({"barcode": code, "name": name, "brand": brand,
+                     "image": image, "per_100g": values})
+    return {"hits": hits, "error": None}
+
+
 def _f(nutriments: dict, key: str, mult: float = 1.0) -> float:
     v = nutriments.get(key)
     n = _num(v)
