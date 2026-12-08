@@ -18,7 +18,7 @@ from datetime import date
 
 from nicegui import app, run, ui
 
-from nutrition.core import theme
+from nutrition.core import theme, timing
 
 from .. import chat, chat_actions, clock, labels, photopick, voice
 from ..db import NutritionDB, today_iso
@@ -886,10 +886,13 @@ def install(db: NutritionDB) -> None:
                     f"color:{theme.MUTED};margin-top:4px")
 
     def show() -> None:
-        _store()["open"] = True
-        panel.set_visibility(True)
-        launcher.set_visibility(False)
-        draw()
+        state = _store()
+        state["open"] = True
+        with timing.timed(f"chat opened on the server ({len(state['messages'])} "
+                          "messages)"):
+            panel.set_visibility(True)
+            launcher.set_visibility(False)
+            draw()
 
     def put_away() -> None:
         _store()["open"] = False
@@ -1029,6 +1032,14 @@ def install(db: NutritionDB) -> None:
                                        "box": box.id,
                                        "quiet_ms": VOICE_QUIET_SECONDS * 1000,
                                        "first_ms": VOICE_FIRST_WORD_SECONDS * 1000})
+        if timing.enabled():
+            def measured(e) -> None:
+                got = e.args if isinstance(e.args, dict) else {}
+                timing.browser(str(got.get("what", "")), got.get("ms"),
+                               str(got.get("path", "")))
+            ui.on("ph_timing", measured)
+            ui.run_javascript(timing.BROWSER_JS % {"launcher": launcher.id,
+                                                   "panel": panel.id})
         if _store()["open"]:
             with panel:
                 show()

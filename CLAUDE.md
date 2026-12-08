@@ -50,6 +50,8 @@ nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRI
                          ANTHROPIC_API_KEY, NUTRITION_ASSISTANT_MODEL, NUTRITION_ASSISTANT_BUDGET)
 nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
+nutrition/core/timing.py timing logs (setting timing_logs, Settings -> Diagnostics): page, chat,
+                         slow queries, new connections, blocked event loop; one 'timing ...' line each
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
 nutrition/pages/*.py     one page each, exposing render(db, ...)
 nutrition/trends/        the Trends page, split into sections; data.py loads TrendData once
