@@ -547,6 +547,91 @@ def off_photo_search(query: str) -> dict:
     return {"photos": photos, "error": found["error"]}
 
 
+# --- photos from the web -------------------------------------------------------
+_OPENVERSE = "https://api.openverse.org/v1/images/"
+_COMMONS = "https://commons.wikimedia.org/w/api.php"
+WEB_PHOTOS = 6
+_PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
+
+
+def _credit(*parts) -> str:
+    return " · ".join(str(p).strip() for p in parts if p and str(p).strip())[:120]
+
+
+def openverse_photos(query: str, limit: int = WEB_PHOTOS) -> dict:
+    """Photos with an open licence that allows changes (we crop them), from
+    Openverse (Flickr, Wikimedia Commons and more). Same shape as
+    ``off_photos``, plus ``source`` and ``credit``. Never raises."""
+    try:
+        r = requests.get(_OPENVERSE, params={
+            "q": query, "page_size": limit, "license_type": "modification",
+            "extension": "jpg,png,webp", "mature": "false"},
+            headers={"User-Agent": _OFF_UA}, timeout=12)
+        r.raise_for_status()
+        results = r.json().get("results") or []
+    except Exception as exc:  # noqa: BLE001
+        return {"photos": [], "error": _describe(exc)}
+    photos = []
+    for hit in results:
+        url = hit.get("url") or ""
+        if not url:
+            continue
+        kind = str(hit.get("license") or "").lower()
+        licence = ("Public domain" if kind == "pdm" else "CC0" if kind == "cc0" else
+                   f"CC {kind.upper()} {hit.get('license_version') or ''}".strip()
+                   if kind else "")
+        photos.append({"key": f"ov:{hit.get('id')}", "thumb": hit.get("thumbnail") or url,
+                        "full": url, "source": "openverse",
+                        "title": _credit(hit.get("title")),
+                        "credit": _credit(hit.get("creator"), licence),
+                        "page": hit.get("foreign_landing_url") or ""})
+    return {"photos": photos[:limit], "error": None}
+
+
+def commons_photos(query: str, limit: int = WEB_PHOTOS) -> dict:
+    """Photos from Wikimedia Commons (all freely licensed), for when
+    Openverse is out of reach. Same shape. Never raises."""
+    try:
+        r = requests.get(_COMMONS, params={
+            "action": "query", "format": "json", "generator": "search",
+            "gsrsearch": f"{query} filetype:bitmap", "gsrnamespace": 6,
+            "gsrlimit": limit * 2, "prop": "imageinfo",
+            "iiprop": "url|mime|extmetadata", "iiurlwidth": 800},
+            headers={"User-Agent": _OFF_UA}, timeout=12)
+        r.raise_for_status()
+        pages = (r.json().get("query") or {}).get("pages") or {}
+    except Exception as exc:  # noqa: BLE001
+        return {"photos": [], "error": _describe(exc)}
+    photos = []
+    for page in sorted(pages.values(), key=lambda p: p.get("index", 0)):
+        info = (page.get("imageinfo") or [{}])[0]
+        if info.get("mime") not in _PHOTO_TYPES:
+            continue
+        full = info.get("thumburl") or info.get("url") or ""
+        if not full:
+            continue
+        meta = info.get("extmetadata") or {}
+        artist = re.sub(r"<[^>]+>", "", str((meta.get("Artist") or {}).get("value") or ""))
+        licence = str((meta.get("LicenseShortName") or {}).get("value") or "")
+        title = str(page.get("title") or "").removeprefix("File:").rsplit(".", 1)[0]
+        photos.append({"key": f"wc:{page.get('pageid')}",
+                       "thumb": full.replace("/800px-", "/400px-"), "full": full,
+                       "source": "commons", "title": _credit(title),
+                       "credit": _credit(artist, licence),
+                       "page": info.get("descriptionurl") or ""})
+    return {"photos": photos[:limit], "error": None}
+
+
+def web_photos(query: str, limit: int = WEB_PHOTOS) -> dict:
+    """Freely licensed photos of ``query`` (best in English): Openverse,
+    else Wikimedia Commons. Never raises."""
+    found = openverse_photos(query, limit)
+    if found["photos"]:
+        return found
+    other = commons_photos(query, limit)
+    return other if other["photos"] or not found["error"] else found
+
+
 # --- barcodes -----------------------------------------------------------------
 def clean_barcode(text) -> str | None:
     """The digits of a product barcode (EAN-13, EAN-8, UPC-A or a 14-digit

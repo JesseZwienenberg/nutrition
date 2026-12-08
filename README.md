@@ -224,16 +224,25 @@ see [Photo storage](#photo-storage)) and shown everywhere that food appears. Foo
 Supermarket imports pull in the product photo automatically when one is
 available.
 
-**A better photo from Open Food Facts.** On a food's page, **Choose photo**
-(and **From Open Food Facts** in the food form) shows the photos Open Food
-Facts has: for a scanned product all of its photos (the front ones first,
-never the shots of the label or ingredients), for another food the front
-photos of products with its name. Claude looks at them once (Fast, well
-under a cent, in the assistant's budget) and marks the one that makes the
-best tile, chosen for you, with a switch to **Crop to the product**. You can
-pick any other one, and nothing changes until **Use this photo**. Without
-the Claude key you still get the photos, just no pick. A photo can still be
-cropped by hand afterwards (tap it on the food's page).
+**A photo found online.** On a food's page, **Choose photo** (and **Find a
+photo online** in the food form, also when you edit a food) looks in two
+places: Open Food Facts (for a scanned product all of its photos, front ones
+first and never the label shots; for another food the front photos of
+products with its name, at most four) and free photo sites: Openverse
+(Flickr, Wikimedia Commons and more), or Wikimedia Commons directly when
+Openverse doesn't answer. Only photos whose licence allows changes are
+asked for, because they may be cropped. Those sites work best in English,
+so Fast first turns the name into a search term or two ("Stokbrood" →
+"baguette"). Up to nine photos show in a grid; Claude looks at them once
+(Fast, well under a cent, in the assistant's budget) and marks the one that
+makes the best tile, chosen for you, with a switch to **Crop to the
+product**. Under the chosen photo it says where it's from and who made it
+(for example "Photo: Jan · CC BY 2.0 · Openverse"). You can pick any other
+one, and nothing changes until **Use this photo**. Without the Claude key
+you still get the photos (searched by the name as it is), just no pick. A
+photo can still be cropped by hand afterwards (tap it on the food's page).
+The photos are for your own app; the credit line is there if you ever want
+to share one.
 
 A food you logged just once (**Custom food** in the add sheet) isn't in the
 library, so it has no form of its own: tap its entry on Today and use
@@ -486,7 +495,11 @@ with no "save it first and ask again":
 
 Add stays waiting until every new food has a choice. Such a line shows your
 photo: it becomes the food's picture, both just this once and in your
-library. Its cross leaves the photo off.
+library. Without a photo of yours, the app looks for one online right after
+the answer (as **Choose photo** does: Open Food Facts and the free photo
+sites, Claude's pick and crop; a small spinner meanwhile, at most three
+foods per card). Its cross leaves the photo off; you can still choose
+another one later on the food's page.
 
 The photo also goes along with your follow-up messages, so "it was just this
 once" or "what about the bread?" can still look at it. A small line above the

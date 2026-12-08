@@ -329,9 +329,10 @@ async def _fetch_via_browser(url: str) -> str | None:
 
 
 def _photo_chooser(db, food: dict, on_pick) -> None:
-    """Choose a photo from Open Food Facts: the product's own photos when it
-    has a barcode from there, else the front photos of products with its
-    name. Claude's pick is marked and chosen first, with a switch to crop
+    """Choose a photo found online (``photopick.find``): from Open Food Facts
+    (the product's own photos when it has a barcode from there, else front
+    photos of products with its name) and freely licensed photos from the
+    web. Claude's pick is marked and chosen first, with a switch to crop
     it to the product (photopick.py). ``on_pick(image_path)`` (may be async)
     gets the chosen photo, stored like an upload; nothing changes before
     "Use this photo"."""
@@ -342,8 +343,9 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
     with ui.dialog() as dialog, ui.card().style(
             "width:min(560px,94vw);border-radius:18px;padding:16px"):
         ui.label("Choose a photo").classes("ph-display text-xl")
-        ui.label("Photos of this product on Open Food Facts" if code else
-                 f"Front photos of products called “{query}” on Open Food Facts"
+        ui.label(("Photos of this product on Open Food Facts" if code else
+                  f"Photos of “{query}” from Open Food Facts")
+                 + " and free photo sites (Openverse, Wikimedia Commons)"
                  ).classes("ph-muted text-xs")
         body = ui.column().classes("w-full gap-2").mark("chooser")
         with ui.row().classes("w-full justify-end gap-2").style("margin-top:6px"):
@@ -369,12 +371,12 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
             if state["loading"]:
                 with ui.row().classes("items-center gap-2"):
                     ui.spinner(size="sm", color="primary")
-                    ui.label("Looking on Open Food Facts…").classes("ph-muted text-sm")
+                    ui.label("Looking online…").classes("ph-muted text-sm")
                 return
             if not state["photos"]:
-                ui.label("Open Food Facts didn't answer: " + state["error"]
+                ui.label("The photo sites didn't answer: " + state["error"]
                          if state["error"] else
-                         "Open Food Facts has no photos of this product.").classes(
+                         "No photos of this food were found online.").classes(
                     "text-sm").mark("chooser-none")
                 ui.label("You can take one yourself, or leave it: the tile then "
                          "shows its emoji.").classes("ph-muted text-xs")
@@ -409,6 +411,14 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
                     ui.label("Claude is picking the best one…").classes("ph-muted text-xs")
             elif made is not None and made.why:
                 ui.label(f"Claude: {made.why}").classes("ph-muted text-xs")
+            if state["chosen"] is not None:
+                photo = state["photos"][state["chosen"]]
+                where = {"off": "Open Food Facts", "openverse": "Openverse",
+                         "commons": "Wikimedia Commons"}.get(photo.get("source"), "")
+                credit = " · ".join(x for x in (photo.get("credit"), where) if x)
+                if credit:
+                    ui.label(f"Photo: {credit}").classes("ph-muted text-xs").style(
+                        "overflow-wrap:anywhere").mark("chooser-credit")
             if made is not None and made.box is not None and state["chosen"] == made.index:
                 ui.switch("Crop to the product", value=state["crop"],
                           on_change=lambda e: state.update(crop=bool(e.value))).props(
@@ -434,11 +444,8 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
             await done
 
     async def load() -> None:
-        if code:
-            found = await run.io_bound(importer.off_photos, code)
-        else:
-            found = await run.io_bound(importer.off_photo_search, query)
-        state.update(photos=found["photos"], error=found["error"], loading=False)
+        found = await photopick.find(db, food, pick_it=False)
+        state.update(photos=found.photos, error=found.error, loading=False)
         state["thinking"] = bool(state["photos"]) and chat.available()
         draw()
         if not state["thinking"]:
@@ -457,8 +464,8 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
 
 def _photo_picker(current: dict, lookup=None, db=None):
     """The photo part of a form. ``lookup()``: the food as typed so far
-    (name, brand, source, product_id); with ``db`` it offers "From Open Food
-    Facts" (``_photo_chooser``)."""
+    (name, brand, source, product_id); with ``db`` it offers "Find a photo
+    online" (``_photo_chooser``)."""
     holder = ui.element("div").classes("w-full")
 
     def use_url(value: str):
@@ -518,7 +525,7 @@ def _photo_picker(current: dict, lookup=None, db=None):
                                 if not holder.is_deleted:
                                     draw()
                             _photo_chooser(db, food, chosen)
-                        ui.button("From Open Food Facts", icon="image_search",
+                        ui.button("Find a photo online", icon="image_search",
                                   on_click=from_off).props(
                             "flat no-caps dense color=primary").style(
                             "align-self:flex-start;margin-top:-4px").mark(

@@ -1,0 +1,185 @@
+"""Finding a food's photo online: the free photo sites (Openverse, else
+Wikimedia Commons), English search terms from Fast, ``photopick.find``
+putting Open Food Facts and the web together for Claude's pick, the
+chooser's credit line, and the chat's cards getting a photo for a new food.
+No network (requests mocked), no key (scripted clients)."""
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from nicegui.testing import User
+
+from nutrition import chat, importer, photopick
+from nutrition.db import today_iso
+from tests.test_chat import Scripted, response, text, use
+from tests.test_chat_online import Answer
+from tests.test_photopick import _until
+
+OPENVERSE = {"results": [
+    {"id": "a1", "title": "Corn dog at the fair", "url": "https://live.staticflickr.com/1.jpg",
+     "thumbnail": "https://api.openverse.org/v1/images/a1/thumb/", "creator": "Jan",
+     "license": "by", "license_version": "2.0", "foreign_landing_url": "https://flickr.com/1"},
+    {"id": "a2", "title": "Corndog", "url": "https://upload.wikimedia.org/2.jpg",
+     "thumbnail": "https://api.openverse.org/v1/images/a2/thumb/", "creator": "",
+     "license": "cc0", "license_version": "1.0"}]}
+COMMONS = {"query": {"pages": {
+    "11": {"pageid": 11, "index": 2, "title": "File:Corn dog 2.jpg", "imageinfo": [{
+        "mime": "image/jpeg",
+        "thumburl": "https://upload.wikimedia.org/thumb/c/cd/Corn_dog_2.jpg/800px-Corn_dog_2.jpg",
+        "descriptionurl": "https://commons.wikimedia.org/wiki/File:Corn_dog_2.jpg",
+        "extmetadata": {"Artist": {"value": "<a href='x'>Piet</a>"},
+                        "LicenseShortName": {"value": "CC BY-SA 4.0"}}}]},
+    "10": {"pageid": 10, "index": 1, "title": "File:Corn dog.svg",
+           "imageinfo": [{"mime": "image/svg+xml", "url": "https://x/1.svg"}]}}}}
+
+
+def _sites(monkeypatch, openverse=OPENVERSE, commons=COMMONS):
+    asked = []
+
+    def get(url, params=None, **kwargs):
+        asked.append((url, params))
+        if "openverse" in url:
+            return openverse if isinstance(openverse, Answer) else Answer(openverse)
+        return Answer(commons)
+    monkeypatch.setattr(importer.requests, "get", get)
+    return asked
+
+
+def test_openverse_photos_with_their_credit(monkeypatch):
+    asked = _sites(monkeypatch)
+    found = importer.openverse_photos("corn dog")
+    assert asked[0][1]["license_type"] == "modification"      # we crop them
+    first, second = found["photos"]
+    assert first["full"] == "https://live.staticflickr.com/1.jpg"
+    assert first["thumb"].endswith("/a1/thumb/") and first["source"] == "openverse"
+    assert first["credit"] == "Jan · CC BY 2.0" and second["credit"] == "CC0"
+
+
+@pytest.mark.photo_search
+def test_commons_when_openverse_is_out_of_reach(monkeypatch):
+    _sites(monkeypatch, openverse=Answer({}, status=429))
+    found = importer.web_photos("corn dog")
+    photo, = found["photos"]                                   # the svg is left out
+    assert photo["source"] == "commons" and photo["credit"] == "Piet · CC BY-SA 4.0"
+    assert photo["thumb"].endswith("/400px-Corn_dog_2.jpg") and photo["title"] == "Corn dog 2"
+
+
+@pytest.mark.photo_search
+async def test_english_search_terms_from_fast(db):
+    client = Scripted(response(use("search_terms", {"terms": ["corn dog", "corndog"]}),
+                               stop="tool_use"))
+    assert await photopick.search_terms(db, "Corndog (kermis)", client=client) == [
+        "corn dog", "corndog"]
+    sent = client.sent[0]
+    assert sent["model"] == photopick.MODEL and sent["thinking"] == {"type": "disabled"}
+    assert chat.usage(db)["photos"] == 1
+    broken = Scripted(RuntimeError("down"))
+    assert await photopick.search_terms(db, "Stokbrood", client=broken) == ["Stokbrood"]
+
+
+async def test_find_puts_open_food_facts_and_the_web_together(db, monkeypatch):
+    off = [{"key": f"o{i}", "thumb": f"https://off/{i}.400.jpg",
+            "full": f"https://off/{i}.jpg", "title": "Corndog · Williams"} for i in range(6)]
+    web = [{"key": f"w{i}", "thumb": f"https://web/{i}t.jpg", "full": f"https://web/{i}.jpg",
+            "source": "openverse", "title": "Corn dog", "credit": "CC0"} for i in range(6)]
+    monkeypatch.setattr(importer, "off_photo_search", lambda q: {"photos": off, "error": None})
+    monkeypatch.setattr(importer, "web_photos",
+                        lambda q, limit=6: {"photos": web + web[:1], "error": None})
+    shown = {}
+
+    async def fake_pick(db_, name, photos, client=None, thumbs=None):
+        shown.update(name=name, n=len(photos))
+        return photopick.Pick(index=5, box=(.1, .2, .9, .8), why="a clear corn dog")
+    monkeypatch.setattr(photopick, "pick", fake_pick)
+    found = await photopick.find(db, {"name": "Corndog", "brand": "Williams"})
+    assert len(found.photos) == photopick.MAX_SHOWN == 9
+    assert [p["source"] for p in found.photos] == ["off"] * 4 + ["openverse"] * 5
+    assert len({p["full"] for p in found.photos}) == 9                 # no doubles
+    assert shown == {"name": "Corndog Williams", "n": 9}
+    assert found.photos[found.pick.index]["key"] == "w1"
+
+
+async def test_find_says_why_there_are_none(db, monkeypatch):
+    monkeypatch.setattr(importer, "off_photo_search",
+                        lambda q: {"photos": [], "error": "timed out"})
+    found = await photopick.find(db, {"name": "Corndog"})
+    assert found.photos == [] and found.error == "timed out" and found.pick.index is None
+
+
+async def test_the_chooser_shows_where_a_photo_is_from(seeded, user: User, monkeypatch):
+    db, _ = seeded
+    food = db.upsert_food({"name": "Corndog", "energy_kcal": 289})
+    _sites(monkeypatch)
+    monkeypatch.setattr(importer, "web_photos",
+                        lambda q, limit=6: importer.openverse_photos(q, limit))
+    await user.open(f"/food/{food}")
+    user.find(marker="food-choose-photo").click()
+    await user.should_see(marker="chooser-photo-0")
+    user.find(marker="chooser-photo-0").click()
+    await user.should_see("Photo: Jan · CC BY 2.0 · Openverse")
+
+
+# --- a photo for a new food on a chat card ---------------------------------------------
+
+CORNDOG = {"name": "Corndog", "grams": 100, "values_from": "him",
+           "per_100g": {"energy_kcal": 289, "protein_g": 9, "carbs_g": 30, "fat_g": 15}}
+
+
+def _chat(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(
+        response(use("propose_log", {"items": [CORNDOG]}), stop="tool_use"),
+        response(text("Klaargezet."))))
+    photo = {"key": "w1", "thumb": "https://web/1t.jpg", "full": "https://web/1.jpg",
+             "source": "openverse", "credit": "CC0"}
+    asked = []
+
+    async def fake_find(db, food, client=None, pick_it=True):
+        asked.append(food["name"])
+        await asyncio.sleep(0.05)
+        return photopick.Found([photo], photopick.Pick(index=0, box=(.1, .1, .9, .9)))
+    monkeypatch.setattr(photopick, "find", fake_find)
+    used = {}
+
+    def fake_prepare(p, box=None):
+        used.update(key=p["key"], box=box)
+        return "corndog.jpg"
+    monkeypatch.setattr(photopick, "prepare", fake_prepare)
+    return asked, used
+
+
+async def _ask_corndog(user):
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Ik had een corndog van 100 g, 289 kcal per 100 g")
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-photo-0", retries=40)
+
+
+async def test_a_new_food_on_a_card_gets_a_photo(seeded, user: User, monkeypatch):
+    db, _ = seeded
+    asked, used = _chat(monkeypatch)
+    await _ask_corndog(user)
+    assert asked == ["Corndog"]
+    user.find(marker="ask-once-0").click()
+    await user.should_see(marker="ask-once-0")
+    user.find(marker="ask-add").click()
+    await _until(lambda: db.entries_for_day(today_iso())[-1]["name"] == "Corndog")
+    food = db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])
+    assert used == {"key": "w1", "box": (.1, .1, .9, .9)}            # Claude's crop
+    assert food["image_path"] and food["is_custom"] == 1
+
+
+async def test_the_found_photo_can_be_left_off(seeded, user: User, monkeypatch):
+    db, _ = seeded
+    _, used = _chat(monkeypatch)
+    await _ask_corndog(user)
+    user.find(marker="ask-no-photo-0").click()
+    await user.should_not_see(marker="ask-photo-0")
+    user.find(marker="ask-once-0").click()
+    await user.should_see(marker="ask-once-0")
+    user.find(marker="ask-add").click()
+    await _until(lambda: db.entries_for_day(today_iso())[-1]["name"] == "Corndog")
+    assert used == {}
+    assert not db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])["image_path"]
