@@ -48,10 +48,12 @@ PROPOSE_LOG = {
         "tap, or cancels. Call it when he asks you to log, add or plan food, or "
         "sends a photo of what he ate. Use food ids from search_foods; never "
         "invent an id. A food that is not in his library (a restaurant dish, "
-        "say) goes in with a name and a description instead of a food_id: the "
-        "app has its values per 100 g estimated by a more capable model, and he "
-        "then chooses whether it goes into his library or is logged just this "
-        "once. If he gave no amount, use the food's portion_g when it has one, "
+        "say) goes in with a name instead of a food_id: with per_100g when he "
+        "gave its values himself (typed, or on a label), which are then used "
+        "exactly; otherwise with a description, and the app has its values per "
+        "100 g estimated by a more capable model. Either way he then chooses on "
+        "the card whether it goes into his library or is logged just this "
+        "once: never ask him to save it first. If he gave no amount, use the food's portion_g when it has one, "
         "or your estimate from a photo, otherwise ask him. One call holds "
         "everything for one day."),
     "input_schema": {
@@ -78,7 +80,14 @@ PROPOSE_LOG = {
                                                  "is in it and how it was made, and "
                                                  "what the photo shows of it; the "
                                                  "estimate of its values starts "
-                                                 "from this."}},
+                                                 "from this."},
+                              "per_100g": {
+                                  **PER_100G,
+                                  "description": "Only with name, and only values "
+                                                 "he gave himself (typed, or read "
+                                                 "from a label), per 100 g; never "
+                                                 "your own numbers. They are used "
+                                                 "exactly as given."}},
                           "required": ["grams"]}},
         },
         "required": ["items"],
@@ -138,8 +147,16 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         if same:
             return {"error": f"there is already a food called {variation_label(same)!r} "
                              f"(id {same['id']}) in his library; use its food_id"}
+        given = None
+        if item.get("per_100g") is not None:
+            checked = check_food(db, {"name": name, "estimate": False,
+                                      "per_100g": item["per_100g"]}, for_form=True)
+            if "error" in checked:
+                return {"error": f"{name}: {checked['error']}"}
+            given = {k: checked["proposal"][k] for k in NUTRIENT_KEYS}
         wanted.append(({"name": name,
-                        "description": str(item.get("description") or "").strip()[:600]},
+                        "description": str(item.get("description") or "").strip()[:600],
+                        "given": given},
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
@@ -154,9 +171,15 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             return {"error": f"grams for {label} must be above 0 "
                              f"and at most {MAX_GRAMS:.0f}"}
         if new:
+            given = food["given"]
             out.append({"food_id": None, "name": label, "grams": round(grams, 1),
                         "description": food["description"], "new": None,
                         "kcal_per_100": 0, "energy_kcal": 0})
+            if given:                         # his own values: used as they are
+                out[-1].update(new={**given, "name": label, "is_estimate": 0},
+                               given_by_user=True,
+                               kcal_per_100=given["energy_kcal"],
+                               energy_kcal=round(given["energy_kcal"] * grams / 100))
             continue
         per_100 = food.get("energy_kcal") or 0
         out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
@@ -167,8 +190,9 @@ def check(db: NutritionDB, arguments: dict) -> dict:
 
 
 def new_foods(proposal: dict) -> list[dict]:
-    """The items of a proposal for foods that are not in the library."""
-    return [i for i in proposal["items"] if not i.get("food_id")]
+    """The items of a proposal for foods that are not in the library and
+    still need their values estimated (not those whose values he gave)."""
+    return [i for i in proposal["items"] if not i.get("food_id") and i["new"] is None]
 
 
 def fill_estimates(proposal: dict, values: list[dict], estimated_by: str) -> None:
@@ -200,10 +224,10 @@ def energy_mismatch(values: dict, tolerance: float = 0.15) -> str | None:
 
 def once(food: dict) -> dict:
     """The food data for a new food logged just this once: kept out of the
-    library, and marked as the estimate it is."""
+    library, and marked as an estimate unless its values are his own."""
     return {k: v for k, v in food.items()
             if k not in ("price", "price_grams", "serving_label")} | {
-        "is_custom": 1, "is_estimate": 1}
+        "is_custom": 1, "is_estimate": int(food.get("is_estimate", 1))}
 
 
 def apply(db: NutritionDB, proposal: dict) -> list[int]:
@@ -216,7 +240,9 @@ def apply(db: NutritionDB, proposal: dict) -> list[int]:
             rows.append((item["food_id"], item["grams"]))
         elif item.get("choice") == "once":
             rows.append((once({**item["new"], "name": item["name"],
-                               "serving_grams": item["grams"]}), item["grams"]))
+                               "serving_grams": item["grams"],
+                               "image_path": item.get("image_path") or ""}),
+                         item["grams"]))
         else:
             raise ValueError(f"{item['name']}: library or just this once?")
     return db.add_entries(proposal["day"], rows, planned=proposal["planned"])

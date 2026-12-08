@@ -436,20 +436,30 @@ now with an amount you can change on every line, and a cross to leave a line
 out. Tell it amounts you know ("the rice was 250 g"), because amounts from a
 photo are rough: large portions in particular are easily underestimated.
 
-A part that isn't in your library (a restaurant dish, a snack-bar meal) comes
-with estimated values (from Balanced or Best, see above), and you choose each
-time:
+A part that isn't in your library (a restaurant dish, a snack-bar meal,
+something you cooked) comes with estimated values (from Balanced or Best, see
+above). If you give its values per 100 g yourself, typed or on a label, those
+are used exactly as you gave them, not estimated, and the line says "your
+values". (The app checks that those numbers are really in what you wrote;
+otherwise they are estimated.) Either way you choose on the card each time,
+with no "save it first and ask again":
 
 - **Just this once:** logged for that day only and kept out of your library
-  (like a Custom food, marked as an estimate).
-- **Into my library:** the food form opens with the estimate filled in; after
+  (like a Custom food; marked as an estimate unless the values are yours).
+- **Into my library:** the food form opens with the values filled in; after
   you save it there, the line logs that food.
 
-Add stays waiting until every new food has a choice. The photo is sent with
-that one message and not stored; later messages in the conversation see
-Claude's answer about it, not the photo. Recognising the food and the
-amounts is done by the chat's model; the values of foods that aren't in your
-library by Balanced (or Best).
+Add stays waiting until every new food has a choice. Such a line shows your
+photo: it becomes the food's picture, both just this once and in your
+library. Its cross leaves the photo off.
+
+The photo also goes along with your follow-up messages, so "it was just this
+once" or "what about the bread?" can still look at it. A small line above the
+text box says so; its cross stops sending it, and a new photo or a new
+conversation replaces or forgets it. Each follow-up with the photo costs a
+little more (the photo is read again in each step of the answer: roughly a
+tenth of a cent on Fast and 2 cents on Balanced, an estimate). Recognising the food and the amounts is done by the chat's model;
+the values of foods that aren't in your library by Balanced (or Best).
 
 ### Reading a label from a photo
 
