@@ -383,22 +383,30 @@ def install(db: NutritionDB) -> None:
         to_bottom()
 
     def draw_attached() -> None:
-        """The photo waiting to go with the next question, if any."""
-        photo = _store().get("photo")
+        """The photo waiting to go with the next question, if any; else the
+        one sent earlier, which still goes along with follow-ups until a new
+        photo, a new conversation or its cross."""
+        state = _store()
+        photo = state.get("photo")
+        earlier = None if photo else state.get("last_photo")
         attached.clear()
-        attached.set_visibility(bool(photo))
-        if not photo:
+        attached.set_visibility(bool(photo or earlier))
+        if not (photo or earlier):
             return
+        key = "photo" if photo else "last_photo"
         with attached:
-            ui.image(_data_uri(photo)).style(
-                "width:44px;height:44px;border-radius:10px;object-fit:cover").props(
-                'alt="Photo to send"')
-            ui.label("Goes with your next message.").classes(
-                "ph-muted text-xs grow")
+            ui.image(_data_uri(photo or earlier)).style(
+                ("width:44px;height:44px" if photo else "width:28px;height:28px")
+                + ";border-radius:10px;object-fit:cover").props(
+                'alt="Photo to send"' if photo else 'alt="Earlier photo"')
+            ui.label("Goes with your next message." if photo else
+                     "Your earlier photo still goes along.").classes(
+                "ph-muted text-xs grow").mark("ask-photo-note")
             ui.button(icon="close", on_click=lambda: (
-                _store().pop("photo", None), draw_attached())).props(
-                'flat round dense color=grey-7 aria-label="Remove the photo"').mark(
-                "ask-photo-remove")
+                _store().pop(key, None), draw_attached())).props(
+                'flat round dense color=grey-7 aria-label="'
+                + ("Remove the photo" if photo else "Stop sending the earlier photo")
+                + '"').mark("ask-photo-remove")
 
     async def attach(event) -> None:
         data = await event.file.read()
@@ -446,10 +454,27 @@ def install(db: NutritionDB) -> None:
                         f"border-top:1px solid {theme.LINE};padding:6px 0"
                         if index else "padding:6px 0"):
                     with ui.row().classes("items-center w-full no-wrap gap-2"):
+                        if new and item.get("photo"):
+                            with ui.element("div").style(
+                                    "position:relative;flex:0 0 auto"):
+                                ui.image(_data_uri(item["photo"])).style(
+                                    "width:40px;height:40px;border-radius:8px;"
+                                    "object-fit:cover").props('alt="Its photo"')
+                                if is_open:
+                                    ui.button(icon="close", on_click=lambda it=item: (
+                                        it.pop("photo", None), draw())).props(
+                                        'flat round dense size=xs color=grey-7 '
+                                        'aria-label="Without the photo"').style(
+                                        f"position:absolute;top:-8px;right:-8px;"
+                                        f"background:{theme.PAPER}").mark(
+                                        f"ask-no-photo-{index}")
                         with ui.column().classes("gap-0 grow").style("min-width:0"):
                             ui.label(item["name"]).classes("text-sm").style(
                                 "overflow-wrap:anywhere")
-                            if new:
+                            if new and item.get("given_by_user"):
+                                ui.label("Not in your library · your values").classes(
+                                    "text-xs ph-muted")
+                            elif new:
                                 by = item.get("estimated_by")
                                 ui.label("Not in your library · estimated by Claude"
                                          + (f" ({by})" if by else "")).classes(
@@ -508,7 +533,9 @@ def install(db: NutritionDB) -> None:
                 # Into the library: check it in the food form; only its Save
                 # adds the food, and then this line logs that food.
                 food = {**item["new"], "name": item["name"], "source": "manual",
-                        "image_path": "", "serving_grams": item["grams"]}
+                        "image_path": labels.as_upload(item["photo"])
+                        if item.get("photo") else "",
+                        "serving_grams": item["grams"]}
 
                 def saved(food_id: int) -> None:
                     saved_food = db.get_food(food_id) or {}
@@ -519,7 +546,9 @@ def install(db: NutritionDB) -> None:
                     draw()
                 with panel, ui.dialog().props("persistent") as form:
                     _food_form(db, form, None, food, lambda: None,
-                               "Check the new food", kind="estimate", on_id=saved)
+                               "Check the new food",
+                               kind="estimate" if food.get("is_estimate", 1)
+                               else "product", on_id=saved)
                 form.open()
 
             def add() -> None:
@@ -536,6 +565,9 @@ def install(db: NutritionDB) -> None:
                                   "just this once, or put it into your library first.",
                                   type="warning")
                         return
+                for item in items:
+                    if item.get("choice") == "once" and item.get("photo"):
+                        item["image_path"] = labels.as_upload(item["photo"])
                 chat_actions.apply(db, proposal)
                 message["proposal_state"] = "added"
                 ui.notify("Added", type="positive")
@@ -715,7 +747,9 @@ def install(db: NutritionDB) -> None:
             def check() -> None:
                 if message.get("new_food_state", "open") != "open":
                     return
-                prefill = {**food, "source": "manual", "image_path": ""}
+                prefill = {**food, "source": "manual",
+                           "image_path": labels.as_upload(message["photo"])
+                           if message.get("photo") else ""}
                 with panel, ui.dialog().props("persistent") as form:
                     _food_form(db, form, None, prefill, lambda: None,
                                "Check the new food",
@@ -764,6 +798,7 @@ def install(db: NutritionDB) -> None:
         if state["busy"]:
             return
         state["messages"] = []
+        state.pop("last_photo", None)
         draw()
 
     async def send(text: str | None = None) -> None:
@@ -776,23 +811,36 @@ def install(db: NutritionDB) -> None:
             return
         box.value = ""
         state.pop("photo", None)
+        fresh = photo is not None
+        if fresh:
+            state["last_photo"] = photo           # goes along with follow-ups too
+        else:
+            photo = state.get("last_photo")
         earlier = _history(state["messages"])
         state["messages"].append({"role": "user", "text": question,
-                                  **({"photo": _data_uri(photo)} if photo else {})})
+                                  **({"photo": _data_uri(photo)} if fresh else {})})
         state["busy"] = True
         draw()
         try:
             reply = await chat.ask(db, earlier, question, photo=photo,
+                                   photo_earlier=photo is not None and not fresh,
                                    where=chat.where_text(here["path"], here["detail"]))
         except Exception as problem:            # chat.ask should not raise; be sure
             reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page
         # while waiting, the answer is there when you open the panel again.
+        if photo and reply.proposal:
+            # the photo can become the picture of a food that is not in the
+            # library yet (a cross on the card leaves it out)
+            for item in reply.proposal["items"]:
+                if not item.get("food_id"):
+                    item["photo"] = photo
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
             "proposal": reply.proposal, "new_food": reply.new_food,
-            "changes": reply.changes, "meal": reply.meal})
+            "changes": reply.changes, "meal": reply.meal,
+            **({"photo": photo} if photo and reply.new_food else {})})
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return

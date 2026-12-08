@@ -200,8 +200,14 @@ What the tests are:
   through `db.add_entries` with a dict: `add_custom_entry`, `is_custom` +
   `is_estimate`) or "into my library" (the food form first). Amounts on the card
   are editable; validate them in Python before `apply`. A photo in the chat
-  (`chat.ask(..., photo=)`, scaled by `labels.prepare`) goes with that one question
-  only. `propose_changes` (entries already logged: a new amount, another day,
+  (`chat.ask(..., photo=)`, scaled by `labels.prepare`) goes with its question, and
+  the panel sends it again with follow-ups (`last_photo` in the tab store,
+  `photo_earlier=True`) until a new photo, "New conversation" or its cross; the
+  history itself stays text. A new food on a card gets that photo (`item["photo"]`,
+  written out by `labels.as_upload` when it is logged or its form opens). A
+  `propose_log` item for a new food may carry `per_100g`: values he gave (typed or
+  a label), used as given (`given_by_user`, `is_estimate` 0, no estimator), and only
+  when they are in what he wrote or a photo came along (`chat._his_values`). `propose_changes` (entries already logged: a new amount, another day,
   out, eaten; ids from `day_summary`'s `entry_id`) goes the same way:
   `check_changes` validates, `Reply.changes`, and only the panel's Apply
   writes (`apply_changes` -> `db.apply_entry_changes`, atomic). `propose_meal` (a

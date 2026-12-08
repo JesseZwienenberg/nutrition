@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -51,6 +52,8 @@ MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
+EARLIER_PHOTO = ("(The photo is the one I sent earlier in this conversation; "
+                 "it comes along again so you can still see it.)")
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
 
@@ -213,13 +216,18 @@ sees the list, can change the amounts, and adds it with a tap. After that, \
 say in one line what you put in the proposal. Never say that something has \
 been logged or added: it has not, until he taps Add.
 - A food he wants to log that is not in his library (a restaurant dish, a \
-snack-bar meal) goes into propose_log with a name and a description (what it \
-is, what is in it, how it was made, what the photo shows) instead of a \
-food_id. The app then has its values estimated by a more capable model and \
-shows them; they come back in the tool result. Never give nutrient numbers \
-for it yourself, other than those. He then chooses, per food, whether it \
-goes into his library or is logged just this once. Say that its values are \
-an estimate.
+snack-bar meal, something he cooked) goes into propose_log with a name \
+instead of a food_id, always, also when he gives its values: never \
+propose_food for it, and never ask him to save it first. When he gave its \
+values per 100 g himself (typed, or on a label), put exactly those in \
+per_100g (converted to per 100 g if needed); they are used as they are and \
+are not an estimate. Otherwise give a description (what it is, what is in \
+it, how it was made, what the photo shows): the app then has its values \
+estimated by a more capable model and shows them; they come back in the \
+tool result. Never give nutrient numbers for it yourself, other than those. \
+The card lets him choose, per food, whether it goes into his library or is \
+logged just this once, so do not ask him which. Say that estimated values \
+are an estimate.
 - When he sends a photo of his plate or meal: name each part you can see \
 and estimate its grams; any amount he gives replaces your estimate. Large \
 portions are easily underestimated from a photo: judge the size from the \
@@ -227,8 +235,8 @@ plate, cutlery and depth. Look each part up with search_foods, then call \
 propose_log once with all of them. In your answer list the parts with their \
 grams, and say plainly that the amounts are estimates from a photo, which he \
 can correct before he adds them.
-- When he asks you to add a new food or product to his library, or gives \
-you a label, call propose_food: he then checks the values in the food form \
+- When he asks you to add a new food or product to his library without \
+logging it, or gives you a label to add, call propose_food: he then checks the values in the food form \
 and saves it himself; after that he can ask you to log it. With a label, use \
 its numbers exactly (converted to per 100 g if needed) and set estimate to \
 false. When he has no label, an estimate is made only if he asks for one: \
@@ -300,6 +308,31 @@ def _client():
     return anthropic.AsyncAnthropic()
 
 
+def _numbers(texts: list) -> list[float]:
+    """Every number in what he wrote ("108", "0,82", "3.4")."""
+    found = []
+    for text in texts:
+        if isinstance(text, str):
+            found += [float(n.replace(",", "."))
+                      for n in re.findall(r"\d+(?:[.,]\d+)?", text)]
+    return found
+
+
+def _his_values(proposal: dict, texts: list) -> bool:
+    """Whether the per-100 g values given as his own (``given_by_user``) are
+    in what he wrote: their energy at least, or, if he gave none, their
+    protein. Without a photo there is no label they could come from."""
+    numbers = _numbers(texts)
+    for item in proposal["items"]:
+        if not item.get("given_by_user"):
+            continue
+        values = item["new"]
+        key = "energy_kcal" if values["energy_kcal"] else "protein_g"
+        if not any(abs(n - values[key]) <= 0.51 for n in numbers):
+            return False
+    return True
+
+
 def _result_text(result: dict) -> str:
     text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
     if len(text) > MAX_RESULT_CHARS:
@@ -308,13 +341,16 @@ def _result_text(result: dict) -> str:
 
 
 async def ask(db: NutritionDB, history: list[dict], question: str,
-              client=None, photo: dict | None = None, where: str = "") -> Reply:
+              client=None, photo: dict | None = None, where: str = "",
+              photo_earlier: bool = False) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
     appends the new question and the answer afterwards. ``photo`` goes with
     this question only (``{"mime", "data"}``, base64, already scaled down:
-    see ``labels.prepare``); later turns see the answer about it, not the
-    photo. ``where``: the page he asks from (``where_text``). Never raises:
+    see ``labels.prepare``); the earlier turns in ``history`` are text only.
+    ``photo_earlier``: the photo is one he sent with an earlier question,
+    sent again so a follow-up can still see it (the panel keeps it until a
+    new photo or a new conversation). ``where``: the page he asks from (``where_text``). Never raises:
     what goes wrong comes back as a ``Reply`` with ``error=True``."""
     question = (question or "").strip()
     if not question:
@@ -337,7 +373,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         messages.append({"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": photo["mime"],
                                          "data": photo["data"]}},
-            {"type": "text", "text": question}]})
+            {"type": "text", "text": (EARLIER_PHOTO + "\n" + question)
+             if photo_earlier else question}]})
     else:
         messages.append({"role": "user", "content": question})
     name = model(db)
@@ -390,6 +427,15 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     result = chat_actions.check(db, arguments)
                     fresh = result.get("proposal")
+                    if fresh and not photo and not _his_values(
+                            fresh, [question] + [m["content"] for m in history
+                                                 if m["role"] == "user"]):
+                        # "his own values" that are nowhere in what he wrote
+                        fresh = None
+                        result = {"error": "per_100g is only for values he gave "
+                                           "himself, and these are not in what he "
+                                           "wrote. Give a description instead, so "
+                                           "the values are estimated."}
                     unknown = chat_actions.new_foods(fresh) if fresh else []
                     if unknown:
                         # their values come from a more capable model

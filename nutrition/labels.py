@@ -16,8 +16,10 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass, field
+from uuid import uuid4
 
 from . import chat, chat_actions, settings, storage
+from .core import config
 from .db import NutritionDB
 
 MAX_SIDE = 1568            # px: larger photos are scaled down to this by the API anyway
@@ -80,6 +82,19 @@ def prepare(data: bytes) -> tuple[bytes, str]:
         raise ValueError("That file is not a photo the app can read. Take a "
                          "photo with the camera, or choose a JPEG or PNG.")
     return image, mime
+
+
+def as_upload(photo: dict) -> str:
+    """A photo sent in the chat (``{"mime", "data"}``, as ``prepare`` made
+    it) written to the photo folder like an upload in the food form, so its
+    name can become a food's ``image_path``: ``upsert_food`` then keeps it
+    (``storage.photos.adopt``)."""
+    ext = {"image/png": ".png", "image/webp": ".webp",
+           "image/gif": ".gif"}.get(photo.get("mime", ""), ".jpg")
+    name = f"{uuid4().hex}{ext}"
+    config.IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    (config.IMAGES_DIR / name).write_bytes(base64.b64decode(photo["data"]))
+    return name
 
 
 def _calls(response) -> list:

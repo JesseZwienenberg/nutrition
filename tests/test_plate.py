@@ -4,6 +4,7 @@ goes into the library or is logged just this once. Scripted client: no
 network, no key."""
 from __future__ import annotations
 
+import asyncio
 import io
 
 import pytest
@@ -183,6 +184,7 @@ async def test_a_new_food_can_go_into_the_library_first(seeded, user, monkeypatc
     await user.should_see(marker="ask-add")
     food, = [f for f in db.foods() if f["name"] == "Kapsalon"]
     assert food["is_estimate"] == 1 and food["energy_kcal"] == pytest.approx(230)
+    assert food["image_path"]                               # the plate photo came along
     before = len(db.entries_for_day(today_iso()))
     user.find(marker="ask-add").click()
     await user.should_see("Added")
@@ -203,3 +205,144 @@ async def test_a_photo_can_be_taken_off_before_sending(seeded, user, monkeypatch
     await user.should_not_see("Goes with your next message.")
     user.find(marker="ask-send").click()                    # nothing typed, no photo
     await user.should_not_see("What is on my plate?")
+
+
+# --- his own values, the photo kept and put on the food ------------------------------
+SALAD = {"name": "Salade met burrata", "grams": 680,
+         "per_100g": {"energy_kcal": 108, "protein_g": 8.2, "carbs_g": 3.4,
+                      "sugar_g": 2.8, "fat_g": 6.7, "saturated_g": 3.0,
+                      "fiber_g": 1.0, "salt_g": 0.82}}
+HIS_TEXT = ("Voeg toe aan vandaag: salade met burrata, 680 g. Per 100 g: 108 kcal, "
+            "eiwit 8,2 g, koolhydraten 3,4 g, suiker 2,8 g, vet 6,7 g, verzadigd 3,0 g, "
+            "vezels 1,0 g, zout 0,82 g")
+
+
+def test_his_own_values_are_used_as_given_and_are_no_estimate(seeded):
+    db, _ = seeded
+    p = chat_actions.check(db, {"items": [SALAD]})["proposal"]
+    salad, = p["items"]
+    assert salad["given_by_user"] and chat_actions.new_foods(p) == []   # nothing to estimate
+    assert salad["new"]["is_estimate"] == 0 and salad["new"]["protein_g"] == 8.2
+    assert salad["energy_kcal"] == round(108 * 6.8) and p["energy_kcal"] == salad["energy_kcal"]
+    salad["choice"] = "once"
+    row_id, = chat_actions.apply(db, p)
+    row, = db.entries_for_day(today_iso())[-1:]
+    food = db.get_food(row["food_id"])
+    assert (food["is_custom"], food["is_estimate"], food["archived"]) == (1, 0, 1)
+    assert food["salt_g"] == pytest.approx(0.82)
+    bad = {**SALAD, "per_100g": {**SALAD["per_100g"], "sugar_g": 9}}
+    assert "sugar_g is more than carbs_g" in chat_actions.check(db, {"items": [bad]})["error"]
+
+
+async def test_the_chat_takes_his_values_without_an_estimate(seeded):
+    db, _ = seeded
+    client = Scripted(response(use("propose_log", {"items": [SALAD]}), stop="tool_use"),
+                      response(text("Klaargezet: 680 g, 734 kcal.")))
+    reply = await chat.ask(db, [], HIS_TEXT, client=client)
+    assert len(client.sent) == 2                       # no call to the estimator
+    salad, = reply.proposal["items"]
+    assert salad["given_by_user"] and salad["new"]["energy_kcal"] == 108
+
+
+async def test_values_he_never_gave_are_not_taken_as_his(seeded):
+    db, _ = seeded
+    made_up = {**SALAD, "per_100g": {**SALAD["per_100g"], "energy_kcal": 140,
+                                     "fat_g": 10.3}}
+    client = Scripted(response(use("propose_log", {"items": [made_up]}), stop="tool_use"),
+                      response(text("Dan moet ik het schatten.")))
+    reply = await chat.ask(db, [], "Log een salade met burrata, 680 g", client=client)
+    assert reply.proposal is None
+    result = client.sent[1]["messages"][-1]["content"][0]["content"]
+    assert "only for values he gave" in result
+
+
+def _salad_once(monkeypatch, *extra):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(use("propose_log", {"items": [SALAD]}), stop="tool_use"),
+                      response(text("Klaargezet.")), *extra)
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    return client
+
+
+async def test_the_photo_goes_on_the_food_logged_just_this_once(seeded, user, monkeypatch):
+    db, _ = seeded
+    _salad_once(monkeypatch)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    picker = next(iter(user.find(marker="ask-photo-upload").elements))
+    await picker.handle_uploads([SmallFileUpload(name="salad.jpg",
+                                                 content_type="image/jpeg", _data=photo())])
+    await user.should_see("Goes with your next message.", retries=50)
+    user.find(marker="ask-box").type(HIS_TEXT)
+    user.find(marker="ask-send").click()
+    await user.should_see("Not in your library · your values", retries=20)
+    await user.should_see(marker="ask-no-photo-0")
+    user.find(marker="ask-once-0").click()
+    await user.should_see(marker="ask-once-0")
+    user.find(marker="ask-add").click()
+    await user.should_see("Added")
+    row = db.entries_for_day(today_iso())[-1]
+    food = db.get_food(row["food_id"])
+    assert food["is_estimate"] == 0 and food["image_path"]
+    from nutrition import storage
+    assert storage.photos.exists(food["image_path"])
+
+
+async def test_a_photo_can_be_left_off_the_food(seeded, user, monkeypatch):
+    db, _ = seeded
+    _salad_once(monkeypatch)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    picker = next(iter(user.find(marker="ask-photo-upload").elements))
+    await picker.handle_uploads([SmallFileUpload(name="salad.jpg",
+                                                 content_type="image/jpeg", _data=photo())])
+    await user.should_see("Goes with your next message.", retries=50)
+    user.find(marker="ask-box").type(HIS_TEXT)
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-no-photo-0", retries=20)
+    user.find(marker="ask-no-photo-0").click()
+    await user.should_not_see(marker="ask-no-photo-0")
+    user.find(marker="ask-once-0").click()
+    await user.should_see(marker="ask-once-0")
+    user.find(marker="ask-add").click()
+    await user.should_see("Added")
+    assert not db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])["image_path"]
+
+
+async def test_the_photo_goes_along_with_follow_ups(seeded, user, monkeypatch):
+    db, ids = seeded
+    clients = _scripted(ids, monkeypatch)
+    await user.open("/library")
+    await _send_photo(user)
+    await user.should_see("Your earlier photo still goes along.")
+    await _ask(user, clients, "Het was eenmalig")
+    follow_up = clients[1].sent[0]["messages"][-1]["content"]
+    assert follow_up[0]["type"] == "image"
+    assert follow_up[1]["text"] == chat.EARLIER_PHOTO + "\nHet was eenmalig"
+    assert clients[1].sent[0]["max_tokens"] == chat.MAX_TOKENS_PHOTO
+    user.find(marker="ask-photo-remove").click()             # stop sending it
+    await user.should_not_see("Your earlier photo still goes along.")
+    await _ask(user, clients, "En nu?")
+    assert all(isinstance(m["content"], str) for m in clients[2].sent[0]["messages"])
+
+
+async def _ask(user, clients, question: str) -> None:
+    """Type and send a follow-up, and wait until its answer is complete."""
+    count = len(clients)
+    user.find(marker="ask-box").type(question)
+    user.find(marker="ask-send").click()
+    for _ in range(100):
+        if len(clients) > count and len(clients[-1].sent) == 3:
+            break
+        await asyncio.sleep(0.05)
+    assert len(clients) == count + 1
+
+
+async def test_a_new_conversation_forgets_the_photo(seeded, user, monkeypatch):
+    db, ids = seeded
+    _scripted(ids, monkeypatch)
+    await user.open("/library")
+    await _send_photo(user)
+    await user.should_see("Your earlier photo still goes along.")
+    user.find(marker="ask-new").click()
+    await user.should_not_see("Your earlier photo still goes along.")
