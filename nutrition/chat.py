@@ -52,6 +52,14 @@ MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
+# Claude's own web search (a server tool: Anthropic runs it). A few searches per
+# question; results from the Netherlands. Billed per search on top of tokens.
+WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3,
+              "user_location": {"type": "approximate", "country": "NL",
+                                "timezone": "Europe/Amsterdam"}}
+WEB_SEARCH_PRICE = 0.01   # dollars per search ($10 per 1,000)
+_web = {"off": False}     # set when the API says web search is not enabled
+
 EARLIER_PHOTO = ("(The photo is the one I sent earlier in this conversation; "
                  "it comes along again so you can still see it.)")
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
@@ -215,19 +223,34 @@ food, find the foods with search_foods and call propose_log once: he then \
 sees the list, can change the amounts, and adds it with a tap. After that, \
 say in one line what you put in the proposal. Never say that something has \
 been logged or added: it has not, until he taps Add.
-- A food he wants to log that is not in his library (a restaurant dish, a \
-snack-bar meal, something he cooked) goes into propose_log with a name \
-instead of a food_id, always, also when he gives its values: never \
-propose_food for it, and never ask him to save it first. When he gave its \
-values per 100 g himself (typed, or on a label), put exactly those in \
-per_100g (converted to per 100 g if needed); they are used as they are and \
-are not an estimate. Otherwise give a description (what it is, what is in \
-it, how it was made, what the photo shows): the app then has its values \
-estimated by a more capable model and shows them; they come back in the \
-tool result. Never give nutrient numbers for it yourself, other than those. \
-The card lets him choose, per food, whether it goes into his library or is \
-logged just this once, so do not ask him which. Say that estimated values \
-are an estimate.
+- A food he wants to log that is not in his library (a product from a \
+shop, a restaurant dish, something he cooked) goes into propose_log with a \
+name instead of a food_id, always: never propose_food for it, and never ask \
+him to save it first. Its values, in this order: (1) the values he gave \
+himself (typed, or on a label): per_100g, values_from "him", exactly as \
+given; (2) a packaged product (a brand or shop is named): search_products \
+(Open Food Facts) and, if it is there, its barcode; (3) not there: \
+web_search, for instance the shop's own product page, and if a page gives \
+the values per 100 g: per_100g with values_from "web" and source_url; (4) \
+only when none of these has it: a description (what it is, what is in it, \
+how it was made, what the photo shows), and the app has its values \
+estimated by a more capable model; they come back in the tool result. Never \
+give nutrient numbers for it yourself, other than those. The card lets him \
+choose, per food, whether it goes into his library or is logged just this \
+once, so do not ask him which. In your answer say where the values come \
+from (his, a label on Open Food Facts, which site, or an estimate).
+- Amounts: when he names pieces or a share of something (three quarters \
+of a baguette, half a pizza, two slices, a handful), work out the grams \
+yourself from what such a thing usually weighs, use web_search if you are \
+unsure, and say which weight you assumed so he can correct it. Do not ask \
+him for a weight he does not know. A food's portion_g is one portion as he \
+stored it (portion_is says what it is, often a slice): use it only when it \
+is the same thing he names, never as the weight of the whole.
+- When he corrects something on a card that is still open (an amount, a \
+food), call propose_log again with the whole corrected list: the new card \
+replaces the old one. Do not ask him to change it on the card himself.
+- Lines in your earlier answers that start with "[Card" say what the card \
+he was shown held and where its values came from; rely on them.
 - When he sends a photo of his plate or meal: name each part you can see \
 and estimate its grams; any amount he gives replaces your estimate. Large \
 portions are easily underestimated from a photo: judge the size from the \
@@ -319,18 +342,64 @@ def _numbers(texts: list) -> list[float]:
 
 
 def _his_values(proposal: dict, texts: list) -> bool:
-    """Whether the per-100 g values given as his own (``given_by_user``) are
-    in what he wrote: their energy at least, or, if he gave none, their
+    """Whether the per-100 g values given as his own (``values_from`` "him")
+    are in what he wrote: their energy at least, or, if he gave none, their
     protein. Without a photo there is no label they could come from."""
     numbers = _numbers(texts)
     for item in proposal["items"]:
-        if not item.get("given_by_user"):
+        if item.get("values_from") != "him":
             continue
         values = item["new"]
         key = "energy_kcal" if values["energy_kcal"] else "protein_g"
         if not any(abs(n - values[key]) <= 0.51 for n in numbers):
             return False
     return True
+
+
+def _from_products(arguments: dict, products: dict) -> str | None:
+    """Put the label values of products found with ``search_products`` (by
+    barcode) into the items of a ``propose_log`` call, so they come from Open
+    Food Facts and not from the model. Returns what is wrong, or None."""
+    for item in arguments.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("values_from") == "off" and not item.get("barcode"):
+            return "values_from 'off' is not yours to give: use the barcode"
+        code = str(item.get("barcode") or "").strip()
+        if not code or item.get("food_id") is not None:
+            continue
+        hit = products.get(code)
+        if hit is None:
+            return (f"barcode {code} was not found with search_products in this "
+                    "answer; search for it first")
+        item.update(per_100g=hit["per_100g"], values_from="off", barcode=code,
+                    brand=hit.get("brand") or "", image=hit.get("image") or "")
+        item.setdefault("name", hit["name"])
+    return None
+
+
+def _web_urls(response) -> set[str]:
+    """The pages that web search found in this reply."""
+    urls = set()
+    for block in response.content:
+        if getattr(block, "type", "") == "web_search_tool_result":
+            content = getattr(block, "content", None)
+            for hit in content if isinstance(content, list) else []:
+                url = getattr(hit, "url", None) or (hit.get("url")
+                                                    if isinstance(hit, dict) else None)
+                if url:
+                    urls.add(url)
+    return urls
+
+
+def _searches(response) -> int:
+    used = getattr(getattr(response, "usage", None), "server_tool_use", None)
+    return int(getattr(used, "web_search_requests", 0) or 0)
+
+
+def _web_not_enabled(problem: Exception) -> bool:
+    words = str(getattr(problem, "message", "") or problem).lower()
+    return "web search" in words or "web_search" in words
 
 
 def _result_text(result: dict) -> str:
@@ -387,6 +456,10 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     changes: dict | None = None
     meal: dict | None = None
     tokens_in = tokens_out = 0
+    searches = 0                      # web searches, billed per search
+    searched = False
+    found_urls: set[str] = set()      # pages web search found
+    products: dict[str, dict] = {}    # Open Food Facts hits by barcode
     text = ""
     stop = ""
     nudged = False
@@ -394,17 +467,45 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         for round_number in range(MAX_ROUNDS + 2):
             # on the last rounds no tools: it has to answer with what it has
             no_tools = nudged or round_number >= MAX_ROUNDS
-            response = await client.messages.create(
-                model=name, max_tokens=MAX_TOKENS_PHOTO if photo else MAX_TOKENS,
-                system=instructions,
-                **({} if no_tools else {"tools": TOOLS}),
-                messages=messages)
+            web = [] if _web["off"] else [WEB_SEARCH]
+            if no_tools:
+                # earlier web search results need the tool defined; none may run
+                tools = ({"tools": web, "tool_choice": {"type": "none"}}
+                         if web and searched else {})
+            else:
+                tools = {"tools": TOOLS + web}
+            request = dict(model=name, max_tokens=MAX_TOKENS_PHOTO if photo
+                           else MAX_TOKENS, system=instructions, messages=messages,
+                           **tools)
+            try:
+                response = await client.messages.create(**request)
+            except Exception as problem:
+                if not web or searched or not _web_not_enabled(problem):
+                    raise
+                _web["off"] = True        # not enabled for this key: go on without
+                request.pop("tool_choice", None)
+                if no_tools:
+                    request.pop("tools", None)
+                else:
+                    request["tools"] = TOOLS
+                response = await client.messages.create(**request)
+            searches += _searches(response)
+            found_urls |= _web_urls(response)
+            for block in response.content:
+                if (getattr(block, "type", "") == "server_tool_use"
+                        and getattr(block, "name", "") == "web_search"):
+                    searched = True
+                    lookups.append(("web_search", dict(getattr(block, "input", {}) or {})))
             tokens_in += getattr(response.usage, "input_tokens", 0) or 0
             tokens_out += getattr(response.usage, "output_tokens", 0) or 0
             stop = response.stop_reason or ""
             text = "".join(b.text for b in response.content
                            if getattr(b, "type", "") == "text").strip()
             calls = [b for b in response.content if getattr(b, "type", "") == "tool_use"]
+            if stop == "pause_turn":
+                # a long web search: hand the turn back unchanged to go on
+                messages.append({"role": "assistant", "content": response.content})
+                continue
             if stop != "tool_use" or not calls:
                 # A model sometimes ends its turn without a word right after
                 # reading tool results. Ask once more, plainly, before giving up.
@@ -425,8 +526,19 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             for call in calls:
                 arguments = dict(call.input or {})
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
-                    result = chat_actions.check(db, arguments)
+                    wrong = _from_products(arguments, products)
+                    result = ({"error": wrong} if wrong
+                              else chat_actions.check(db, arguments))
                     fresh = result.get("proposal")
+                    unread = [i["name"] for i in (fresh or {}).get("items", [])
+                              if i.get("values_from") == "web"
+                              and i.get("source") not in found_urls]
+                    if unread:
+                        fresh = None
+                        result = {"error": f"{unread[0]}: source_url must be a page "
+                                           "web_search found in this answer; search "
+                                           "for it, or give a description instead "
+                                           "so the values are estimated"}
                     if fresh and not photo and not _his_values(
                             fresh, [question] + [m["content"] for m in history
                                                  if m["role"] == "user"]):
@@ -516,12 +628,15 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     # take a moment, and the page should stay live meanwhile.
                     result = await asyncio.to_thread(assistant.call, db, call.name,
                                                      arguments)
+                    for hit in result.get("products") or []:
+                        products[hit["barcode"]] = hit
                 results.append({"type": "tool_result", "tool_use_id": call.id,
                                 "content": _result_text(result),
                                 **({"is_error": True} if "error" in result else {})})
             messages.append({"role": "user", "content": results})
     except Exception as problem:     # network, key, limit: say it, don't crash the page
-        dollars = cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
+        dollars = (cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
+                   + searches * WEB_SEARCH_PRICE)
         if tokens_in or tokens_out:
             _add_usage(db, tokens_in + extra_in, tokens_out + extra_out, dollars)
         kind = type(problem).__name__
@@ -529,7 +644,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         return Reply(f"The assistant could not answer ({kind}): {detail}",
                      lookups, dollars, error=True)
 
-    dollars = cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
+    dollars = (cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
+               + searches * WEB_SEARCH_PRICE)
     _add_usage(db, tokens_in + extra_in, tokens_out + extra_out, dollars)
     if not text and proposal is not None:
         text = "Here is what I would add."

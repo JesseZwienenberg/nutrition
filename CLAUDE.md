@@ -207,7 +207,16 @@ What the tests are:
   written out by `labels.as_upload` when it is logged or its form opens). A
   `propose_log` item for a new food may carry `per_100g`: values he gave (typed or
   a label), used as given (`given_by_user`, `is_estimate` 0, no estimator), and only
-  when they are in what he wrote or a photo came along (`chat._his_values`). `propose_changes` (entries already logged: a new amount, another day,
+  when they are in what he wrote or a photo came along (`chat._his_values`).
+  `values_from` says where a new food's values came from: "him", "off" (a
+  `barcode` from the look-up `search_products`, `importer.off_products`; `chat.ask`
+  fills the values from that answer's hits, `_from_products`, never from the
+  model) or "web" (`source_url` must be a page Claude's web search found in that
+  answer, `_web_urls`). Web search is a server tool (`chat.WEB_SEARCH`, billed
+  per search, `WEB_SEARCH_PRICE`); `pause_turn` is handed back unchanged, and when
+  the API says it is not enabled `chat._web["off"]` drops it. The history is
+  text only, so `chat_actions.card_note` adds what each card held to the
+  answer it came with; a new proposal marks one still open as "replaced". `propose_changes` (entries already logged: a new amount, another day,
   out, eaten; ids from `day_summary`'s `entry_id`) goes the same way:
   `check_changes` validates, `Reply.changes`, and only the panel's Apply
   writes (`apply_changes` -> `db.apply_entry_changes`, atomic). `propose_meal` (a

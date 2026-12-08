@@ -26,6 +26,7 @@ look-ups, and a test fails if a write ever appears in it.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from urllib.parse import urlparse
 
 from . import clock
 from .db import NutritionDB, _nocase, today_iso, variation_label
@@ -40,6 +41,8 @@ PER_100G = {"type": "object",
                            "pure alcohol (ABV% x 0.789).",
             "properties": {k: {"type": "number"} for k in FOOD_VALUES}}
 
+VALUES_FROM = ("him", "web", "off")    # "off": filled in by the app from a barcode
+
 PROPOSE_LOG = {
     "name": "propose_log",
     "description": (
@@ -47,15 +50,19 @@ PROPOSE_LOG = {
         "shown the list, can change the amounts, and adds it himself with one "
         "tap, or cancels. Call it when he asks you to log, add or plan food, or "
         "sends a photo of what he ate. Use food ids from search_foods; never "
-        "invent an id. A food that is not in his library (a restaurant dish, "
-        "say) goes in with a name instead of a food_id: with per_100g when he "
-        "gave its values himself (typed, or on a label), which are then used "
-        "exactly; otherwise with a description, and the app has its values per "
-        "100 g estimated by a more capable model. Either way he then chooses on "
-        "the card whether it goes into his library or is logged just this "
-        "once: never ask him to save it first. If he gave no amount, use the food's portion_g when it has one, "
-        "or your estimate from a photo, otherwise ask him. One call holds "
-        "everything for one day."),
+        "invent an id. A food that is not in his library goes in with a name "
+        "instead of a food_id, and its values come from one of: a barcode from "
+        "search_products (the app takes its label values); per_100g with "
+        "values_from 'him' when he gave them himself (typed, or on a label); "
+        "per_100g with values_from 'web' and source_url when you read them on "
+        "a page found with web_search; otherwise a description, and the app "
+        "has its values per 100 g estimated by a more capable model. Either "
+        "way he then chooses on the card whether it goes into his library or is "
+        "logged just this once: never ask him to save it first. If he gave no "
+        "amount in grams, use the food's portion_g when it is the thing he "
+        "names, otherwise estimate the grams (from a photo, or from what such a "
+        "thing usually weighs) and say so. One call holds everything for one "
+        "day; calling it again replaces the card he was shown."),
     "input_schema": {
         "type": "object",
         "properties": {
@@ -81,13 +88,22 @@ PROPOSE_LOG = {
                                                  "what the photo shows of it; the "
                                                  "estimate of its values starts "
                                                  "from this."},
+                              "barcode": {"type": "string",
+                                          "description": "Only with name: a product "
+                                                         "found with search_products."},
                               "per_100g": {
                                   **PER_100G,
-                                  "description": "Only with name, and only values "
-                                                 "he gave himself (typed, or read "
-                                                 "from a label), per 100 g; never "
-                                                 "your own numbers. They are used "
-                                                 "exactly as given."}},
+                                  "description": "Only with name: values per 100 g "
+                                                 "that he gave, or that you read on "
+                                                 "a web page (see values_from); "
+                                                 "never your own numbers. Used "
+                                                 "exactly as given."},
+                              "values_from": {"type": "string", "enum": ["him", "web"],
+                                              "description": "With per_100g: 'him' "
+                                                             "(default) or 'web'."},
+                              "source_url": {"type": "string",
+                                             "description": "With values_from 'web': "
+                                                            "the page they are on."}},
                           "required": ["grams"]}},
         },
         "required": ["items"],
@@ -154,9 +170,20 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             if "error" in checked:
                 return {"error": f"{name}: {checked['error']}"}
             given = {k: checked["proposal"][k] for k in NUTRIENT_KEYS}
+            source = item.get("values_from") or "him"
+            if source not in VALUES_FROM:
+                return {"error": f"{name}: values_from must be 'him' or 'web'"}
+            if source == "web" and not str(item.get("source_url") or "").startswith(
+                    ("http://", "https://")):
+                return {"error": f"{name}: give source_url, the page the values are on"}
         wanted.append(({"name": name,
                         "description": str(item.get("description") or "").strip()[:600],
-                        "given": given},
+                        "given": given,
+                        "values_from": (item.get("values_from") or "him") if given else None,
+                        "source": str(item.get("source_url") or item.get("barcode")
+                                      or "")[:300],
+                        "brand": str(item.get("brand") or "")[:MAX_NAME],
+                        "image": str(item.get("image") or "")},
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
@@ -175,11 +202,18 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             out.append({"food_id": None, "name": label, "grams": round(grams, 1),
                         "description": food["description"], "new": None,
                         "kcal_per_100": 0, "energy_kcal": 0})
-            if given:                         # his own values: used as they are
+            if given:                  # values from him, a label or a page: as they are
                 out[-1].update(new={**given, "name": label, "is_estimate": 0},
-                               given_by_user=True,
+                               values_from=food["values_from"],
                                kcal_per_100=given["energy_kcal"],
                                energy_kcal=round(given["energy_kcal"] * grams / 100))
+                if food["source"]:
+                    out[-1]["source"] = food["source"]
+                if food["values_from"] == "off":
+                    out[-1]["new"].update(brand=food["brand"], source="off",
+                                          product_id=food["source"])
+                    if food["image"]:
+                        out[-1]["image"] = food["image"]
             continue
         per_100 = food.get("energy_kcal") or 0
         out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
@@ -204,6 +238,56 @@ def fill_estimates(proposal: dict, values: list[dict], estimated_by: str) -> Non
         item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
         item["estimated_by"] = estimated_by
     proposal["energy_kcal"] = sum(i["energy_kcal"] for i in proposal["items"])
+
+
+def source_text(item: dict) -> str:
+    """Where the values of a new food on a card come from, for its label."""
+    origin = item.get("values_from")
+    if origin == "him":
+        return "your values"
+    if origin == "off":
+        return "label values from Open Food Facts"
+    if origin == "web":
+        site = urlparse(item.get("source") or "").netloc.removeprefix("www.")
+        return f"values from {site or 'a web page'} (read by Claude)"
+    by = item.get("estimated_by")
+    return "estimated by Claude" + (f" ({by})" if by else "")
+
+
+_STATES = {"open": "shown, not added yet", "added": "added to his log",
+           "cancelled": "cancelled", "replaced": "replaced by a newer card",
+           "saved": "saved in his library"}
+
+
+def card_note(message: dict) -> str:
+    """What the cards under an answer held, as a line for the history sent
+    with later questions: those turns are text only, so without it the
+    model no longer knows which values the app filled in or where from (it
+    once "corrected" an estimate it had not made). Empty without a card."""
+    notes = []
+    proposal = message.get("proposal")
+    if proposal:
+        parts = []
+        for item in proposal["items"]:
+            text = f'{item["name"]} {item["grams"]:g} g'
+            if item.get("food_id"):
+                text += f' (food_id {item["food_id"]})'
+            elif item.get("new"):
+                v = item["new"]
+                text += (f" (not in library; per 100 g {v['energy_kcal']:g} kcal, "
+                         f"protein {v['protein_g']:g} g, carbs {v['carbs_g']:g} g, "
+                         f"fat {v['fat_g']:g} g; {source_text(item)})")
+            parts.append(text)
+        state = _STATES.get(message.get("proposal_state", "open"), "")
+        notes.append(f'[Card: {"plan" if proposal["planned"] else "log"} for '
+                     f'{proposal["day"]}, {state}: ' + "; ".join(parts) + "]")
+    food = message.get("new_food")
+    if food:
+        state = _STATES.get(message.get("new_food_state", "open"), "")
+        notes.append(f"[Card: new food {food['name']}, {state}; per 100 g "
+                     f"{food['energy_kcal']:g} kcal"
+                     + ("; an estimate" if food.get("is_estimate") else "") + "]")
+    return "\n".join(notes)
 
 
 def energy_mismatch(values: dict, tolerance: float = 0.15) -> str | None:

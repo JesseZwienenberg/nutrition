@@ -17,7 +17,8 @@ from __future__ import annotations
 import statistics
 from datetime import date, timedelta
 
-from . import body, clock, day_notes, daytypes, foodsearch, levers, mealtimes, planner
+from . import (body, clock, day_notes, daytypes, foodsearch, importer, levers,
+               mealtimes, planner)
 from .db import NutritionDB, price_per_100g, today_iso, value_ordered, variation_label
 from .nutrients import (BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS, THRESHOLDS,
                         goal_unit_label)
@@ -135,7 +136,26 @@ def search_foods(db: NutritionDB, query: str = "", limit=None) -> dict:
          # The column is serving_grams: one portion, what the + button adds.
          "portion_g": (_round(f["serving_grams"]) if f.get("serving_grams")
                        else None),
+         # what one portion is (a slice, a bar): portion_g is not the whole thing
+         "portion_is": f.get("serving_label") or None,
          "per_100g": _nutrients(f)} for f in matches]}
+
+
+def search_products(db: NutritionDB, query: str = "") -> dict:
+    """Packaged products on Open Food Facts, for a product that is not in his
+    library: name, brand, barcode and the label values per 100 g. Search with
+    the brand or shop and the product name, in Dutch ("jumbo dip en smeer").
+    To log one, give its barcode in propose_log; the app then uses these
+    values exactly. Reads only, from the internet."""
+    query = str(query or "").strip()
+    if not query:
+        raise ToolError("give a query: brand or shop and product name")
+    found = importer.off_products(query)
+    if found["error"]:
+        return {"products": [], "error": f"Open Food Facts could not be reached "
+                                         f"({found['error']}); try web_search"}
+    return {"products": [{k: h[k] for k in ("barcode", "name", "brand", "per_100g", "image")}
+                         for h in found["hits"]]}
 
 
 def day_summary(db: NutritionDB, day=None) -> dict:
@@ -582,7 +602,7 @@ def _tool(fn, properties: dict, required: tuple = ()) -> dict:
 
 
 _FUNCTIONS = {f.__name__: f for f in (
-    list_nutrients, get_goals, search_foods, day_summary, period_summary,
+    list_nutrients, get_goals, search_foods, search_products, day_summary, period_summary,
     daily_values, weekday_averages, top_contributors, weight_log,
     suggest_additions, plan_day, grade_levers, meal_times, kinds_of_day, notes,
     price_ranking, food_costs, experiments, energy_use)}
@@ -591,6 +611,7 @@ TOOLS = [
     _tool(list_nutrients, {}),
     _tool(get_goals, {}),
     _tool(search_foods, {"query": {"type": "string"}, "limit": _LIMIT}),
+    _tool(search_products, {"query": {"type": "string"}}, ("query",)),
     _tool(day_summary, {"day": _DAY}),
     _tool(period_summary, {"start": _DAY, "end": _DAY}),
     _tool(daily_values, {"nutrient": _NUTRIENT, "start": _DAY, "end": _DAY},

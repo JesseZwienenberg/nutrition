@@ -221,7 +221,7 @@ def test_his_own_values_are_used_as_given_and_are_no_estimate(seeded):
     db, _ = seeded
     p = chat_actions.check(db, {"items": [SALAD]})["proposal"]
     salad, = p["items"]
-    assert salad["given_by_user"] and chat_actions.new_foods(p) == []   # nothing to estimate
+    assert salad["values_from"] == "him" and chat_actions.new_foods(p) == []   # nothing to estimate
     assert salad["new"]["is_estimate"] == 0 and salad["new"]["protein_g"] == 8.2
     assert salad["energy_kcal"] == round(108 * 6.8) and p["energy_kcal"] == salad["energy_kcal"]
     salad["choice"] = "once"
@@ -241,7 +241,7 @@ async def test_the_chat_takes_his_values_without_an_estimate(seeded):
     reply = await chat.ask(db, [], HIS_TEXT, client=client)
     assert len(client.sent) == 2                       # no call to the estimator
     salad, = reply.proposal["items"]
-    assert salad["given_by_user"] and salad["new"]["energy_kcal"] == 108
+    assert salad["values_from"] == "him" and salad["new"]["energy_kcal"] == 108
 
 
 async def test_values_he_never_gave_are_not_taken_as_his(seeded):
@@ -346,3 +346,15 @@ async def test_a_new_conversation_forgets_the_photo(seeded, user, monkeypatch):
     await user.should_see("Your earlier photo still goes along.")
     user.find(marker="ask-new").click()
     await user.should_not_see("Your earlier photo still goes along.")
+
+
+async def test_a_follow_up_knows_the_card_and_a_new_card_replaces_it(seeded, user, monkeypatch):
+    db, ids = seeded
+    clients = _scripted(ids, monkeypatch)
+    await user.open("/library")
+    await _send_photo(user)
+    await _ask(user, clients, "De kapsalon was groter")
+    earlier = clients[1].sent[0]["messages"][1]["content"]
+    assert "[Card: log for" in earlier and "estimated by Claude (Balanced)" in earlier
+    await user.should_see("Replaced by the newer proposal below.")
+    assert len(list(user.find(marker="ask-add").elements)) == 1     # one card to add

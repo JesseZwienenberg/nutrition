@@ -217,7 +217,9 @@ def _history(messages: list[dict]) -> list[dict]:
             if out and out[-1]["role"] == "user":
                 out.pop()
         else:
-            out.append({"role": "assistant", "content": m["text"]})
+            note = chat_actions.card_note(m)
+            out.append({"role": "assistant",
+                        "content": m["text"] + ("\n\n" + note if note else "")})
     if out and out[-1]["role"] == "user":       # still waiting for its answer
         out.pop()
     return out
@@ -471,9 +473,10 @@ def install(db: NutritionDB) -> None:
                         with ui.column().classes("gap-0 grow").style("min-width:0"):
                             ui.label(item["name"]).classes("text-sm").style(
                                 "overflow-wrap:anywhere")
-                            if new and item.get("given_by_user"):
-                                ui.label("Not in your library · your values").classes(
-                                    "text-xs ph-muted")
+                            if new and item.get("values_from"):
+                                ui.label("Not in your library · " + chat_actions.source_text(
+                                    item)).classes("text-xs ph-muted").style(
+                                    "overflow-wrap:anywhere")
                             elif new:
                                 by = item.get("estimated_by")
                                 ui.label("Not in your library · estimated by Claude"
@@ -532,9 +535,9 @@ def install(db: NutritionDB) -> None:
                     return
                 # Into the library: check it in the food form; only its Save
                 # adds the food, and then this line logs that food.
-                food = {**item["new"], "name": item["name"], "source": "manual",
+                food = {"source": "manual", **item["new"], "name": item["name"],
                         "image_path": labels.as_upload(item["photo"])
-                        if item.get("photo") else "",
+                        if item.get("photo") else item.get("image", ""),
                         "serving_grams": item["grams"]}
 
                 def saved(food_id: int) -> None:
@@ -568,6 +571,8 @@ def install(db: NutritionDB) -> None:
                 for item in items:
                     if item.get("choice") == "once" and item.get("photo"):
                         item["image_path"] = labels.as_upload(item["photo"])
+                    elif item.get("choice") == "once" and item.get("image"):
+                        item["image_path"] = item["image"]      # Open Food Facts
                 chat_actions.apply(db, proposal)
                 message["proposal_state"] = "added"
                 ui.notify("Added", type="positive")
@@ -589,6 +594,8 @@ def install(db: NutritionDB) -> None:
                         "padding:2px 14px").mark("ask-add")
             else:
                 ui.label("Added to your log." if state == "added"
+                         else "Replaced by the newer proposal below."
+                         if state == "replaced"
                          else "Cancelled, nothing was added.").classes(
                     "text-xs").style(
                     f"color:{theme.GOOD if state == 'added' else theme.MUTED};"
@@ -829,6 +836,11 @@ def install(db: NutritionDB) -> None:
             reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page
         # while waiting, the answer is there when you open the panel again.
+        if reply.proposal:
+            # a new proposal replaces one still waiting: never two to add
+            for m in state["messages"]:
+                if m.get("proposal") and m.get("proposal_state", "open") == "open":
+                    m["proposal_state"] = "replaced"
         if photo and reply.proposal:
             # the photo can become the picture of a food that is not in the
             # library yet (a cross on the card leaves it out)
