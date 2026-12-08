@@ -1,6 +1,7 @@
 """Reusable UI pieces for the nutrition app (mobile, image-forward)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import calendar as _calendar
 import json
@@ -8,7 +9,7 @@ import mimetypes
 from datetime import date, timedelta
 
 import requests
-from nicegui import ui
+from nicegui import background_tasks, ui
 
 from nutrition import storage
 from nutrition.core import theme
@@ -1155,6 +1156,26 @@ AI_CARD_POLL_SECONDS = 4.0     # another tab is writing it: look again this ofte
 AI_CARD_POLLS = 30             # ...for at most two minutes
 
 
+@background_tasks.await_on_shutdown
+async def _write_card(db, kind: str, subject: dict | None, again: bool = False):
+    from nutrition import cards
+    write = cards.retry if again else cards.make
+    return await write(db, kind, subject=subject)
+
+
+async def _card_apart_from_page(db, kind: str, subject: dict | None,
+                                again: bool = False) -> dict | None:
+    """Write a card in a task of its own, not in the page's: closing the app
+    deletes the page after a while, and that cancels whatever the page was
+    still waiting for, which left the card "pending" until it counted as
+    failed. The task belongs to no page, so it runs to the end; a shutdown
+    waits for it too. The page only waits for the answer (``shield``: a page
+    that goes away stops waiting, the writing goes on)."""
+    task = background_tasks.create(_write_card(db, kind, subject, again),
+                                   name=f"ai card {kind}")
+    return await asyncio.shield(task)
+
+
 def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
             day: str | None = None, extra=None, generate: bool = True,
             style: str = "", next_time: str = "There is a new one tomorrow.",
@@ -1259,14 +1280,14 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
     async def again() -> None:
         """Only on a tap; cards.retry makes sure a double tap is one call."""
         draw(None, writing_now=True)
-        made = await cards.retry(db, kind, subject=subject)
+        made = await _card_apart_from_page(db, kind, subject, again=True)
         if not holder.is_deleted:
             draw(made)
 
     draw(row, writing_now=row is None)
 
     async def write() -> None:
-        made = await cards.make(db, kind, subject=subject)
+        made = await _card_apart_from_page(db, kind, subject)
         if not holder.is_deleted:               # still on the page
             draw(made)
 
