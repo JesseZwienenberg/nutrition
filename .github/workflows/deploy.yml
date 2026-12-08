@@ -73,6 +73,9 @@ jobs:
         # stopped by Google before the app even starts).
         # --max-instances 1 and --min-instances 0: at most one copy runs, and
         # none while nobody uses the app. IDLE_MINUTES pauses forgotten tabs.
+        # --no-cpu-throttling (instance-based billing): CPU stays on between
+        # requests, so an AI card still being written when the app closes
+        # finishes instead of freezing until the next visit.
         run: |
           gcloud run deploy "$SERVICE" \
             --image="$IMAGE:$GITHUB_SHA" \
@@ -89,6 +92,7 @@ jobs:
             --timeout=3600 \
             --session-affinity \
             --cpu-boost \
+            --no-cpu-throttling \
             --set-env-vars="IDLE_MINUTES=20,NUTRITION_PHOTOS=database" \
             --set-secrets="DATABASE_URL=nutrition-database-url:latest,ANTHROPIC_API_KEY=nutrition-anthropic-key:latest" \
             --quiet
