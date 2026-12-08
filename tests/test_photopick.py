@@ -25,6 +25,7 @@ def _defaults(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+
 def _jpeg(w: int = 400, h: int = 300) -> bytes:
     from PIL import Image
     buffer = io.BytesIO()

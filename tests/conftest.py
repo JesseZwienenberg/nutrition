@@ -50,6 +50,23 @@ def no_network(monkeypatch):
     monkeypatch.setattr(requests.sessions.Session, "request", blocked)
 
 
+@pytest.fixture(autouse=True)
+def no_photo_search(request, monkeypatch):
+    """Looking for a food's photo online asks Fast for search terms, which
+    would use a test's scripted client (or the real API): stubbed to the name
+    itself, and the web's photo sites to none. A test marked ``photo_search``
+    gets the real ones (with its own mocks)."""
+    if "photo_search" in request.keywords:
+        return
+    from nutrition import importer, photopick
+
+    async def terms(db, name, client=None):
+        return [name] if name else []
+    monkeypatch.setattr(photopick, "search_terms", terms)
+    monkeypatch.setattr(importer, "web_photos",
+                        lambda query, limit=6: {"photos": [], "error": None})
+
+
 def _postgres_url() -> str | None:
     """TEST_POSTGRES_URL: an empty scratch database to also run every test on."""
     return os.environ.get("TEST_POSTGRES_URL")

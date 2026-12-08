@@ -16,11 +16,11 @@ import asyncio
 import base64
 from datetime import date
 
-from nicegui import app, ui
+from nicegui import app, run, ui
 
 from nutrition.core import theme
 
-from .. import chat, chat_actions, clock, labels, voice
+from .. import chat, chat_actions, clock, labels, photopick, voice
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 from .library import _food_form, _meal_dialog
@@ -216,6 +216,24 @@ _VOICE_ERRORS = {
                "sound to Google to write it out).",
     "language-not-supported": "This browser can't recognise that language.",
 }
+
+
+CARD_PHOTOS = 3        # new foods on one card that get a photo looked up
+
+
+async def _image_for(item: dict) -> str:
+    """The ``image_path`` for a new food from a chat card: the photo sent in
+    the chat, else the one found online (Claude's crop), else the product's
+    photo URL from Open Food Facts, else none."""
+    if item.get("photo"):
+        return labels.as_upload(item["photo"])
+    if item.get("web_photo"):
+        box = tuple(item["web_box"]) if item.get("web_box") else None
+        try:
+            return await run.io_bound(photopick.prepare, item["web_photo"], box)
+        except (ValueError, OSError):
+            return item["web_photo"].get("full", "")
+    return item.get("image", "")
 
 
 def _data_uri(photo: dict) -> str:
@@ -521,15 +539,25 @@ def install(db: NutritionDB) -> None:
                         f"border-top:1px solid {theme.LINE};padding:6px 0"
                         if index else "padding:6px 0"):
                     with ui.row().classes("items-center w-full no-wrap gap-2"):
-                        if new and item.get("photo"):
+                        shown = (_data_uri(item["photo"]) if item.get("photo") else
+                                 item["web_photo"]["thumb"] if item.get("web_photo")
+                                 else None)
+                        if new and item.get("finding_photo") and is_open:
+                            ui.spinner(size="sm", color="primary").style(
+                                "flex:0 0 auto").props(
+                                'aria-label="Finding a photo"').mark(
+                                f"ask-finding-photo-{index}")
+                        elif new and shown:
                             with ui.element("div").style(
                                     "position:relative;flex:0 0 auto"):
-                                ui.image(_data_uri(item["photo"])).style(
+                                ui.image(shown).style(
                                     "width:40px;height:40px;border-radius:8px;"
-                                    "object-fit:cover").props('alt="Its photo"')
+                                    "object-fit:cover").props('alt="Its photo"').mark(
+                                    f"ask-photo-{index}")
                                 if is_open:
                                     ui.button(icon="close", on_click=lambda it=item: (
-                                        it.pop("photo", None), draw())).props(
+                                        it.pop("photo", None), it.pop("web_photo", None),
+                                        draw())).props(
                                         'flat round dense size=xs color=grey-7 '
                                         'aria-label="Without the photo"').style(
                                         f"position:absolute;top:-8px;right:-8px;"
@@ -592,7 +620,7 @@ def install(db: NutritionDB) -> None:
                     message["proposal_state"] = "cancelled"
                 draw()
 
-            def decide(index: int, value: str) -> None:
+            async def decide(index: int, value: str) -> None:
                 item = items[index]
                 if value == "once":
                     item["choice"] = "once"
@@ -601,8 +629,7 @@ def install(db: NutritionDB) -> None:
                 # Into the library: check it in the food form; only its Save
                 # adds the food, and then this line logs that food.
                 food = {"source": "manual", **item["new"], "name": item["name"],
-                        "image_path": labels.as_upload(item["photo"])
-                        if item.get("photo") else item.get("image", ""),
+                        "image_path": await _image_for(item),
                         "serving_grams": item["grams"]}
 
                 def saved(food_id: int) -> None:
@@ -619,7 +646,7 @@ def install(db: NutritionDB) -> None:
                                else "product", on_id=saved)
                 form.open()
 
-            def add() -> None:
+            async def add() -> None:
                 if message.get("proposal_state", "open") != "open":
                     return
                 for item in items:
@@ -633,16 +660,20 @@ def install(db: NutritionDB) -> None:
                                   "just this once, or put it into your library first.",
                                   type="warning")
                         return
+                message["proposal_state"] = "adding"      # one tap, one add
                 for item in items:
-                    if item.get("choice") == "once" and item.get("photo"):
-                        item["image_path"] = labels.as_upload(item["photo"])
-                    elif item.get("choice") == "once" and item.get("image"):
-                        item["image_path"] = item["image"]      # Open Food Facts
+                    if item.get("choice") == "once":
+                        item["image_path"] = await _image_for(item)
+                if message.get("proposal_state") != "adding":
+                    return
                 chat_actions.apply(db, proposal)
                 message["proposal_state"] = "added"
-                ui.notify("Added", type="positive")
-                # show it: the day's page, with this panel open on top again
-                ui.navigate.to(f"/today/{day}")
+                if panel.is_deleted:
+                    return
+                with panel:        # this button may have been redrawn meanwhile
+                    ui.notify("Added", type="positive")
+                    # show it: the day's page, with this panel open on top again
+                    ui.navigate.to(f"/today/{day}")
 
             def cancel() -> None:
                 message["proposal_state"] = "cancelled"
@@ -923,6 +954,36 @@ def install(db: NutritionDB) -> None:
             return
         with panel:
             draw()
+        if reply.proposal:
+            # the stored copy: the tab's store keeps its own (observable) copy
+            await find_photos(state["messages"][-1]["proposal"])
+
+    async def find_photos(proposal: dict) -> None:
+        """A photo for each new food on the card that has none (not the chat's
+        own photo): found online, Claude's pick, cropped as Claude suggests
+        when it is used. The cross on the card leaves it off."""
+        wanted = [i for i in proposal["items"] if not i.get("food_id")
+                  and not i.get("photo") and i.get("new")][:CARD_PHOTOS]
+        if not wanted or not chat.available():
+            return
+        for item in wanted:
+            item["finding_photo"] = True
+        if not panel.is_deleted:
+            with panel:
+                draw()
+        found = await asyncio.gather(*(photopick.find(db, {
+            "name": i["name"], "brand": i["new"].get("brand", ""),
+            "source": i["new"].get("source", ""),
+            "product_id": i["new"].get("product_id", "")}) for i in wanted),
+            return_exceptions=True)
+        for item, result in zip(wanted, found):
+            item.pop("finding_photo", None)
+            if isinstance(result, photopick.Found) and result.pick.index is not None:
+                item["web_photo"] = result.photos[result.pick.index]
+                item["web_box"] = list(result.pick.box) if result.pick.box else None
+        if client.has_socket_connection and not panel.is_deleted:
+            with panel:
+                draw()
 
     async def heard(e) -> None:
         """What the speech recognition wrote out: tidied, then sent as the question."""

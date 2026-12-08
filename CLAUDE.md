@@ -33,7 +33,7 @@ nutrition/labels.py      a photo of a label -> food values, one call (Read a lab
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
 nutrition/voice.py       a spoken question tidied (misheard words, punctuation) by Fast; never raises  uses db, no UI
-nutrition/photopick.py   a food's photo from Open Food Facts: Claude's pick + crop, prepare  uses db, no UI
+nutrition/photopick.py   a food's photo online (find: Open Food Facts + Openverse/Commons, search_terms), Claude's pick + crop, prepare  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
@@ -90,7 +90,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo).
 
 ## Conventions
 
@@ -222,7 +222,13 @@ What the tests are:
   per search, `WEB_SEARCH_PRICE`); `pause_turn` is handed back unchanged, and when
   the API says it is not enabled `chat._web["off"]` drops it. The history is
   text only, so `chat_actions.card_note` adds what each card held to the
-  answer it came with; a new proposal marks one still open as "replaced". `propose_changes` (entries already logged: a new amount, another day,
+  answer it came with; a new proposal marks one still open as "replaced". A new
+  food on a card without his photo gets one looked up after the answer
+  (`ask.find_photos` -> `photopick.find`, into the *stored* proposal: the tab
+  store keeps its own copy), `item["web_photo"]` + `web_box`, prepared on Add
+  or Into my library (`ask._image_for`). Tests: `conftest.no_photo_search` stubs
+  `photopick.search_terms` and `importer.web_photos` (they would use a test's
+  scripted client); mark a test `photo_search` to get the real ones. `propose_changes` (entries already logged: a new amount, another day,
   out, eaten; ids from `day_summary`'s `entry_id`) goes the same way:
   `check_changes` validates, `Reply.changes`, and only the panel's Apply
   writes (`apply_changes` -> `db.apply_entry_changes`, atomic). `propose_meal` (a

@@ -1,4 +1,11 @@
-"""Choosing a food's photo from Open Food Facts, with Claude's pick.
+"""Choosing a food's photo online, with Claude's pick.
+
+``find`` gathers the candidates: Open Food Facts (the product's own photos by
+barcode, or front photos of products with its name) and freely licensed
+photos from the web (``importer.web_photos``: Openverse, else Wikimedia
+Commons), searched with a short English term that Fast makes from the name
+(``search_terms``). Then ``pick`` as below. The chooser and the chat's cards
+both use it.
 
 The chooser (``library._photo_chooser``) shows the photos Open Food Facts has
 of a product (``importer.off_photos``: its front photos and other uploads,
@@ -34,7 +41,7 @@ from .photo_crop import crop_image, load_photo, parse_box
 MODEL = chat.MODELS["fast"]        # looking at a few photos needs no more
 MAX_TOKENS = 400
 THINKING = {"type": "disabled"}
-MAX_SHOWN = 8                      # photos Claude looks at
+MAX_SHOWN = 9                      # photos shown and looked at (a 3 x 3 grid)
 MIN_SIDE = 0.15                    # a crop narrower than this is not believed
 _FETCH_TIMEOUT = 8
 _UA = "PersonalHub-Nutrition/0.1 (personal project)"
@@ -43,7 +50,20 @@ SYSTEM = """You choose the photo for a food in someone's personal food log. \
 It is shown as a small square tile among his other foods, so it should show \
 the product itself: the front of the package or the food, whole, sharp and \
 well lit, with little else around it. Never a nutrition table, an ingredient \
-list, a barcode, a receipt or a shelf. Call pick_photo once."""
+list, a barcode, a receipt or a shelf, and never a photo of something else. \
+For a branded product prefer a photo of that product; for a dish or a plain \
+food, the clearest appetising photo of it. Call pick_photo once."""
+
+TERMS = {
+    "name": "search_terms",
+    "description": "Short English search terms for photos of this food.",
+    "input_schema": {"type": "object", "properties": {"terms": {
+        "type": "array", "items": {"type": "string"}, "maxItems": 2,
+        "description": "One or two terms of 1-3 words, the most typical "
+                       "first, e.g. 'corn dog' or 'baguette'."}},
+        "required": ["terms"]},
+}
+OFF_SHOWN = 4                      # of the candidates, at most this many from Open Food Facts
 
 PICK = {
     "name": "pick_photo",
@@ -131,8 +151,10 @@ async def pick(db: NutritionDB, name: str, photos: list[dict], client=None,
 
     content: list[dict] = []
     from .storage import sniff_mime
-    for number, (_, data) in enumerate(shown, 1):
-        content.append({"type": "text", "text": f"Photo {number}:"})
+    for number, (i, data) in enumerate(shown, 1):
+        about = photos[i].get("title") or ""
+        content.append({"type": "text", "text": f"Photo {number}"
+                                                + (f" ({about})" if about else "") + ":"})
         content.append({"type": "image", "source": {
             "type": "base64", "media_type": sniff_mime(data) or "image/jpeg",
             "data": base64.b64encode(data).decode("ascii")}})
@@ -172,7 +194,7 @@ def prepare(photo: dict, box=None) -> str:
     ValueError when the photo can't be fetched or cropped."""
     data = load_photo(photo["full"]) or load_photo(photo["thumb"])
     if not data:
-        raise ValueError("the photo could not be fetched from Open Food Facts")
+        raise ValueError("the photo could not be fetched")
     if box is not None:
         data, ext = crop_image(data, parse_box(box))
     else:
@@ -183,3 +205,70 @@ def prepare(photo: dict, box=None) -> str:
     os.makedirs(config.IMAGES_DIR, exist_ok=True)
     (config.IMAGES_DIR / name).write_bytes(data)
     return name
+
+
+async def search_terms(db: NutritionDB, name: str, client=None) -> list[str]:
+    """One or two English search terms for photos of ``name`` (Dutch names
+    find little on the photo sites). Fast, thinking off, one forced call,
+    counted as "photos". Any trouble: the name itself."""
+    name = (name or "").strip()
+    if not name:
+        return []
+    if client is None and not chat.available():
+        return [name]
+    if chat.usage(db)["cost"] >= chat.budget():
+        return [name]
+    client = client or await asyncio.to_thread(chat._client)
+    try:
+        response = await client.messages.create(
+            model=MODEL, max_tokens=100, thinking=THINKING, tools=[TERMS],
+            tool_choice={"type": "tool", "name": TERMS["name"]},
+            messages=[{"role": "user", "content": f"The food: {name}"}])
+    except Exception:  # noqa: BLE001
+        return [name]
+    tokens_in = getattr(response.usage, "input_tokens", 0) or 0
+    tokens_out = getattr(response.usage, "output_tokens", 0) or 0
+    chat._add_usage(db, tokens_in, tokens_out, chat.cost(MODEL, tokens_in, tokens_out),
+                    what="photos")
+    call = next((b for b in response.content if getattr(b, "type", "") == "tool_use"),
+                None)
+    terms = (getattr(call, "input", None) or {}).get("terms") or []
+    terms = [str(t).strip()[:40] for t in terms if str(t).strip()][:2]
+    return terms or [name]
+
+
+@dataclass
+class Found:
+    """What ``find`` came back with: the candidates, Claude's pick among them
+    (``pick.index`` into ``photos``), and why there are none."""
+    photos: list[dict]
+    pick: Pick
+    error: str | None = None
+
+
+async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -> Found:
+    """Photo candidates for ``food`` (name, brand, source, product_id) from
+    Open Food Facts and the web, and Claude's pick (``pick_it``). Never raises."""
+    from . import importer
+    code = str(food.get("product_id") or "") if food.get("source") == "off" else ""
+    name = " ".join(str(x) for x in (food.get("name"), food.get("brand")) if x).strip()
+    terms = await search_terms(db, str(food.get("name") or ""), client=client)
+    off = asyncio.to_thread(importer.off_photos, code) if code else \
+        asyncio.to_thread(importer.off_photo_search, name)
+    web = [asyncio.to_thread(importer.web_photos, t) for t in terms]
+    results = await asyncio.gather(off, *web)
+    photos = [dict(p, source=p.get("source") or "off") for p in
+              results[0]["photos"][:OFF_SHOWN]]
+    seen = {p["full"] for p in photos}
+    for found in results[1:]:
+        for p in found["photos"]:
+            if p["full"] not in seen:
+                seen.add(p["full"])
+                photos.append(p)
+    photos = photos[:MAX_SHOWN]
+    errors = [r["error"] for r in results if r["error"]]
+    error = None if photos else (errors[0] if errors else None)
+    if not photos or not pick_it:
+        return Found(photos, Pick(error="no photos" if not photos else "not asked"), error)
+    made = await pick(db, name or "this food", photos, client=client)
+    return Found(photos, made, error)
