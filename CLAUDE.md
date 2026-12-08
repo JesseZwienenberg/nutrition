@@ -88,7 +88,7 @@ What the tests are:
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
-  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node).
+  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_chat_enter.py` (the chat box's Enter key, with node).
 
 ## Conventions
 

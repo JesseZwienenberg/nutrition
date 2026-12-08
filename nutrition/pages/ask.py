@@ -135,6 +135,15 @@ _VOICE_JS = """
   };
 })();
 """
+# The question box's Enter: send (and no new line) only where there is a
+# real keyboard, i.e. not on a touch screen; never while a word is still
+# being composed (autocorrect, accents).
+_ENTER_SENDS = """(e) => {
+  if (e.isComposing || matchMedia('(hover: none) and (pointer: coarse)').matches) return;
+  e.preventDefault();
+  emit();
+}"""
+
 _VOICE_ERRORS = {
     "not-allowed": "The microphone is blocked. Allow it for this site in the "
                    "browser (the icon left of the address), then try again.",
@@ -812,7 +821,10 @@ def install(db: NutritionDB) -> None:
     launcher.on_click(show)
     new_button.on_click(start_over)
     send_button.on_click(lambda: send())
-    box.on("keydown.enter.exact.prevent", lambda: send())
+    # Enter sends on a computer (Shift+Enter is a new line). On a phone the
+    # keyboard's return key is the only way to start a new line, and the
+    # send button is right there, so there Enter is just a new line.
+    box.on("keydown.enter.exact", lambda: send(), js_handler=_ENTER_SENDS)
 
     async def restore() -> None:
         """After moving to another page: open again if it was open. Also
