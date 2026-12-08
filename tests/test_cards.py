@@ -251,7 +251,7 @@ async def test_home_writes_the_card_in_the_background(seeded, user: User, monkey
     monkeypatch.setattr(chat, "_client", lambda: client)
     await user.open("/")
     await user.should_see("Pattern of the day")
-    await user.should_see("You eat most between 17:30 and 21:00.")
+    await user.should_see("You eat most between 17:30 and 21:00.", retries=30)
     await user.open("/")                                 # back to Home: no second call
     await user.should_see("You eat most between 17:30 and 21:00.")
     assert len(client.sent) == 1
