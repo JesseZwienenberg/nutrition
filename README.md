@@ -404,6 +404,15 @@ the pages it reads count as input; it is in the panel's monthly total. If web
 search is switched off for your key (Claude Console → Settings →
 Capabilities), the chat simply goes on without it.
 
+**As one product.** When a card has two or more lines, a switch **As one
+product** logs the whole as one item just this once, with a name you can
+change (the chat suggests one, like "Wrap met sla en tomaat"). Its values per
+100 g are worked out from the parts and their grams on the card (an estimate
+when any part is one), and it gets a photo: yours from the chat, or one
+found online for its name. Say "als één product" in your question and the
+card starts that way. To keep such a combination for next time, make it a
+meal in Foods instead.
+
 Later questions know what the cards above held (which foods, amounts and
 where their values came from), and when the chat makes a corrected card, it
 replaces the one still waiting, so there is never more than one to add.

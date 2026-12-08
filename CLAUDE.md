@@ -230,7 +230,11 @@ What the tests are:
   store keeps its own copy), `item["web_photo"]` + `web_box`, prepared on Add
   or Into my library (`ask._image_for`). Tests: `conftest.no_photo_search` stubs
   `photopick.search_terms` and `importer.web_photos` (they would use a test's
-  scripted client); mark a test `photo_search` to get the real ones. `propose_changes` (entries already logged: a new amount, another day,
+  scripted client); mark a test `photo_search` to get the real ones. A
+  `propose_log` may carry `together_name` and `as_one`: the card's "As one
+  product" switch logs the whole as one custom entry (`chat_actions.combine`:
+  values weighted by the parts' grams, an estimate if any part is; `apply`
+  then writes one line), with a photo for the whole (`ask.find_whole_photo`). `propose_changes` (entries already logged: a new amount, another day,
   out, eaten; ids from `day_summary`'s `entry_id`) goes the same way:
   `check_changes` validates, `Reply.changes`, and only the panel's Apply
   writes (`apply_changes` -> `db.apply_entry_changes`, atomic). `propose_meal` (a

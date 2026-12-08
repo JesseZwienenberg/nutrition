@@ -71,6 +71,15 @@ PROPOSE_LOG = {
                                    "Default: today."},
             "planned": {"type": "boolean",
                         "description": "true to add them as planned (not eaten yet)."},
+            "together_name": {"type": "string",
+                              "description": "With two or more items that make one "
+                                             "dish or snack (a wrap, a sandwich, a "
+                                             "bowl): its name in his words, e.g. "
+                                             "'Wrap met sla en tomaat'. The card then "
+                                             "offers to log the whole as one product."},
+            "as_one": {"type": "boolean",
+                       "description": "true when he asked to log it as one product "
+                                      "(give together_name too)."},
             "items": {
                 "type": "array", "minItems": 1, "maxItems": MAX_ITEMS,
                 "items": {"type": "object",
@@ -218,9 +227,45 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         per_100 = food.get("energy_kcal") or 0
         out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
                     "kcal_per_100": per_100, "energy_kcal": round(per_100 * grams / 100)})
+    together = str(arguments.get("together_name") or "").strip()[:MAX_NAME]
     return {"proposal": {"day": day, "planned": bool(arguments.get("planned")),
                          "items": out,
-                         "energy_kcal": sum(i["energy_kcal"] for i in out)}}
+                         "energy_kcal": sum(i["energy_kcal"] for i in out),
+                         "together_name": together or together_default(out),
+                         "as_one": bool(arguments.get("as_one")) and len(out) > 1}}
+
+
+def together_default(items: list[dict]) -> str:
+    """A name for the whole when the model gave none: its parts."""
+    names = [str(i.get("name") or "").strip() for i in items if i.get("name")]
+    return (names[0] + " met " + " en ".join(names[1:]) if len(names) > 1
+            else names[0] if names else "")[:MAX_NAME]
+
+
+def combine(db: NutritionDB, proposal: dict, name: str) -> tuple[dict, float]:
+    """All lines of a proposal as one product logged just this once, and its
+    grams: values per 100 g of the whole, weighted by each part's grams
+    (library foods as they are now, new foods as on the card). An estimate
+    when any part is one. Raises ValueError when there is nothing to weigh."""
+    items = proposal["items"]
+    known = db.get_foods([i["food_id"] for i in items if i.get("food_id")])
+    total = sum(float(i["grams"] or 0) for i in items)
+    if total <= 0:
+        raise ValueError("no amounts")
+    values = dict.fromkeys(NUTRIENT_KEYS, 0.0)
+    estimate = False
+    for item in items:
+        food = known.get(item["food_id"]) if item.get("food_id") else item.get("new")
+        if not food:
+            raise ValueError(f"{item['name']}: no values")
+        estimate = estimate or bool(food.get("is_estimate"))
+        for key in NUTRIENT_KEYS:
+            values[key] += float(food.get(key) or 0) * float(item["grams"]) / 100
+    food = {k: round(v * 100 / total, 3) for k, v in values.items()}
+    name = (name or "").strip()[:MAX_NAME] or together_default(items)
+    return once({**food, "name": name, "serving_grams": round(total, 1),
+                 "is_estimate": int(estimate),
+                 "image_path": proposal.get("image_path") or ""}), round(total, 1)
 
 
 def new_foods(proposal: dict) -> list[dict]:
@@ -279,8 +324,10 @@ def card_note(message: dict) -> str:
                          f"fat {v['fat_g']:g} g; {source_text(item)})")
             parts.append(text)
         state = _STATES.get(message.get("proposal_state", "open"), "")
+        whole = (f' as one product "{proposal.get("together_name", "")}"'
+                 if proposal.get("as_one") else "")
         notes.append(f'[Card: {"plan" if proposal["planned"] else "log"} for '
-                     f'{proposal["day"]}, {state}: ' + "; ".join(parts) + "]")
+                     f'{proposal["day"]}{whole}, {state}: ' + "; ".join(parts) + "]")
     food = message.get("new_food")
     if food:
         state = _STATES.get(message.get("new_food_state", "open"), "")
@@ -318,6 +365,10 @@ def apply(db: NutritionDB, proposal: dict) -> list[int]:
     """Write a proposal the user accepted, with the amounts as he left them.
     Returns the new entry ids. A new food must have been decided on first:
     saved into the library (it then has a ``food_id``) or ``choice`` "once"."""
+    if proposal.get("as_one"):
+        food, grams = combine(db, proposal, proposal.get("together_name", ""))
+        return db.add_entries(proposal["day"], [(food, grams)],
+                              planned=proposal["planned"])
     rows = []
     for item in proposal["items"]:
         if item.get("food_id"):

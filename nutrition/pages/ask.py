@@ -16,7 +16,7 @@ import asyncio
 import base64
 from datetime import date
 
-from nicegui import app, run, ui
+from nicegui import app, background_tasks, run, ui
 
 from nutrition.core import theme, timing
 
@@ -219,6 +219,16 @@ _VOICE_ERRORS = {
 
 
 CARD_PHOTOS = 3        # new foods on one card that get a photo looked up
+
+
+def _whole_photo(proposal: dict) -> str | None:
+    """What to show as the photo of the whole (as one product)."""
+    if proposal.get("no_photo"):
+        return None
+    chat_photo = next((i["photo"] for i in proposal["items"] if i.get("photo")), None)
+    if chat_photo:
+        return _data_uri(chat_photo)
+    return (proposal.get("web_photo") or {}).get("thumb")
 
 
 async def _image_for(item: dict) -> str:
@@ -523,6 +533,51 @@ def install(db: NutritionDB) -> None:
                 f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"):
             ui.label(("Plan for " if proposal["planned"] else "Add to ") + when
                      ).classes("text-sm").style("font-weight:600")
+            as_one = bool(proposal.get("as_one")) and len(items) > 1
+            if len(items) > 1 and is_open:
+                # the whole as one product, just this once (a wrap, not its parts)
+                def set_as_one(e) -> None:
+                    proposal["as_one"] = bool(e.value)
+                    draw()
+                    if proposal["as_one"]:
+                        background_tasks.create(find_whole_photo(proposal),
+                                                name="photo for the whole")
+                ui.switch("As one product", value=as_one, on_change=set_as_one).props(
+                    "dense color=primary").classes("text-sm").mark("ask-as-one")
+            if as_one:
+                with ui.row().classes("items-center w-full no-wrap gap-2").style(
+                        "margin-top:2px"):
+                    whole = _whole_photo(proposal)
+                    if proposal.get("finding_photo") and is_open:
+                        ui.spinner(size="sm", color="primary").props(
+                            'aria-label="Finding a photo"').mark("ask-finding-whole-photo")
+                    elif whole:
+                        with ui.element("div").style("position:relative;flex:0 0 auto"):
+                            ui.image(whole).style(
+                                "width:40px;height:40px;border-radius:8px;"
+                                "object-fit:cover").props('alt="Its photo"').mark(
+                                "ask-whole-photo")
+                            if is_open:
+                                def no_photo() -> None:
+                                    proposal.update(no_photo=True)
+                                    proposal.pop("web_photo", None)
+                                    draw()
+                                ui.button(icon="close", on_click=no_photo).props(
+                                    'flat round dense size=xs color=grey-7 '
+                                    'aria-label="Without the photo"').style(
+                                    f"position:absolute;top:-8px;right:-8px;"
+                                    f"background:{theme.PAPER}").mark("ask-no-whole-photo")
+                    if is_open:
+                        def set_name(e) -> None:
+                            proposal["together_name"] = str(e.value or "")
+                        ui.input(value=proposal.get("together_name", "")).props(
+                            'dense outlined aria-label="Name of the product"').classes(
+                            "grow").on_value_change(set_name).mark("ask-as-one-name")
+                    else:
+                        ui.label(proposal.get("together_name", "")).classes(
+                            "text-sm").style("font-weight:600")
+                ui.label("Logged just this once, from these parts:").classes(
+                    "text-xs ph-muted")
             kcal_labels: list = []
 
             def kcal(item: dict) -> int:
@@ -547,7 +602,7 @@ def install(db: NutritionDB) -> None:
                                 "flex:0 0 auto").props(
                                 'aria-label="Finding a photo"').mark(
                                 f"ask-finding-photo-{index}")
-                        elif new and shown:
+                        elif new and shown and not as_one:
                             with ui.element("div").style(
                                     "position:relative;flex:0 0 auto"):
                                 ui.image(shown).style(
@@ -597,7 +652,7 @@ def install(db: NutritionDB) -> None:
                                       ).props('flat round dense color=grey-7 '
                                               'aria-label="Leave this one out"').mark(
                                 f"ask-leave-{index}")
-                    if new and is_open:
+                    if new and is_open and not as_one:
                         choice = item.get("choice")
                         with ui.row().classes("gap-2 no-wrap").style("margin-top:4px"):
                             for value, text, marker in (
@@ -655,14 +710,25 @@ def install(db: NutritionDB) -> None:
                                   f"and at most {chat_actions.MAX_GRAMS:.0f} g.",
                                   type="warning")
                         return
-                    if not item.get("food_id") and item.get("choice") != "once":
+                    if (not item.get("food_id") and item.get("choice") != "once"
+                            and not proposal.get("as_one")):
                         ui.notify(f'{item["name"]} is not in your library: log it '
                                   "just this once, or put it into your library first.",
                                   type="warning")
                         return
+                if proposal.get("as_one") and not str(
+                        proposal.get("together_name") or "").strip():
+                    ui.notify("Give the product a name.", type="warning")
+                    return
                 message["proposal_state"] = "adding"      # one tap, one add
+                if proposal.get("as_one"):
+                    proposal["image_path"] = "" if proposal.get("no_photo") else \
+                        await _image_for({"photo": next((i["photo"] for i in items
+                                                         if i.get("photo")), None),
+                                          "web_photo": proposal.get("web_photo"),
+                                          "web_box": proposal.get("web_box")})
                 for item in items:
-                    if item.get("choice") == "once":
+                    if item.get("choice") == "once" and not proposal.get("as_one"):
                         item["image_path"] = await _image_for(item)
                 if message.get("proposal_state") != "adding":
                     return
@@ -959,7 +1025,32 @@ def install(db: NutritionDB) -> None:
             draw()
         if reply.proposal:
             # the stored copy: the tab's store keeps its own (observable) copy
-            await find_photos(state["messages"][-1]["proposal"])
+            stored = state["messages"][-1]["proposal"]
+            await asyncio.gather(find_photos(stored), find_whole_photo(stored))
+
+    async def find_whole_photo(proposal: dict) -> None:
+        """A photo for the whole, when it is logged as one product and there
+        is no photo from the chat: found online for its name."""
+        if (not proposal.get("as_one") or proposal.get("no_photo")
+                or proposal.get("web_photo") or proposal.get("finding_photo")
+                or any(i.get("photo") for i in proposal["items"])
+                or not chat.available()):
+            return
+        proposal["finding_photo"] = True
+        if client.has_socket_connection and not panel.is_deleted:
+            with panel:
+                draw()
+        try:
+            found = await photopick.find(db, {"name": proposal.get("together_name", "")})
+        except Exception:  # noqa: BLE001 - a photo is a nicety
+            found = None
+        proposal.pop("finding_photo", None)
+        if found is not None and found.pick.index is not None:
+            proposal["web_photo"] = found.photos[found.pick.index]
+            proposal["web_box"] = list(found.pick.box) if found.pick.box else None
+        if client.has_socket_connection and not panel.is_deleted:
+            with panel:
+                draw()
 
     async def find_photos(proposal: dict) -> None:
         """A photo for each new food on the card that has none (not the chat's

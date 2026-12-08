@@ -11,7 +11,7 @@ import pytest
 from nicegui.elements.upload_files import SmallFileUpload
 from PIL import Image
 
-from nutrition import chat, chat_actions
+from nutrition import chat, chat_actions, nutrients
 from nutrition.db import today_iso
 from tests.test_chat import Scripted, response, text, use
 
@@ -358,3 +358,73 @@ async def test_a_follow_up_knows_the_card_and_a_new_card_replaces_it(seeded, use
     assert "[Card: log for" in earlier and "estimated by Claude (Balanced)" in earlier
     await user.should_see("Replaced by the newer proposal below.")
     assert len(list(user.find(marker="ask-add").elements)) == 1     # one card to add
+
+
+# --- the whole as one product ------------------------------------------------------------
+def _wrap(db, ids, as_one=False):
+    return chat_actions.check(db, {"items": [
+        {"food_id": ids["oats"], "grams": 60}, {"food_id": ids["milk"], "grams": 40},
+        {"name": "Kapsalon", "description": "friet, shoarma", "grams": 100}],
+        "together_name": "Wrap met sla en tomaat", "as_one": as_one})["proposal"]
+
+
+def test_the_whole_is_one_product_with_the_values_of_its_parts(seeded):
+    db, ids = seeded
+    p = _wrap(db, ids, as_one=True)
+    assert p["as_one"] and p["together_name"] == "Wrap met sla en tomaat"
+    chat_actions.fill_estimates(p, [{**dict.fromkeys(nutrients.NUTRIENT_KEYS, 0),
+                                     "energy_kcal": 230, "protein_g": 12,
+                                     "is_estimate": 1}], "Balanced")
+    oats, milk = db.get_food(ids["oats"]), db.get_food(ids["milk"])
+    food, grams = chat_actions.combine(db, p, p["together_name"])
+    assert grams == 200 and food["name"] == "Wrap met sla en tomaat"
+    expected = (oats["energy_kcal"] * .6 + milk["energy_kcal"] * .4 + 230) / 2
+    assert food["energy_kcal"] == pytest.approx(expected, abs=.01)
+    assert food["is_custom"] == 1 and food["is_estimate"] == 1      # a part was estimated
+    before = len(db.entries_for_day(today_iso()))
+    entry, = chat_actions.apply(db, p)                             # one line, not three
+    rows = db.entries_for_day(today_iso())
+    assert len(rows) == before + 1 and rows[-1]["grams"] == 200
+    assert db.get_food(rows[-1]["food_id"])["name"] == "Wrap met sla en tomaat"
+    assert "as one product" in chat_actions.card_note({"proposal": p})
+
+
+def test_a_name_for_the_whole_when_the_chat_gave_none(seeded):
+    db, ids = seeded
+    p = chat_actions.check(db, {"items": [{"food_id": ids["oats"], "grams": 60},
+                                          {"food_id": ids["milk"], "grams": 40}],
+                                "as_one": True})["proposal"]
+    names = [i["name"] for i in p["items"]]
+    assert p["together_name"] == f"{names[0]} met {names[1]}"
+    one = chat_actions.check(db, {"items": [{"food_id": ids["oats"], "grams": 60}],
+                                  "as_one": True})["proposal"]
+    assert one["as_one"] is False                                   # one part is one product
+
+
+async def test_the_card_logs_the_whole_as_one_product(seeded, user, monkeypatch):
+    db, ids = seeded
+    plate = {"items": [{"food_id": ids["oats"], "grams": 60},
+                       {"food_id": ids["milk"], "grams": 40}],
+             "together_name": "Wrap met sla en tomaat"}
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(
+        response(use("propose_log", plate), stop="tool_use"), response(text("Klaargezet."))))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Ik at een wrap met sla en tomaat")
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-as-one", retries=20)
+    await user.should_not_see(marker="ask-as-one-name")          # parts, until switched
+    user.find(marker="ask-as-one").click()
+    await user.should_see(marker="ask-as-one-name")
+    user.find(marker="ask-as-one-name").clear().type("Wraps met sla en tomaat")
+    before = len(db.entries_for_day(today_iso()))
+    user.find(marker="ask-add").click()
+    for _ in range(60):
+        if len(db.entries_for_day(today_iso())) > before:
+            break
+        await asyncio.sleep(0.05)
+    rows = db.entries_for_day(today_iso())
+    assert len(rows) == before + 1 and rows[-1]["grams"] == 100
+    food = db.get_food(rows[-1]["food_id"])
+    assert food["name"] == "Wraps met sla en tomaat" and food["is_custom"] == 1
