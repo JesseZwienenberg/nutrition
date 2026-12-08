@@ -71,11 +71,15 @@ PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 
 # Talking to the chat: the browser's own speech recognition (Chrome has it, on
 # the phone and on the PC; it sends the sound to Google to be written out).
-# One question at a time: it stops listening when you stop talking, and what
-# it heard is sent as the question ("ph_voice_text"). Dutch or English, a
-# switch beside the microphone, remembered per device. Where the browser has
-# no speech recognition, both buttons stay hidden.
+# One question at a time: it keeps listening until nothing new has been heard
+# for VOICE_QUIET_SECONDS, or the microphone is tapped again, and then what it
+# heard is sent as the question ("ph_voice_text"). The browser ends a session
+# by itself after a short pause (on phones especially); then a new one starts
+# straight away and its words are added to what was heard before. Dutch or
+# English, a switch beside the microphone, remembered per device. Where the
+# browser has no speech recognition, both buttons stay hidden.
 VOICE_LANGS = {"nl-NL": "NL", "en-US": "EN"}
+VOICE_QUIET_SECONDS = 4
 _VOICE_JS = """
 (() => {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -86,7 +90,7 @@ _VOICE_JS = """
   // Shows both buttons (theme: .ph-voice). On <html>, because a redraw of the
   // panel would put the buttons' own style back.
   document.documentElement.classList.add('ph-voice-ok');
-  const KEY = 'ph-voice-lang';
+  const KEY = 'ph-voice-lang', QUIET_MS = %(quiet_ms)d;
   const chosen = () => { try { return localStorage.getItem(KEY) || 'nl-NL'; }
                          catch (e) { return 'nl-NL'; } };
   const label = lang.querySelector('.block') || lang;
@@ -96,13 +100,65 @@ _VOICE_JS = """
                              : 'Speaking English: switch to Dutch'); };
   showLang();
   const field = () => box && box.querySelector('textarea');
-  let rec = null, heard = '';
+  // rec: the running session. done: what earlier sessions of this question
+  // heard; now: what the running one has heard so far. stopping: the tap or
+  // the silence said stop, so an ending session is not followed by a new one.
+  let rec = null, done = '', now = '', stopping = false, failed = false, quiet = null;
+  const join = (a, b) => (a && b) ? a + ' ' + b : (a || b);
+  // Chrome on Android can hand back a final result that repeats the ones
+  // before it; then it replaces them instead of being added.
+  const addFinal = (a, b) => {
+    b = b.trim();
+    return a && b.toLowerCase().startsWith(a.toLowerCase()) ? b : join(a, b);
+  };
+  const heard = () => join(done, now);
   const listening = (on) => {
     mic.classList.toggle('ph-listening', on);      // red, pulsing (theme)
     mic.setAttribute('aria-label', on ? 'Stop listening' : 'Ask by voice');
     const f = field();
     if (f) { if (on) { f.dataset.placeholder = f.placeholder; f.placeholder = 'Listening…'; }
              else if (f.dataset.placeholder !== undefined) f.placeholder = f.dataset.placeholder; }
+  };
+  const stop = () => {
+    stopping = true; clearTimeout(quiet);
+    if (rec) { try { rec.stop(); } catch (e) {} }
+  };
+  // Every new word starts the quiet time again.
+  const hush = () => { clearTimeout(quiet); quiet = setTimeout(stop, QUIET_MS); };
+  const finish = () => {
+    rec = null; clearTimeout(quiet); listening(false);
+    const text = heard().trim(); done = ''; now = '';
+    if (text) emitEvent('ph_voice_text', {text});
+  };
+  const begin = () => {
+    const r = new Rec();
+    r.lang = chosen(); r.interimResults = true; r.continuous = true;
+    r.maxAlternatives = 1;
+    r.onresult = (ev) => {
+      if (r !== rec) return;
+      let finals = '', interim = '';
+      for (let i = 0; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) finals = addFinal(finals, t);
+        else interim += t;
+      }
+      now = join(finals, interim.trim());
+      const f = field(), text = heard(); if (f && text) f.placeholder = text;
+      hush();
+    };
+    r.onerror = (ev) => {
+      if (ev.error === 'no-speech' || ev.error === 'aborted') return;
+      failed = true;
+      emitEvent('ph_voice_error', {error: ev.error});
+    };
+    r.onend = () => {
+      if (r !== rec) return;
+      done = heard(); now = '';
+      if (!stopping && !failed && begin()) return;
+      finish();
+    };
+    rec = r;
+    try { r.start(); return true; } catch (e) { rec = null; return false; }
   };
   window.phVoiceLang = () => {
     if (rec) return;
@@ -111,27 +167,10 @@ _VOICE_JS = """
     showLang();
   };
   window.phVoice = () => {
-    if (rec) { rec.stop(); return; }
-    rec = new Rec();
-    rec.lang = chosen(); rec.interimResults = true; rec.continuous = false;
-    rec.maxAlternatives = 1; heard = '';
-    rec.onresult = (ev) => {
-      let text = '';
-      for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
-      heard = text.trim();
-      const f = field(); if (f && heard) f.placeholder = heard;
-    };
-    rec.onerror = (ev) => {
-      if (ev.error !== 'no-speech' && ev.error !== 'aborted')
-        emitEvent('ph_voice_error', {error: ev.error});
-    };
-    rec.onend = () => {
-      rec = null; listening(false);
-      if (heard) emitEvent('ph_voice_text', {text: heard});
-      heard = '';
-    };
+    if (rec) { stop(); return; }
+    done = ''; now = ''; stopping = false; failed = false;
     listening(true);
-    try { rec.start(); } catch (e) { rec = null; listening(false); }
+    if (begin()) hush(); else listening(false);
   };
 })();
 """
@@ -894,7 +933,8 @@ def install(db: NutritionDB) -> None:
         except TimeoutError:
             return
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
-                                       "box": box.id})
+                                       "box": box.id,
+                                       "quiet_ms": VOICE_QUIET_SECONDS * 1000})
         if _store()["open"]:
             with panel:
                 show()

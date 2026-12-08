@@ -335,9 +335,10 @@ log and the planner.
 ### Talking to it
 
 The microphone next to the chat's text box listens for one question: tap it,
-speak, and when you stop talking what it heard is sent, as if you had typed
-it (the box shows what it hears meanwhile; tap the microphone again to stop
-early). **NL / EN** above it switches the language it listens for; your
+speak, and once you have said nothing for 4 seconds what it heard is sent,
+as if you had typed it (the box shows what it hears meanwhile; tap the
+microphone again to stop and send at once). Shorter pauses to think don't
+stop it. **NL / EN** above it switches the language it listens for; your
 phone remembers the choice. It uses the browser's own speech recognition
 (Chrome, on the phone and the PC), which sends the sound to Google to write
 it out; the first time, Chrome asks whether the site may use the microphone.
