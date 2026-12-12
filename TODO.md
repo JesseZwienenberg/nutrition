@@ -142,7 +142,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
 - **Choose photo** on the Toblerone's page: are the photos there, is
   Claude's pick the nicest, does the crop sit around the bar?
 - The microphone in the chat, in Dutch and in English: does it keep listening
-  through short pauses and only send after 4 quiet seconds (or a tap), and does it hear food names right? (Only the
+  through short pauses and only stop after 4 quiet seconds (or a tap), do
+  the words then wait in the box until you tap Send, and does it hear food names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)
 
 ## Done

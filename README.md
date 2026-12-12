@@ -359,16 +359,18 @@ log and the planner.
 ### Talking to it
 
 The microphone next to the chat's text box listens for one question: tap it,
-speak, and once you have said nothing for 4 seconds what it heard is sent,
-as if you had typed it (the box shows what it hears meanwhile; tap the
-microphone again to stop and send at once). Shorter pauses to think don't
-stop it, and before your first word it waits 8 seconds. Before it is sent, Claude's Fast model tidies it up: a word the
+speak, and once you have said nothing for 4 seconds what it heard goes into
+the text box. It is never sent by itself: read it back, change it if you
+like, and tap Send. An empty box shows what it hears meanwhile; tap the
+microphone again to stop at once. Speak again and the new words come after
+what is already in the box. Shorter pauses to think don't
+stop it, and before your first word it waits 8 seconds. Right after the words land in the box, Claude's Fast model tidies them up: a word the
 speech recognition misheard ("kwart" for "kwark") is put right, and it gets
 capitals and punctuation. It may only swap a few words for ones that sound
 alike (never a name) and may not add, drop or reorder anything; otherwise
-your words go as heard. That costs a fraction of a cent per question and
+your words stay as heard, and if you start typing first, your typing wins. That costs a fraction of a cent per question and
 counts toward the monthly budget; without a key, with the budget used up or
-when it takes longer than 8 seconds, your words go as heard. **NL / EN** above it switches the language it listens for; your
+when it takes longer than 8 seconds, your words stay as heard. **NL / EN** above it switches the language it listens for; your
 phone remembers the choice. It uses the browser's own speech recognition
 (Chrome, on the phone and the PC), which sends the sound to Google to write
 it out; the first time, Chrome asks whether the site may use the microphone.

@@ -1,7 +1,8 @@
-"""A spoken question, tidied before it goes to the chat.
+"""A spoken question, tidied in the question box before he sends it.
 
-The chat's microphone (``pages/ask.py``) hands over what Chrome's speech
-recognition wrote out: no punctuation, few capitals, and now and then a word
+The chat's microphone (``pages/ask.py``) puts what Chrome's speech
+recognition wrote out in the question box, and this tidies it there (he reads
+it back and sends it himself): no punctuation, few capitals, and now and then a word
 that sounds like the one he said but makes no sense ("kwart" for "kwark",
 "sky" for "skyr"). One short call to the Fast model, thinking off, through a
 forced tool call, gives two things:
@@ -17,7 +18,7 @@ forced tool call, gives two things:
 
 The names of the foods he ate most lately go along, so a misheard food name
 can be put right. Anything that goes wrong (no key, budget used up, the
-network, a slow answer, an odd answer) sends the words as heard: tidying
+network, a slow answer, an odd answer) leaves the words as heard: tidying
 never stands between him and his question. The cost counts toward the
 monthly budget as ``voice`` in ``chat.usage``. No UI in here, and no
 network in the tests: ``tidy`` takes the client as an argument.

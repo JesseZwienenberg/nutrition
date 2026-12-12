@@ -186,10 +186,13 @@ What the tests are:
   have moved on while waiting. The chat is told the page it is opened on
   (`chat.where_text` from the address); a page adds what it shows with
   `pages.ask.where(...)` (the food page its food, Trends its range, again on change).
-  The microphone's words go through `voice.tidy` first (Fast, thinking off, a forced
-  `tidy_question` call): the model only lists misheard words and a sentence; code
+  The microphone never sends: its words go into the question box after what is
+  there (`ask._after`), then `voice.tidy`'s version of the spoken part replaces
+  them unless the box changed meanwhile; he reads it and taps Send. `voice.tidy`
+  is Fast, thinking off, a forced
+  `tidy_question` call: the model only lists misheard words and a sentence; code
   applies the swaps (few, alike, no capitalised word) and takes the sentence only when
-  its words equal his. Any trouble sends the words as heard; cost as `voice` in usage.
+  its words equal his. Any trouble leaves the words as heard; cost as `voice` in usage.
   Each conversation is also kept for a day (`chat_conversations`, migration 0016):
   the panel's `keep` writes `chat_history.for_keeping(messages)` (no photos) with
   `db.save_conversation` when it changed since the last draw, under a random key in
