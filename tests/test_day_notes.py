@@ -134,6 +134,56 @@ async def test_emptying_a_note_removes_it(db, reopen, user: User):
     await user.should_see("Add note")
 
 
+async def test_a_note_can_be_deleted_while_editing_it(db, reopen, user: User):
+    # Before, the only way was to empty the box and save.
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    await user.should_not_see(marker="delete-day-note")        # not on the note as text
+    user.find(marker="day-note").click()
+    await user.should_see(marker="delete-day-note")            # at once: nothing typed yet
+    user.find(marker="delete-day-note").click()
+    assert day_notes.get_note(reopen(), day(1)) == ""
+    await user.should_see("Note deleted")
+    await user.should_see("Add note")
+    await user.should_not_see(marker="day-note-text")
+
+    user.find(marker="undo").click()                            # for a few seconds
+    assert day_notes.get_note(reopen(), day(1)) == "Two stroopwafels"
+    await user.should_see(marker="day-note-text")
+    await user.should_not_see("Add note")
+
+
+async def test_delete_deletes_the_saved_note_whatever_was_typed(db, reopen, user: User):
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note").click()
+    user.find(marker="day-note-input").type(", one apple")
+    user.find(marker="delete-day-note").click()
+    assert day_notes.get_note(reopen(), day(1)) == ""
+    await user.should_see("Add note")
+
+
+async def test_pressing_delete_keeps_the_focus_in_the_box(db, user: User):
+    # Leaving the box unchanged turns the note back into text. If pressing the
+    # button took the focus from the box, the button would be gone before the
+    # tap reached it. (The test user runs no JavaScript, so this checks that
+    # the button's mousedown does not move the focus.)
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note").click()
+    button = _only(user, "delete-day-note")
+    assert any(listener.type == "mousedown"
+               and "preventDefault()" in (listener.js_handler or "")
+               for listener in button._event_listeners.values())
+
+
+async def test_a_new_note_has_nothing_to_delete(db, user: User):
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note-input").type("Croissant")
+    await user.should_see(marker="save-day-note")
+    await user.should_not_see(marker="delete-day-note")
+
+
 async def test_the_empty_note_shows_save_only_once_something_is_typed(db, user: User):
     await user.open(f"/today/{day(1)}")
     await user.should_see(marker="day-note-input")

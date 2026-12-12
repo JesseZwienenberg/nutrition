@@ -83,6 +83,10 @@ everything else.
   clear its **Eaten at** time. The grade card
   shows where the points went. A day can be marked **not fully logged**: it
   stays in the diary but is left out of averages, records and correlations.
+  Such a day says so at the top of the page, with **Mark as complete** right
+  there for when you have added what was missing. A **note** for the day holds
+  what you ate but haven't logged yet; tap it to change it, and **Delete note**
+  in the box removes it (with **Undo** for a few seconds).
   Under the date you can give the day a **kind** (Training, Rest, Party; the
   list is yours in Settings). It is only a label: Patterns compares your
   kinds of day. On any other day (the arrows beside the date, the calendar,
@@ -263,7 +267,8 @@ foods** switches it off. Well under a cent per food (an estimate).
 
 A food you logged just once (**Custom food** in the add sheet) isn't in the
 library, so it has no form of its own: tap its entry on Today and use
-**Change photo** there.
+**Change photo** there. To crop its photo, tap the photo in that entry, as on
+a food's page.
 
 ### Meals (combinations of products)
 
@@ -599,7 +604,7 @@ Claude's cards**):
   whose names match a word of the note), with what it could not match. The
   amounts are checked the same way as logging by chat. **Add to (weekday)**
   adds them all to that day; **Not now** puts the card away. Nothing is added
-  without your tap, and the note itself stays until you empty it. Like the
+  without your tap, and the note itself stays until you delete it. Like the
   Pattern of the day, its chevron folds it to its first line, and it stays
   folded after a reload.
 
