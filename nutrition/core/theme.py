@@ -467,6 +467,31 @@ _SCHEME_SCRIPT = """<script>
 }})();
 </script>"""
 
+# The back gesture on a phone. Every page is loaded as a page of its own, so
+# back already goes to the page before. This handles a page with no page of
+# this app before it (the app was just opened there: Today, the Weigh in
+# shortcut, a link): back goes Home instead of closing the app. Home itself is
+# left alone, so back there still closes the app.
+#
+# How: a CloseWatcher. Android's back gesture goes to it before the history,
+# and a page may make one without having been tapped. (Slipping a history
+# entry for Home in underneath does not work: Chrome's back skips entries
+# that a page added before it was tapped.) Only on a touch screen: on a
+# computer Esc triggers it too, and Esc is how a dialog is closed there.
+# Also on the idle page (core/idle.py).
+BACK_HOME_SCRIPT = """<script>
+(function () {
+  if (location.pathname === '/' || !window.CloseWatcher || !window.matchMedia
+      || !matchMedia('(pointer: coarse)').matches) return;
+  var nav = window.navigation;
+  var pageBefore = nav && typeof nav.canGoBack === 'boolean'
+    ? nav.canGoBack : history.length > 1;
+  if (pageBefore) return;
+  var watcher = new CloseWatcher();
+  watcher.onclose = function () { location.replace('/'); };
+})();
+</script>"""
+
 
 def apply_theme(choice: str = "auto") -> str:
     """Style the page being built. ``choice`` is the Appearance setting:
@@ -488,6 +513,7 @@ def apply_theme(choice: str = "auto") -> str:
         '<meta name="mobile-web-app-capable" content="yes">'
         f'<link rel="stylesheet" href="{_FONTS}">')
     ui.add_head_html(_CONNECTION_SCRIPT)
+    ui.add_head_html(BACK_HOME_SCRIPT)
     if choice not in PALETTES:
         ui.add_head_html(_SCHEME_SCRIPT.format(cookie=SCHEME_COOKIE, built=name))
     ui.add_css(f":root {{ {variables} }}\n" + _CSS)
