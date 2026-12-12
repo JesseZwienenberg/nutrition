@@ -194,6 +194,32 @@ een product en broodje met eiersalade als een product."
   loggen, moet je dat op de kaart zelf doen." Against "a correction replaces
   the card" above.
 
+### 12 December: "vandaag" became the day on screen
+
+"Vandaag heb ik patat met Mexicano gegeten", with the chat open on Today
+showing 7 December. The card was for 2026-12-07 ("voor 2026-12-07, uw
+Today-pagina"), and he added it before he noticed.
+
+- **Cause:** the chat is told "He has the chat open on Today, the day
+  2026-12-07" (`where_text` in `chat.py`), next to "Today is Saturday
+  2026-12-12". The page is called Today, so "vandaag" got the page's day.
+  Wish: "vandaag" (today) is always today's date; only "deze dag" or "this
+  day" means the day on screen. The page could be described as "the Today
+  page, showing 7 December, not today".
+- Also in that answer: "uw" instead of the "je" it uses elsewhere.
+
+### 12 December: the "Earlier conversations" list is ugly
+
+Titles that wrap to two lines are centred, while one-line titles and the
+times sit on the left. Nothing separates the rows, and there is a lot of
+empty space.
+
+- **Cause:** each row is a flat Quasar button (the history dialog in
+  `pages/ask.py`), and a button centres its text, so only a title that wraps
+  ends up centred. Wish: a tidy list in the style of the rest of the app:
+  every row left-aligned, the title on one or two lines with "…", the time
+  small and muted, rows clearly apart, the open conversation marked.
+
 ## Still to check with the real model
 
 These have only been tested with scripted answers:
