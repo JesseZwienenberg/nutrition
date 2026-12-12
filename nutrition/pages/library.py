@@ -503,19 +503,23 @@ def _photo_picker(current: dict, lookup=None, db=None):
     def draw():
         holder.clear()
         with holder:
-            with ui.row().classes("items-center gap-3 no-wrap w-full"):
-                with ui.element("div").style("width:96px"):
+            # The photo and the buttons side by side when they fit; in a
+            # narrower dialog (a phone) the buttons wrap to below the photo.
+            # Without that the row squeezed the photo away and pushed the
+            # buttons past the dialog's edge: Quasar's uploader is 320px wide.
+            with ui.row().classes("items-center gap-3 w-full"):
+                with ui.element("div").style("width:96px;flex:none"):
                     food_square({"image_path": current.get("image_path", ""),
                                  "name": current.get("name", "?"),
                                  "icon": current.get("icon", "")})
-                with ui.column().classes("gap-2 grow"):
+                with ui.column().classes("gap-2").style("flex:1 1 240px;min-width:0"):
                     async def handle_photo(e):
                         current.update(image_path=await _save_upload(e))
                         draw()
                     ui.upload(auto_upload=True, max_files=1,
                               on_upload=handle_photo).props(
-                        'accept="image/*" flat label="Choose photo"').classes(
-                        "max-w-full")
+                        'accept="image/*" flat label="Choose photo"').style(
+                        "width:100%")
                     if lookup is not None and db is not None:
                         def from_off() -> None:
                             food = lookup()
