@@ -220,6 +220,21 @@ empty space.
   every row left-aligned, the title on one or two lines with "…", the time
   small and muted, rows clearly apart, the open conversation marked.
 
+### 12 December: after Add, show the day without the chat on top
+
+"Wanneer je een product toevoegt aan een dag via de chat, zou het mooi zijn
+dat na het toevoegen de chat minimaliseert en dat je gaat naar de pagina van
+de dag. Zodat je ook echt de feedback krijgt dat het daadwerkelijk is
+toegevoegd."
+
+- **Now:** after Add the app says "Added" and opens the day's page, but with
+  the chat open on top again (`add()` in `pages/ask.py`; the tab store keeps
+  the panel open). On a phone the panel covers the page, so he doesn't see
+  the new lines. Apply on a changes card opens the day the same way.
+- **Wish:** after Add, put the chat away and show the day's page, so he sees
+  what was added. Maybe with the new lines lit up for a moment (a
+  suggestion, not his words).
+
 ## Still to check with the real model
 
 These have only been tested with scripted answers:
