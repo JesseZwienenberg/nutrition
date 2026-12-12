@@ -660,8 +660,17 @@ def _day_header(db, state: dict) -> None:
         if is_today:
             _date_label(state["day"], "ph-muted text-sm", subtitle_style)
         else:
-            ui.label(_relative_label(d)).classes("ph-muted text-sm").style(
-                subtitle_style)
+            # Another day (the arrows, the calendar, a day opened from Trends
+            # or the Diary): one tap back to today, beside how far away it is.
+            # Here rather than beside the arrows, which have no room for it
+            # on a phone.
+            with ui.row().classes("items-center gap-3 no-wrap").style(
+                    subtitle_style):
+                ui.label(_relative_label(d)).classes("ph-muted text-sm")
+                ui.button("Go to today", icon="today",
+                          on_click=lambda: ui.navigate.to("/today")).props(
+                    "flat no-caps dense color=primary").style(
+                    "margin:-6px 0").mark("go-to-today")
 
 
 # --- add sheet (bottom-sheet food picker) ------------------------------------

@@ -59,6 +59,21 @@ async def test_today_shows_what_was_logged(seeded, user: User):
     await user.should_see("Hoegaarden")
 
 
+async def test_another_day_has_a_button_to_today(seeded, user: User):
+    # A day opened from Trends or the Diary, or browsed to with the arrows,
+    # had only the arrows (one day per tap) to get back to today.
+    await user.open(f"/today/{day(4)}")
+    await user.should_see("4 days ago")
+    await user.should_not_see("Today's totals")
+    user.find(marker="go-to-today").click()
+    await user.should_see("Today's totals")
+    assert user.back_history[-1] == "/today"
+    await user.should_not_see(marker="go-to-today")       # none on today itself
+    await user.open(f"/today/{day(-2)}")                  # a day ahead has one too
+    await user.should_see("In 2 days")
+    await user.should_see(marker="go-to-today")
+
+
 async def test_weight_card_says_what_was_saved(db, user: User):
     # After Save the form looked exactly as before, as if nothing had happened.
     await user.open("/weight")
