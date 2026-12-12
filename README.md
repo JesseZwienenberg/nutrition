@@ -86,7 +86,8 @@ everything else.
   Such a day says so at the top of the page, with **Mark as complete** right
   there for when you have added what was missing. A **note** for the day holds
   what you ate but haven't logged yet; tap it to change it, and **Delete note**
-  in the box removes it (with **Undo** for a few seconds).
+  in the box removes it (with **Undo** for a few seconds). On a phone the note
+  moves to the top of the screen when you tap into it, clear of the keyboard.
   Under the date you can give the day a **kind** (Training, Rest, Party; the
   list is yours in Settings). It is only a label: Patterns compares your
   kinds of day. On any other day (the arrows beside the date, the calendar,

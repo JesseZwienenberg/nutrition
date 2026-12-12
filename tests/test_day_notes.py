@@ -177,6 +177,26 @@ async def test_pressing_delete_keeps_the_focus_in_the_box(db, user: User):
                for listener in button._event_listeners.values())
 
 
+def _scrolls_to_the_top_on_a_phone(box) -> bool:
+    return any(listener.type == "focus"
+               and "scrollIntoView" in (listener.js_handler or "")
+               and "pointer: coarse" in listener.js_handler
+               for listener in box._event_listeners.values()) and (
+        "ph-note-box" in box.parent_slot.parent.classes)    # the card it brings up
+
+
+async def test_on_a_phone_focusing_the_box_brings_the_note_to_the_top(db, user: User):
+    # The phone's keyboard came up over the note being written. (The test user
+    # runs no JavaScript: this checks that both boxes carry the script.)
+    await user.open(f"/today/{day(1)}")                        # "Add note"
+    assert _scrolls_to_the_top_on_a_phone(_only(user, "day-note-input"))
+    day_notes.set_note(db, day(2), "Two stroopwafels")
+    await user.open(f"/today/{day(2)}")                        # a written note, tapped
+    user.find(marker="day-note").click()
+    await user.should_see(marker="day-note-input")
+    assert _scrolls_to_the_top_on_a_phone(_only(user, "day-note-input"))
+
+
 async def test_a_new_note_has_nothing_to_delete(db, user: User):
     await user.open(f"/today/{day(1)}")
     user.find(marker="day-note-input").type("Croissant")
