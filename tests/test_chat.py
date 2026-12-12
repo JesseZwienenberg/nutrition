@@ -560,7 +560,21 @@ def _browser_says(user, event: str, args: dict) -> None:
         layout._handle_event({"listener_id": lid, "args": args})
 
 
-async def test_what_was_heard_is_sent_as_the_question(seeded, user, monkeypatch):
+def _box(user):
+    return next(iter(user.find(marker="ask-box").elements))
+
+
+async def _until(check, what: str) -> None:
+    for _ in range(200):
+        if check():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"never happened: {what}")
+
+
+async def test_what_was_heard_waits_in_the_box_tidied_until_send(seeded, user, monkeypatch):
+    """Jesse: "Als ik de microfoon gebruik in de chat, wil ik niet automatisch
+    het bericht versturen. Ik wil het eerst even terug kunnen lezen." """
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     tidied = response(use("tidy_question", {
         "misheard": [{"heard": "suiter", "meant": "suiker"}],
@@ -572,23 +586,77 @@ async def test_what_was_heard_is_sent_as_the_question(seeded, user, monkeypatch)
     await user.should_see(marker="ask-voice")
     await user.should_see(marker="ask-voice-lang")
     _browser_says(user, "ph_voice_text", {"text": "  wanneer eet ik de meeste suiter  "})
-    await user.should_see("Mostly on Saturdays.")
-    await user.should_see("Wanneer eet ik de meeste suiker?")
+    await _until(lambda: _box(user).value == "Wanneer eet ik de meeste suiker?",
+                 "the tidied words in the box")
     assert "wanneer eet ik de meeste suiter" in client.sent[0]["messages"][0]["content"]
+    await asyncio.sleep(0.2)
+    assert len(client.sent) == 1, "only tidied, not sent"
+    await user.should_not_see("Mostly on Saturdays.")
+    await user.should_see("Ask anything about what you logged,")     # still empty
+
+    user.find(marker="ask-send").click()             # he read it: now it goes
+    await user.should_see("Mostly on Saturdays.")
     assert client.sent[1]["messages"][-1] == {
         "role": "user", "content": "Wanneer eet ik de meeste suiker?"}
+    assert _box(user).value == ""
 
 
-async def test_what_was_heard_goes_as_heard_when_tidying_fails(seeded, user, monkeypatch):
+async def test_what_was_heard_stays_as_heard_when_tidying_fails(seeded, user, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     client = Scripted(RuntimeError("no network"), response(text("About 80 g.")))
     monkeypatch.setattr(chat, "_client", lambda: client)
     await user.open("/today")
     user.find(marker="ask-open").click()
     _browser_says(user, "ph_voice_text", {"text": "hoeveel eiwit vandaag"})
+    await _until(lambda: len(client.sent) >= 1, "the tidying tried")
+    await asyncio.sleep(0.2)
+    assert _box(user).value == "hoeveel eiwit vandaag"
+    assert len(client.sent) == 1, "not sent"
+    user.find(marker="ask-send").click()
     await user.should_see("About 80 g.")
     assert client.sent[1]["messages"][-1] == {
         "role": "user", "content": "hoeveel eiwit vandaag"}
+
+
+async def test_what_was_heard_comes_after_what_is_in_the_box(seeded, user, monkeypatch):
+    """Speaking again adds to what is there: nothing he said or typed is lost,
+    and only the new words are tidied."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(use("tidy_question", {
+        "misheard": [], "sentence": "En een banaan."})))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("ik heb een appel gegeten")
+    _browser_says(user, "ph_voice_text", {"text": "en een banaan"})
+    await _until(lambda: _box(user).value == "ik heb een appel gegeten En een banaan.",
+                 "the new words after the old ones")
+    asked = client.sent[0]["messages"][0]["content"].splitlines()[0]
+    assert asked == "His question, as heard: en een banaan"
+    await asyncio.sleep(0.2)
+    assert len(client.sent) == 1, "not sent"
+
+
+async def test_typing_while_it_is_tidied_wins(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    release = asyncio.Event()
+
+    class Slow(Scripted):
+        async def create(self, **kwargs):
+            await release.wait()
+            return await super().create(**kwargs)
+    client = Slow(response(use("tidy_question", {
+        "misheard": [], "sentence": "Hoeveel eiwit?"})))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    _browser_says(user, "ph_voice_text", {"text": "hoeveel eiwit"})
+    await _until(lambda: _box(user).value == "hoeveel eiwit", "the words in the box")
+    user.find(marker="ask-box").type(" vandaag")     # he fixes it before the tidying is back
+    release.set()
+    await _until(lambda: len(client.sent) >= 1, "the tidying answered")
+    await asyncio.sleep(0.2)
+    assert _box(user).value == "hoeveel eiwit vandaag"
 
 
 async def test_nothing_heard_sends_nothing(seeded, user, monkeypatch):

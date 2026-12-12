@@ -74,9 +74,10 @@ PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 # the phone and on the PC; it sends the sound to Google to be written out).
 # One question at a time: it keeps listening until nothing new has been heard
 # for VOICE_QUIET_SECONDS (VOICE_FIRST_WORD_SECONDS before the first word), or
-# the microphone is tapped again, and then what it
-# heard is tidied (voice.py: misheard words, punctuation) and sent as the
-# question ("ph_voice_text"). The browser ends a session
+# the microphone is tapped again, and then what it heard goes into the
+# question box ("ph_voice_text"), after anything already there, and is tidied
+# there (voice.py: misheard words, punctuation). It is never sent by itself:
+# he reads it back first and taps Send. The browser ends a session
 # by itself after a short pause (on phones especially); then a new one starts
 # straight away and its words are added to what was heard before. Dutch or
 # English, a switch beside the microphone, remembered per device. Where the
@@ -217,6 +218,14 @@ _VOICE_ERRORS = {
                "sound to Google to write it out).",
     "language-not-supported": "This browser can't recognise that language.",
 }
+
+
+def _after(before: str, words: str) -> str:
+    """What the microphone heard, added to what the question box holds: his
+    own text stays exactly as it was, with a space in between when needed."""
+    if not before.strip():
+        return words
+    return before + ("" if before[-1].isspace() else " ") + words
 
 
 CARD_PHOTOS = 3        # new foods on one card that get a photo looked up
@@ -1174,21 +1183,22 @@ def install(db: NutritionDB) -> None:
                 draw()
 
     async def heard(e) -> None:
-        """What the speech recognition wrote out: tidied, then sent as the question."""
+        """What the speech recognition wrote out goes into the question box,
+        after anything already there, for him to read back (and change)
+        before he taps Send. It is never sent by itself."""
         text = str((e.args or {}).get("text") or "").strip()
         if not text:
             return
-        if _store()["busy"]:
-            box.value = text            # still answering: keep it for Send
-            ui.notify("Still answering the last question: tap Send when it's done.")
-            return
-        # Shown in the box while the Fast model puts misheard words right
-        # and makes it a sentence (voice.py); on any trouble it goes as heard.
-        box.value = text
+        before = box.value or ""
+        shown = _after(before, text)
+        # In the box at once; then the Fast model puts misheard words right
+        # and makes it a sentence (voice.py), and on any trouble it stays as
+        # heard. Only the spoken words are tidied, never what was there.
+        box.value = shown
         tidied = await voice.tidy(db, text)
-        if box.value != text:           # typed over, or sent by hand meanwhile
+        if box.is_deleted or box.value != shown:   # typed in, sent or cleared meanwhile
             return
-        await send(tidied.text)
+        box.value = _after(before, tidied.text)
 
     def voice_problem(e) -> None:
         error = str((e.args or {}).get("error") or "")

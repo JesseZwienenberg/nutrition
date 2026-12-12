@@ -103,13 +103,19 @@ change (see "Still to check with the real model" below).
 
 ## Voice
 
-- **A microphone with an NL/EN switch that sends by itself.** (#42)
-- **It waits for 4 quiet seconds or a tap:** "Echt pas als ik 4 seconden niks
-  zeg of handmatig op de knop druk." (#60)
+- **A microphone with an NL/EN switch.** (#42)
+- **It never sends by itself.** What it heard goes into the text box, after
+  anything already there, so he can read it back (and change it) and tap Send
+  himself: "Als ik de microfoon gebruik in de chat, wil ik niet automatisch
+  het bericht versturen. Ik wil het eerst even terug kunnen lezen." (12
+  December, #71; before that it sent by itself, #42)
+- **It stops listening after 4 quiet seconds or a tap:** "Echt pas als ik 4
+  seconden niks zeg of handmatig op de knop druk." (#60)
 - **As in the unforget app:** 8 seconds for the first word, Android's repeated
   results handled, a stuck Chrome stopped. (#62)
-- **Misheard words are put right** by Fast before sending, and that never gets
-  in the way. (#61)
+- **Misheard words are put right** by Fast in the box, before he reads them,
+  and that never gets in the way: on any trouble the words stay as heard, and
+  his typing wins. (#61, #71)
 - **On a phone, the return key is a new line;** the send button sends. (#56)
 
 ## Context
