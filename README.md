@@ -85,7 +85,9 @@ everything else.
   stays in the diary but is left out of averages, records and correlations.
   Under the date you can give the day a **kind** (Training, Rest, Party; the
   list is yours in Settings). It is only a label: Patterns compares your
-  kinds of day.
+  kinds of day. On any other day (the arrows beside the date, the calendar,
+  or a day opened from Trends or the Diary), **Go to today** next to "4 days
+  ago" brings you back to today.
 - **Foods** — your library as a photo grid, with a search field. Add a food
   with its own picture and per-100 g values, or import from a supermarket.
   **Scan barcode** (here, and at the bottom of the add sheet on Today) reads
