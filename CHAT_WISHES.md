@@ -1,0 +1,172 @@
+# Chat wishes
+
+What Jesse wants from the chat (the Ask panel), collected on 12 December 2026
+from the pull requests and from our conversations in the Claude project.
+**Read this before you change the chat.** When a new wish comes up, add it
+here in the PR that builds it; when one changes or is dropped, change it here
+too. This file is the one place to look.
+
+Each point says where it comes from: a PR, or Jesse's own words. Many of them
+live only as a rule in the chat's instructions (`_instructions` in
+`nutrition/chat.py`) or in a tool description (`nutrition/chat_actions.py`).
+The model follows those, but no code enforces them, and they have only been
+tested with scripted answers. So check them with the real model after a
+change (see "Still to check with the real model" below).
+
+## Ground rules
+
+- **The chat never writes by itself.** Everything goes through a card he
+  confirms: Add, Apply, or Check and save in a form. (TODO.md, from the start;
+  #12, #30, #43)
+- **Numbers come from his data or a named source, never from the model's
+  memory.** An estimate is labelled as an estimate. (the project's principles;
+  the instructions)
+- **Cheap by default.** "Can you make it the cheapest LLM to test a bit?" The
+  chat runs on Fast (Haiku); Balanced and Best are a choice in Settings →
+  Assistant. (review chat, November; #10)
+- **The cost in sight.** Under each answer: what was looked up and what it
+  cost; this month's total at the bottom; the app stops at its own monthly
+  budget ($10 by default). (#10)
+- **How it answers** (in the instructions): short and concrete, the answer
+  first; precise about statistics; in the language he writes in.
+
+## Logging
+
+- **Don't ask how much he ate.** No amount means all of it: the whole package
+  or piece, with the weight on its label or package. Only for a pack that is
+  clearly many portions (a bag of rice, a loaf) one usual portion. The card
+  comes at once and says the amount; when he had less, he says so or changes
+  it on the card. In his words: "9 van de 10 keer als ik slechts een deel heb
+  gehad, dan had ik het ook wel gezegd." (chocolate letter, 12 December, #68;
+  test `test_without_an_amount_it_takes_all_of_it_and_does_not_ask`)
+- **Don't ask for a weight he doesn't know.** "Three quarters of a baguette"
+  becomes grams from a typical weight (web search if unsure), and the chat
+  says which weight it took. (#59)
+- **A food's own portion** when he names that thing: "a banana" is one
+  portion, without asking. Never a slice's weight for the whole loaf. (#20,
+  #59)
+- **Dutch names.** The library is mostly Dutch: search with the Dutch word,
+  and try another word before saying a food isn't there. (#20)
+- **One card, no detour.** Something that isn't in his library goes straight
+  onto the Add card; never "save it as a food first, then ask me again". (#58)
+- **He chooses per new food, each time:** Just this once, or Into my library.
+  (#30, "as you asked")
+- **The card can be edited:** amounts can be changed, ✕ leaves a line out,
+  and Add checks the amounts. (#30)
+- **A correction replaces the card.** The chat makes a new card instead of
+  asking him to edit the old one, so only one Add is ever open. (#59)
+- **The whole as one product.** "Het lijkt me een goed idee om altijd de optie
+  te geven om het geheel als 1 product toe te voegen in plaats van allemaal
+  losse dingen." A card with two or more lines has an "As one product" switch,
+  with a name the chat suggests; "als één product" in his question turns it
+  on. (wrap with lettuce and tomato, 8 December, #65)
+- **A photo of his plate:** each part named, with estimated grams (large
+  portions are easily underestimated), on one card, and said to be estimates.
+  (#30)
+- **Changes to what is logged** (an amount, another day, out, planned →
+  eaten) go through a card with Apply. (#43)
+- **Plans and advice come from the planner,** never from the chat's own pick
+  of foods or amounts. (#40)
+- **A recipe becomes a meal** of library foods, saved in the meal builder.
+  (#46)
+
+## Values of foods that aren't in the library
+
+- **In this order:** his own values (typed, or on a label photo), used exactly
+  and shown as "your values", not as an estimate; then Open Food Facts by
+  barcode (the app takes the label values, never the model); then a page the
+  chat's web search found; only then an estimate. (#58, #59)
+- **Estimates come from Balanced** (Best when the chat is on Best), because
+  Fast's estimates were too far off. The values have to add up (calories
+  against the macros), or they go back once. (#33)
+- **The card says where the values come from.** (#33, #59)
+
+## Photos
+
+- **A photo of just the label is not the product's picture.** He'd much
+  rather have a real picture of the product ("een plaatje van een
+  chocoladeletter"). The chat says per new food whether his photo shows the
+  food itself (`photo_shows_it`); when it doesn't, a photo is found online.
+  (chocolate letter, 12 December, #68)
+- **Every new food on a card gets a picture.** "Waarom krijgt dit niet een
+  plaatje van een corndog?" Without a usable photo of his, one is found online
+  right after the answer (Open Food Facts and free photo sites, Claude's pick
+  and crop). The cross leaves it off. (#63)
+- **His own photo of the food** becomes its picture, just this once and in the
+  library. (#58)
+- **The photo goes along with follow-ups** until a new photo, New
+  conversation, or its cross. (#58)
+- **Photos have to be quick.** Waiting five minutes for Claude's pick was
+  "completely unusable". Everything now has a time limit, and a new food saved
+  without a photo gets one in the background (Settings → Photos for new
+  foods). (#67)
+
+## Voice
+
+- **A microphone with an NL/EN switch that sends by itself.** (#42)
+- **It waits for 4 quiet seconds or a tap:** "Echt pas als ik 4 seconden niks
+  zeg of handmatig op de knop druk." (#60)
+- **As in the unforget app:** 8 seconds for the first word, Android's repeated
+  results handled, a stuck Chrome stopped. (#62)
+- **Misheard words are put right** by Fast before sending, and that never gets
+  in the way. (#61)
+- **On a phone, the return key is a new line;** the send button sends. (#56)
+
+## Context
+
+- **About you** (Settings → Assistant) goes with every question. (#44)
+- **It knows the page it's opened on,** so "this day" or "this food" means what
+  is on screen. (#45)
+- **Follow-ups know what the cards held.** (#59)
+- **Conversations are kept for a day, no longer:** "Ze hoeven echt maximaal
+  een dag bewaard te worden wat mij betreft." (#66)
+
+## Speed
+
+- **His message shows the moment he presses Send.** (#18)
+- **Reopening the chat once took about 10 seconds.** The timing logs
+  (Settings → Diagnostics → Timing logs) are there to find out why; no fix
+  since, as far as the repo shows. Suggested but not built: a connect timeout
+  and keepalives on the database connection, or `min-instances=1` on Cloud Run
+  (that costs money). (8 December, #64)
+
+## Asked for in estimate chats outside the app
+
+In two Claude chats where he had dishes estimated to type into the app by
+hand (2 and 8 December), he asked for:
+
+- a range with each estimate ("geef aan wat het betrouwbaarheidsinterval is");
+- a question only when the answer makes a big difference, such as dressing or
+  oil on a salad;
+- short answers otherwise, with one sentence of opinion on the dish allowed.
+
+The app's chat shows no ranges and gives no opinion now: something to decide
+on when the chat is improved. The second point fits with "don't ask how much":
+no question about the amount, but a question about hidden oil or dressing can
+be worth it.
+
+## Still to check with the real model
+
+These have only been tested with scripted answers:
+
+- the whole package without asking, and `photo_shows_it` (#68)
+- one card for something that isn't in the library, never "save it first"
+  (#58)
+- Open Food Facts and web search on Fast, and weights estimated without asking
+  (#59)
+- a name for the whole (`together_name`) and `as_one` (#65)
+- Dutch names in searches (#20)
+- the amounts from a plate photo (weigh a few plates), and labels read on Fast
+  (#30)
+- the planner's foods for "what should I eat" and "plan tomorrow" (#40)
+- the right entry when a day has two of the same food (#43)
+- real recipes, typed and as a photo (#46)
+- the microphone and the tidying, in Dutch and English, on the phone (#42,
+  #60–#62)
+
+## Ideas not built yet
+
+- **Find a photo online** in Today's Change photo, for a food logged just once
+  (that dialog can only upload a photo or remove it). Suggested 12 December.
+- **NEVO for plain foods:** real values instead of estimates. Waiting for the
+  dataset (see TODO.md).
