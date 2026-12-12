@@ -93,7 +93,7 @@ What the tests are:
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
-  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
+  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
   4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo).
 
 ## Conventions
@@ -433,6 +433,11 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   because a phone can drop the socket without the page noticing. NiceGUI's own
   "Connection lost" note is hidden. Do not add a second reconnect elsewhere; the one in
   `core/idle.py` only acts when the socket already knows it is disconnected.
+- **Back is the browser's history.** Every page is a page load of its own, so back goes to
+  the page before. Don't add history entries to change that: Chrome's back skips entries a
+  page added before it was tapped. A page with no page of the app before it goes Home
+  through a `CloseWatcher` (`theme.BACK_HOME_SCRIPT`, also on `/paused`), only on touch
+  screens: on a computer Esc triggers it too. The quick page keeps the phone's own back.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).
 - **Reconnecting by hand needs the message id.** `core/idle.py` reconnects the socket when

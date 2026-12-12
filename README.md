@@ -198,6 +198,10 @@ where it was (`NUTRITION_RECONNECT_SECONDS`, default 120). If the connection
 is gone, the page turns grey behind a "Not connected" card until it is back,
 so you never tap on a page that isn't listening.
 
+The back gesture goes to the page you were on before. The page the app
+opened on (Today, or Weight from its shortcut) has none, so there back goes
+to Home, and back on Home closes the app.
+
 **Log food, quickly.** Long-press the app icon and choose **Log food**: that
 opens a small separate page, `/quick/`, which your phone keeps a copy of. It
 opens at once, even without a connection or while the online version is
