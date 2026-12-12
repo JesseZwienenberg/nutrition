@@ -412,7 +412,12 @@ values always come first.
 It also estimates amounts itself: "three quarters of a baguette" becomes
 grams from what a baguette usually weighs (searching the web if unsure), and
 it says which weight it assumed, so you can correct it. A food's portion
-(one slice, say) is no longer taken for the whole thing.
+(one slice, say) is no longer taken for the whole thing. When you don't say
+how much, it takes all of it: the whole package or piece ("I ate this
+chocolate letter yesterday" with its label: the 200 g on the label), or one
+usual portion of a pack that is clearly many (a bag of rice). It doesn't ask
+first; the card comes at once and says the amount. Had less? Say so, or
+change it on the card.
 
 A web search costs about 1 cent ($10 per 1,000) on top of the tokens, and
 the pages it reads count as input; it is in the panel's monthly total. If web
@@ -439,7 +444,10 @@ protein, 4 g carbs of which 4 g sugar, 0.2 g fat, 0.1 g salt, a tub is 150 g")
 and the assistant fills in a new food. Nothing is saved yet: the chat shows the
 values with **Check and save**, which opens the ordinary food form with
 everything filled in. You correct what is wrong, add a photo if you like, and
-save it there. After that you can ask it to log the food.
+save it there. After that you can ask it to log the food. A photo you sent
+with it comes along into the form when it shows the product itself; a photo
+of just the label doesn't, and the food gets a photo by itself once saved
+(see [Food photos](#food-photos)).
 
 Without a label you can ask it to estimate a food ("add a portion of
 kapsalon from the snack bar, estimate it"). It then says the values are an
@@ -518,11 +526,14 @@ with no "save it first and ask again":
   you save it there, the line logs that food.
 
 Add stays waiting until every new food has a choice. Such a line shows your
-photo: it becomes the food's picture, both just this once and in your
-library. Without a photo of yours, the app looks for one online right after
-the answer (as **Choose photo** does: Open Food Facts and the free photo
-sites, Claude's pick and crop; a small spinner meanwhile, at most three
-foods per card). Its cross leaves the photo off; you can still choose
+photo when it shows the food itself (the food, the front of its package,
+your plate): it becomes the food's picture, both just this once and in your
+library. A photo of just the label (nutrition values, ingredients) is no
+picture of the product, so then, as without a photo of yours, the app looks
+for one online right after the answer (as **Choose photo** does: Open Food
+Facts and the free photo sites, Claude's pick and crop; a small spinner
+meanwhile, at most three foods per card). The chat's model says which kind
+of photo yours is. Its cross leaves the photo off; you can still choose
 another one later on the food's page.
 
 The photo also goes along with your follow-up messages, so "it was just this

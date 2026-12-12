@@ -508,6 +508,16 @@ async def test_the_panel_saves_a_new_food_only_from_the_form(seeded, user, monke
     assert food["sodium_mg"] == pytest.approx(40)
 
 
+def test_without_an_amount_it_takes_all_of_it_and_does_not_ask():
+    """"I ate this chocolate letter yesterday": the whole letter goes on a
+    card at once; he says so when he had less."""
+    from nutrition import chat_actions
+    rules = chat.system_prompt()
+    assert "assume he had all of it" in rules and "Do not ask how much" in rules
+    assert "call propose_log right away" in rules
+    assert "assume he had all of it" in chat_actions.PROPOSE_LOG["description"]
+
+
 async def test_planning_a_day_goes_through_the_planner_and_a_planned_proposal(seeded):
     db, ids = seeded
     first = response(use("plan_day", {"day": SOON}), stop="tool_use")
