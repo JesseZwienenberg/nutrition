@@ -3,7 +3,8 @@
 A personal NiceGUI nutrition tracker: a food library with photos, a daily log, meals, goals,
 trends and a day planner. One user (Jesse), Windows + PyCharm locally, later hosted with
 Postgres (Neon). Sibling apps: `hub` (launcher) and `padel`; keep the three consistent.
-README.md has the user-facing story.
+README.md has the user-facing story. CHAT_WISHES.md has what Jesse wants from the chat:
+read it before changing the chat, and add a new wish there in the PR that builds it.
 
 ## Folder map
 
@@ -175,7 +176,8 @@ What the tests are:
   icon-only button for screen readers from `theme.ICON_LABELS`; give your own
   `aria-label` in `.props(...)` when the default ("Close", "Next", …) is too vague.
   `ui.image` gets an empty alt text. `tests/test_accessibility.py` checks every page.
-- **The chat is a panel, not a page.** `pages/ask.install(db)` is called by the page
+- **The chat is a panel, not a page.** (What Jesse wants from it: `CHAT_WISHES.md`;
+  keep that list up to date.) `pages/ask.install(db)` is called by the page
   wrapper in `main.py` for every page: a round button and a fixed panel (`.ph-chat-fab`,
   `.ph-chat`). The conversation lives in `app.storage.tab` (server memory per browser
   tab), so it survives moving between pages and nothing else; it is only reachable once
