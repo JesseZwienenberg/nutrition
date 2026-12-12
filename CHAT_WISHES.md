@@ -151,6 +151,49 @@ on when the chat is improved. The second point fits with "don't ask how much":
 no question about the amount, but a question about hidden oil or dressing can
 be worth it.
 
+## Seen in use, not fixed yet
+
+Irritations from real use, newest last. Each has what went wrong (found in the
+code) and the wish behind it. Turn each into a test situation before fixing it.
+
+### 12 December: two cupcakes and two small sandwiches
+
+"Op 7 december heb ik twee cupcakes gegeten, klein bolletje met carpaccio en
+een klein bolletje met eiersalade." Then: "Ik wil broodje met carpaccio als
+een product en broodje met eiersalade als een product."
+
+- **A different product from his library.** For "klein bolletje" the chat
+  searched "bolletje" (nothing), then "broodje", and took his Kaiserbroodje.
+  They were plain rolls. Cause: the instructions say to try another word, not
+  that the food must be the same thing. Wish: a library food only when it is
+  the same thing; otherwise a new food.
+- **Two dishes, each as one product: not possible.** "As one product" puts
+  the whole card under one name. The chat could have made each sandwich one
+  new food ("Broodje carpaccio"), but its instructions have it split a dish
+  into parts and look each part up. Wish: a dish he names as one thing is one
+  product, also when there are several on one card.
+- **Already added, proposed again.** He had added only the cupcakes from the
+  first card and left the rest out with ✕. The history told the chat so
+  ("added to his log: Cupcake 120 g"), but the second card had the cupcakes
+  again. Cause: the model; nothing in the code stops it. Wish: what is already
+  in his log is never proposed again.
+- **1 portion instead of 2.** "Just this once" makes the amount eaten one
+  portion (`apply`: `serving_grams` is the card's grams), so two cupcakes
+  became 1 portion of 120 g, although the estimator gives a usual portion.
+  Into my library fills in the form the same way. Wish: a food's portion is
+  one piece (one cupcake), so 120 g is 2 portions.
+- **No photo for the cupcakes.** Not certain why. In the code: the photo
+  search only starts when the chat is open and connected as the answer
+  arrives (`send`); Add uses a photo only when it is already there
+  (`_image_for`); and a food logged just once never gets one later
+  (`auto_photo` skips one-offs). The "photo picks" counter stayed at 3 all
+  day, so Claude was never asked to pick a photo for these cards: check the
+  server logs. Wish: every new food gets a photo, also when he taps Add
+  quickly.
+- **The answer pushed the work back to him:** "Als je de broodjes apart wilt
+  loggen, moet je dat op de kaart zelf doen." Against "a correction replaces
+  the card" above.
+
 ## Still to check with the real model
 
 These have only been tested with scripted answers:
