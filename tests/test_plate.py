@@ -113,7 +113,9 @@ async def test_a_photo_goes_with_the_question_only(seeded):
 
 # --- the panel ------------------------------------------------------------------------
 def _scripted(ids, monkeypatch):
-    plate = {"items": [{"food_id": ids["chicken"], "grams": 150}, KAPSALON]}
+    # a photo of the plate: it shows the kapsalon, so it can be its picture
+    plate = {"items": [{"food_id": ids["chicken"], "grams": 150},
+                       {**KAPSALON, "photo_shows_it": True}]}
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     clients = []
 
@@ -234,6 +236,19 @@ def test_his_own_values_are_used_as_given_and_are_no_estimate(seeded):
     assert "sugar_g is more than carbs_g" in chat_actions.check(db, {"items": [bad]})["error"]
 
 
+def test_only_a_photo_that_shows_the_food_may_be_its_picture(seeded):
+    db, ids = seeded
+    p = chat_actions.check(db, {"items": [
+        {"food_id": ids["chicken"], "grams": 150, "photo_shows_it": True},
+        {**KAPSALON, "photo_shows_it": True},
+        {**SALAD, "photo_shows_it": False},                 # a photo of just its label
+        {"name": "Corndog", "grams": 100, "description": "a corn dog"},   # not said
+        {"name": "Stroopwafel", "grams": 30, "description": "one", "photo_shows_it": "yes"}]})
+    chicken, kapsalon, salad, corndog, waffle = p["proposal"]["items"]
+    assert kapsalon["photo_shows_it"] is True
+    assert not any("photo_shows_it" in i for i in (chicken, salad, corndog, waffle))
+
+
 async def test_the_chat_takes_his_values_without_an_estimate(seeded):
     db, _ = seeded
     client = Scripted(response(use("propose_log", {"items": [SALAD]}), stop="tool_use"),
@@ -258,7 +273,8 @@ async def test_values_he_never_gave_are_not_taken_as_his(seeded):
 
 def _salad_once(monkeypatch, *extra):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    client = Scripted(response(use("propose_log", {"items": [SALAD]}), stop="tool_use"),
+    salad = {**SALAD, "photo_shows_it": True}              # a photo of the salad
+    client = Scripted(response(use("propose_log", {"items": [salad]}), stop="tool_use"),
                       response(text("Klaargezet.")), *extra)
     monkeypatch.setattr(chat, "_client", lambda: client)
     return client

@@ -240,6 +240,19 @@ give nutrient numbers for it yourself, other than those. The card lets him \
 choose, per food, whether it goes into his library or is logged just this \
 once, so do not ask him which. In your answer say where the values come \
 from (his, a label on Open Food Facts, which site, or an estimate).
+- When a photo came along, set photo_shows_it on each food that is not in \
+his library (propose_log, propose_food): true only when the photo shows \
+that food itself (the food, the front of its package, a plate with it on). \
+A photo of just its label (nutrition values, ingredients) or of something \
+else is no picture of it: false, and the app finds a photo of it online.
+- When he says he ate or drank something without saying how much, assume \
+he had all of it: the whole package or piece (a chocolate letter, a bar, a \
+bottle, a sandwich), with the weight on its label or package. Only for a \
+pack that is clearly many portions (a bag of rice or pasta, a box of \
+cereal, a loaf) take one usual portion. Do not ask how much, and do not ask \
+whether to log it: unless it is in his log already, call propose_log right \
+away and say in one line which amount you took. If he had less, he says so \
+or changes it on the card.
 - Amounts: when he names pieces or a share of something (three quarters \
 of a baguette, half a pizza, two slices, a handful), work out the grams \
 yourself from what such a thing usually weighs, use web_search if you are \
@@ -607,6 +620,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                                        estimator, "")}}
                     if "proposal" in result:
                         new_food = result["proposal"]        # the last one counts
+                        if arguments.get("photo_shows_it") is True:
+                            # only then may his photo become its picture
+                            new_food["photo_shows_it"] = True
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees these values with a button "
                                           "that opens the food form, to check and "

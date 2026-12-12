@@ -8,13 +8,15 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from nicegui.elements.upload_files import SmallFileUpload
 from nicegui.testing import User
 
 from nutrition import chat, importer, photopick
 from nutrition.db import today_iso
-from tests.test_chat import Scripted, response, text, use
+from tests.test_chat import LABEL, Scripted, response, text, use
 from tests.test_chat_online import Answer
 from tests.test_photopick import _until
+from tests.test_plate import photo as a_photo
 
 OPENVERSE = {"results": [
     {"id": "a1", "title": "Corn dog at the fair", "url": "https://live.staticflickr.com/1.jpg",
@@ -126,10 +128,10 @@ CORNDOG = {"name": "Corndog", "grams": 100, "values_from": "him",
            "per_100g": {"energy_kcal": 289, "protein_g": 9, "carbs_g": 30, "fat_g": 15}}
 
 
-def _chat(monkeypatch):
+def _chat(monkeypatch, item=CORNDOG):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setattr(chat, "_client", lambda: Scripted(
-        response(use("propose_log", {"items": [CORNDOG]}), stop="tool_use"),
+        response(use("propose_log", {"items": [item]}), stop="tool_use"),
         response(text("Klaargezet."))))
     photo = {"key": "w1", "thumb": "https://web/1t.jpg", "full": "https://web/1.jpg",
              "source": "openverse", "credit": "CC0"}
@@ -183,6 +185,72 @@ async def test_the_found_photo_can_be_left_off(seeded, user: User, monkeypatch):
     await _until(lambda: db.entries_for_day(today_iso())[-1]["name"] == "Corndog")
     assert used == {}
     assert not db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])["image_path"]
+
+
+async def _send_with_photo(user, question: str) -> None:
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    picker = next(iter(user.find(marker="ask-photo-upload").elements))
+    await picker.handle_uploads([SmallFileUpload(name="label.jpg", content_type="image/jpeg",
+                                                 _data=a_photo())])
+    await user.should_see("Goes with your next message.", retries=50)
+    user.find(marker="ask-box").type(question)
+    user.find(marker="ask-send").click()
+
+
+async def _log_it_once(db, user) -> dict:
+    user.find(marker="ask-once-0").click()
+    await user.should_see(marker="ask-once-0")
+    user.find(marker="ask-add").click()
+    await _until(lambda: db.entries_for_day(today_iso())[-1]["name"] == "Corndog")
+    return db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])
+
+
+async def test_a_photo_of_just_the_label_is_not_its_picture(seeded, user: User, monkeypatch):
+    """His photo shows only the label: the card finds a photo of the food
+    online, as without a photo of his, and that one goes with it."""
+    db, _ = seeded
+    asked, used = _chat(monkeypatch, {**CORNDOG, "photo_shows_it": False})
+    await _send_with_photo(user, "Ik had deze corndog")
+    await user.should_see(marker="ask-photo-0", retries=40)
+    assert asked == ["Corndog"]
+    food = await _log_it_once(db, user)
+    assert used == {"key": "w1", "box": (.1, .1, .9, .9)}     # the found one, not his
+    assert food["image_path"]
+
+
+async def test_his_photo_of_the_food_itself_is_its_picture(seeded, user: User, monkeypatch):
+    db, _ = seeded
+    asked, used = _chat(monkeypatch, {**CORNDOG, "photo_shows_it": True})
+    await _send_with_photo(user, "Ik had deze corndog")
+    await user.should_see(marker="ask-photo-0", retries=40)
+    food = await _log_it_once(db, user)
+    assert asked == [] and used == {}                          # nothing looked up
+    from nutrition import storage
+    assert food["image_path"] and storage.photos.exists(food["image_path"])
+
+
+@pytest.mark.parametrize("shows_it", [False, True])
+async def test_a_new_food_from_a_label_photo(seeded, user: User, monkeypatch, shows_it):
+    """Adding a food to the library from a photo: a photo of just its label
+    is not its picture, so the food gets one by itself once saved."""
+    db, _ = seeded
+    found = _auto(monkeypatch)
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(
+        response(use("propose_food", {**LABEL, "photo_shows_it": shows_it}),
+                 stop="tool_use"),
+        response(text("Kijk hem even na."))))
+    await _send_with_photo(user, "Voeg deze toe")
+    await user.should_see("Skyr naturel · Milbona", retries=40)
+    user.find(marker="ask-food-check").click()
+    await user.should_see("Check the new food")
+    user.find(marker="food-save").click()
+    await user.should_see("Saved in your library.")
+    food, = [f for f in db.foods() if f["name"] == "Skyr naturel"]
+    if shows_it:                                               # his own photo
+        assert food["image_path"] not in ("", "auto.jpg") and found == {}
+    else:
+        await _until(lambda: db.get_food(food["id"])["image_path"] == "auto.jpg")
 
 
 # --- fast enough, never stuck --------------------------------------------------------------

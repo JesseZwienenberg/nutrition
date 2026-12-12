@@ -1097,16 +1097,20 @@ def install(db: NutritionDB) -> None:
                     m["proposal_state"] = "replaced"
         if photo and reply.proposal:
             # the photo can become the picture of a food that is not in the
-            # library yet (a cross on the card leaves it out)
+            # library yet, when it shows that food: a photo of just its label
+            # does not, and such a food gets one found online (find_photos),
+            # as without a photo. A cross on the card leaves either out.
             for item in reply.proposal["items"]:
-                if not item.get("food_id"):
+                if not item.get("food_id") and item.get("photo_shows_it"):
                     item["photo"] = photo
+        his_photo = photo and reply.new_food and reply.new_food.get("photo_shows_it")
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
             "proposal": reply.proposal, "new_food": reply.new_food,
             "changes": reply.changes, "meal": reply.meal,
-            **({"photo": photo} if photo and reply.new_food else {})})
+            # without it, the food gets a photo by itself when saved (auto_photo)
+            **({"photo": photo} if his_photo else {})})
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return
@@ -1143,8 +1147,9 @@ def install(db: NutritionDB) -> None:
 
     async def find_photos(proposal: dict) -> None:
         """A photo for each new food on the card that has none (not the chat's
-        own photo): found online, Claude's pick, cropped as Claude suggests
-        when it is used. The cross on the card leaves it off."""
+        own photo, which it has only when that photo shows it): found online,
+        Claude's pick, cropped as Claude suggests when it is used. The cross
+        on the card leaves it off."""
         wanted = [i for i in proposal["items"] if not i.get("food_id")
                   and not i.get("photo") and i.get("new")][:CARD_PHOTOS]
         if not wanted or not chat.available():

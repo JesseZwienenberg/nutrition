@@ -220,7 +220,10 @@ What the tests are:
   the panel sends it again with follow-ups (`last_photo` in the tab store,
   `photo_earlier=True`) until a new photo, "New conversation" or its cross; the
   history itself stays text. A new food on a card gets that photo (`item["photo"]`,
-  written out by `labels.as_upload` when it is logged or its form opens). A
+  written out by `labels.as_upload` when it is logged or its form opens) only
+  when the model says it shows that food (`photo_shows_it` true on the
+  `propose_log` item or `propose_food`; a photo of just its label is not its
+  picture, and left out counts as no). A
   `propose_log` item for a new food may carry `per_100g`: values he gave (typed or
   a label), used as given (`given_by_user`, `is_estimate` 0, no estimator), and only
   when they are in what he wrote or a photo came along (`chat._his_values`).

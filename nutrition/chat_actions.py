@@ -42,14 +42,25 @@ PER_100G = {"type": "object",
             "properties": {k: {"type": "number"} for k in FOOD_VALUES}}
 
 VALUES_FROM = ("him", "web", "off")    # "off": filled in by the app from a barcode
+# Whether the photo he sent may become a new food's picture: a photo of just
+# its label may not (the panel finds one online instead).
+PHOTO_SHOWS_IT = {"type": "boolean",
+                  "description": "Only for a food that is not in his library, when "
+                                 "a photo came along: true when the photo shows this "
+                                 "food itself (the food, the front of its package, a "
+                                 "plate with it on), so it can be its picture; false "
+                                 "when it shows only its label (nutrition values, "
+                                 "ingredients) or something else. Without true, his "
+                                 "photo is not used as its picture."}
 
 PROPOSE_LOG = {
     "name": "propose_log",
     "description": (
         "Propose foods to add to the food log. This saves NOTHING: the user is "
         "shown the list, can change the amounts, and adds it himself with one "
-        "tap, or cancels. Call it when he asks you to log, add or plan food, or "
-        "sends a photo of what he ate. Use food ids from search_foods; never "
+        "tap, or cancels. Call it when he asks you to log, add or plan food, "
+        "says he ate or drank something that is not logged yet, or sends a "
+        "photo of what he ate. Use food ids from search_foods; never "
         "invent an id. A food that is not in his library goes in with a name "
         "instead of a food_id, and its values come from one of: a barcode from "
         "search_products (the app takes its label values); per_100g with "
@@ -59,10 +70,14 @@ PROPOSE_LOG = {
         "has its values per 100 g estimated by a more capable model. Either "
         "way he then chooses on the card whether it goes into his library or is "
         "logged just this once: never ask him to save it first. If he gave no "
-        "amount in grams, use the food's portion_g when it is the thing he "
-        "names, otherwise estimate the grams (from a photo, or from what such a "
-        "thing usually weighs) and say so. One call holds everything for one "
-        "day; calling it again replaces the card he was shown."),
+        "amount, assume he had all of it: the whole package or piece (its "
+        "weight from the label or package), or one usual portion of a pack "
+        "that holds many; do not ask him first. If he named pieces or a share, "
+        "use the food's portion_g when it is the thing he names, otherwise "
+        "estimate the grams (from a photo, or from what such a thing usually "
+        "weighs). Either way, say which amount you took. One call holds "
+        "everything for one day; calling it again replaces the card he was "
+        "shown."),
     "input_schema": {
         "type": "object",
         "properties": {
@@ -112,7 +127,8 @@ PROPOSE_LOG = {
                                                              "(default) or 'web'."},
                               "source_url": {"type": "string",
                                              "description": "With values_from 'web': "
-                                                            "the page they are on."}},
+                                                            "the page they are on."},
+                              "photo_shows_it": PHOTO_SHOWS_IT},
                           "required": ["grams"]}},
         },
         "required": ["items"],
@@ -126,9 +142,12 @@ def check(db: NutritionDB, arguments: dict) -> dict:
     proposal: ``{"day", "planned", "items": [{"food_id", "name", "grams",
     "energy_kcal", "kcal_per_100"}], "energy_kcal"}``. An item for a food
     that is not in the library has ``food_id`` None, its ``description``,
-    and ``new`` None until its values are estimated (``fill_estimates``; the
-    chat does that with a more capable model, see ``estimates.py``); the
-    user then decides what becomes of it (see ``apply``). Reads only."""
+    ``photo_shows_it`` True when the model said the photo that came along
+    shows that food (only then is it its picture; a photo of just its label
+    is not), and ``new`` None until its values are estimated
+    (``fill_estimates``; the chat does that with a more capable model, see
+    ``estimates.py``); the user then decides what becomes of it (see
+    ``apply``). Reads only."""
     value = arguments.get("day")
     if value in (None, "", "today"):
         day = today_iso()
@@ -192,7 +211,8 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                         "source": str(item.get("source_url") or item.get("barcode")
                                       or "")[:300],
                         "brand": str(item.get("brand") or "")[:MAX_NAME],
-                        "image": str(item.get("image") or "")},
+                        "image": str(item.get("image") or ""),
+                        "photo_shows_it": item.get("photo_shows_it") is True},
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
@@ -211,6 +231,8 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             out.append({"food_id": None, "name": label, "grams": round(grams, 1),
                         "description": food["description"], "new": None,
                         "kcal_per_100": 0, "energy_kcal": 0})
+            if food["photo_shows_it"]:        # his photo may become its picture
+                out[-1]["photo_shows_it"] = True
             if given:                  # values from him, a label or a page: as they are
                 out[-1].update(new={**given, "name": label, "is_estimate": 0},
                                values_from=food["values_from"],
@@ -425,6 +447,7 @@ PROPOSE_FOOD = {
                       "said; with price_grams."},
             "price_grams": {"type": "number",
                             "description": "How many grams that price is for."},
+            "photo_shows_it": PHOTO_SHOWS_IT,
         },
         "required": ["name", "estimate", "per_100g"],
     },
