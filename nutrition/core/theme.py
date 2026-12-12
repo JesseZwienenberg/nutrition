@@ -334,6 +334,26 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
   .ph-home .ph-home-today {{ order:-1; }}
 }}
 
+/* a food in the list of Plan a day (pages/plan.py). On a wide screen one line,
+   where the name gives way (an ellipsis) and the amounts keep their width. On a
+   phone that line doesn't fit: the name may take two lines, the buttons go to
+   the top right and the amounts get a line of their own under the name. */
+.ph-plan-lead, .ph-plan-amount, .ph-plan-actions {{ flex:0 0 auto; }}
+.ph-plan-name {{ flex:1 1 0; }}
+.ph-plan-title {{ max-width:100%; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; }}
+@media (max-width:599px) {{
+  .ph-plan-item {{ display:grid; grid-template-columns:auto minmax(0,1fr) auto;
+    grid-template-areas:"lead name actions" "lead amount amount"; row-gap:6px; }}
+  .ph-plan-lead {{ grid-area:lead; }}
+  .ph-plan-name {{ grid-area:name; align-self:center; }}
+  .ph-plan-actions {{ grid-area:actions; align-self:start; gap:4px; }}
+  .ph-plan-amount {{ grid-area:amount; gap:8px; }}
+  .ph-plan-amount .q-field {{ flex:0 1 auto; min-width:64px; }}
+  .ph-plan-title {{ white-space:normal; display:-webkit-box; -webkit-line-clamp:2;
+    -webkit-box-orient:vertical; overflow-wrap:anywhere; }}
+}}
+
 /* month calendar dialog (ui.open_day_picker): the close button is pinned to
    the card's top right corner, so the scrolling body leaves room for it */
 .ph-daypicker-close {{ position:absolute; top:10px; right:10px; z-index:2; }}

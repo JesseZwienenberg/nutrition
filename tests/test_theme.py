@@ -5,10 +5,12 @@ import copy
 import re
 
 import pytest
+from nicegui import ui
 from nicegui.testing import User
 
 from nutrition import settings
 from nutrition.core import theme
+from tests.scenario import day
 
 
 def test_both_palettes_define_the_same_colours():
@@ -76,3 +78,23 @@ async def test_todays_ring_comes_first_on_a_phone(seeded, user: User):
     assert phone, "the phone rules for Home are missing"
     assert "display:contents" in phone.group(0)
     assert ".ph-home .ph-home-today { order:-1; }" in phone.group(0)
+
+
+async def test_plan_amounts_get_their_own_line_on_a_phone(seeded, user: User):
+    """On a phone, Plan a day squeezed each food's grams and portions beside
+    its name until the numbers could not be read, and a long name ran over
+    them. Tests run no CSS, so this checks the pieces the layout rests on:
+    each food's amounts sit together in .ph-plan-amount, which never shrinks
+    on a wide screen, and the phone CSS gives them a line under the name."""
+    await user.open(f"/plan/{day(0)}/planned")
+    numbers = user.find(kind=ui.number).elements
+    assert len(numbers) >= 4                     # two foods: grams + portions each
+    for number in numbers:
+        amount = number.parent_slot.parent
+        assert "ph-plan-amount" in amount.classes
+        assert "ph-plan-item" in amount.parent_slot.parent.classes
+    assert ".ph-plan-lead, .ph-plan-amount, .ph-plan-actions { flex:0 0 auto; }" \
+        in theme._CSS
+    phone = re.search(r"@media \(max-width:599px\) \{\s*\.ph-plan-item[^@]*", theme._CSS)
+    assert phone, "the phone rules for Plan a day are missing"
+    assert '"lead name actions" "lead amount amount"' in phone.group(0)
