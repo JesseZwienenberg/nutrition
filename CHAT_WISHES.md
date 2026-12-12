@@ -235,6 +235,22 @@ toegevoegd."
   what was added. Maybe with the new lines lit up for a moment (a
   suggestion, not his words).
 
+### 12 December: the return key still sends on his phone
+
+"Als je op je mobiel een nieuwe regel wil doen in de chat ... dan verzendt
+hij de chat in plaats van dat hij een nieuwe regel doet. Ik dacht dat we dit
+eerder gefixt hadden." (#56 was meant to.)
+
+- **Likely cause:** #56 makes Enter a new line only where the browser reports
+  `(hover: none) and (pointer: coarse)` (`_ENTER_SENDS` in `pages/ask.py`).
+  Samsung phones report their touch screen as able to hover, like a touchpad
+  (https://www.ctrl.blog/entry/css-media-hover-samsung/), so on his phone (he
+  installed the app from Samsung Internet) the check says "computer" and
+  Enter sends. Checking for a touch screen without `hover` (for instance
+  `pointer: coarse` alone) would catch it. Not yet checked on his phone.
+- **Wish (as in #56):** on a phone the return key is a new line; only the
+  send button sends.
+
 ## Still to check with the real model
 
 These have only been tested with scripted answers:
