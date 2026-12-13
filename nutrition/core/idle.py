@@ -21,6 +21,8 @@ import os
 from fastapi.responses import HTMLResponse
 from nicegui import Client, app, ui
 
+from nutrition.core import theme
+
 PAUSED_PATH = "/paused"
 CHECK_EVERY_MS = 5_000
 RELOAD_AFTER_LOST_MS = 20_000
@@ -100,6 +102,7 @@ def paused_html(next_url: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Paused</title>
+{theme.BACK_HOME_SCRIPT}
 <style>
   html, body {{ height: 100%; margin: 0; }}
   body {{ display: flex; align-items: center; justify-content: center; cursor: pointer;

@@ -60,6 +60,10 @@ nutrition/trends/        the Trends page, split into sections; data.py loads Tre
 scripts/migrate_to_cloud.py   local SQLite + photos -> another database (thin: nutrition/backup.py)
 Dockerfile, .dockerignore     the Cloud Run container (python -m nutrition.serve, port 8080)
 .github/workflows/deploy.yml  PR: tests (SQLite + Postgres). Merge to main: tests, then deploy
+.github/workflows/chat-bench.yml  the chat bench in Actions (secret CHAT_BENCH_API_KEY): by hand, and on PRs that touch the chat
+bench/                   the chat bench: situations from CHAT_WISHES.md sent to the REAL model and scored by code
+                         (library.py: a made-up Dutch library; cases.py; run.py: `python -m bench.run --model fast`).
+                         Costs money, never in pytest. A chat change starts with a case here that fails.
 tests/                   see "Run and test"
 ```
 
@@ -93,8 +97,8 @@ What the tests are:
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
-  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo).
+  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted).
 
 ## Conventions
 
@@ -433,6 +437,15 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   because a phone can drop the socket without the page noticing. NiceGUI's own
   "Connection lost" note is hidden. Do not add a second reconnect elsewhere; the one in
   `core/idle.py` only acts when the socket already knows it is disconnected.
+- **Back is the browser's history.** Every page is a page load of its own, so back goes to
+  the page before. A page with no page of the app before it goes Home
+  (`theme.BACK_HOME_SCRIPT`, also on `/paused`; touch screens only, since on a computer Esc
+  is a close request too): at its first tap Home is put in the history under it (an entry
+  added before a tap is skipped by Chrome's back), and before that a `CloseWatcher` tries.
+  On the installed app the back gesture did not reach it right after opening, so that case
+  may still close the app. Desktop Esc is handled in the page, Android back by the
+  browser: an Esc test in desktop Chrome does not prove the phone. The quick page keeps
+  the phone's own back.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).
 - **Reconnecting by hand needs the message id.** `core/idle.py` reconnects the socket when

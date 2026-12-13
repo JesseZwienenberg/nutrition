@@ -14,6 +14,7 @@ from ..db import (NutritionDB, _clock, clean_time, display_name, today_iso,
                   variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
+from ..photo_crop import open_crop_dialog
 from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, grade_band, ingredient_rows, macro_line,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
@@ -140,26 +141,35 @@ def _day_kind_row(db: NutritionDB, day: str) -> None:
     row()
 
 
-def _partial_day(db: NutritionDB, day: str, totals: dict, goals: dict,
-                 is_today: bool, refresh) -> None:
-    """The "not fully logged" flag: such a day stays visible here and in the
-    Diary, but averages, records and correlations skip it. Offered loudly when
-    a past day ended far under the calorie goal, quietly otherwise."""
-    def flag(value: bool) -> None:
-        db.set_day_partial(day, value)
-        refresh()
-
-    if db.is_day_partial(day):
-        with ui.element("div").classes("w-full").style(
-                f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
-                "border-radius:18px;padding:12px 16px").mark("partial-on"):
-            ui.label("Not fully logged").classes("text-sm").style("font-weight:600")
-            ui.label("Left out of averages, records and correlations in Trends, "
-                     "Patterns and Home.").classes("ph-muted text-xs")
-            ui.button("It is complete after all", on_click=lambda: flag(False)).props(
+def _partial_banner(mark_complete) -> ui.element:
+    """The day is marked "not fully logged": such a day stays visible here and
+    in the Diary, but averages, records and correlations skip it. Said at the
+    top of the page with the button to mark it complete, so that after adding
+    what was missing there is no scrolling down for it (on a phone the grade
+    card is below every entry). The page shows and hides it."""
+    with ui.element("div").classes("w-full").style(
+            f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
+            "border-radius:18px;padding:12px 16px").mark("partial-on") as box:
+        # Text and button side by side when they fit; on a phone the button
+        # goes under the text.
+        with ui.row().classes("items-center w-full gap-x-3 gap-y-1").style(
+                "flex-wrap:wrap"):
+            with ui.column().classes("gap-0").style("flex:1 1 240px;min-width:0"):
+                ui.label("Not fully logged").classes("text-sm").style(
+                    "font-weight:600")
+                ui.label("Left out of averages, records and correlations in "
+                         "Trends, Patterns and Home.").classes("ph-muted text-xs")
+            ui.button("Mark as complete", icon="check", on_click=mark_complete).props(
                 "flat no-caps dense color=primary").style(
-                "margin:4px 0 0 -6px").mark("partial-undo")
-    elif not is_today and planner.looks_partial(totals, goals):
+                "margin-left:-6px").mark("partial-undo")
+    return box
+
+
+def _partial_offer(totals: dict, goals: dict, is_today: bool, mark_partial) -> None:
+    """For a day not marked "not fully logged": the offer to mark it. Loudly
+    when a past day ended far under the calorie goal, quietly otherwise.
+    Once marked, ``_partial_banner`` at the top of the page says so."""
+    if not is_today and planner.looks_partial(totals, goals):
         with ui.element("div").classes("w-full").style(
                 f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
                 "border-radius:18px;padding:12px 16px").mark("partial-suggest"):
@@ -167,12 +177,12 @@ def _partial_day(db: NutritionDB, day: str, totals: dict, goals: dict,
                      ).classes("text-sm").style("font-weight:600")
             ui.label("If this day is missing food, mark it so it does not pull "
                      "your averages and records down.").classes("ph-muted text-xs")
-            ui.button("Mark as not fully logged", on_click=lambda: flag(True)).props(
+            ui.button("Mark as not fully logged", on_click=mark_partial).props(
                 "flat no-caps dense color=primary").style(
                 "margin:4px 0 0 -6px").mark("partial-set")
     elif not is_today:
         ui.button("Mark as not fully logged", icon="hourglass_bottom",
-                  on_click=lambda: flag(True)).props(
+                  on_click=mark_partial).props(
             "flat no-caps dense color=grey-7").classes("self-start").mark(
             "partial-set")
 
@@ -232,6 +242,27 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
+# On a phone the keyboard comes up over the lower half of the screen, and it
+# covered the note being written (the box is focused without scrolling to it).
+# So focusing the box scrolls the note to the top of the screen, and again once
+# the keyboard is up, which changes what is visible. As far as the page allows:
+# "Add note" at the very bottom ends just above the keyboard.
+_NOTE_TO_TOP = """(e) => {
+  if (!matchMedia('(hover: none) and (pointer: coarse)').matches) return;
+  const note = e && e.target && e.target.closest && e.target.closest('.ph-note-box');
+  if (!note) return;
+  note.style.scrollMarginTop = '12px';
+  const up = () => note.scrollIntoView({block: 'start', behavior: 'smooth'});
+  up();
+  const vv = window.visualViewport;
+  if (!vv) return;
+  let wait = null;
+  const again = () => { clearTimeout(wait); wait = setTimeout(up, 100); };
+  vv.addEventListener('resize', again);
+  setTimeout(() => vv.removeEventListener('resize', again), 1500);
+}"""
+
+
 def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
     """The note for this day, for jotting down something eaten that isn't in
     the library yet, to add properly later. Saving an empty note removes it.
@@ -244,8 +275,16 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
     A written note shows as plain text; tapping it turns it into a text box.
     "Save note" only shows while the text differs from what is saved, and
     saving turns the box back into text, so a saved note looks saved. Leaving
-    the box without a change does the same."""
+    the box without a change does the same. "Delete note" in the box removes
+    the note at once, with Undo for a few seconds, rather than having to empty
+    the box and save. On a phone, focusing the box scrolls the note to the top
+    of the screen, clear of the keyboard (``_NOTE_TO_TOP``)."""
     note = {"text": day_notes.get_note(db, state["day"])}
+
+    def restore(text: str) -> None:
+        """Undo for "Delete note": the deleted text back, as plain text."""
+        note["text"] = day_notes.set_note(db, state["day"], text)
+        draw()
 
     def header(title: str, editable: bool = False) -> None:
         with ui.row().classes("items-center gap-2 no-wrap w-full"):
@@ -273,12 +312,13 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
                         "margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere"
                     ).mark("day-note-text")
                 return
-            with theme.card(pad=18, cls="w-full"):
+            with theme.card(pad=18, cls="w-full ph-note-box"):
                 header("Note for this day" if has_note else "Add note")
                 area = ui.textarea(value=note["text"]).props(
                     f"outlined autogrow maxlength={day_notes.MAX_LENGTH}"
                     + (" autofocus" if editing else "")).classes(
                     "w-full").style("margin-top:6px").mark("day-note-input")
+                area.on("focus", js_handler=_NOTE_TO_TOP)
 
                 def changed() -> bool:
                     # set_note strips the text, so trailing spaces are no change
@@ -291,9 +331,29 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
                     note["text"] = stored
                     draw()              # back to plain text (or to "Add note")
 
-                save_button = ui.button("Save note", icon="check", on_click=save).props(
-                    "unelevated no-caps color=primary").style(
-                    "margin-top:6px").mark("save-day-note")
+                def delete() -> None:
+                    deleted = note["text"]
+                    note["text"] = day_notes.set_note(db, state["day"], "")
+                    # Before draw(), which deletes this button and with it the
+                    # context this runs in.
+                    ui_.undo_bar("Note deleted", lambda: restore(deleted))
+                    draw()              # back to "Add note" at the bottom
+
+                with ui.row().classes(
+                        "items-center justify-between w-full no-wrap gap-2").style(
+                        "margin-top:6px"):
+                    if has_note:
+                        # Without a note there is nothing to delete. mousedown
+                        # keeps the focus in the box: leaving it unchanged
+                        # turns the note back into text, which would take
+                        # this button away before the tap reached it.
+                        ui.button("Delete note", icon="delete", on_click=delete).props(
+                            "flat no-caps dense color=negative").on(
+                            "mousedown", js_handler="(e) => e.preventDefault()").mark(
+                            "delete-day-note")
+                    save_button = ui.button("Save note", icon="check",
+                                            on_click=save).props(
+                        "unelevated no-caps color=primary").mark("save-day-note")
                 save_button.set_visibility(False)
                 area.on_value_change(lambda: save_button.set_visibility(changed()))
                 if has_note:
@@ -406,6 +466,19 @@ def render(db: NutritionDB, day: str | None = None) -> None:
 
     with theme.page_shell("", active="today", show_title=False):
         _day_header(db, state)
+
+        # Marked "not fully logged": said right under the date (see
+        # _partial_banner); the offer to mark a day is with the grade.
+        state["partial"] = db.is_day_partial(state["day"])
+
+        def flag(value: bool) -> None:
+            db.set_day_partial(state["day"], value)
+            state["partial"] = value
+            partial_banner.set_visibility(value)
+            summary.refresh()
+
+        partial_banner = _partial_banner(lambda: flag(False))
+        partial_banner.set_visibility(state["partial"])
 
         # lt-md: only below 1024 px. Wider screens show the summary column
         # beside the entries, and the strip would repeat it.
@@ -570,9 +643,9 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     with ui.column().classes("w-full gap-5"):
                         _grade_card(totals, goals, has_entries, is_today,
                                    planned_totals, _unfinished(state["day"]))
-                        if has_entries:
-                            _partial_day(db, state["day"], totals, goals,
-                                         is_today, summary.refresh)
+                        if has_entries and not state["partial"]:
+                            _partial_offer(totals, goals, is_today,
+                                           lambda: flag(True))
                         with ui.row().classes("w-full gap-5").style(
                                 "flex-wrap:wrap"):
                             with ui.element("div").style(
@@ -660,8 +733,17 @@ def _day_header(db, state: dict) -> None:
         if is_today:
             _date_label(state["day"], "ph-muted text-sm", subtitle_style)
         else:
-            ui.label(_relative_label(d)).classes("ph-muted text-sm").style(
-                subtitle_style)
+            # Another day (the arrows, the calendar, a day opened from Trends
+            # or the Diary): one tap back to today, beside how far away it is.
+            # Here rather than beside the arrows, which have no room for it
+            # on a phone.
+            with ui.row().classes("items-center gap-3 no-wrap").style(
+                    subtitle_style):
+                ui.label(_relative_label(d)).classes("ph-muted text-sm")
+                ui.button("Go to today", icon="today",
+                          on_click=lambda: ui.navigate.to("/today")).props(
+                    "flat no-caps dense color=primary").style(
+                    "margin:-6px 0").mark("go-to-today")
 
 
 # --- add sheet (bottom-sheet food picker) ------------------------------------
@@ -1629,7 +1711,24 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
             "ph-card").style(
             "width:92vw;max-width:440px;max-height:88vh;overflow-y:auto;padding:20px"):
         with ui.row().classes("items-center gap-3 w-full no-wrap"):
-            food_thumb(row, size=80)
+            if food.get("is_custom") and food.get("image_path"):
+                # Logged just once, so there is no food page to crop its photo
+                # on: tap it here instead, as you would there.
+                def crop() -> None:
+                    open_crop_dialog(db, food, lambda: (dialog.close(), refresh_all()))
+                with ui.element("div").style(
+                        "position:relative;flex:0 0 auto;cursor:pointer").props(
+                        'role="button" tabindex="0" aria-label="Crop photo"').on(
+                        "click", crop).on("keydown.enter", crop).mark("entry-crop"):
+                    food_thumb(row, size=80)
+                    with ui.element("div").style(
+                            "position:absolute;right:4px;bottom:4px;width:24px;"
+                            "height:24px;border-radius:50%;background:rgba(0,0,0,.55);"
+                            "color:white;display:flex;align-items:center;"
+                            "justify-content:center"):
+                        ui.icon("crop").classes("text-sm")
+            else:
+                food_thumb(row, size=80)
             with ui.column().classes("gap-0 grow"):
                 ui.label(variation_label(row)).classes("ph-display text-2xl")
                 ui.label(macro_line(row)).classes("ph-muted text-xs ph-num")

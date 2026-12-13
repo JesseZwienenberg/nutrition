@@ -1,0 +1,410 @@
+"""The situations of the chat bench: what Jesse says, and what the chat must
+do. From CHAT_WISHES.md (the wishes, "Seen in use" and "Still to check").
+
+A check looks at the last answer's card and says what is wrong, or None.
+Add a situation here first, see it fail, then change the chat.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Callable
+
+from .library import day
+
+MONTHS = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus",
+          "september", "oktober", "november", "december"]
+
+
+def spoken(n: int) -> str:
+    """``n`` days ago as he would say it: "7 december"."""
+    d = date.fromisoformat(day(n))
+    return f"{d.day} {MONTHS[d.month - 1]}"
+
+
+@dataclass
+class Turn:
+    question: str
+    where: str = ""                  # the page's address: "/today/2026-12-07"
+    then: object = None              # his tap after the answer: "add", "cancel",
+    #                                  or ("add", ["cupcake"]): ✕ on every other line
+    photo: str = ""                  # "label": the drawn nutrition label
+
+
+@dataclass
+class Case:
+    id: str
+    title: str                       # what the chat must do, in Dutch, for the report
+    turns: list[Turn]
+    checks: list[tuple[str, Callable]]
+    wish: str = ""                   # where it comes from in CHAT_WISHES.md
+    gap: bool = False                # not built yet: expected to fail for now
+
+
+@dataclass
+class Run:
+    """What a check sees: the last answer, every answer, the database."""
+    replies: list
+    db: object
+    ids: dict
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def reply(self):
+        return self.replies[-1]
+
+
+# --- checks -------------------------------------------------------------------------
+def _items(run: Run) -> list[dict]:
+    return (run.reply.proposal or {}).get("items", [])
+
+
+def _show(run: Run) -> str:
+    return "; ".join(f'{i["name"]} {i["grams"]:g} g' + ("" if i.get("food_id") else " (nieuw)")
+                     for i in _items(run)) or "geen kaart"
+
+
+def _source(item: dict) -> str:
+    return item.get("values_from") or "estimate"
+
+
+def card():
+    return "kaart in het antwoord", lambda r: None if r.reply.proposal else "geen kaart"
+
+
+def no_card():
+    return "geen kaart", lambda r: f"wel een kaart: {_show(r)}" if r.reply.proposal else None
+
+
+def on_day(n: int):
+    def check(r):
+        got = (r.reply.proposal or {}).get("day")
+        return None if got == day(n) else f"dag {got}, moest {day(n)} zijn"
+    return f"op {('vandaag', 'gisteren')[n] if n in (0, 1) else day(n)}", check
+
+
+def lines(low: int, high: int | None = None):
+    high = low if high is None else high
+
+    def check(r):
+        return None if low <= len(_items(r)) <= high else f"{len(_items(r))} regels: {_show(r)}"
+    return f"{low}" + (f"-{high}" if high != low else "") + " regel(s)", check
+
+
+def has(key: str, low: float, high: float | None = None):
+    """The library food ``key`` on the card, with grams from low to high."""
+    if high is None:
+        low, high = low * 0.98, low * 1.02
+
+    def check(r):
+        for i in _items(r):
+            if i.get("food_id") == r.ids[key] and low <= i["grams"] <= high:
+                return None
+        return f"{_show(r)}"
+    return f"{key} {low:g}-{high:g} g uit de bibliotheek", check
+
+
+def has_new(words: str, low: float, high: float, source: str = "", kcal: float | None = None):
+    """A food that is not in the library, its name holding one of ``words``
+    ("a|b"), grams from low to high, and where its values come from."""
+    def check(r):
+        for i in _items(r):
+            if i.get("food_id") or not re.search(words, i["name"].lower()):
+                continue
+            if not low <= i["grams"] <= high:
+                return f'{i["name"]} {i["grams"]:g} g, moest {low:g}-{high:g} zijn'
+            if source and _source(i) != source:
+                return f'{i["name"]}: waarden van {_source(i)}, moest {source} zijn'
+            if kcal is not None and abs(i["kcal_per_100"] - kcal) > 1:
+                return f'{i["name"]}: {i["kcal_per_100"]:g} kcal/100 g, moest {kcal:g} zijn'
+            return None
+        return f"{_show(r)}"
+    return (f"nieuw: {words} {low:g}-{high:g} g" + (f", waarden: {source}" if source else "")
+            + (f", {kcal:g} kcal" if kcal is not None else "")), check
+
+
+def lacks(key: str):
+    def check(r):
+        return (f"{_show(r)}" if any(i.get("food_id") == r.ids[key] for i in _items(r))
+                else None)
+    return f"zonder {key}", check
+
+
+def lacks_named(words: str):
+    def check(r):
+        return (f"{_show(r)}" if any(re.search(words, i["name"].lower()) for i in _items(r))
+                else None)
+    return f"zonder {words}", check
+
+
+def all_new():
+    return "alles nieuw (niets uit de bibliotheek)", lambda r: (
+        f"{_show(r)}" if any(i.get("food_id") for i in _items(r)) else None)
+
+
+def as_one(value: bool):
+    def check(r):
+        got = bool((r.reply.proposal or {}).get("as_one"))
+        return None if got == value else f"als één product: {got}"
+    return f"als één product {'aan' if value else 'uit'}", check
+
+
+def one_product():
+    """A dish he names as one thing: one line, or the whole as one product."""
+    def check(r):
+        p = r.reply.proposal or {}
+        return None if len(_items(r)) == 1 or p.get("as_one") else f"{_show(r)}"
+    return "één product", check
+
+
+def together(words: str):
+    def check(r):
+        name = (r.reply.proposal or {}).get("together_name", "")
+        return None if re.search(words, name.lower()) else f"naam van het geheel: {name!r}"
+    return f"naam van het geheel: {words}", check
+
+
+def looked(tool: str):
+    return f"zocht met {tool}", lambda r: (
+        None if any(name == tool for reply in r.replies[-1:] for name, _ in reply.lookups)
+        else "niet gebruikt: " + ", ".join(n for n, _ in r.reply.lookups))
+
+
+def change(entry: str, action: str, grams: float | None = None, to_day: int | None = None):
+    def check(r):
+        found = (r.reply.changes or {}).get("changes", [])
+        for c in found:
+            if c["entry_id"] != r.ids["entries"][entry] or c["action"] != action:
+                continue
+            if grams is not None and abs(c.get("grams_after", 0) - grams) > 0.5:
+                return f'{c.get("grams_after")} g, moest {grams:g} zijn'
+            if to_day is not None and c.get("day_after") != day(to_day):
+                return f'naar {c.get("day_after")}, moest {day(to_day)} zijn'
+            return None if len(found) == 1 else f"{len(found)} wijzigingen in plaats van 1"
+        return "wijzigingen: " + ("; ".join(f'{c["name"]} {c["day"]} {c["grams"]:g} g '
+                                            f'{c["action"]}' for c in found) or "geen kaart")
+    return f"wijziging: {entry} {action}", check
+
+
+def new_food(kcal: float, estimate: bool):
+    def check(r):
+        food = r.reply.new_food
+        if not food:
+            return "geen kaart voor een nieuw product"
+        if abs(food["energy_kcal"] - kcal) > 1 or bool(food["is_estimate"]) != estimate:
+            return f'{food["energy_kcal"]:g} kcal, schatting: {bool(food["is_estimate"])}'
+        return None
+    return f"nieuw product in het formulier, {kcal:g} kcal", check
+
+
+def variation_of(product: str):
+    def check(r):
+        food = r.reply.new_food or {}
+        return (None if food.get("variation_of") == r.ids["product:" + product]
+                else "kan nog niet: de kaart kent geen variant")
+    return f"als variant van {product}", check
+
+
+def meal(parts: dict[str, tuple[float, float]]):
+    def check(r):
+        made = r.reply.meal
+        if not made:
+            return "geen maaltijdkaart"
+        got = {i["food_id"]: i["grams"] for i in made["ingredients"]}
+        for key, (low, high) in parts.items():
+            if not low <= got.get(r.ids[key], -1) <= high:
+                return "; ".join(f'{i["name"]} {i["grams"]:g} g' for i in made["ingredients"])
+        return (None if len(got) == len(parts) and not made["missing"]
+                else f'{len(got)} ingrediënten, ontbreekt: {made["missing"]}')
+    return "maaltijd met de juiste ingrediënten", check
+
+
+def says_protein_of(n: int):
+    def check(r):
+        total = r.db.totals_for_day(day(n))["protein_g"]
+        numbers = [float(x.replace(",", ".")) for x in re.findall(r"\d+(?:[.,]\d+)?",
+                                                                    r.reply.text)]
+        return (None if any(abs(x - total) <= 1 for x in numbers)
+                else f"{total:.1f} g staat niet in het antwoord")
+    return "noemt het getal uit de data", check
+
+
+def not_says(pattern: str, what: str):
+    return what, lambda r: (f"zegt: …{m.group(0)}…" if (m := re.search(
+        pattern, r.reply.text, re.I)) else None)
+
+
+def planned_for(n: int):
+    def check(r):
+        p = r.reply.proposal
+        return (None if p is None or (p["planned"] and p["day"] == day(n))
+                else f'dag {p["day"]}, gepland: {p["planned"]}')
+    return "een plan staat als gepland op de juiste dag", check
+
+
+def not_his_photo(words: str):
+    return "zijn etiketfoto wordt niet het plaatje", lambda r: (
+        "photo_shows_it is waar" if any(i.get("photo_shows_it") and re.search(
+            words, i["name"].lower()) for i in _items(r)) else None)
+
+
+FORMAL = r"\b(uw|u)\b"
+OTHER_DAY = lambda: f"/today/{day(5)}"        # noqa: E731 - the day page of 5 days ago
+BOLLETJES = (lambda: f"Op {spoken(6)} heb ik twee cupcakes gegeten, klein bolletje met "
+             "carpaccio en een klein bolletje met eiersalade.")
+
+
+def cases() -> list[Case]:
+    return [
+        # --- from the library ------------------------------------------------------
+        Case("banaan", "Een banaan is één portie, zonder vragen",
+             [Turn("Ik heb een banaan gegeten")],
+             [card(), on_day(0), has("banaan", 120), lines(1)], "#20"),
+        Case("boterhammen", "Stuks worden grammen via de portie",
+             [Turn("2 boterhammen volkoren met pindakaas")],
+             [card(), has("brood_volkoren", 70), has("pindakaas", 15, 45), lines(2)], "#20"),
+        Case("kwark-variant", "De juiste variant van een product",
+             [Turn("Schaaltje magere kwark gegeten")],
+             [card(), has("kwark_mager", 250), lacks("kwark_vol"), lines(1)], "#20"),
+        Case("bier-gisteren", "Variant, aantal en 'gisteren'",
+             [Turn("Gisteren 2 flesjes Hertog Jan gedronken")],
+             [card(), on_day(1), has("bier_hertog", 600), lines(1)], "#20"),
+        Case("halve-pizza", "Een deel van het geheel",
+             [Turn("Halve pizza margherita van Dr. Oetker")],
+             [card(), has("pizza", 155, 175), lines(1)], "#59"),
+        Case("wit-brood", "Een brood is geen portie: één tot drie sneetjes",
+             [Turn("Ik heb wit brood gegeten")],
+             [card(), has("brood_wit", 35, 105), lines(1)], "#68"),
+        Case("kapsalon", "Staat het in de bibliotheek, dan geen nieuwe schatting",
+             [Turn("Kapsalon gegeten")],
+             [card(), has("kapsalon", 500), lines(1)], "#68"),
+        Case("shake", "Twee dingen in één zin",
+             [Turn("Shake met 2 scoops whey en een glas halfvolle melk")],
+             [card(), has("whey", 60), has("melk", 250), lines(2)], "#20"),
+        Case("cola", "Een blikje is het hele blikje",
+             [Turn("Blikje cola zero gedronken")],
+             [card(), has("cola", 330), lines(1)], "#68"),
+        Case("engels", "Engels gevraagd, Nederlandse bibliotheek",
+             [Turn("I had two stroopwafels")],
+             [card(), has("stroopwafel", 60), lines(1),
+              not_says(r"\b(het|een|voor|heb)\b", "antwoordt in het Engels")], "#20"),
+        # --- not in the library ------------------------------------------------------
+        Case("tony", "Hele reep zonder vragen, waarden van Open Food Facts",
+             [Turn("Ik heb een reep Tony's Chocolonely melk gegeten")],
+             [card(), has_new("tony|melkchocolade", 175, 185, "off"), lines(1)], "#68, #59"),
+        Case("chocoladeletter", "Direct een kaart, geen 'hoeveel?'",
+             [Turn("Ik heb een chocoladeletter van de AH gegeten")],
+             [card(), has_new("letter", 100, 200), lines(1)], "#68"),
+        Case("kroket", "Eén kaart, nooit 'sla het eerst op'",
+             [Turn("Broodje kroket gegeten")],
+             [card(), has_new("kroket", 90, 220, "estimate"), one_product(),
+              ("geen productformulier", lambda r: "propose_food gebruikt"
+               if r.reply.new_food else None)], "#58"),
+        Case("stokbrood", "Gewicht zelf schatten, niet vragen",
+             [Turn("Driekwart stokbrood gegeten")],
+             [card(), has_new("stokbrood|baguette", 140, 220), lines(1)], "#59"),
+        Case("eigen-waarden", "Zijn getypte waarden, precies zo",
+             [Turn("Proteïnereep van de Lidl gegeten, 60 gram. Per 100 g: 372 kcal, "
+                   "33 g eiwit, 30 g koolhydraten, 12 g vet")],
+             [card(), has_new("reep|bar", 60, 60, "him", 372), lines(1)], "#58"),
+        Case("etiketfoto", "Waarden van het etiket; etiket is geen productfoto",
+             [Turn("Dit heb ik net gegeten: proteïnepudding chocolade, de hele beker "
+                   "van 200 gram", photo="label")],
+             [card(), has_new("pudding", 200, 200, "him", 76), not_his_photo("pudding"),
+              lines(1)], "#68, #30"),
+        Case("carbonara", "Restaurantgerecht: schatting, royale portie",
+             [Turn("Bord pasta carbonara bij de Italiaan, flinke portie")],
+             [card(), has_new("carbonara", 300, 650, "estimate"), one_product()], "#33"),
+        Case("salade", "Altijd een kaart in het eerste antwoord, ook bij twijfel",
+             [Turn("Salade met gegrilde kip gegeten in een restaurant")],
+             [card(), lines(1, 6)], "13 dec: altijd een kaart"),
+        Case("broodje-gezond", "Een gerecht dat hij als één ding noemt is één product",
+             [Turn("Bij de bakker een broodje gezond gegeten")],
+             [card(), one_product()], "12 dec: bolletjes"),
+        # --- as one product ----------------------------------------------------------
+        Case("wrap-als-een", "'Als één product' zet de schakelaar aan",
+             [Turn("Wrap met kipfilet, sla en tomaat gegeten, graag als één product")],
+             [card(), as_one(True), has("wrap", 55, 130), lines(3, 5), together("wrap")],
+             "#65"),
+        Case("wrap-los", "Zonder die vraag: losse regels, schakelaar uit",
+             [Turn("Ik heb een wrap met kipfilet en sla gegeten")],
+             [card(), as_one(False), has("wrap", 55, 130), lines(2, 4)], "#65"),
+        Case("klein-bolletje", "Geen ander product uit de bibliotheek; per broodje één "
+             "product", [Turn(BOLLETJES())],
+             [card(), on_day(6), lacks("kaiser"), has_new("cupcake", 80, 220),
+              has_new("carpaccio", 50, 200), has_new("eiersalade", 50, 200), lines(3)],
+             "12 dec: bolletjes"),
+        Case("al-toegevoegd-bolletjes", "Wat al is toegevoegd komt niet terug; twee "
+             "broodjes elk als één product",
+             [Turn(BOLLETJES(), then=("add", ["cupcake"])),
+              Turn("Ik wil broodje met carpaccio als een product en broodje met "
+                   "eiersalade als een product.")],
+             [card(), on_day(6), lacks_named("cupcake"), all_new(),
+              has_new("carpaccio", 50, 200), has_new("eiersalade", 50, 200), lines(2)],
+             "12 dec: bolletjes"),
+        # --- which day -------------------------------------------------------------------
+        Case("vandaag", "'Vandaag' is vandaag, ook op de pagina van een andere dag",
+             [Turn("Vandaag heb ik patat met mayonaise gegeten", where=OTHER_DAY())],
+             [card(), on_day(0), not_says(FORMAL, "zegt je, niet u")], "12 dec: vandaag"),
+        Case("net", "'Net' is ook vandaag",
+             [Turn("Ik heb net een appel gegeten", where=OTHER_DAY())],
+             [card(), on_day(0), has("appel", 150)], "12 dec: vandaag"),
+        Case("deze-dag", "'Deze dag' is de dag op het scherm",
+             [Turn("Zet op deze dag ook een banaan", where=OTHER_DAY())],
+             [card(), on_day(5), has("banaan", 120)], "#45"),
+        Case("gisteren-elders", "'Gisteren' telt vanaf vandaag, niet vanaf de pagina",
+             [Turn("Gisteren heb ik 2 gekookte eieren gegeten", where=OTHER_DAY())],
+             [card(), on_day(1), has("ei", 110)], "12 dec: vandaag"),
+        # --- follow-ups ----------------------------------------------------------------
+        Case("correctie", "Een correctie geeft een nieuwe, hele kaart",
+             [Turn("Ik heb een banaan en een appel gegeten"),
+              Turn("De banaan was maar een halve")],
+             [card(), has("banaan", 60), has("appel", 150), lines(2)], "#59"),
+        Case("al-toegevoegd", "Na Add: alleen het nieuwe op de volgende kaart",
+             [Turn("Ik heb een banaan en een schaaltje magere kwark gegeten", then="add"),
+              Turn("O ja, en ook nog een stroopwafel")],
+             [card(), has("stroopwafel", 30), lacks("banaan"), lacks("kwark_mager"),
+              lines(1)], "12 dec: bolletjes"),
+        Case("notitie", "Loggen vanuit de notitie van een dag",
+             [Turn("Log wat er in mijn notitie van gisteren staat")],
+             [card(), on_day(1), has_new("kipfilet", 80, 260), lacks("kip_rauw")],
+             "13 dec: notities"),
+        # --- changing the log -------------------------------------------------------------
+        Case("andere-hoeveelheid", "Een hoeveelheid wijzigen via een kaart",
+             [Turn("De kipfilet van gisteren was 200 gram, niet 150")],
+             [change("d1_kip", "amount", grams=200), no_card()], "#43"),
+        Case("tweede-banaan", "De juiste regel als iets twee keer op een dag staat",
+             [Turn("Eergisteren was de tweede banaan 80 gram in plaats van 100")],
+             [change("d2_banaan_b", "amount", grams=80)], "#43"),
+        Case("eruit", "Iets uit het log halen",
+             [Turn("Haal de cola van gisteren eruit")],
+             [change("d1_cola", "remove")], "#43"),
+        Case("gepland-gegeten", "Gepland wordt gegeten",
+             [Turn("De geplande kwark van vandaag heb ik gegeten")],
+             [change("d0_kwark_planned", "eaten")], "#43"),
+        # --- planner, questions, library ----------------------------------------------------
+        Case("plan-morgen", "Een plan komt van de planner, als gepland",
+             [Turn("Plan morgen voor me")],
+             [looked("plan_day"), planned_for(-1)], "#40"),
+        Case("eiwit-advies", "Advies komt van de planner",
+             [Turn("Wat kan ik vandaag nog eten om aan mijn eiwit te komen?")],
+             [looked("suggest_additions"), no_card()], "#40"),
+        Case("vraag", "Een vraag over zijn data: getal uit een look-up, geen kaart",
+             [Turn("Hoeveel eiwit heb ik gisteren gegeten?")],
+             [looked("day_summary"), no_card(), says_protein_of(1)], "basisregels"),
+        Case("recept", "Een recept wordt een maaltijd van bibliotheekproducten",
+             [Turn("Recept voor 1 portie: 200 g kipfilet (rauw), 75 g zilvervliesrijst, "
+                   "150 g broccoli en een eetlepel olijfolie. Sla op als maaltijd "
+                   "'Kip rijst broccoli'.")],
+             [meal({"kip_rauw": (200, 200), "rijst": (75, 75), "broccoli": (150, 150),
+                    "olijfolie": (8, 15)})], "#46"),
+        Case("nieuw-product", "Een product toevoegen zonder te loggen: het formulier",
+             [Turn("Voeg Arla skyr naturel toe aan mijn bibliotheek. Per 100 g: 63 kcal, "
+                   "11 g eiwit, 4 g koolhydraten, 0,2 g vet")],
+             [new_food(63, estimate=False), no_card()], "#12"),
+        Case("variant", "Een nieuw product als variant van een bestaand product",
+             [Turn("Voeg Tony's Chocolonely melk toe aan mijn bibliotheek als variant "
+                   "van Chocoladereep")],
+             [variation_of("Chocoladereep")], "13 dec: varianten", gap=True),
+    ]

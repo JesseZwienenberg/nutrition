@@ -83,9 +83,16 @@ everything else.
   clear its **Eaten at** time. The grade card
   shows where the points went. A day can be marked **not fully logged**: it
   stays in the diary but is left out of averages, records and correlations.
+  Such a day says so at the top of the page, with **Mark as complete** right
+  there for when you have added what was missing. A **note** for the day holds
+  what you ate but haven't logged yet; tap it to change it, and **Delete note**
+  in the box removes it (with **Undo** for a few seconds). On a phone the note
+  moves to the top of the screen when you tap into it, clear of the keyboard.
   Under the date you can give the day a **kind** (Training, Rest, Party; the
   list is yours in Settings). It is only a label: Patterns compares your
-  kinds of day.
+  kinds of day. On any other day (the arrows beside the date, the calendar,
+  or a day opened from Trends or the Diary), **Go to today** next to "4 days
+  ago" brings you back to today.
 - **Foods** — your library as a photo grid, with a search field. Add a food
   with its own picture and per-100 g values, or import from a supermarket.
   **Scan barcode** (here, and at the bottom of the add sheet on Today) reads
@@ -196,6 +203,12 @@ where it was (`NUTRITION_RECONNECT_SECONDS`, default 120). If the connection
 is gone, the page turns grey behind a "Not connected" card until it is back,
 so you never tap on a page that isn't listening.
 
+The back gesture goes to the page you were on before. The page the app
+opened on (Today, or Weight from its shortcut) has none, so there back goes
+to Home, and back on Home closes the app. One exception: right after
+opening, before you've touched the screen, back may still close the app,
+because Chrome doesn't let a page catch back until it has been tapped.
+
 **Log food, quickly.** Long-press the app icon and choose **Log food**: that
 opens a small separate page, `/quick/`, which your phone keeps a copy of. It
 opens at once, even without a connection or while the online version is
@@ -261,7 +274,8 @@ foods** switches it off. Well under a cent per food (an estimate).
 
 A food you logged just once (**Custom food** in the add sheet) isn't in the
 library, so it has no form of its own: tap its entry on Today and use
-**Change photo** there.
+**Change photo** there. To crop its photo, tap the photo in that entry, as on
+a food's page.
 
 ### Meals (combinations of products)
 
@@ -597,7 +611,7 @@ Claude's cards**):
   whose names match a word of the note), with what it could not match. The
   amounts are checked the same way as logging by chat. **Add to (weekday)**
   adds them all to that day; **Not now** puts the card away. Nothing is added
-  without your tap, and the note itself stays until you empty it. Like the
+  without your tap, and the note itself stays until you delete it. Like the
   Pattern of the day, its chevron folds it to its first line, and it stays
   folded after a reload.
 
