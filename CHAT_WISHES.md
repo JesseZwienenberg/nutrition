@@ -32,6 +32,13 @@ change (see "Still to check with the real model" below).
 
 ## Logging
 
+- **Always a card in the first answer.** When he asks to log something, the
+  first answer always has a card with the likeliest guess, ready to add, also
+  when something is unclear. A question can go with the card ("was there
+  dressing on it?"), never instead of it; when the guess is wrong, he answers
+  and the card is replaced. In his words: "als ik vraag om iets te loggen, dat
+  je dan altijd in het eerste bericht al het meest aannemelijke klaarzet om te
+  loggen. Omdat in de realiteit zal het heel vaak kloppen." (13 December)
 - **Don't ask how much he ate.** No amount means all of it: the whole package
   or piece, with the weight on its label or package. Only for a pack that is
   clearly many portions (a bag of rice, a loaf) one usual portion. The card
@@ -147,9 +154,9 @@ hand (2 and 8 December), he asked for:
 - short answers otherwise, with one sentence of opinion on the dish allowed.
 
 The app's chat shows no ranges and gives no opinion now: something to decide
-on when the chat is improved. The second point fits with "don't ask how much":
-no question about the amount, but a question about hidden oil or dressing can
-be worth it.
+on when the chat is improved. The second point fits with "always a card in the
+first answer" and "don't ask how much": no question about the amount, and a
+question about hidden oil or dressing goes with the card, never instead of it.
 
 ## Seen in use, not fixed yet
 
