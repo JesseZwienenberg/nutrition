@@ -16,6 +16,9 @@ it cannot tell whether the model follows its instructions. This does:
 
 Web search and the estimator (Balanced) are the real ones; only Open Food
 Facts is replaced, so results do not depend on that site. It costs money: a
-round on Fast is cents, on Balanced more. In GitHub Actions: the workflow
-"Chat bench", with the secret CHAT_BENCH_API_KEY.
+whole round is about $0.30 on Fast and $4 on Balanced. Jesse's rule is about
+10 cents a run, and more only after asking him: run the few situations a
+change is about (--only), and --max-cost (default 0.10) stops the rest. In
+GitHub Actions: the workflow "Chat bench", by hand only, with the secret
+CHAT_BENCH_API_KEY.
 """

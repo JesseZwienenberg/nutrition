@@ -3,9 +3,11 @@
 # CHAT_BENCH_API_KEY, from a separate workspace with a low monthly limit in
 # the Claude Console. That limit is the one that really holds.
 #
-# Runs by hand (Actions -> Chat bench -> Run workflow: Fast, Balanced or
-# both) and on a pull request that touches the chat (Fast only). The report
-# is the run's summary, a comment on the pull request and a file to download.
+# Only by hand (Actions -> Chat bench -> Run workflow), never by itself: a
+# whole round costs about $0.30 on Fast and $4 on Balanced (13 December).
+# Jesse's rule: about 10 cents a run, anything more only after asking him.
+# So a run names the few situations it is about ("only") and stops starting
+# new ones at "max_cost". The report is the run's summary and a download.
 name: Chat bench
 
 on:
@@ -22,14 +24,9 @@ on:
       repeat:
         description: Times per situation
         default: "1"
-  pull_request:
-    paths:
-      - nutrition/chat.py
-      - nutrition/chat_actions.py
-      - nutrition/assistant.py
-      - nutrition/estimates.py
-      - bench/**
-      - .github/workflows/chat-bench.yml
+      max_cost:
+        description: Stop starting new situations at this many dollars
+        default: "0.10"
 
 concurrency:
   group: chat-bench-${{ github.ref }}
@@ -41,11 +38,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write      # the report as a comment
     strategy:
       fail-fast: false
       matrix:
-        model: ${{ fromJSON(github.event_name == 'pull_request' && '["fast"]' || inputs.model == 'both' && '["fast","balanced"]' || format('["{0}"]', inputs.model)) }}
+        model: ${{ fromJSON(inputs.model == 'both' && '["fast","balanced"]' || format('["{0}"]', inputs.model)) }}
     env:
       ANTHROPIC_API_KEY: ${{ secrets.CHAT_BENCH_API_KEY }}
     steps:
@@ -59,13 +55,14 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
           REPEAT: ${{ inputs.repeat || '1' }}
+          MAX_COST: ${{ inputs.max_cost || '0.10' }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "The secret CHAT_BENCH_API_KEY is not set: nothing ran." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "ran=no" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          python -m bench.run --model "${{ matrix.model }}" --only "$ONLY" --repeat "$REPEAT"
+          python -m bench.run --model "${{ matrix.model }}" --only "$ONLY" --repeat "$REPEAT" --max-cost "$MAX_COST"
           cat "bench/out/report-${{ matrix.model }}.md" >> "$GITHUB_STEP_SUMMARY"
           echo "ran=yes" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -73,8 +70,3 @@ jobs:
         with:
           name: chat-bench-${{ matrix.model }}
           path: bench/out/
-      - name: Report on the pull request
-        if: github.event_name == 'pull_request' && steps.run.outputs.ran == 'yes'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file "bench/out/report-${{ matrix.model }}.md"

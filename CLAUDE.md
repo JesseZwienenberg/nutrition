@@ -60,10 +60,11 @@ nutrition/trends/        the Trends page, split into sections; data.py loads Tre
 scripts/migrate_to_cloud.py   local SQLite + photos -> another database (thin: nutrition/backup.py)
 Dockerfile, .dockerignore     the Cloud Run container (python -m nutrition.serve, port 8080)
 .github/workflows/deploy.yml  PR: tests (SQLite + Postgres). Merge to main: tests, then deploy
-.github/workflows/chat-bench.yml  the chat bench in Actions (secret CHAT_BENCH_API_KEY): by hand, and on PRs that touch the chat
+.github/workflows/chat-bench.yml  the chat bench in Actions (secret CHAT_BENCH_API_KEY): by hand only, never by itself
 bench/                   the chat bench: situations from CHAT_WISHES.md sent to the REAL model and scored by code
                          (library.py: a made-up Dutch library; cases.py; run.py: `python -m bench.run --model fast`).
-                         Costs money, never in pytest. A chat change starts with a case here that fails.
+                         Costs money, never in pytest: about 10 cents a run (`--only` the cases a change is about;
+                         `--max-cost`), more only after asking Jesse. A chat change starts with a case here that fails.
 tests/                   see "Run and test"
 ```
 
