@@ -258,6 +258,30 @@ eerder gefixt hadden." (#56 was meant to.)
 - **Wish (as in #56):** on a phone the return key is a new line; only the
   send button sends.
 
+### 13 December: working through open notes takes too long
+
+When there's no time to log (a broodje kipfilet at a bakery, not in his
+library), he jots it down in the day's note, to log it later. "Ik heb iets van
+10 notities openstaan nog. En ik zou dus voor elke in de chat moeten gaan
+zeggen: hey, ik heb deze dag dit en dat gegeten." Items are easiest one by
+one, and "in de huidige setup zou ik ook de beschrijvingen van de items moeten
+kopiëren naar de chat of opnieuw te typen. Wat eigenlijk ook gewoon onnodig
+werk is."
+
+- **Now:** per note he tells the chat the day and types the items again. The
+  notes card on Home (`cards.py`, kind "notes") only reads yesterday's note
+  and only offers foods from his library; anything else is "unmatched", so a
+  broodje kipfilet is never offered. A chat card holds one day, and a new card
+  replaces the last one, so ten notes take ten rounds. A note has no "done";
+  he removes it by hand.
+- **Wish:** logging from a note is easy: an item straight from the note's
+  text, without typing it again; a note's items one by one; all open notes,
+  not only yesterday's. He doesn't know the exact form yet.
+- **Shapes to weigh (ideas, not decided):** a "Log from this note" button that
+  opens the chat with the note and its day filled in, with the likeliest card
+  per item (see "Always a card in the first answer"); one list of all notes
+  still to do; marking an item or a note as done once it is logged.
+
 ## Still to check with the real model
 
 These have only been tested with scripted answers:
