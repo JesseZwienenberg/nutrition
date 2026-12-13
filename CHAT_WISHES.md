@@ -32,6 +32,13 @@ change (see "Still to check with the real model" below).
 
 ## Logging
 
+- **Always a card in the first answer.** When he asks to log something, the
+  first answer always has a card with the likeliest guess, ready to add, also
+  when something is unclear. A question can go with the card ("was there
+  dressing on it?"), never instead of it; when the guess is wrong, he answers
+  and the card is replaced. In his words: "als ik vraag om iets te loggen, dat
+  je dan altijd in het eerste bericht al het meest aannemelijke klaarzet om te
+  loggen. Omdat in de realiteit zal het heel vaak kloppen." (13 December)
 - **Don't ask how much he ate.** No amount means all of it: the whole package
   or piece, with the weight on its label or package. Only for a pack that is
   clearly many portions (a bag of rice, a loaf) one usual portion. The card
@@ -147,9 +154,180 @@ hand (2 and 8 December), he asked for:
 - short answers otherwise, with one sentence of opinion on the dish allowed.
 
 The app's chat shows no ranges and gives no opinion now: something to decide
-on when the chat is improved. The second point fits with "don't ask how much":
-no question about the amount, but a question about hidden oil or dressing can
-be worth it.
+on when the chat is improved. The second point fits with "always a card in the
+first answer" and "don't ask how much": no question about the amount, and a
+question about hidden oil or dressing goes with the card, never instead of it.
+
+## Seen in use, not fixed yet
+
+Irritations from real use, newest last. Each has what went wrong (found in the
+code) and the wish behind it. Turn each into a test situation before fixing it.
+
+### 12 December: two cupcakes and two small sandwiches
+
+"Op 7 december heb ik twee cupcakes gegeten, klein bolletje met carpaccio en
+een klein bolletje met eiersalade." Then: "Ik wil broodje met carpaccio als
+een product en broodje met eiersalade als een product."
+
+- **A different product from his library.** For "klein bolletje" the chat
+  searched "bolletje" (nothing), then "broodje", and took his Kaiserbroodje.
+  They were plain rolls. Cause: the instructions say to try another word, not
+  that the food must be the same thing. Wish: a library food only when it is
+  the same thing; otherwise a new food.
+- **Two dishes, each as one product: not possible.** "As one product" puts
+  the whole card under one name. The chat could have made each sandwich one
+  new food ("Broodje carpaccio"), but its instructions have it split a dish
+  into parts and look each part up. Wish: a dish he names as one thing is one
+  product, also when there are several on one card.
+- **Already added, proposed again.** He had added only the cupcakes from the
+  first card and left the rest out with ✕. The history told the chat so
+  ("added to his log: Cupcake 120 g"), but the second card had the cupcakes
+  again. Cause: the model; nothing in the code stops it. Wish: what is already
+  in his log is never proposed again.
+- **1 portion instead of 2.** "Just this once" makes the amount eaten one
+  portion (`apply`: `serving_grams` is the card's grams), so two cupcakes
+  became 1 portion of 120 g, although the estimator gives a usual portion.
+  Into my library fills in the form the same way. Wish: a food's portion is
+  one piece (one cupcake), so 120 g is 2 portions.
+- **No photo for the cupcakes.** Not certain why. In the code: the photo
+  search only starts when the chat is open and connected as the answer
+  arrives (`send`); Add uses a photo only when it is already there
+  (`_image_for`); and a food logged just once never gets one later
+  (`auto_photo` skips one-offs). The "photo picks" counter stayed at 3 all
+  day, so Claude was never asked to pick a photo for these cards: check the
+  server logs. Wish: every new food gets a photo, also when he taps Add
+  quickly.
+- **The answer pushed the work back to him:** "Als je de broodjes apart wilt
+  loggen, moet je dat op de kaart zelf doen." Against "a correction replaces
+  the card" above.
+
+### 12 December: "vandaag" became the day on screen
+
+"Vandaag heb ik patat met Mexicano gegeten", with the chat open on Today
+showing 7 December. The card was for 2026-12-07 ("voor 2026-12-07, uw
+Today-pagina"), and he added it before he noticed.
+
+- **Cause:** the chat is told "He has the chat open on Today, the day
+  2026-12-07" (`where_text` in `chat.py`), next to "Today is Saturday
+  2026-12-12". The page is called Today, so "vandaag" got the page's day.
+  Wish: "vandaag" (today) is always today's date; only "deze dag" or "this
+  day" means the day on screen. The page could be described as "the Today
+  page, showing 7 December, not today".
+- Also in that answer: "uw" instead of the "je" it uses elsewhere.
+
+### 12 December: the "Earlier conversations" list is ugly
+
+Titles that wrap to two lines are centred, while one-line titles and the
+times sit on the left. Nothing separates the rows, and there is a lot of
+empty space.
+
+- **Cause:** each row is a flat Quasar button (the history dialog in
+  `pages/ask.py`), and a button centres its text, so only a title that wraps
+  ends up centred. Wish: a tidy list in the style of the rest of the app:
+  every row left-aligned, the title on one or two lines with "…", the time
+  small and muted, rows clearly apart, the open conversation marked.
+
+### 12 December: after Add, show the day without the chat on top
+
+"Wanneer je een product toevoegt aan een dag via de chat, zou het mooi zijn
+dat na het toevoegen de chat minimaliseert en dat je gaat naar de pagina van
+de dag. Zodat je ook echt de feedback krijgt dat het daadwerkelijk is
+toegevoegd."
+
+- **Now:** after Add the app says "Added" and opens the day's page, but with
+  the chat open on top again (`add()` in `pages/ask.py`; the tab store keeps
+  the panel open). On a phone the panel covers the page, so he doesn't see
+  the new lines. Apply on a changes card opens the day the same way.
+- **Wish:** after Add, put the chat away and show the day's page, so he sees
+  what was added. Maybe with the new lines lit up for a moment (a
+  suggestion, not his words).
+
+### 12 December: the return key still sends on his phone
+
+"Als je op je mobiel een nieuwe regel wil doen in de chat ... dan verzendt
+hij de chat in plaats van dat hij een nieuwe regel doet. Ik dacht dat we dit
+eerder gefixt hadden." (#56 was meant to.)
+
+- **Likely cause:** #56 makes Enter a new line only where the browser reports
+  `(hover: none) and (pointer: coarse)` (`_ENTER_SENDS` in `pages/ask.py`).
+  Samsung phones report their touch screen as able to hover, like a touchpad
+  (https://www.ctrl.blog/entry/css-media-hover-samsung/), so on his phone (he
+  installed the app from Samsung Internet) the check says "computer" and
+  Enter sends. Checking for a touch screen without `hover` (for instance
+  `pointer: coarse` alone) would catch it. Not yet checked on his phone.
+- **Wish (as in #56):** on a phone the return key is a new line; only the
+  send button sends.
+
+### 13 December: working through open notes takes too long
+
+When there's no time to log (a broodje kipfilet at a bakery, not in his
+library), he jots it down in the day's note, to log it later. "Ik heb iets van
+10 notities openstaan nog. En ik zou dus voor elke in de chat moeten gaan
+zeggen: hey, ik heb deze dag dit en dat gegeten." Items are easiest one by
+one, and "in de huidige setup zou ik ook de beschrijvingen van de items moeten
+kopiëren naar de chat of opnieuw te typen. Wat eigenlijk ook gewoon onnodig
+werk is."
+
+- **Now:** per note he tells the chat the day and types the items again. The
+  notes card on Home (`cards.py`, kind "notes") only reads yesterday's note
+  and only offers foods from his library; anything else is "unmatched", so a
+  broodje kipfilet is never offered. A chat card holds one day, and a new card
+  replaces the last one, so ten notes take ten rounds. A note has no "done";
+  he removes it by hand.
+- **Wish:** logging from a note is easy: an item straight from the note's
+  text, without typing it again; a note's items one by one; all open notes,
+  not only yesterday's. He doesn't know the exact form yet.
+- **Shapes to weigh (ideas, not decided):** a "Log from this note" button that
+  opens the chat with the note and its day filled in, with the likeliest card
+  per item (see "Always a card in the first answer"); one list of all notes
+  still to do; marking an item or a note as done once it is logged.
+
+### 13 December: variations by chat
+
+He added a Tony Chocolonely bar through the chat, and it became a food of its
+own. His library has a product "Chocoladereep" with his other bars (brands,
+flavours) as variations, and that's where it belongs. "Ik heb een [Tony
+Chocolonely] als los food item, maar ik zou die eigenlijk als variant van
+chocoladereep willen hebben. Kun je dit voor mij veranderen?"
+
+- **Now:** a new food from the chat (`propose_food`, or Into my library on a
+  card) is always a food of its own: the chat can't say "a variation of". In
+  the app, "Add a variation" on a food's page only makes a new food, and
+  `db.create_product` only turns a standalone food into a new product's first
+  variation. Nothing moves an existing food into an existing product
+  (`foods.group_id`), in the app or in the chat.
+- **Wish:** through the chat: a new food as a variation of an existing
+  product; an existing food made a variation of an existing product, with all
+  its data; and two foods made variations of each other (a new product that
+  holds both).
+- **For building:** linking the existing food to the product keeps its log
+  entries with it; a copy as a new variation would leave the old food and its
+  entries behind. And as always: through a card he confirms.
+
+### 13 December: the microphone drops the end, and adding to the box works badly
+
+He spoke a message of three sentences; only the first two reached the box.
+Then he used the microphone again to add to that text: "dan lijkt het echt
+nergens op. Registreert het überhaupt heel weinig en is het echt compleet
+niet nuttig." The first sentences of a fresh message usually come through
+well.
+
+- **Possible causes** (the microphone script in `pages/ask.py`; not checked
+  on his phone, which runs the app in Samsung Internet):
+  - The 4 quiet seconds count from the last *result* the browser gives, not
+    from his last word. When the browser gives no in-between results while he
+    speaks, or a restarted session is slow with its first, a long sentence
+    looks like silence: the app stops listening, and words that arrive later
+    can be lost (a session that doesn't end within 3 seconds is aborted).
+  - While listening, the words so far are shown only as the box's
+    placeholder ("Listening…", then the words). A placeholder is hidden as
+    soon as the box holds text, so when he adds to text already there, he
+    sees nothing until it's done.
+  - Why it hears much worse the second time is not clear from the code.
+    Check it on his phone.
+- **Wish:** a longer spoken message comes through to the end, and adding to
+  what's in the box works as well as the first time, with the words visible
+  while he speaks.
 
 ## Still to check with the real model
 
