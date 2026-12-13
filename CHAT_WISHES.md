@@ -132,6 +132,11 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
 - **A photo of his plate:** each part named, with estimated grams (large
   portions are easily underestimated), on one card, and said to be estimates.
   (#30)
+- **What something really was, in one card.** "De kip van gisteren was
+  eigenlijk zalm": one card that comes instead of the logged entry
+  (`replaces`); Add swaps them, and the Undo on the day puts the old one
+  back. On a logged line in Today, "Change with the chat" opens the chat with
+  that entry in the box, for him to finish the sentence. (13 December)
 - **Changes to what is logged** (an amount, another day, out, planned →
   eaten) go through a card with Apply. (#43)
 - **Plans and advice come from the planner,** never from the chat's own pick
@@ -198,6 +203,21 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   and that never gets in the way: on any trouble the words stay as heard, and
   his typing wins. (#61, #71)
 - **On a phone, the return key is a new line;** the send button sends. (#56)
+  On his Samsung it still sent ("Ik dacht dat we dit eerder gefixt hadden",
+  12 December): Samsung phones report their touch screen as able to hover, so
+  the test for a phone is now a coarse pointer alone. Built 13 December; not
+  yet confirmed on his phone.
+
+## Getting to the chat
+
+- **A box on Today.** "Dat je een invoerveld hebt boven vandaag": under Add
+  food, "Or tell the chat what you ate…". What he types there is sent to the
+  chat, which opens with its card for that day. The card shows in the chat
+  panel, not in the page itself. (13 December)
+- **Shortcuts on the home screen:** "Tell the chat" opens Today with the chat
+  ready to type; "Photo of my plate" also asks for a photo (a browser may
+  want a tap for that). They appear after the app is installed again or
+  updated, and only if Samsung Internet shows shortcuts. (13 December)
 
 ## Context
 
@@ -254,22 +274,6 @@ empty space.
   ends up centred. Wish: a tidy list in the style of the rest of the app:
   every row left-aligned, the title on one or two lines with "…", the time
   small and muted, rows clearly apart, the open conversation marked.
-
-### 12 December: the return key still sends on his phone
-
-"Als je op je mobiel een nieuwe regel wil doen in de chat ... dan verzendt
-hij de chat in plaats van dat hij een nieuwe regel doet. Ik dacht dat we dit
-eerder gefixt hadden." (#56 was meant to.)
-
-- **Likely cause:** #56 makes Enter a new line only where the browser reports
-  `(hover: none) and (pointer: coarse)` (`_ENTER_SENDS` in `pages/ask.py`).
-  Samsung phones report their touch screen as able to hover, like a touchpad
-  (https://www.ctrl.blog/entry/css-media-hover-samsung/), so on his phone (he
-  installed the app from Samsung Internet) the check says "computer" and
-  Enter sends. Checking for a touch screen without `hover` (for instance
-  `pointer: coarse` alone) would catch it. Not yet checked on his phone.
-- **Wish (as in #56):** on a phone the return key is a new line; only the
-  send button sends.
 
 ### 13 December: working through open notes takes too long
 

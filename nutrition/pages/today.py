@@ -233,6 +233,29 @@ def _remove_entry(db: NutritionDB, row: dict, refresh_all) -> None:
              lambda: (db.restore_entry(snapshot), refresh_all()))
 
 
+def _chat_box(state: dict) -> None:
+    """Tell the chat what you ate, right on the day: what is typed here is
+    sent to the chat, which opens with its card for this day. For what is
+    not in the library (something eaten out, something new); the button
+    above is for the foods that are."""
+    from . import ask
+
+    async def send() -> None:
+        text = (box.value or "").strip()
+        if not text:
+            return
+        box.value = ""
+        await ask.open_with(text, send=True)
+
+    with ui.row().classes("w-full items-center no-wrap gap-2"):
+        box = ui.input(placeholder="Or tell the chat what you ate…").props(
+            'outlined dense rounded enterkeyhint=send aria-label="Tell the chat what '
+            'you ate"').classes("grow").on("keydown.enter", send).mark("today-ask")
+        ui.button(icon="send", on_click=send, color=None).props(
+            'unelevated round dense aria-label="Send to the chat"').style(
+            f"background:{theme.PRIMARY};color:white;flex:0 0 auto").mark("today-ask-send")
+
+
 def _valid_day(day: str | None) -> str:
     if day:
         try:
@@ -520,6 +543,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 lambda: ui.navigate.to(
                                     f'/plan/{state["day"]}/planned'))
 
+                if chat.available():
+                    _chat_box(state)
                 if state["day"] == today_iso():
                     _evening_card(db, state["day"], refresh_all)
                 _day_kind_row(db, state["day"])
@@ -644,6 +669,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     def undo() -> None:
                         for entry_id in ids:
                             db.delete_entry(entry_id)
+                        for snapshot in got.get("was") or []:   # what it replaced
+                            db.restore_entry(snapshot)
                         state["lit"] = set()
                         refresh_all()
                     n = len(ids)
@@ -2026,6 +2053,15 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                           on_click=lambda: (dialog.close(), _remove_entry(
                               db, row, refresh_all))).props(
                     "flat no-caps color=negative")
+                if chat.available():
+                    async def with_chat() -> None:
+                        from . import ask
+                        dialog.close()
+                        await ask.open_with(ask.change_text(row, day))
+                    ui.button(icon="forum", on_click=with_chat).props(
+                        'flat no-caps dense color=dark aria-label="Change with the '
+                        'chat"').tooltip("Change with the chat: say what it really "
+                                         "was").mark("entry-with-chat")
                 ui.button(icon="drive_file_move",
                          on_click=lambda: move_or_copy("move")).props(
                     "flat no-caps dense color=dark").tooltip("Move to another day")

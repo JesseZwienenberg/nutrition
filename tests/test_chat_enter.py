@@ -13,10 +13,11 @@ from nutrition.pages.ask import _ENTER_SENDS
 NODE = shutil.which("node")
 
 
-def _press(touch: bool, composing: bool = False) -> dict:
+def _press(touch, composing: bool = False) -> dict:
     script = f"""
 let sent = 0, prevented = false;
-const matchMedia = (q) => ({{matches: {json.dumps(touch)}}});
+const answers = {json.dumps(touch if isinstance(touch, dict) else None)};
+const matchMedia = (q) => ({{matches: answers ? Boolean(answers[q]) : {json.dumps(bool(touch))}}});
 const emit = () => {{ sent += 1; }};
 const handler = {_ENTER_SENDS};
 handler({{isComposing: {json.dumps(composing)}, preventDefault: () => {{ prevented = true; }}}});
@@ -39,3 +40,13 @@ def test_enter_is_a_new_line_on_a_phone():
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_enter_while_composing_a_word_does_not_send():
     assert _press(touch=False, composing=True) == {"sent": 0, "prevented": False}
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_enter_is_a_new_line_on_a_samsung_phone_that_says_it_can_hover():
+    # Samsung Internet: the touch screen is "coarse", yet "hover" is true too
+    samsung = {"(pointer: coarse)": True, "(hover: none)": False,
+               "(hover: none) and (pointer: coarse)": False}
+    assert _press(touch=samsung) == {"sent": 0, "prevented": False}
+    laptop = {"(pointer: coarse)": False, "(hover: none)": False}
+    assert _press(touch=laptop) == {"sent": 1, "prevented": True}

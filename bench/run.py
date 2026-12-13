@@ -180,7 +180,9 @@ def _card_text(reply) -> str:
 
 def _one_card(p: dict) -> str:
     if p:
-        return (f'{"plan" if p["planned"] else "log"} {p["day"]}'
+        return ("".join(f'in plaats van {r["name"]} {r["grams"]:g} g: '
+                        for r in p.get("replaces", []))
+                + f'{"plan" if p["planned"] else "log"} {p["day"]}'
                 + (f' als één product "{p["together_name"]}"' if p.get("as_one") else "")
                 + ": " + "; ".join(
                     f'{i["name"]} {i["grams"]:g} g'
