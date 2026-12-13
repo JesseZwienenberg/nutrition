@@ -1,0 +1,80 @@
+# The chat bench (bench/): real situations sent to the real model, scored by
+# code. It costs money, so it has a key of its own: the repository secret
+# CHAT_BENCH_API_KEY, from a separate workspace with a low monthly limit in
+# the Claude Console. That limit is the one that really holds.
+#
+# Runs by hand (Actions -> Chat bench -> Run workflow: Fast, Balanced or
+# both) and on a pull request that touches the chat (Fast only). The report
+# is the run's summary, a comment on the pull request and a file to download.
+name: Chat bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Which model
+        type: choice
+        options: [fast, balanced, both]
+        default: fast
+      only:
+        description: Case ids, comma separated (empty = all)
+        default: ""
+      repeat:
+        description: Times per situation
+        default: "1"
+  pull_request:
+    paths:
+      - nutrition/chat.py
+      - nutrition/chat_actions.py
+      - nutrition/assistant.py
+      - nutrition/estimates.py
+      - bench/**
+      - .github/workflows/chat-bench.yml
+
+concurrency:
+  group: chat-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write      # the report as a comment
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(github.event_name == 'pull_request' && '["fast"]' || inputs.model == 'both' && '["fast","balanced"]' || format('["{0}"]', inputs.model)) }}
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.CHAT_BENCH_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - name: Run the bench
+        id: run
+        env:
+          ONLY: ${{ inputs.only }}
+          REPEAT: ${{ inputs.repeat || '1' }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "The secret CHAT_BENCH_API_KEY is not set: nothing ran." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ran=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python -m bench.run --model "${{ matrix.model }}" --only "$ONLY" --repeat "$REPEAT"
+          cat "bench/out/report-${{ matrix.model }}.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "ran=yes" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.run.outputs.ran == 'yes'
+        with:
+          name: chat-bench-${{ matrix.model }}
+          path: bench/out/
+      - name: Report on the pull request
+        if: github.event_name == 'pull_request' && steps.run.outputs.ran == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --body-file "bench/out/report-${{ matrix.model }}.md"
