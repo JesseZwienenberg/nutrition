@@ -438,10 +438,14 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   "Connection lost" note is hidden. Do not add a second reconnect elsewhere; the one in
   `core/idle.py` only acts when the socket already knows it is disconnected.
 - **Back is the browser's history.** Every page is a page load of its own, so back goes to
-  the page before. Don't add history entries to change that: Chrome's back skips entries a
-  page added before it was tapped. A page with no page of the app before it goes Home
-  through a `CloseWatcher` (`theme.BACK_HOME_SCRIPT`, also on `/paused`), only on touch
-  screens: on a computer Esc triggers it too. The quick page keeps the phone's own back.
+  the page before. A page with no page of the app before it goes Home
+  (`theme.BACK_HOME_SCRIPT`, also on `/paused`; touch screens only, since on a computer Esc
+  is a close request too): at its first tap Home is put in the history under it (an entry
+  added before a tap is skipped by Chrome's back), and before that a `CloseWatcher` tries.
+  On the installed app the back gesture did not reach it right after opening, so that case
+  may still close the app. Desktop Esc is handled in the page, Android back by the
+  browser: an Esc test in desktop Chrome does not prove the phone. The quick page keeps
+  the phone's own back.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).
 - **Reconnecting by hand needs the message id.** `core/idle.py` reconnects the socket when
