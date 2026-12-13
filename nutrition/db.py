@@ -1176,6 +1176,24 @@ class NutritionDB:
                 WHERE e.day = ?{where_extra} ORDER BY e.created_at, e.id""",
             (day,))
 
+    def once_foods(self, days: int = 365) -> list[dict]:
+        """Foods logged "just this once" (kept out of the library) in the last
+        ``days`` days, newest first: each food's row with ``last_day`` and
+        ``last_grams`` (its latest entry). For logging the same thing again
+        with the same values. Two queries."""
+        since = (clock.today() - timedelta(days=days)).isoformat()
+        rows = self.db.query(
+            """SELECT e.food_id, e.day, e.grams FROM log_entries e
+               JOIN foods f ON f.id = e.food_id
+               WHERE f.archived = 1 AND f.is_custom = 1 AND f.version_of IS NULL
+                 AND e.day >= ? ORDER BY e.day DESC, e.id DESC""", (since,))
+        latest: dict[int, dict] = {}
+        for r in rows:
+            latest.setdefault(r["food_id"], r)
+        foods = self.get_foods(latest)
+        return [{**foods[i], "last_day": r["day"], "last_grams": r["grams"]}
+                for i, r in latest.items() if i in foods]
+
     def entries_by_id(self, entry_ids) -> dict[int, dict]:
         """``{entry_id: row}`` for these entries, planned ones too, each with
         its day, grams, name (as on Today), whether it is planned and its

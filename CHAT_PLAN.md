@@ -1,0 +1,120 @@
+# The chat: plan (13 December 2026)
+
+What is being built to make logging through the chat as effortless as it can
+be, in which order, and how far it is. A later session continues from here.
+What Jesse wants from the chat is in `CHAT_WISHES.md`; this file is the order
+of work. Tick an item in the pull request that builds it.
+
+## What the chat is for
+
+Mostly things he eats once or for the first time: a sandwich at a bakery, a
+restaurant dish, a new product. What he eats often he logs from his library
+with the quick page or the add sheet, not through the chat. So ideas that
+only speed up logging library foods have a low priority.
+
+## The rules of the work
+
+- The ground rules of `CHAT_WISHES.md` stay: the chat never writes, nutrition
+  values never come from the model's memory, and it stays cheap.
+- Rather code than instructions: what the code enforces is more dependable.
+  Keep the instructions short and clear enough for Fast.
+- He uses the app mostly on his Samsung phone, in Samsung Internet.
+- **Money.** The chat bench (`bench/`) costs real money. A run stays at about
+  10 cents (`--only` the situations a change is about). Anything more only
+  after asking him. He agreed to **one whole round on Fast** (about $0.15 to
+  $0.30) after the first go below, and nothing on Balanced.
+- Build in a few pull requests, each with ordinary tests (free), merged when
+  green. The paid bench runs once at the end of a go, not per pull request.
+  New situations are not first run against the old code (that costs money
+  too); the baseline below already shows what failed.
+
+## The baseline (13 December, before any change)
+
+| | Fast | Balanced |
+|---|---|---|
+| Right | 32 of 39 | 36 of 39 |
+| Cost of the round | $0.31 | $4.00 |
+| A simple log | about $0.004 | about $0.08 |
+| Median per situation | 4 s | 4 s |
+| Slowest | 40 s | 34 s |
+
+Wrong on both: a "broodje kroket" and a "klein bolletje" were built from his
+Kaiserbroodje plus loose toppings instead of one new product; of two
+sandwiches each "as one product" only the first reached the card. Wrong on
+Fast only: "vandaag" became the day on the screen; what was already added
+came back on the next card; the note's "broodje kipfilet" was built from
+library parts; the Dr. Oetker pizza in the library was not found (the search
+ignored the brand). Also: Fast answered in English to Dutch at least twice,
+answers repeated the whole card, and the slow ones did 8 to 11 searches one
+after another.
+
+## First go
+
+### Block 1: cheaper and faster
+
+- [x] **Prompt caching.** The tools and instructions are stored for five
+  minutes, and every round of a question reads what came before at a tenth
+  of the price.
+- [x] **The card is the answer.** No round more to describe a card: the
+  model's short note with it, or one line the app writes, in his language.
+- [x] **One search for everything.** `search_foods` takes several look-ups in
+  one call, finds a food by its brand and variation too, and offers similar
+  foods (marked `near`) when none has every word.
+- [x] **The same thing twice gets the same values.** What he logged just once
+  before is offered again (`eaten_before`, `same_as`), and a new food with
+  the same name is not estimated again: the estimate is the most expensive
+  part of a log.
+
+### Block 2: the card right in one go
+
+- [ ] A dish he names as one thing is one new product; a library food only
+  when it is the same thing.
+- [ ] What was already added does not come back on the next card (in code).
+- [ ] "Vandaag" is always today (in code).
+- [ ] Two cupcakes are 2 portions, not 1.
+- [ ] Corrections are remembered ("met bolletje bedoel ik…"), in a list he
+  can see.
+- [ ] Several days in one message: a card per day.
+
+### Block 3: the card and after Add
+
+- [ ] The card shows at once; the kcal of estimates follow.
+- [ ] After Add the chat goes away and the day shows, the new lines lit up.
+- [ ] Undo after Add.
+- [ ] A photo also when he taps Add quickly.
+- [ ] Choices to tap on the card (small / normal / large, with dressing?).
+- [ ] A range with an estimate.
+
+### Block 4: getting it in
+
+- [ ] A box above Today: type there, and the card appears in the day.
+- [ ] The return key is a new line on his Samsung.
+- [ ] Shortcuts on the home screen: "Log" and "Photo".
+- [ ] Change a logged line from the day: "Change with the chat".
+
+### Then
+
+- [ ] One whole round of the bench on Fast (agreed), compare with the
+  baseline, repair what it shows (a second run under 10 cents).
+- [ ] Tell him what to try on his phone.
+
+## Second go (after he has tried the first on his phone)
+
+- Work through open notes: a button at a note, all open notes, one by one.
+- Photo now, log later: photos wait with their time.
+- Cutlery and hand as a measure in plate photos; his six plate photos (sent
+  13 December) as bench situations. They are not in the repo yet: ask before
+  adding them (his hand is on one).
+- A menu or a receipt: a photo, then tap what he had.
+- A gap in the day: no lunch by 14:00, a card on Today.
+- The microphone to the end, with the words visible while adding. Needs
+  testing on his Samsung.
+- Share to the app from the gallery. First check that Samsung Internet can.
+
+## Left out for now (they are about logging from the library)
+
+Learning his portions, sending his usual foods along with each question,
+"the same as yesterday", the evening check with his usual snacks, variations
+by chat, habits per moment of the day. Also left out: logging without a card
+when it is certain (it breaks the rule that the chat never writes), and a
+whole day in one spoken message.

@@ -10,7 +10,7 @@ from nicegui.testing import User
 
 from nutrition import assistant, chat, chat_actions
 from tests.scenario import day
-from tests.test_chat import Scripted, response, text, use
+from tests.test_chat import Scripted, instructions, response, text, use
 
 
 @pytest.fixture(autouse=True)
@@ -130,16 +130,15 @@ async def test_the_conversation_proposes_and_changes_nothing(seeded):
         response(use("day_summary", {"day": day(2)}), stop="tool_use"),
         response(use("propose_changes", {"changes": [
             {"entry_id": banana, "action": "amount", "grams": 80}]}, "call_2"),
-            stop="tool_use"),
-        response(text("I put the banana at 80 g in a proposal.")))
+            stop="tool_use"))
     reply = await chat.ask(db, [], "The banana two days ago was only 80 g", client=client)
     assert not reply.error and reply.lookups == [("day_summary", {"day": day(2)})]
     (change,) = reply.changes["changes"]
     assert (change["entry_id"], change["grams_after"]) == (banana, 80)
-    told = json.loads(client.sent[-1]["messages"][-1]["content"][0]["content"])
-    assert told["saved"] is False and told["shown_to_user"] is True
+    assert reply.text == "1 change is ready. Nothing is changed yet: tap Apply."
+    assert len(client.sent) == 2              # no round more to describe the card
     assert chat_actions.PROPOSE_CHANGES in client.sent[0]["tools"]
-    assert "propose_changes" in client.sent[0]["system"]
+    assert "propose_changes" in instructions(client.sent[0])
     assert _grams(db, banana) == 120                     # nothing written
 
 

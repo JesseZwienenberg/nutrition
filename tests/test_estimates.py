@@ -117,24 +117,21 @@ def _plate(ids):
 async def test_a_new_food_in_a_proposal_gets_the_balanced_models_values(seeded):
     db, ids = seeded
     client = Scripted(response(use("propose_log", _plate(ids)), stop="tool_use"),
-                      estimated(),
-                      response(text("Chicken and a kapsalon.")))
+                      estimated())
     reply = await chat.ask(db, [], "I had chicken and a kapsalon", client=client)
     models = [sent["model"] for sent in client.sent]
-    assert models == [chat.MODELS["fast"], chat.MODELS["balanced"], chat.MODELS["fast"]]
+    assert models == [chat.MODELS["fast"], chat.MODELS["balanced"]]
+    assert "partly estimated" in reply.text        # the line the app writes itself
 
     kapsalon = reply.proposal["items"][1]
     assert kapsalon["new"]["energy_kcal"] == 230 and kapsalon["new"]["is_estimate"] == 1
     assert kapsalon["estimated_by"] == "Balanced"
     assert kapsalon["energy_kcal"] == round(230 * 4.5)
-    # the chat model hears the values it is to talk about, and saves nothing
-    told = json.loads(client.sent[2]["messages"][-1]["content"][0]["content"])
-    assert told["items"][1]["new"]["energy_kcal"] == 230 and told["saved"] is False
     assert "Kapsalon" not in [f["name"] for f in db.foods()]
 
     spent = chat.usage(db)
-    assert spent["input_tokens"] == 3000
-    assert spent["cost"] == pytest.approx(chat.cost(chat.MODELS["fast"], 2000, 200)
+    assert spent["input_tokens"] == 2000
+    assert spent["cost"] == pytest.approx(chat.cost(chat.MODELS["fast"], 1000, 100)
                                           + chat.cost(chat.MODELS["balanced"], 1000, 100))
     assert reply.cost == pytest.approx(spent["cost"])
 
@@ -143,9 +140,9 @@ async def test_on_best_the_estimate_comes_from_best(seeded):
     db, ids = seeded
     settings.set_value(db, "assistant_model", "best")
     client = Scripted(response(use("propose_log", _plate(ids)), stop="tool_use"),
-                      estimated(), response(text("Here it is.")))
+                      estimated())
     reply = await chat.ask(db, [], "I had chicken and a kapsalon", client=client)
-    assert [sent["model"] for sent in client.sent] == [chat.MODELS["best"]] * 3
+    assert [sent["model"] for sent in client.sent] == [chat.MODELS["best"]] * 2
     assert reply.proposal["items"][1]["estimated_by"] == "Best"
 
 
@@ -163,10 +160,9 @@ async def test_a_failed_estimate_shows_no_list(seeded):
 async def test_a_food_from_the_library_needs_no_estimate(seeded):
     db, ids = seeded
     plate = {"items": [{"food_id": ids["chicken"], "grams": 150}]}
-    client = Scripted(response(use("propose_log", plate), stop="tool_use"),
-                      response(text("Chicken.")))
+    client = Scripted(response(use("propose_log", plate), stop="tool_use"))
     reply = await chat.ask(db, [], "I had chicken", client=client)
-    assert len(client.sent) == 2 and reply.proposal["items"][0]["food_id"] == ids["chicken"]
+    assert len(client.sent) == 1 and reply.proposal["items"][0]["food_id"] == ids["chicken"]
 
 
 LABEL = {"name": "Skyr", "brand": "Arla", "serving_grams": 150, "estimate": False,
@@ -176,10 +172,9 @@ LABEL = {"name": "Skyr", "brand": "Arla", "serving_grams": 150, "estimate": Fals
 
 async def test_a_new_food_from_a_label_is_not_estimated(seeded):
     db, _ = seeded
-    client = Scripted(response(use("propose_food", LABEL), stop="tool_use"),
-                      response(text("Check it, please.")))
+    client = Scripted(response(use("propose_food", LABEL), stop="tool_use"))
     reply = await chat.ask(db, [], "Here is the label", client=client)
-    assert len(client.sent) == 2
+    assert len(client.sent) == 1
     assert reply.new_food["energy_kcal"] == 63 and reply.new_food["is_estimate"] == 0
     assert "estimated_by" not in reply.new_food
 

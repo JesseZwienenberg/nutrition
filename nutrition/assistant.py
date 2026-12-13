@@ -126,19 +126,86 @@ def get_goals(db: NutritionDB) -> dict:
     return {"goals": out, "grade_formula": planner.formula()}
 
 
-def search_foods(db: NutritionDB, query: str = "", limit=None) -> dict:
-    """Foods in the library whose name contains every word of ``query``."""
+MAX_QUERIES = 8          # things to look up in one search_foods call
+NEAR_HITS = 4            # foods offered when no name holds every word
+
+
+def _hit(f: dict) -> dict:
+    return {"food_id": f["id"], "name": variation_label(f),
+            "kind": "meal" if f["is_meal"] else "food",
+            # The column is serving_grams: one portion, what the + button adds.
+            "portion_g": (_round(f["serving_grams"]) if f.get("serving_grams")
+                          else None),
+            # what one portion is (a slice, a bar): portion_g is not the whole thing
+            "portion_is": f.get("serving_label") or None,
+            "per_100g": _nutrients(f)}
+
+
+def _words_of(f: dict) -> str:
+    """Everything a food can be found by: product, variation and brand."""
+    return foodsearch.normalize(" ".join(str(f.get(k) or "") for k in
+                                         ("group_name", "name", "brand")))
+
+
+def _find(foods: list[dict], query: str, limit: int) -> tuple[list[dict], int, bool]:
+    """``(foods, how many match, near)``: the foods whose name, product or
+    brand holds every word of ``query``; when there are none, the few that
+    hold most of its words (``near`` True: similar, perhaps not the same)."""
+    words = foodsearch.normalize(query).split()
+    if not words:
+        return foods[:limit], len(foods), False
+    scored = []
+    for position, f in enumerate(foods):
+        text = _words_of(f)
+        held = sum(1 for w in words if w in text)
+        if held:
+            scored.append((-held, 0 if text.startswith(words[0]) else 1, position, f))
+    scored.sort(key=lambda t: t[:3])
+    whole = [t[3] for t in scored if -t[0] == len(words)]
+    if whole:
+        return whole[:limit], len(whole), False
+    near = [t[3] for t in scored][:min(limit, NEAR_HITS)]
+    return near, 0, bool(near)
+
+
+def search_foods(db: NutritionDB, query: str = "", limit=None, queries=None) -> dict:
+    """Foods in his library, by name, product or brand. Look up everything
+    you need in ONE call: ``queries`` is a list, one entry per thing he named
+    ("banaan", "magere kwark", "pizza dr oetker"); the answer has one result
+    per query. A result with ``near`` true found no food with every word:
+    its foods are only similar, so use one only when it is the same thing he
+    means. ``eaten_before`` lists things he logged just once before (not in
+    his library): to log one again with the same values, give its ``once_id``
+    as ``same_as`` in propose_log."""
     foods = db.foods(include_variations=True)
-    matches, total = foodsearch.rank(foods, query, limit=_limit(limit, 10))
-    return {"matches_in_total": total, "foods": [
-        {"food_id": f["id"], "name": variation_label(f),
-         "kind": "meal" if f["is_meal"] else "food",
-         # The column is serving_grams: one portion, what the + button adds.
-         "portion_g": (_round(f["serving_grams"]) if f.get("serving_grams")
-                       else None),
-         # what one portion is (a slice, a bar): portion_g is not the whole thing
-         "portion_is": f.get("serving_label") or None,
-         "per_100g": _nutrients(f)} for f in matches]}
+    asked = [str(q).strip() for q in queries] if isinstance(queries, list) else None
+    if asked is not None:
+        asked = [q for q in asked if q]
+        if not asked:
+            raise ToolError("queries must hold at least one thing to look up")
+        if len(asked) > MAX_QUERIES:
+            raise ToolError(f"at most {MAX_QUERIES} queries in one call")
+        once = db.once_foods()
+        results = []
+        for q in asked:
+            found, total, near = _find(foods, q, _limit(limit, 5))
+            before = [o for o in once
+                      if all(w in foodsearch.normalize(o["name"])
+                             for w in foodsearch.normalize(q).split())][:3]
+            results.append({"query": q, "matches_in_total": total,
+                            **({"near": True} if near else {}),
+                            "foods": [_hit(f) for f in found],
+                            **({"eaten_before": [
+                                {"once_id": o["id"], "name": o["name"],
+                                 "last_logged": o["last_day"],
+                                 "grams_then": _round(o["last_grams"]),
+                                 "kcal_per_100g": _round(o["energy_kcal"]),
+                                 "an_estimate": bool(o["is_estimate"])}
+                                for o in before]} if before else {})})
+        return {"results": results}
+    found, total, near = _find(foods, query, _limit(limit, 10))
+    return {"matches_in_total": total, **({"near": True} if near else {}),
+            "foods": [_hit(f) for f in found]}
 
 
 def search_products(db: NutritionDB, query: str = "") -> dict:
@@ -610,7 +677,12 @@ _FUNCTIONS = {f.__name__: f for f in (
 TOOLS = [
     _tool(list_nutrients, {}),
     _tool(get_goals, {}),
-    _tool(search_foods, {"query": {"type": "string"}, "limit": _LIMIT}),
+    _tool(search_foods, {"queries": {"type": "array", "items": {"type": "string"},
+                                     "description": "One entry per thing to look up, "
+                                                    "one or two Dutch words each."},
+                         "query": {"type": "string",
+                                   "description": "A single look-up; prefer queries."},
+                         "limit": _LIMIT}),
     _tool(search_products, {"query": {"type": "string"}}, ("query",)),
     _tool(day_summary, {"day": _DAY}),
     _tool(period_summary, {"start": _DAY, "end": _DAY}),

@@ -25,7 +25,7 @@ def case(case_id: str):
 
 def test_the_cases_are_thirty_to_forty_with_ids_of_their_own():
     found = bench_cases.cases()
-    assert 30 <= len(found) <= 40
+    assert 30 <= len(found) <= 45
     assert len({c.id for c in found}) == len(found)
     assert all(c.turns and c.checks and c.title for c in found)
 
@@ -53,16 +53,14 @@ async def test_a_case_passes_with_the_right_card_and_fails_with_the_wrong_one(be
     folder, template, ids = bench
     good = Scripted(
         response(use("propose_log", {"items": [{"food_id": ids["banaan"], "grams": 120}]}),
-                 stop="tool_use"),
-        response(text("Eén banaan (120 g) staat klaar.")))
+                 stop="tool_use"))
     result = await run.run_case(case("banaan"), template, ids, good, folder)
     assert result["passed"] and result["cost"] > 0
     assert "Banaan 120 g" in result["turns"][0]["card"]
 
     wrong = Scripted(
         response(use("propose_log", {"day": "yesterday", "items": [
-            {"food_id": ids["banaan"], "grams": 240}]}), stop="tool_use"),
-        response(text("Klaar.")))
+            {"food_id": ids["banaan"], "grams": 240}]}), stop="tool_use"))
     result = await run.run_case(case("banaan"), template, ids, wrong, folder)
     assert not result["passed"]
     assert {label for label, _ in result["failed"]} == {
@@ -75,13 +73,11 @@ async def test_his_add_between_turns_reaches_the_log_and_the_history(bench):
         response(use("propose_log", {"items": [
             {"food_id": ids["banaan"], "grams": 120},
             {"food_id": ids["kwark_mager"], "grams": 250}]}), stop="tool_use"),
-        response(text("Banaan en kwark staan klaar.")),
         response(use("propose_log", {"items": [
-            {"food_id": ids["stroopwafel"], "grams": 30}]}), stop="tool_use"),
-        response(text("Stroopwafel erbij.")))
+            {"food_id": ids["stroopwafel"], "grams": 30}]}), stop="tool_use"))
     result = await run.run_case(case("al-toegevoegd"), template, ids, client, folder)
     assert result["passed"], result["failed"]
-    second_question = client.sent[2]["messages"]
+    second_question = client.sent[1]["messages"]
     assert "added to his log: Banaan 120 g" in second_question[1]["content"]
 
 

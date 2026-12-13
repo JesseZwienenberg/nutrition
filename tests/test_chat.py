@@ -31,6 +31,25 @@ def response(*blocks, stop="end_turn", tokens=(1000, 100)):
               usage=NS(input_tokens=tokens[0], output_tokens=tokens[1]))
 
 
+def instructions(sent: dict) -> str:
+    """The system prompt of a request, as one text."""
+    return "\n\n".join(block["text"] for block in sent["system"])
+
+
+def unmarked(messages: list[dict]) -> list[dict]:
+    """The messages of a request without the prompt-cache mark: a message
+    that is just words is a string again, as before the cache."""
+    out = []
+    for message in messages:
+        content = message["content"]
+        if isinstance(content, list) and all(isinstance(b, dict) for b in content):
+            content = [{k: v for k, v in b.items() if k != "cache_control"} for b in content]
+            if len(content) == 1 and content[0].get("type") == "text":
+                content = content[0]["text"]
+        out.append({**message, "content": content})
+    return out
+
+
 class Scripted:
     """Stands in for anthropic.AsyncAnthropic: replies from a list, and
     remembers what it was sent."""
@@ -67,8 +86,16 @@ async def test_a_question_runs_the_tools_and_returns_the_answer(seeded):
 
     first, second = client.sent
     assert first["model"] == chat.DEFAULT_MODEL and first["tools"]
-    assert first["messages"] == [{"role": "user", "content": "Why was that day low?"}]
-    assert "mathematician" in first["system"] and date.today().isoformat() in first["system"]
+    assert unmarked(first["messages"]) == [{"role": "user",
+                                            "content": "Why was that day low?"}]
+    assert "mathematician" in instructions(first)
+    assert date.today().isoformat() in instructions(first)
+    # the instructions are marked for the prompt cache, and so is the end of
+    # the conversation so far
+    assert first["system"][0]["cache_control"] == chat.CACHE
+    assert first["messages"][-1]["content"][-1]["cache_control"] == chat.CACHE
+    assert second["messages"][-1]["content"][-1]["cache_control"] == chat.CACHE
+    assert "cache_control" not in str(second["messages"][:-1])
     result = second["messages"][-1]["content"][0]
     assert result["type"] == "tool_result" and result["tool_use_id"] == "call_1"
     sent_back = json.loads(result["content"])
@@ -102,7 +129,7 @@ async def test_earlier_turns_are_sent_along_but_only_the_last_few(seeded):
                     {"role": "assistant", "content": f"a{i}"}]
     client = Scripted(response(text("ok")))
     await chat.ask(db, history, "and now?", client=client)
-    sent = client.sent[0]["messages"]
+    sent = unmarked(client.sent[0]["messages"])
     assert len(sent) == 2 * chat.HISTORY_TURNS + 1
     assert sent[0] == {"role": "user", "content": "q4"} and sent[-1]["content"] == "and now?"
 
@@ -239,14 +266,16 @@ async def test_a_silent_turn_after_the_look_ups_is_asked_once_more(seeded):
     last = client.sent[-1]
     assert "tools" not in last
     assert last["messages"][-1]["role"] == "user"
-    assert last["messages"][-1]["content"][-1] == {"type": "text", "text": chat._NUDGE}
+    assert unmarked(last["messages"])[-1]["content"][-1] == {"type": "text",
+                                                             "text": chat._NUDGE}
     roles = [m["role"] for m in last["messages"]]
     assert all(a != b for a, b in zip(roles, roles[1:]))        # still alternating
     # 2. silence with a non-text block: a new turn asks
     thinking = response(NS(type="thinking", thinking="…"))
     client = Scripted(call, thinking, response(text("Sundays.")))
     assert (await chat.ask(db, [], "Which weekdays?", client=client)).text == "Sundays."
-    assert client.sent[-1]["messages"][-1] == {"role": "user", "content": chat._NUDGE}
+    assert unmarked(client.sent[-1]["messages"])[-1] == {"role": "user",
+                                                         "content": chat._NUDGE}
     # 3. still nothing: say so, with why it stopped; only one nudge
     client = Scripted(call, response(), response(stop="max_tokens"))
     stuck = await chat.ask(db, [], "Which weekdays?", client=client)
@@ -266,18 +295,16 @@ async def test_a_proposal_to_log_writes_nothing_until_it_is_accepted(seeded):
     before = len(db.entries_for_day(SOON, include_planned=True))
     client = Scripted(
         response(use("search_foods", {"query": "chick"}), stop="tool_use"),
-        response(use("propose_log", {"day": SOON, "items": [
-            {"food_id": ids["chicken"], "grams": 150}]}, "call_2"), stop="tool_use"),
-        response(text("I put 150 g of chicken in a proposal.")))
+        response(use("propose_log", {"day": SOON, "note": "I took 150 g.", "items": [
+            {"food_id": ids["chicken"], "grams": 150}]}, "call_2"), stop="tool_use"))
     reply = await chat.ask(db, [], "Log 150 g chicken", client=client)
-    assert not reply.error and reply.text.startswith("I put")
+    # the card is the answer: its note, and no round more to describe it
+    assert not reply.error and reply.text == "I took 150 g." and len(client.sent) == 2
     assert reply.lookups == [("search_foods", {"query": "chick"})]      # not the proposal
     p = reply.proposal
     assert (p["day"], p["planned"], len(p["items"])) == (SOON, False, 1)
     assert p["items"][0]["food_id"] == ids["chicken"] and p["items"][0]["grams"] == 150
     assert p["energy_kcal"] == p["items"][0]["energy_kcal"] > 0
-    told = json.loads(client.sent[-1]["messages"][-1]["content"][0]["content"])
-    assert told["saved"] is False and told["shown_to_user"] is True
     assert chat_actions.PROPOSE_LOG in client.sent[0]["tools"]
     # nothing was written by the conversation ...
     assert len(db.entries_for_day(SOON, include_planned=True)) == before
@@ -311,10 +338,15 @@ async def test_a_bad_proposal_goes_back_to_the_model_and_is_not_shown(seeded):
     assert reply.proposal is None and not reply.error
     assert client.sent[-1]["messages"][-1]["content"][0]["is_error"] is True
     # a proposal with no words still reaches the user
-    silent = Scripted(response(use("propose_log", {"items": [ok]}), stop="tool_use"),
-                      response())
-    quiet = await chat.ask(db, [], "Log chicken", client=silent)
-    assert quiet.proposal is not None and not quiet.error and quiet.text
+    silent = Scripted(response(use("propose_log", {"items": [ok]}), stop="tool_use"))
+    quiet = await chat.ask(db, [], "Please add the chicken I had", client=silent)
+    assert quiet.proposal is not None and not quiet.error
+    assert quiet.text == ("Card for today: 1 line, 165 kcal. Nothing is logged yet: "
+                          "change what is off and tap Add.")
+    again = Scripted(response(use("propose_log", {"items": [ok]}), stop="tool_use"))
+    dutch = await chat.ask(db, [], "Ik heb kip gegeten", client=again)
+    assert dutch.text == ("Kaart voor vandaag: 1 regel, 165 kcal. Nog niet gelogd: "
+                          "pas aan wat niet klopt en tik op Add.")
 
 
 async def test_the_panel_adds_a_proposal_only_on_add(seeded, user, monkeypatch):
@@ -325,9 +357,8 @@ async def test_the_panel_adds_a_proposal_only_on_add(seeded, user, monkeypatch):
     answers = iter(["Proposed.", "Proposed again."])
 
     def scripted():
-        return Scripted(response(use("propose_log", {"day": SOON,
-                                                      "items": [item]}), stop="tool_use"),
-                        response(text(next(answers))))
+        return Scripted(response(use("propose_log", {"day": SOON, "note": next(answers),
+                                                      "items": [item]}), stop="tool_use"))
     monkeypatch.setattr(chat, "_client", scripted)
     await user.open("/library")
     user.find(marker="ask-open").click()
@@ -443,16 +474,15 @@ async def test_a_new_food_is_proposed_and_nothing_is_saved(seeded):
     before = len(db.foods(include_archived=True, include_variations=True))
     client = Scripted(
         response(use("search_foods", {"query": "skyr"}), stop="tool_use"),
-        response(use("propose_food", LABEL, "call_2"), stop="tool_use"),
-        response(text("Here is the skyr from your label.")))
+        response(use("propose_food", LABEL, "call_2"), stop="tool_use"))
     reply = await chat.ask(db, [], "Add skyr: 63 kcal, 11 g protein…", client=client)
     assert not reply.error and reply.proposal is None
     assert reply.new_food["name"] == "Skyr naturel" and reply.new_food["is_estimate"] == 0
     assert reply.lookups == [("search_foods", {"query": "skyr"})]
-    told = json.loads(client.sent[-1]["messages"][-1]["content"][0]["content"])
-    assert told["saved"] is False and told["shown_to_user"] is True
+    assert "Skyr naturel" in reply.text and "Not saved yet" in reply.text
     assert chat_actions.PROPOSE_FOOD in client.sent[0]["tools"]
-    assert "propose_food" in client.sent[0]["system"] and "estimate" in client.sent[0]["system"]
+    assert "propose_food" in instructions(client.sent[0])
+    assert "estimate" in instructions(client.sent[0])
     assert len(db.foods(include_archived=True, include_variations=True)) == before
     # a bad one goes back as an error, and is not shown
     bad = Scripted(response(use("propose_food", {**LABEL, "estimate": "maybe"}),
@@ -545,7 +575,7 @@ async def test_planning_a_day_goes_through_the_planner_and_a_planned_proposal(se
     assert reply.proposal["planned"] is True
     assert [i["food_id"] for i in reply.proposal["items"]] == [
         i["food_id"] for i in planned_items]
-    assert "plan_day" in client.sent[0]["system"]
+    assert "plan_day" in instructions(client.sent[0])
     assert db.entries_for_day(SOON, include_planned=True) == []     # nothing written
 
 
@@ -596,7 +626,7 @@ async def test_what_was_heard_waits_in_the_box_tidied_until_send(seeded, user, m
 
     user.find(marker="ask-send").click()             # he read it: now it goes
     await user.should_see("Mostly on Saturdays.")
-    assert client.sent[1]["messages"][-1] == {
+    assert unmarked(client.sent[1]["messages"])[-1] == {
         "role": "user", "content": "Wanneer eet ik de meeste suiker?"}
     assert _box(user).value == ""
 
@@ -614,7 +644,7 @@ async def test_what_was_heard_stays_as_heard_when_tidying_fails(seeded, user, mo
     assert len(client.sent) == 1, "not sent"
     user.find(marker="ask-send").click()
     await user.should_see("About 80 g.")
-    assert client.sent[1]["messages"][-1] == {
+    assert unmarked(client.sent[1]["messages"])[-1] == {
         "role": "user", "content": "hoeveel eiwit vandaag"}
 
 
@@ -695,11 +725,14 @@ async def test_what_he_wrote_about_himself_goes_with_every_question(seeded):
     db, _ = seeded
     client = Scripted(response(text("ok")), response(text("ok")))
     await chat.ask(db, [], "hello", client=client)
-    assert "About him" not in client.sent[0]["system"]        # nothing written yet
+    assert "About him" not in instructions(client.sent[0])    # nothing written yet
     settings.set_about_me(db, "  Vegetarian on weekdays. I play padel.  ")
     await chat.ask(db, [], "hello again", client=client)
-    system = client.sent[1]["system"]
+    system = instructions(client.sent[1])
     assert system.endswith("Vegetarian on weekdays. I play padel.")
+    # what differs per question comes after the cached part, not inside it
+    assert "Vegetarian" not in client.sent[1]["system"][0]["text"]
+    assert client.sent[1]["system"][0] == client.sent[0]["system"][0]
     assert "the planner still decide every number" in system
 
 
@@ -755,17 +788,17 @@ async def test_the_chat_knows_the_food_page_it_is_on(seeded, user, monkeypatch):
     _, ids = seeded
     client = await _ask_on(user, monkeypatch, f'/food/{ids["chicken"]}')
     assert f'open on the page of one food (Chicken breast, food_id {ids["chicken"]})' \
-        in client.sent[0]["system"]
+        in instructions(client.sent[0])
 
 
 async def test_the_chat_knows_the_day_and_the_trends_range(seeded, user, monkeypatch):
     client = await _ask_on(user, monkeypatch, f"/today/{day(2)}")
-    assert f"open on Today, the day {day(2)}" in client.sent[0]["system"]
+    assert f"open on Today, the day {day(2)}" in instructions(client.sent[0])
 
 
 async def test_the_chat_knows_the_range_on_trends(seeded, user, monkeypatch):
     client = await _ask_on(user, monkeypatch, "/trends")
-    assert "open on Trends (the range picked is " in client.sent[0]["system"]
+    assert "open on Trends (the range picked is " in instructions(client.sent[0])
 
 
 async def test_an_empty_chat_offers_questions_about_the_page(seeded, user, monkeypatch):

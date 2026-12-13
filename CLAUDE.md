@@ -5,6 +5,7 @@ trends and a day planner. One user (Jesse), Windows + PyCharm locally, later hos
 Postgres (Neon). Sibling apps: `hub` (launcher) and `padel`; keep the three consistent.
 README.md has the user-facing story. CHAT_WISHES.md has what Jesse wants from the chat:
 read it before changing the chat, and add a new wish there in the PR that builds it.
+CHAT_PLAN.md has the order of work on the chat and how far it is.
 
 ## Folder map
 
@@ -99,7 +100,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice).
 
 ## Conventions
 
@@ -266,7 +267,20 @@ What the tests are:
   writes (`apply_changes` -> `db.apply_entry_changes`, atomic). `propose_meal` (a
   recipe of library foods; `check_meal`, `Reply.meal`) opens the meal builder filled in
   (`library._meal_dialog(prefill=..., on_id=...)`); only its Save writes. Keep it that way for
-  anything else the assistant should be able to change: a `propose_…` tool, a card, a tap. A new look-up is a function in
+  anything else the assistant should be able to change: a `propose_…` tool, a card, a tap.
+  **Cheap and quick (13 December).** The request is built for the prompt cache: the
+  instructions that are the same all day are the first system block, marked
+  (`chat.system_blocks`; the page he is on and About you come after it, never inside),
+  and each round marks the end of the conversation so far (`chat._cached_to_here`, a
+  copy). Cached tokens have their own price (`chat.cost(..., cache_written, cache_read)`,
+  `chat.Tokens`). A successful card ends the answer: no round to describe it; the text
+  is the tool's `note` or `chat.card_line` (in his language, `chat.dutch`). A card that
+  fails `check` still goes back to the model. `search_foods` takes `queries` (several
+  look-ups in one call), matches product, variation and brand, and marks similar foods
+  `near` when none has every word; `eaten_before` lists foods he logged just once
+  (`db.once_foods`), which `propose_log` takes as `same_as` (`chat_actions.earlier_food`,
+  `values_from` "earlier"). A new food with the name of one logged once before gets its
+  values without the estimator (`chat_actions.reuse_earlier`). A new look-up is a function in
   `assistant.py` with a schema and a test; `tests/test_assistant.py` fails if that file
   contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the
