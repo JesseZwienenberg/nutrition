@@ -319,22 +319,25 @@ def render(db: NutritionDB, day: str | None = None,
                     food = food_for(p["food_id"])
                     if not food:
                         continue
+                    # One line on a wide screen; on a phone the amounts get a
+                    # line of their own under the name (.ph-plan-item in
+                    # core/theme.py), so they always have room to be read.
                     with ui.row().classes(
-                            "items-center gap-3 w-full no-wrap").style(
+                            "ph-plan-item items-center gap-3 w-full no-wrap").style(
                             "padding:8px 0;"
                             f'{"border-top:1px solid var(--ph-line);" if i else ""}'):
-                        ui.checkbox(value=p["food_id"] in state["checked"],
-                                   on_change=(lambda e, fid=p["food_id"]:
-                                             toggle_checked(fid, e.value))).props(
-                            "dense").tooltip(
-                            "Highlight this food's contribution on the "
-                            "goal bars below")
-                        food_thumb(food, size=44)
-                        with ui.column().classes("gap-0 grow"):
+                        with ui.row().classes(
+                                "ph-plan-lead items-center gap-3 no-wrap"):
+                            ui.checkbox(value=p["food_id"] in state["checked"],
+                                       on_change=(lambda e, fid=p["food_id"]:
+                                                 toggle_checked(fid, e.value))).props(
+                                "dense").tooltip(
+                                "Highlight this food's contribution on the "
+                                "goal bars below")
+                            food_thumb(food, size=44)
+                        with ui.column().classes("ph-plan-name gap-0 grow"):
                             ui.label(variation_label(food)).classes(
-                                "text-sm font-medium").style(
-                                "overflow:hidden;text-overflow:ellipsis;"
-                                "white-space:nowrap")
+                                "ph-plan-title text-sm font-medium")
                             if p["source"] == "suggested":
                                 ui.label("Suggested").classes(
                                     "text-xs").style(f"color:{theme.CAUTION}")
@@ -355,17 +358,21 @@ def render(db: NutritionDB, day: str | None = None,
                             elif p.get("nutrients"):
                                 ui.label("Nutrients tweaked").classes(
                                     "text-xs").style(f"color:{theme.ACCENT}")
-                        portion_inputs(
-                            food["serving_grams"], p["grams"],
-                            lambda gv, fid=p["food_id"]: set_grams(fid, gv))
-                        if food["is_meal"]:
-                            ui.button(icon="tune", on_click=(
-                                lambda pp=p: open_customize_dialog(pp))).props(
-                                "flat round dense size=sm color=grey-6").tooltip(
-                                "Customize ingredients")
-                        ui.button(icon="close", on_click=(
-                            lambda fid=p["food_id"]: remove_food(fid))).props(
-                            "flat round dense size=sm color=grey-6")
+                        with ui.row().classes(
+                                "ph-plan-amount items-center gap-3 no-wrap"):
+                            portion_inputs(
+                                food["serving_grams"], p["grams"],
+                                lambda gv, fid=p["food_id"]: set_grams(fid, gv))
+                        with ui.row().classes(
+                                "ph-plan-actions items-center gap-3 no-wrap"):
+                            if food["is_meal"]:
+                                ui.button(icon="tune", on_click=(
+                                    lambda pp=p: open_customize_dialog(pp))).props(
+                                    "flat round dense size=sm color=grey-6").tooltip(
+                                    "Customize ingredients")
+                            ui.button(icon="close", on_click=(
+                                lambda fid=p["food_id"]: remove_food(fid))).props(
+                                "flat round dense size=sm color=grey-6")
                 with ui.row().classes("w-full justify-between items-center").style(
                         "margin-top:10px;flex-wrap:wrap;gap:8px"):
                     ui.button("Start over", icon="refresh",
