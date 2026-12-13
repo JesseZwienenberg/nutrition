@@ -282,6 +282,28 @@ werk is."
   per item (see "Always a card in the first answer"); one list of all notes
   still to do; marking an item or a note as done once it is logged.
 
+### 13 December: variations by chat
+
+He added a Tony Chocolonely bar through the chat, and it became a food of its
+own. His library has a product "Chocoladereep" with his other bars (brands,
+flavours) as variations, and that's where it belongs. "Ik heb een [Tony
+Chocolonely] als los food item, maar ik zou die eigenlijk als variant van
+chocoladereep willen hebben. Kun je dit voor mij veranderen?"
+
+- **Now:** a new food from the chat (`propose_food`, or Into my library on a
+  card) is always a food of its own: the chat can't say "a variation of". In
+  the app, "Add a variation" on a food's page only makes a new food, and
+  `db.create_product` only turns a standalone food into a new product's first
+  variation. Nothing moves an existing food into an existing product
+  (`foods.group_id`), in the app or in the chat.
+- **Wish:** through the chat: a new food as a variation of an existing
+  product; an existing food made a variation of an existing product, with all
+  its data; and two foods made variations of each other (a new product that
+  holds both).
+- **For building:** linking the existing food to the product keeps its log
+  entries with it; a copy as a new variation would leave the old food and its
+  entries behind. And as always: through a card he confirms.
+
 ## Still to check with the real model
 
 These have only been tested with scripted answers:
