@@ -304,6 +304,31 @@ chocoladereep willen hebben. Kun je dit voor mij veranderen?"
   entries with it; a copy as a new variation would leave the old food and its
   entries behind. And as always: through a card he confirms.
 
+### 13 December: the microphone drops the end, and adding to the box works badly
+
+He spoke a message of three sentences; only the first two reached the box.
+Then he used the microphone again to add to that text: "dan lijkt het echt
+nergens op. Registreert het überhaupt heel weinig en is het echt compleet
+niet nuttig." The first sentences of a fresh message usually come through
+well.
+
+- **Possible causes** (the microphone script in `pages/ask.py`; not checked
+  on his phone, which runs the app in Samsung Internet):
+  - The 4 quiet seconds count from the last *result* the browser gives, not
+    from his last word. When the browser gives no in-between results while he
+    speaks, or a restarted session is slow with its first, a long sentence
+    looks like silence: the app stops listening, and words that arrive later
+    can be lost (a session that doesn't end within 3 seconds is aborted).
+  - While listening, the words so far are shown only as the box's
+    placeholder ("Listening…", then the words). A placeholder is hidden as
+    soon as the box holds text, so when he adds to text already there, he
+    sees nothing until it's done.
+  - Why it hears much worse the second time is not clear from the code.
+    Check it on his phone.
+- **Wish:** a longer spoken message comes through to the end, and adding to
+  what's in the box works as well as the first time, with the words visible
+  while he speaks.
+
 ## Still to check with the real model
 
 These have only been tested with scripted answers:
