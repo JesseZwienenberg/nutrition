@@ -62,9 +62,19 @@ def _history(messages: list[dict]) -> list[dict]:
                 out.pop()
         else:
             note = chat_actions.card_note(m)
-            out.append({"role": "assistant",
-                        "content": m["text"] + ("\n\n" + note if note else "")})
+            words = "\n\n".join(part for part in (m["text"], note) if part)
+            if out and out[-1]["role"] == "assistant":
+                out[-1]["content"] += "\n\n" + words
+            else:
+                out.append({"role": "assistant", "content": words})
     return out
+
+
+def _added(messages: list[dict]) -> list[dict]:
+    """As the panel's ``ask.added_so_far``."""
+    return [{"day": m["proposal"]["day"], "food_id": i.get("food_id"), "name": i["name"]}
+            for m in messages if m.get("proposal") and m.get("proposal_state") == "added"
+            for i in m["proposal"]["items"]]
 
 
 def _tap(db, message: dict, then) -> None:
@@ -110,16 +120,21 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             messages.append({"role": "user", "text": turn.question})
             reply = await chat.ask(db, earlier, turn.question, client=client, photo=photo,
                                    photo_earlier=photo is not None and fresh is None,
-                                   where=where)
+                                   where=where, added=_added(messages[:-1]))
             if reply.proposal:
                 for m in messages:
                     if m.get("proposal") and m.get("proposal_state", "open") == "open":
                         m["proposal_state"] = "replaced"
             messages.append({"role": "assistant", "text": reply.text, "error": reply.error,
                              "proposal": reply.proposal, "new_food": reply.new_food,
-                             "changes": reply.changes, "meal": reply.meal})
+                             "changes": reply.changes, "meal": reply.meal,
+                             "remember": reply.remember})
+            for other in reply.more:
+                messages.append({"role": "assistant", "text": "", "error": False,
+                                 "proposal": other})
             replies.append(reply)
-            _tap(db, messages[-1], turn.then)
+            for message in messages[-1 - len(reply.more):]:
+                _tap(db, message, turn.then)
         run = Run(replies, db, ids)
         failed = []
         if replies[-1].error:
@@ -144,13 +159,25 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
 
 def _card_text(reply) -> str:
     if reply.proposal:
-        p = reply.proposal
+        return " | ".join(_one_card(p) for p in (reply.proposal, *reply.more)) + (
+            f' | onthouden: "{reply.remember}"' if reply.remember else "")
+    if reply.remember:
+        return f'onthouden: "{reply.remember}"'
+    return _other_card(reply)
+
+
+def _one_card(p: dict) -> str:
+    if p:
         return (f'{"plan" if p["planned"] else "log"} {p["day"]}'
                 + (f' als één product "{p["together_name"]}"' if p.get("as_one") else "")
                 + ": " + "; ".join(
                     f'{i["name"]} {i["grams"]:g} g'
                     + ("" if i.get("food_id") else f' (nieuw, {chat_actions.source_text(i)})')
                     for i in p["items"]))
+    return ""
+
+
+def _other_card(reply) -> str:
     if reply.changes:
         return "wijzigingen: " + "; ".join(
             f'{c["name"]} {c["day"]} {c["action"]}' for c in reply.changes["changes"])

@@ -113,6 +113,21 @@ def about_me(db: NutritionDB) -> str:
     return get_text(db, "about_me").strip()
 
 
+def remember(db: NutritionDB, line: str) -> bool:
+    """Add a line the chat proposed and he kept to "About you", on a line of
+    its own. False when it no longer fits (``ABOUT_ME_MAX``): nothing is
+    stored then, never half a line."""
+    line = " ".join((line or "").split())
+    now = about_me(db)
+    if not line or line.casefold() in now.casefold():
+        return bool(line)
+    text = (now + "\n" + line).strip()
+    if len(text) > ABOUT_ME_MAX:
+        return False
+    set_text(db, "about_me", text)
+    return True
+
+
 def set_about_me(db: NutritionDB, text: str) -> str:
     """Save "About you", trimmed and cut at ``ABOUT_ME_MAX``; returns what was
     stored."""

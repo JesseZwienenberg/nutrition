@@ -67,14 +67,14 @@ after another.
 
 ### Block 2: the card right in one go
 
-- [ ] A dish he names as one thing is one new product; a library food only
+- [x] A dish he names as one thing is one new product; a library food only
   when it is the same thing.
-- [ ] What was already added does not come back on the next card (in code).
-- [ ] "Vandaag" is always today (in code).
-- [ ] Two cupcakes are 2 portions, not 1.
-- [ ] Corrections are remembered ("met bolletje bedoel ik…"), in a list he
-  can see.
-- [ ] Several days in one message: a card per day.
+- [x] What was already added does not come back on the next card (in code).
+- [x] "Vandaag" is always today (in code).
+- [x] Two cupcakes are 2 portions, not 1.
+- [x] Corrections are remembered ("met bolletje bedoel ik…"): a card, and
+  his tap adds the line to About you, where he can see and change it.
+- [x] Several days in one message: a card per day.
 
 ### Block 3: the card and after Add
 

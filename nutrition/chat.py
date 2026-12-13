@@ -47,7 +47,8 @@ PRICES = {
     "claude-fable-5-2": (8.0, 40.0),
 }
 TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
-                           chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL]
+                           chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL,
+                           chat_actions.PROPOSE_REMEMBER]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
@@ -199,7 +200,9 @@ def system_blocks(today: date | None = None, about: str = "", where: str = "") -
     if where:
         extra.append(f"He has the chat open on {where}. When he says \"this\", "
                      "\"here\", \"this day\", \"this food\", \"this week\" or \"this "
-                     "period\", he means what that page shows.")
+                     "period\", he means what that page shows. \"Today\", "
+                     "\"yesterday\" and \"tomorrow\" always count from today's "
+                     "date, never from the page.")
     if about:
         extra.append("About him, in his own words (Settings → Assistant). Take it "
                      "into account, but his data and the planner still decide every "
@@ -285,6 +288,15 @@ thing he named) and then call propose_log once: he sees the list as a card, \
 can change the amounts, and adds it with a tap. Put what he needs to know in \
 its note (see the tool). Never say that something has been logged or added: \
 it has not, until he taps Add.
+- Something he names as one thing that he got ready-made (a broodje \
+kroket, a small roll with carpaccio, a salad in a restaurant, a kapsalon) \
+is ONE item: a new food with a name and a description of what is in it, \
+unless that very thing is in his library. Never build it from library \
+foods, and never take a library food that is merely similar (his \
+Kaiserbroodje for "een bolletje"): a library food is right only when it is \
+the same thing he names. Two such things are two items, each a food of its \
+own. Split into parts only what he lists as parts himself or made from his \
+own products.
 - A food he wants to log that is not in his library (a product from a \
 shop, a restaurant dish, something he cooked) goes into propose_log with a \
 name instead of a food_id, always: never propose_food for it, and never ask \
@@ -325,7 +337,17 @@ stored it (portion_is says what it is, often a slice): use it only when it \
 is the same thing he names, never as the weight of the whole.
 - When he corrects something on a card that is still open (an amount, a \
 food), call propose_log again with the whole corrected list: the new card \
-replaces the old one. Do not ask him to change it on the card himself.
+replaces the old one. Do not ask him to change it on the card himself. \
+A card that was added is in his log: a new card holds only what he asks \
+for now, never those items again (to change them: propose_changes).
+- When he names several days in one message ("gisteren een appel, vandaag \
+een banaan"), still call propose_log once: give each item of another day \
+its own day, and he gets a card per day.
+- When he names a count of something that is not in his library (2 \
+cupcakes), it is one item with pieces 2 and the grams of both together.
+- When he corrects how you understood him in a way that will come back, or \
+tells you something lasting about how he eats, also call propose_remember \
+with one short line, in the same turn as the card.
 - When the parts you log make one dish or snack (a wrap, a sandwich, a \
 bowl), give together_name: the card then lets him log the whole as one \
 product, just this once. When he asks for it as one product, also set \
@@ -403,6 +425,8 @@ class Reply:
     new_food: dict | None = None   # a new food, waiting for the user to check and save
     changes: dict | None = None    # changes to logged entries, waiting for his Apply
     meal: dict | None = None       # a new meal, waiting for him to check and save
+    more: list[dict] = field(default_factory=list)   # cards for other days he named
+    remember: str | None = None    # a line to remember, waiting for his tap
 
 
 def _client():
@@ -492,7 +516,28 @@ def _result_text(result: dict) -> str:
 
 
 _PROPOSE = {t["name"] for t in (chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
-                                chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL)}
+                                chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL,
+                                chat_actions.PROPOSE_REMEMBER)}
+
+# Words that mean today's date whatever page the chat is open on, and words
+# that name another day (then the model's day stands).
+_TODAY_WORDS = re.compile(
+    r"\b(vandaag|vanochtend|vanmorgen|vanmiddag|vanavond|zojuist|zonet|today|tonight|"
+    r"this (morning|afternoon|evening)|just now)\b", re.I)
+_OTHER_DAY_WORDS = re.compile(
+    r"\b(gisteren|eergisteren|morgen|overmorgen|yesterday|tomorrow|(deze|die) dag|"
+    r"this day|that day|maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"\d{4}-\d{2}-\d{2}|\d{1,2}[-/]\d{1,2}|\d{1,2} (jan|feb|mrt|maa|apr|mei|may|jun|"
+    r"jul|aug|sep|okt|oct|nov|dec)\w*)\b", re.I)
+
+
+def means_today(question: str) -> bool:
+    """He says "vandaag" (or this morning, tonight, just now) and names no
+    other day: what he logs is for today's date, also when the chat is open
+    on the page of another day."""
+    return bool(_TODAY_WORDS.search(question or "")
+                and not _OTHER_DAY_WORDS.search(question or ""))
 _DUTCH = set("ik een het de en heb gegeten gedronken met van op gisteren vandaag mijn "
              "wat niet voor ook nog net was waren bij als dit dat deze zet voeg "
              "toe hoeveel welke plan morgen eergisteren haal eruit".split())
@@ -520,11 +565,22 @@ def _day_words(day: str, nl: bool) -> str:
 
 
 def card_line(question: str, *, proposal: dict | None = None, new_food: dict | None = None,
-              changes: dict | None = None, meal: dict | None = None) -> str:
+              changes: dict | None = None, meal: dict | None = None,
+              more: list[dict] | None = None, remember: str | None = None) -> str:
     """The line with a card when the model gave none of its own, in his
     language: what is ready and that nothing is saved until his tap. Made
     here instead of by one more round of the model."""
     nl = dutch(question)
+    if proposal and more:
+        days = [_day_words(p["day"], nl) for p in [proposal, *more]]
+        kcal = sum(p["energy_kcal"] for p in [proposal, *more])
+        return (f"{len(days)} kaarten, één per dag ({', '.join(days)}), samen "
+                f"{kcal:g} kcal. Nog niet gelogd: tik per kaart op Add." if nl else
+                f"{len(days)} cards, one per day ({', '.join(days)}), {kcal:g} kcal "
+                "together. Nothing is logged yet: tap Add on each card.")
+    if remember and not (proposal or new_food or changes or meal):
+        return ("Zal ik dit onthouden voor volgende gesprekken?" if nl else
+                "Shall I remember this for later conversations?")
     if proposal:
         day = _day_words(proposal["day"], nl)
         n, kcal = len(proposal["items"]), proposal["energy_kcal"]
@@ -561,7 +617,7 @@ def card_line(question: str, *, proposal: dict | None = None, new_food: dict | N
 
 async def ask(db: NutritionDB, history: list[dict], question: str,
               client=None, photo: dict | None = None, where: str = "",
-              photo_earlier: bool = False) -> Reply:
+              photo_earlier: bool = False, added: list[dict] | None = None) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
     appends the new question and the answer afterwards. ``photo`` goes with
@@ -569,7 +625,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     see ``labels.prepare``); the earlier turns in ``history`` are text only.
     ``photo_earlier``: the photo is one he sent with an earlier question,
     sent again so a follow-up can still see it (the panel keeps it until a
-    new photo or a new conversation). ``where``: the page he asks from (``where_text``). Never raises:
+    new photo or a new conversation). ``where``: the page he asks from (``where_text``).
+    ``added``: what cards in this conversation already put in his log
+    (``[{"day", "food_id", "name"}]``): a new card never holds those again. Never raises:
     what goes wrong comes back as a ``Reply`` with ``error=True``."""
     question = (question or "").strip()
     if not question:
@@ -605,6 +663,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     new_food: dict | None = None
     changes: dict | None = None
     meal: dict | None = None
+    more: list[dict] = []             # cards for the other days of one message
+    left_out: list[str] = []          # already added in this conversation
+    remember: str | None = None       # a line he may keep for later conversations
     used = Tokens()
     card_note = None                  # the model's line with a card: the answer
     searches = 0                      # web searches, billed per search
@@ -614,6 +675,49 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     text = ""
     stop = ""
     nudged = False
+    his_words = [question] + [m["content"] for m in history if m["role"] == "user"]
+    today_meant = means_today(question)
+
+    async def card_for(arguments: dict) -> tuple[dict | None, dict]:
+        """One day's ``propose_log`` call checked and filled in: ``(proposal,
+        result)``, the proposal None with what is wrong in the result."""
+        nonlocal extra_in, extra_out
+        result = chat_actions.check(db, arguments)
+        fresh = result.get("proposal")
+        unread = [i["name"] for i in (fresh or {}).get("items", [])
+                  if i.get("values_from") == "web" and i.get("source") not in found_urls]
+        if unread:
+            return None, {"error": f"{unread[0]}: source_url must be a page "
+                                   "web_search found in this answer; search "
+                                   "for it, or give a description instead "
+                                   "so the values are estimated"}
+        if fresh and not photo and not _his_values(fresh, his_words):
+            # "his own values" that are nowhere in what he wrote
+            return None, {"error": "per_100g is only for values he gave "
+                                   "himself, and these are not in what he "
+                                   "wrote. Give a description instead, so "
+                                   "the values are estimated."}
+        if fresh:
+            # the same thing as once before: the same values, no estimate
+            await asyncio.to_thread(chat_actions.reuse_earlier, db, fresh)
+        unknown = chat_actions.new_foods(fresh) if fresh else []
+        if unknown:
+            # their values come from a more capable model
+            made = await estimates.refine(
+                db, [{"name": i["name"], "description": i["description"],
+                      "grams": i["grams"]} for i in unknown],
+                model=estimator, client=client, question=question, photo=photo)
+            extra_in += made.tokens_in
+            extra_out += made.tokens_out
+            if made.values is None:
+                return None, {"error": f"the values of {unknown[0]['name']} "
+                                       f"could not be estimated ({made.error}). "
+                                       "Tell him so, and that he can ask again; "
+                                       "give no numbers of your own."}
+            chat_actions.fill_estimates(fresh, made.values,
+                                        MODEL_LABELS.get(estimator, ""))
+        return fresh, result
+
     try:
         for round_number in range(MAX_ROUNDS + 2):
             # on the last rounds no tools: it has to answer with what it has
@@ -680,50 +784,26 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     said = str(arguments.pop("note", "") or "").strip()
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     wrong = _from_products(arguments, products)
-                    result = ({"error": wrong} if wrong
-                              else chat_actions.check(db, arguments))
-                    fresh = result.get("proposal")
-                    unread = [i["name"] for i in (fresh or {}).get("items", [])
-                              if i.get("values_from") == "web"
-                              and i.get("source") not in found_urls]
-                    if unread:
-                        fresh = None
-                        result = {"error": f"{unread[0]}: source_url must be a page "
-                                           "web_search found in this answer; search "
-                                           "for it, or give a description instead "
-                                           "so the values are estimated"}
-                    if fresh and not photo and not _his_values(
-                            fresh, [question] + [m["content"] for m in history
-                                                 if m["role"] == "user"]):
-                        # "his own values" that are nowhere in what he wrote
-                        fresh = None
-                        result = {"error": "per_100g is only for values he gave "
-                                           "himself, and these are not in what he "
-                                           "wrote. Give a description instead, so "
-                                           "the values are estimated."}
-                    if fresh:
-                        # the same thing as once before: the same values, no estimate
-                        await asyncio.to_thread(chat_actions.reuse_earlier, db, fresh)
-                    unknown = chat_actions.new_foods(fresh) if fresh else []
-                    if unknown:
-                        # their values come from a more capable model
-                        made = await estimates.refine(
-                            db, [{"name": i["name"], "description": i["description"],
-                                  "grams": i["grams"]} for i in unknown],
-                            model=estimator, client=client, question=question,
-                            photo=photo)
-                        extra_in += made.tokens_in
-                        extra_out += made.tokens_out
-                        if made.values is None:
-                            result = {"error": f"the values of {unknown[0]['name']} "
-                                               f"could not be estimated ({made.error}). "
-                                               "Tell him so, and that he can ask again; "
-                                               "give no numbers of your own."}
-                        else:
-                            chat_actions.fill_estimates(fresh, made.values,
-                                                        MODEL_LABELS.get(estimator, ""))
-                    if "proposal" in result:
-                        proposal = fresh                     # the last one counts
+                    if today_meant and isinstance(arguments.get("items"), list):
+                        # "vandaag": today's date, whatever page he is on
+                        arguments["day"] = "today"
+                        arguments["items"] = [
+                            {k: v for k, v in i.items() if k != "day"}
+                            if isinstance(i, dict) else i for i in arguments["items"]]
+                    parts = [] if wrong else chat_actions.by_day(arguments)
+                    if isinstance(parts, str):
+                        wrong, parts = parts, []
+                    cards, skipped = [], []
+                    result = {"error": wrong} if wrong else {}
+                    for part in parts:
+                        skipped += chat_actions.drop_added(part, added or [])
+                        fresh, result = await card_for(part)
+                        if fresh is None:
+                            break
+                        cards.append(fresh)
+                    if cards and "error" not in result:
+                        proposal, more = cards[0], cards[1:]     # the last call counts
+                        left_out = skipped
                         carded, card_note = True, said
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees this list with an Add and a "
@@ -776,6 +856,14 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                   "note": "He now sees these changes with an Apply "
                                           "and a Cancel button. Nothing is changed "
                                           "yet.", **changes}
+                elif call.name == chat_actions.PROPOSE_REMEMBER["name"]:
+                    result = chat_actions.check_remember(arguments, settings.about_me(db))
+                    if "proposal" in result:
+                        remember = result["proposal"]
+                        carded, card_note = True, card_note or said
+                        result = {"shown_to_user": True, "saved": False,
+                                  "note": "He now sees the line with a button to "
+                                          "keep it. Nothing is remembered yet."}
                 elif call.name == chat_actions.PROPOSE_MEAL["name"]:
                     result = chat_actions.check_meal(db, arguments)
                     if "proposal" in result:
@@ -816,9 +904,15 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     dollars = (used.cost(name) + cost(estimator, extra_in, extra_out)
                + searches * WEB_SEARCH_PRICE)
     _add_usage(db, used.all_input + extra_in, used.output + extra_out, dollars)
-    if not text and (proposal or new_food or changes or meal):
+    if not text and (proposal or new_food or changes or meal or remember):
         text = card_note or card_line(question, proposal=proposal, new_food=new_food,
-                                      changes=changes, meal=meal)
+                                      changes=changes, meal=meal, more=more,
+                                      remember=remember)
+        if left_out:
+            text += ("\n\n" + ("Al toegevoegd, dus niet opnieuw op de kaart: "
+                                if dutch(question) else
+                                "Already added, so not on the card again: ")
+                     + ", ".join(dict.fromkeys(left_out)) + ".")
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")
@@ -828,4 +922,4 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
     return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food,
-                 changes=changes, meal=meal)
+                 changes=changes, meal=meal, more=more, remember=remember)

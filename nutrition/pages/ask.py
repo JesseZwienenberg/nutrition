@@ -21,7 +21,7 @@ from nicegui import app, background_tasks, run, ui
 
 from nutrition.core import theme, timing
 
-from .. import chat, chat_actions, chat_history, clock, labels, photopick, voice
+from .. import chat, chat_actions, chat_history, clock, labels, photopick, settings, voice
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 from .library import _food_form, _meal_dialog
@@ -334,11 +334,25 @@ def _history(messages: list[dict]) -> list[dict]:
                 out.pop()
         else:
             note = chat_actions.card_note(m)
-            out.append({"role": "assistant",
-                        "content": m["text"] + ("\n\n" + note if note else "")})
+            words = "\n\n".join(part for part in (m["text"], note) if part)
+            if out and out[-1]["role"] == "assistant":
+                # a further card of the same answer (one per day): one turn
+                out[-1]["content"] += "\n\n" + words
+            else:
+                out.append({"role": "assistant", "content": words})
     if out and out[-1]["role"] == "user":       # still waiting for its answer
         out.pop()
     return out
+
+
+def added_so_far(messages: list[dict]) -> list[dict]:
+    """What the cards of this conversation put in his log: ``[{"day",
+    "food_id", "name"}]``, for ``chat.ask`` to keep off the next card."""
+    return [{"day": m["proposal"]["day"], "food_id": item.get("food_id"),
+             "name": item["name"]}
+            for m in messages
+            if m.get("proposal") and m.get("proposal_state") == "added"
+            for item in m["proposal"]["items"]]
 
 
 def install(db: NutritionDB) -> None:
@@ -468,10 +482,12 @@ def install(db: NutritionDB) -> None:
                     if m.get("error"):
                         ui.label(m["text"]).classes("text-sm").style(
                             f"color:{theme.WARN}")
-                    else:
+                    elif m["text"]:
                         ui.markdown(m["text"]).classes("text-sm ph-answer")
                     if m.get("proposal"):
                         proposal_card(m)
+                    if m.get("remember"):
+                        remember_card(m)
                     if m.get("new_food"):
                         food_card(m)
                     if m.get("changes"):
@@ -783,7 +799,7 @@ def install(db: NutritionDB) -> None:
                 # adds the food, and then this line logs that food.
                 food = {"source": "manual", **item["new"], "name": item["name"],
                         "image_path": await _image_for(item),
-                        "serving_grams": item["grams"]}
+                        "serving_grams": chat_actions.portion_of(item)}
 
                 def saved(food_id: int) -> None:
                     saved_food = db.get_food(food_id) or {}
@@ -859,6 +875,49 @@ def install(db: NutritionDB) -> None:
                          else "Cancelled, nothing was added.").classes(
                     "text-xs").style(
                     f"color:{theme.GOOD if state == 'added' else theme.MUTED};"
+                    "margin-top:4px")
+
+    def remember_card(message: dict) -> None:
+        """A line the chat would remember for later conversations. Only his
+        tap keeps it: it then goes into About you (Settings → Assistant),
+        where he can read and change it."""
+        state = message.get("remember_state", "open")       # open | saved | no
+        with ui.element("div").classes("w-full").style(
+                f"border:1px solid {theme.LINE};border-radius:16px;"
+                f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"
+                ).mark("ask-remember"):
+            ui.label("Remember this?").classes("text-sm").style("font-weight:600")
+            ui.label(message["remember"]).classes("text-sm").style(
+                "overflow-wrap:anywhere")
+
+            def keep_it() -> None:
+                if message.get("remember_state", "open") != "open":
+                    return
+                if not settings.remember(db, message["remember"]):
+                    ui.notify("About you is full: make room in Settings → Assistant.",
+                              type="warning")
+                    return
+                message["remember_state"] = "saved"
+                draw()
+
+            def no() -> None:
+                message["remember_state"] = "no"
+                draw()
+
+            if state == "open":
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:6px"):
+                    ui.button("No", on_click=no).props(
+                        "flat no-caps dense color=grey-7").mark("ask-remember-no")
+                    ui.button("Remember", icon="bookmark_add", on_click=keep_it,
+                              color=None).props("unelevated no-caps dense").style(
+                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        "padding:2px 14px").mark("ask-remember-yes")
+            else:
+                ui.label("Remembered: it is in About you (Settings → Assistant)."
+                         if state == "saved" else "Not remembered.").classes(
+                    "text-xs").style(
+                    f"color:{theme.GOOD if state == 'saved' else theme.MUTED};"
                     "margin-top:4px")
 
     def changes_card(message: dict) -> None:
@@ -1096,7 +1155,8 @@ def install(db: NutritionDB) -> None:
         try:
             reply = await chat.ask(db, earlier, question, photo=photo,
                                    photo_earlier=photo is not None and not fresh,
-                                   where=chat.where_text(here["path"], here["detail"]))
+                                   where=chat.where_text(here["path"], here["detail"]),
+                                   added=added_so_far(state["messages"]))
         except Exception as problem:            # chat.ask should not raise; be sure
             reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page
@@ -1111,7 +1171,7 @@ def install(db: NutritionDB) -> None:
             # library yet, when it shows that food: a photo of just its label
             # does not, and such a food gets one found online (find_photos),
             # as without a photo. A cross on the card leaves either out.
-            for item in reply.proposal["items"]:
+            for item in [i for p in (reply.proposal, *reply.more) for i in p["items"]]:
                 if not item.get("food_id") and item.get("photo_shows_it"):
                     item["photo"] = photo
         his_photo = photo and reply.new_food and reply.new_food.get("photo_shows_it")
@@ -1119,18 +1179,23 @@ def install(db: NutritionDB) -> None:
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
             "proposal": reply.proposal, "new_food": reply.new_food,
-            "changes": reply.changes, "meal": reply.meal,
+            "changes": reply.changes, "meal": reply.meal, "remember": reply.remember,
             # without it, the food gets a photo by itself when saved (auto_photo)
             **({"photo": photo} if his_photo else {})})
+        cards = 1 + len(reply.more)
+        for other in reply.more:          # he named several days: a card per day
+            state["messages"].append({"role": "assistant", "text": "", "error": False,
+                                      "lookups": [], "cost": 0.0, "proposal": other})
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return
         with panel:
             draw()
         if reply.proposal:
-            # the stored copy: the tab's store keeps its own (observable) copy
-            stored = state["messages"][-1]["proposal"]
-            await asyncio.gather(find_photos(stored), find_whole_photo(stored))
+            # the stored copies: the tab's store keeps its own (observable) copy
+            for message in state["messages"][-cards:]:
+                stored = message["proposal"]
+                await asyncio.gather(find_photos(stored), find_whole_photo(stored))
 
     async def find_whole_photo(proposal: dict) -> None:
         """A photo for the whole, when it is logged as one product and there
