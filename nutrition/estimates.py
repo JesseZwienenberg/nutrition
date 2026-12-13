@@ -42,6 +42,13 @@ ESTIMATES = {
                                                "description": "What that portion is "
                                                               "called, in his language: "
                                                               "portie, bord, stuk…"},
+                              "uncertainty_pct": {
+                                  "type": "number",
+                                  "description": "How far off your energy per 100 g "
+                                                 "may reasonably be, in percent: about "
+                                                 "10 for a standard product, 20 for a "
+                                                 "common dish, 35 for a restaurant "
+                                                 "dish of unknown recipe."},
                               "emoji": {"type": "string",
                                         "description": "One emoji that shows the "
                                                        "food, for its tile."}},
@@ -68,6 +75,8 @@ dish made at home.
 eaten (a portion of kapsalon from a snack bar, one apple, a plate of \
 stamppot), and one emoji that shows it (🍎, 🍕, 🥗); when no emoji fits, \
 the closest kind of food (🍲 for a stew).
+- For each food also give uncertainty_pct: how far off your energy figure \
+may reasonably be. Be honest: a dish whose recipe you cannot know is wide.
 - Call the estimates tool once, with every food."""
 
 
@@ -117,8 +126,19 @@ def _check(db: NutritionDB, foods: list[dict], arguments: dict) -> tuple[list | 
         if mismatch:
             return None, f"food {n} ({food['name']}): {mismatch}"
         values.append({**result["proposal"], "icon": clean_icon(line.get("emoji")),
-                       "portion_given": bool(_portion(line))})
+                       "portion_given": bool(_portion(line)),
+                       "uncertainty_pct": _uncertainty(line.get("uncertainty_pct"))})
     return values, ""
+
+
+def _uncertainty(value) -> float | None:
+    """The estimator's own margin on the energy, in percent, when it is a
+    believable one (5 to 60); anything else is left out."""
+    try:
+        pct = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(pct) if 5 <= pct <= 60 else None
 
 
 def _portion(line: dict) -> dict:

@@ -78,12 +78,14 @@ after another.
 
 ### Block 3: the card and after Add
 
-- [ ] The card shows at once; the kcal of estimates follow.
-- [ ] After Add the chat goes away and the day shows, the new lines lit up.
-- [ ] Undo after Add.
-- [ ] A photo also when he taps Add quickly.
-- [ ] Choices to tap on the card (small / normal / large, with dressing?).
-- [ ] A range with an estimate.
+- [x] The card shows at once; the kcal of estimates follow.
+- [x] After Add the chat goes away and the day shows, the new lines lit up.
+- [x] Undo after Add.
+- [x] A photo also when he taps Add quickly.
+- [x] Small / Normal / Large to tap on a new food's line.
+- [ ] Other choices to tap ("with dressing?"): not built. It needs optional
+  lines on a card, which touches everything that reads a card's items.
+- [x] A range with an estimate.
 
 ### Block 4: getting it in
 

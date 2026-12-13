@@ -271,6 +271,14 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
   border:none; background:var(--ph-ink); color:var(--ph-surface); font:inherit;
   font-weight:600; cursor:pointer; }}
 
+/* a line a chat card just added to the day (pages/today.py): lit for a moment */
+.ph-just-added {{ animation:ph-lit 2.6s ease-out 1; }}
+@keyframes ph-lit {{
+  0%, 35% {{ box-shadow:0 0 0 3px var(--ph-primary); }}
+  100% {{ box-shadow:0 0 0 3px transparent; }} }}
+@media (prefers-reduced-motion: reduce) {{
+  .ph-just-added {{ animation:none; box-shadow:0 0 0 2px var(--ph-primary); }} }}
+
 /* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar */
 .ph-undo {{ position:fixed; left:50%; transform:translateX(-50%); bottom:24px;
   z-index:7000; display:flex; align-items:center; gap:14px; max-width:min(92vw,460px);

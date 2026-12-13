@@ -100,7 +100,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards).
 
 ## Conventions
 
@@ -291,7 +291,19 @@ What the tests are:
   (`ask._history` joins them into one turn). `pieces` on a new food makes one piece its
   portion (`chat_actions.portion_of`). `propose_remember` (`check_remember`,
   `Reply.remember`) shows a line to remember; only his tap adds it to About you
-  (`settings.remember`). A new look-up is a function in
+  (`settings.remember`).
+  **The card and after Add (13 December).** The panel asks with `estimate_later=True`:
+  a card whose new foods still need values comes back at once with `estimating` set, and
+  `Reply.finish(card)` (a closure over that answer's client, photo and question) fills
+  them in afterwards, in the stored copy, next to the photo search; a failure leaves
+  `estimate_failed`. Add waits for it (`ask.ESTIMATE_WAIT`). The estimator also gives
+  `uncertainty_pct` (kept from 5 to 60), shown as a range (`chat_actions.kcal_range`).
+  `ask.SIZES` are the Small / Normal / Large buttons on a new food's line (from
+  `base_grams`). After Add the panel closes, leaves `just_added` (day and entry ids) in
+  the tab store and opens the day: `pages/today.py` takes it once
+  (`ask.take_just_added`), lights those tiles (`.ph-just-added`) and shows an Undo that
+  deletes them. A food logged once before its photo was found gets one afterwards
+  (`ask._photos_after_add` -> `photopick.auto_photo(..., once=True)`). A new look-up is a function in
   `assistant.py` with a schema and a test; `tests/test_assistant.py` fails if that file
   contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the

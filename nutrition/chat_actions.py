@@ -458,7 +458,20 @@ def fill_estimates(proposal: dict, values: list[dict], estimated_by: str) -> Non
         item["kcal_per_100"] = food["energy_kcal"]
         item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
         item["estimated_by"] = estimated_by
+        if food.get("uncertainty_pct"):       # how far off the energy may be
+            item["range_pct"] = food["uncertainty_pct"]
     proposal["energy_kcal"] = sum(i["energy_kcal"] for i in proposal["items"])
+
+
+def kcal_range(item: dict) -> tuple[int, int] | None:
+    """The energy an estimated food on a card may really have, from how
+    unsure the estimator said it was: ``(low, high)`` kcal for the grams on
+    the card, rounded to tens. None for anything that is not an estimate."""
+    pct = item.get("range_pct")
+    if not pct or item.get("food_id"):
+        return None
+    kcal = (item.get("kcal_per_100") or 0) * (item.get("grams") or 0) / 100
+    return (int(round(kcal * (1 - pct / 100), -1)), int(round(kcal * (1 + pct / 100), -1)))
 
 
 def source_text(item: dict) -> str:

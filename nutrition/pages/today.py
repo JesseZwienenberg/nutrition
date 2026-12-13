@@ -462,7 +462,7 @@ def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
 
 
 def render(db: NutritionDB, day: str | None = None) -> None:
-    state = {"day": _valid_day(day)}
+    state = {"day": _valid_day(day), "lit": set()}   # lit: just added by the chat
 
     with theme.page_shell("", active="today", show_title=False):
         _day_header(db, state)
@@ -544,9 +544,12 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     on_click = ((lambda rr=r: eat(rr)) if planned else
                                (lambda rr=r: _open_detail(
                                    db, rr, refresh_all, state["day"])))
-                    with ui.element("div").classes("ph-card ph-lift").style(
-                            style).on("click", on_click).mark(
-                            f'entry-{r["entry_id"]}'):
+                    with ui.element("div").classes(
+                            "ph-card ph-lift" + (" ph-just-added"
+                                                 if r["entry_id"] in state["lit"] else "")
+                            ).style(style).on("click", on_click).mark(
+                            f'entry-{r["entry_id"]}'
+                            + (" just-added" if r["entry_id"] in state["lit"] else "")):
                         food_square(r, radius=14)
                         if r["customized"]:
                             with ui.element("div").style(
@@ -625,6 +628,28 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                             entry_tile(r, planned=True)
                         _add_planned_tile(db, state, refresh_all)
                 eaten()
+
+                def from_the_chat() -> None:
+                    """What a chat card just added to this day: its lines lit
+                    up for a moment, and an Undo that takes them out again.
+                    (After Add the chat goes away and this page opens.)"""
+                    from .ask import take_just_added
+                    got = take_just_added()
+                    if not got or got.get("day") != state["day"] or not got.get("ids"):
+                        return
+                    ids = list(got["ids"])
+                    state["lit"] = set(ids)
+                    eaten.refresh()
+
+                    def undo() -> None:
+                        for entry_id in ids:
+                            db.delete_entry(entry_id)
+                        state["lit"] = set()
+                        refresh_all()
+                    n = len(ids)
+                    undo_bar(f"Added {n} {'line' if n == 1 else 'lines'} from the chat",
+                             undo, seconds=12)
+                ui.timer(0, from_the_chat, once=True)
 
             # summary column
             with ui.column().classes("gap-5").style("flex:1 1 300px;min-width:300px"):
