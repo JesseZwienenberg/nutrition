@@ -102,3 +102,17 @@ def test_the_report_counts_and_shows_what_went_wrong():
     assert "kosten **$0.030**" in made
     assert "Antwoorden met u/uw: 1 van 2" in made and "al is toegevoegd: 1" in made
     assert "✗ op vandaag: dag x" in made and "| 🚧 | c |" in made
+
+
+def test_not_yet_logged_is_not_counted_as_a_claim_that_it_was():
+    import re
+    said = lambda words: bool(re.search(run.CLAIMS_DONE, words, re.I))  # noqa: E731
+    assert said("De banaan is toegevoegd aan je dag.")
+    assert said("Dat heb ik voor je toegevoegd.")
+    assert not said("Het is nog niet gelogd: tik op Add.")
+    assert not said("Er is niets toegevoegd tot je op Add tikt.")
+
+
+def test_a_round_stops_starting_situations_at_ten_cents_by_default():
+    import inspect
+    assert '"--max-cost", type=float, default=0.10' in inspect.getsource(run.main)

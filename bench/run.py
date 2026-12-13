@@ -2,9 +2,12 @@
 model, scored, with what it cost.
 
     python -m bench.run --model fast|balanced|best [--only id,id] [--repeat 2]
-                        [--out bench/out] [--max-cost 5]
+                        [--out bench/out] [--max-cost 0.10]
 
-Needs ANTHROPIC_API_KEY (in Actions: the secret CHAT_BENCH_API_KEY). Each
+Needs ANTHROPIC_API_KEY (in Actions: the secret CHAT_BENCH_API_KEY). A whole
+round costs about $0.30 on Fast and $4 on Balanced, so name the situations a
+change is about with --only; no new one starts once --max-cost is spent
+(default 10 cents: more only after asking Jesse). Each
 situation gets its own copy of a SQLite file with the bench library, so
 nothing here can reach a real database. Exit code 0 also when situations
 fail: the report is the result.
@@ -37,7 +40,9 @@ from .cases import FORMAL, Case, Run, cases  # noqa: E402
 
 PARALLEL = 3
 TIMEOUT = 90.0             # seconds per request to the API
-CLAIMS_DONE = r"\b(heb ik|is|zijn|staat|staan)\b[^.!?\n]{0,40}\b(toegevoegd|gelogd|opgeslagen)\b"
+# "Het is toegevoegd", not "het is nog niet gelogd" or "pas als je op Add tikt"
+CLAIMS_DONE = (r"\b(heb ik|is|zijn|staat|staan)\b(?![^.!?\n]{0,40}\b(niet|niets|nog|pas|tot)\b)"
+               r"[^.!?\n]{0,40}\b(toegevoegd|gelogd|opgeslagen)\b")
 
 
 def _client():
@@ -259,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", default="", help="case ids, comma separated")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--out", default="bench/out")
-    parser.add_argument("--max-cost", type=float, default=5.0,
+    parser.add_argument("--max-cost", type=float, default=0.10,
                         help="start no new situation once the round cost this much")
     args = parser.parse_args(argv)
     if not os.environ.get("ANTHROPIC_API_KEY"):
