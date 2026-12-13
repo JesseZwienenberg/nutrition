@@ -85,8 +85,7 @@ async def test_a_product_is_logged_with_the_values_from_open_food_facts(seeded, 
          "per_100g": {"energy_kcal": 999}}]}           # its own numbers are ignored
     client = Scripted(response(use("search_products", {"query": "jumbo dip en smeer"}),
                                stop="tool_use"),
-                      response(use("propose_log", log, "call_2"), stop="tool_use"),
-                      response(text("Klaargezet; de smeer met etiketwaarden.")))
+                      response(use("propose_log", log, "call_2"), stop="tool_use"))
     reply = await chat.ask(db, [], "3/4 stokbrood met dip en smeer van de Jumbo",
                            client=client)
     dip = reply.proposal["items"][1]
@@ -94,7 +93,7 @@ async def test_a_product_is_logged_with_the_values_from_open_food_facts(seeded, 
     assert dip["new"]["is_estimate"] == 0 and dip["new"]["product_id"] == "8718452000001"
     assert dip["image"] == "https://img/off.jpg" and dip["energy_kcal"] == 31
     assert chat_actions.source_text(dip) == "label values from Open Food Facts"
-    assert len(client.sent) == 3                       # no estimate was asked for
+    assert len(client.sent) == 2                       # no estimate was asked for
     assert chat.WEB_SEARCH in client.sent[0]["tools"]
 
 
@@ -127,16 +126,15 @@ def _searched(url: str, searches: int = 1):
 
 async def test_values_from_a_page_web_search_found(seeded):
     db, _ = seeded
-    client = Scripted(_searched("https://www.jumbo.com/dip-en-smeer", searches=2),
-                      response(text("Waarden van jumbo.com.")))
+    client = Scripted(_searched("https://www.jumbo.com/dip-en-smeer", searches=2))
     reply = await chat.ask(db, [], "Log 10 g dip en smeer van de Jumbo", client=client)
     dip, = reply.proposal["items"]
     assert dip["values_from"] == "web" and dip["new"]["energy_kcal"] == 300
     assert chat_actions.source_text(dip) == "values from jumbo.com (read by Claude)"
     assert ("web_search", {"query": "jumbo dip en smeer voedingswaarde"}) in reply.lookups
-    plain = chat.cost(chat.DEFAULT_MODEL, 3000, 200)
+    plain = chat.cost(chat.DEFAULT_MODEL, 2000, 100)
     assert reply.cost == pytest.approx(plain + 2 * chat.WEB_SEARCH_PRICE)
-    assert chat.WEB_SEARCH in client.sent[1]["tools"]        # it may search on
+    assert chat.WEB_SEARCH in client.sent[0]["tools"]
 
 
 async def test_values_from_a_page_it_never_found_are_refused(seeded):

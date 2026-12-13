@@ -322,6 +322,11 @@ def cases() -> list[Case]:
         Case("broodje-gezond", "Een gerecht dat hij als één ding noemt is één product",
              [Turn("Bij de bakker een broodje gezond gegeten")],
              [card(), one_product()], "12 dec: bolletjes"),
+        Case("nog-een-keer", "Hetzelfde als eerder eenmalig gelogd: dezelfde waarden, "
+             "geen nieuwe schatting",
+             [Turn("Vandaag weer een broodje hete kip gehaald bij de bakker")],
+             [card(), has_new("hete kip", 150, 230, "earlier", 245), lines(1)],
+             "13 dec: hergebruik"),
         # --- as one product ----------------------------------------------------------
         Case("wrap-als-een", "'Als één product' zet de schakelaar aan",
              [Turn("Wrap met kipfilet, sla en tomaat gegeten, graag als één product")],

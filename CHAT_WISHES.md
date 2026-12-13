@@ -11,7 +11,14 @@ live only as a rule in the chat's instructions (`_instructions` in
 `nutrition/chat.py`) or in a tool description (`nutrition/chat_actions.py`).
 The model follows those, but no code enforces them, and they have only been
 tested with scripted answers. So check them with the real model after a
-change (see "Still to check with the real model" below).
+change: the chat bench (`bench/`, #78) sends situations from this file to the
+real model and scores the cards. It costs money: about 10 cents a run, more
+only after asking him (#80). The order of work is in `CHAT_PLAN.md`.
+
+What the chat is mostly for (13 December): "De chat is voornamelijk voor
+dingen die ik eenmalig eet of voor het eerst." What he eats often he logs
+from his library, not through the chat. And every wish here is a floor, not a
+ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
 
 ## Ground rules
 
@@ -24,6 +31,11 @@ change (see "Still to check with the real model" below).
 - **Cheap by default.** "Can you make it the cheapest LLM to test a bit?" The
   chat runs on Fast (Haiku); Balanced and Best are a choice in Settings →
   Assistant. (review chat, November; #10)
+- **As cheap as it can be made.** "De prompt caching vind ik een belangrijk
+  punt. En sowieso alle kostenbesparende dingen." The tools and instructions
+  are read from the prompt cache; a card needs no round to describe it; one
+  search looks up everything; the same thing twice is not estimated twice.
+  (13 December)
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)
@@ -52,12 +64,22 @@ change (see "Still to check with the real model" below).
 - **A food's own portion** when he names that thing: "a banana" is one
   portion, without asking. Never a slice's weight for the whole loaf. (#20,
   #59)
+- **One search for everything.** All the things he named go into one
+  `search_foods` call. A food is found by its brand and its variation too
+  ("pizza dr oetker", "magere kwark"). When no food has every word, the
+  similar ones come back marked `near`: only to be used when it is the same
+  thing. (13 December; the baseline's slow cases did 8 to 11 searches)
 - **Dutch names.** The library is mostly Dutch: search with the Dutch word,
   and try another word before saying a food isn't there. (#20)
 - **One card, no detour.** Something that isn't in his library goes straight
   onto the Add card; never "save it as a food first, then ask me again". (#58)
 - **He chooses per new food, each time:** Just this once, or Into my library.
   (#30, "as you asked")
+- **The card is the answer.** Once a card is made there is no round more to
+  describe it. With it comes the model's short note (what it assumed, and a
+  question if the answer would change the card), or else one line the app
+  writes itself, in the language he wrote in. The answer never repeats what
+  is on the card. (13 December)
 - **The card can be edited:** amounts can be changed, ✕ leaves a line out,
   and Add checks the amounts. (#30)
 - **A correction replaces the card.** The chat makes a new card instead of
@@ -86,6 +108,11 @@ change (see "Still to check with the real model" below).
 - **Estimates come from Balanced** (Best when the chat is on Best), because
   Fast's estimates were too far off. The values have to add up (calories
   against the macros), or they go back once. (#33)
+- **The same thing twice gets the same values.** What he logged just once
+  before (a broodje from the bakery) is offered when he names it again
+  (`eaten_before` in the search, `same_as` on the card), and a new food with
+  the same name as an earlier one gets its values without a new estimate. It
+  keeps its emoji and picture. (13 December)
 - **The card says where the values come from.** (#33, #59)
 
 ## Photos
@@ -137,6 +164,8 @@ change (see "Still to check with the real model" below).
 ## Speed
 
 - **His message shows the moment he presses Send.** (#18)
+- **Fewer rounds.** A log is one search, one card, done: see "One search for
+  everything" and "The card is the answer". (13 December)
 - **Reopening the chat once took about 10 seconds.** The timing logs
   (Settings → Diagnostics → Timing logs) are there to find out why; no fix
   since, as far as the repo shows. Suggested but not built: a connect timeout

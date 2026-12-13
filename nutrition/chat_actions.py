@@ -41,7 +41,9 @@ PER_100G = {"type": "object",
                            "pure alcohol (ABV% x 0.789).",
             "properties": {k: {"type": "number"} for k in FOOD_VALUES}}
 
-VALUES_FROM = ("him", "web", "off")    # "off": filled in by the app from a barcode
+# "off": filled in by the app from a barcode; "earlier": from a food he logged
+# just once before (same_as)
+VALUES_FROM = ("him", "web", "off")
 # Whether the photo he sent may become a new food's picture: a photo of just
 # its label may not (the panel finds one online instead).
 PHOTO_SHOWS_IT = {"type": "boolean",
@@ -52,6 +54,14 @@ PHOTO_SHOWS_IT = {"type": "boolean",
                                  "when it shows only its label (nutrition values, "
                                  "ingredients) or something else. Without true, his "
                                  "photo is not used as its picture."}
+
+NOTE = {"type": "string",
+        "description": "One or two short lines for him, in the language he writes "
+                       "in, shown with the card as your answer: what you assumed "
+                       "(a weight, a portion, which variant) and, when an answer "
+                       "would change the card, one question. Not a list of what "
+                       "is on the card: he sees that. Never say anything is "
+                       "logged, added, changed or saved: it is not until he taps."}
 
 PROPOSE_LOG = {
     "name": "propose_log",
@@ -66,8 +76,9 @@ PROPOSE_LOG = {
         "search_products (the app takes its label values); per_100g with "
         "values_from 'him' when he gave them himself (typed, or on a label); "
         "per_100g with values_from 'web' and source_url when you read them on "
-        "a page found with web_search; otherwise a description, and the app "
-        "has its values per 100 g estimated by a more capable model. Either "
+        "a page found with web_search; same_as when search_foods shows he "
+        "logged the same thing just once before; otherwise a description, and "
+        "the app has its values per 100 g estimated by a more capable model. Either "
         "way he then chooses on the card whether it goes into his library or is "
         "logged just this once: never ask him to save it first. If he gave no "
         "amount, assume he had all of it: the whole package or piece (its "
@@ -95,6 +106,7 @@ PROPOSE_LOG = {
             "as_one": {"type": "boolean",
                        "description": "true when he asked to log it as one product "
                                       "(give together_name too)."},
+            "note": NOTE,
             "items": {
                 "type": "array", "minItems": 1, "maxItems": MAX_ITEMS,
                 "items": {"type": "object",
@@ -102,6 +114,12 @@ PROPOSE_LOG = {
                               "food_id": {"type": "integer",
                                           "description": "A food in his library."},
                               "grams": {"type": "number"},
+                              "same_as": {"type": "integer",
+                                          "description": "A once_id from search_foods' "
+                                                         "eaten_before: the same thing "
+                                                         "he logged just once before, "
+                                                         "with the same values. No name "
+                                                         "or description needed."},
                               "name": {"type": "string",
                                        "description": "Only for a food that is not "
                                                       "in his library."},
@@ -169,6 +187,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         return {"error": f"at most {MAX_ITEMS} foods per proposal"}
     wanted: list[tuple[int | dict, float]] = []
     library = None                     # read once, only when a new food needs it
+    before = None                      # what he logged just once, likewise
     for item in items:
         try:
             grams = float(item["grams"])
@@ -178,6 +197,19 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         except (KeyError, TypeError, ValueError):
             return {"error": "every item needs grams (number) and a food_id (integer) "
                              "from search_foods"}
+        if item.get("same_as") is not None:
+            if before is None:
+                before = {f["id"]: f for f in db.once_foods()}
+            try:
+                earlier = before.get(int(item["same_as"]))
+            except (TypeError, ValueError):
+                earlier = None
+            if not earlier:
+                return {"error": f"same_as {item['same_as']!r} is no once_id from "
+                                 "search_foods' eaten_before; give a name and a "
+                                 "description instead"}
+            wanted.append((earlier_food(earlier), grams))
+            continue
         name = str(item.get("name") or "").strip()
         if not name:
             return {"error": "every item needs a food_id from search_foods, or, for a "
@@ -234,12 +266,16 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             if food["photo_shows_it"]:        # his photo may become its picture
                 out[-1]["photo_shows_it"] = True
             if given:                  # values from him, a label or a page: as they are
-                out[-1].update(new={**given, "name": label, "is_estimate": 0},
+                out[-1].update(new={**given, "name": label,
+                                    "is_estimate": int(food.get("is_estimate", 0)),
+                                    **food.get("kept", {})},
                                values_from=food["values_from"],
                                kcal_per_100=given["energy_kcal"],
                                energy_kcal=round(given["energy_kcal"] * grams / 100))
                 if food["source"]:
                     out[-1]["source"] = food["source"]
+                if food.get("image_path"):          # the picture it had last time
+                    out[-1]["image_path"] = food["image_path"]
                 if food["values_from"] == "off":
                     out[-1]["new"].update(brand=food["brand"], source="off",
                                           product_id=food["source"])
@@ -255,6 +291,42 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                          "energy_kcal": sum(i["energy_kcal"] for i in out),
                          "together_name": together or together_default(out),
                          "as_one": bool(arguments.get("as_one")) and len(out) > 1}}
+
+
+def earlier_food(food: dict) -> dict:
+    """A food he logged just once before (``db.once_foods``), as a new food
+    for a card with the same values: no estimate is made again."""
+    return {"name": food["name"], "description": "",
+            "given": {k: float(food.get(k) or 0) for k in NUTRIENT_KEYS},
+            "values_from": "earlier", "source": str(food.get("last_day") or ""),
+            "brand": "", "image": "", "photo_shows_it": False,
+            "is_estimate": int(food.get("is_estimate") or 0),
+            "kept": {k: food[k] for k in ("icon", "brand") if food.get(k)},
+            "image_path": food.get("image_path") or ""}
+
+
+def reuse_earlier(db: NutritionDB, proposal: dict) -> None:
+    """Give the new foods of a proposal that still need an estimate the values
+    of a food with the same name that he logged just once before, when there
+    is one: the same thing twice gets the same numbers, without a new
+    estimate (the most expensive part of a log)."""
+    waiting = new_foods(proposal)
+    if not waiting:
+        return
+    known = {_nocase(f["name"]): f for f in reversed(db.once_foods())}
+    for item in waiting:
+        food = known.get(_nocase(item["name"]))
+        if not food:
+            continue
+        again = earlier_food(food)
+        item.update(new={**again["given"], "name": item["name"],
+                         "is_estimate": again["is_estimate"], **again["kept"]},
+                    values_from="earlier", source=again["source"],
+                    kcal_per_100=again["given"]["energy_kcal"],
+                    energy_kcal=round(again["given"]["energy_kcal"] * item["grams"] / 100))
+        if again["image_path"]:
+            item["image_path"] = again["image_path"]
+    proposal["energy_kcal"] = sum(i["energy_kcal"] for i in proposal["items"])
 
 
 def together_default(items: list[dict]) -> str:
@@ -317,6 +389,10 @@ def source_text(item: dict) -> str:
     if origin == "web":
         site = urlparse(item.get("source") or "").netloc.removeprefix("www.")
         return f"values from {site or 'a web page'} (read by Claude)"
+    if origin == "earlier":
+        day = item.get("source") or ""
+        return ("the same values as " + (f"on {day}" if day else "last time")
+                + (" (an estimate)" if (item.get("new") or {}).get("is_estimate") else ""))
     by = item.get("estimated_by")
     return "estimated by Claude" + (f" ({by})" if by else "")
 
@@ -448,6 +524,7 @@ PROPOSE_FOOD = {
             "price_grams": {"type": "number",
                             "description": "How many grams that price is for."},
             "photo_shows_it": PHOTO_SHOWS_IT,
+            "note": NOTE,
         },
         "required": ["name", "estimate", "per_100g"],
     },
@@ -579,7 +656,8 @@ PROPOSE_CHANGES = {
                                       "description": "With move: the day it belongs "
                                                      "to, ISO (YYYY-MM-DD), 'today' or "
                                                      "'yesterday'."}},
-                          "required": ["entry_id", "action"]}}},
+                          "required": ["entry_id", "action"]}},
+            "note": NOTE},
         "required": ["changes"]},
 }
 
@@ -700,6 +778,7 @@ PROPOSE_MEAL = {
                           "required": ["food_id", "grams"]}},
             "missing": {"type": "array", "items": {"type": "string"},
                         "description": "Ingredients that are not in his library."},
+            "note": NOTE,
         },
         "required": ["name", "ingredients"],
     },

@@ -97,10 +97,57 @@ def available() -> bool:
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
-def cost(model_name: str, input_tokens: int, output_tokens: int) -> float:
-    """Dollars for one reply, from the token counts it reported."""
+# Prompt caching: the tools and instructions are the same for every question,
+# and within a question every round repeats what came before. Marked parts are
+# stored for five minutes; reading them back costs a tenth, storing them a
+# quarter more than plain input.
+CACHE = {"type": "ephemeral"}
+CACHE_WRITE, CACHE_READ = 1.25, 0.10
+
+
+def cost(model_name: str, input_tokens: int, output_tokens: int,
+         cache_written: int = 0, cache_read: int = 0) -> float:
+    """Dollars for one reply, from the token counts it reported.
+    ``input_tokens`` are those at the full price; tokens written to or read
+    from the prompt cache are counted at their own."""
     per_in, per_out = PRICES.get(model_name) or max(PRICES.values())
-    return (input_tokens * per_in + output_tokens * per_out) / 1_000_000
+    return ((input_tokens + cache_written * CACHE_WRITE + cache_read * CACHE_READ) * per_in
+            + output_tokens * per_out) / 1_000_000
+
+
+class Tokens:
+    """What the replies of one question used, added up."""
+
+    def __init__(self):
+        self.input = self.output = self.written = self.read = 0
+
+    def add(self, response) -> None:
+        used = getattr(response, "usage", None)
+        self.input += getattr(used, "input_tokens", 0) or 0
+        self.output += getattr(used, "output_tokens", 0) or 0
+        self.written += getattr(used, "cache_creation_input_tokens", 0) or 0
+        self.read += getattr(used, "cache_read_input_tokens", 0) or 0
+
+    @property
+    def all_input(self) -> int:
+        return self.input + self.written + self.read
+
+    def cost(self, model_name: str) -> float:
+        return cost(model_name, self.input, self.output, self.written, self.read)
+
+
+def _cached_to_here(messages: list[dict]) -> list[dict]:
+    """The conversation so far with its end marked as cacheable: the next
+    round of this question, and a follow-up within five minutes, read
+    everything up to here back at a tenth of the price. A copy: ``messages``
+    itself stays as it is."""
+    last = messages[-1]
+    content = last["content"]
+    if isinstance(content, str):
+        content = [{"type": "text", "text": content, "cache_control": CACHE}]
+    elif content and isinstance(content[-1], dict):
+        content = list(content[:-1]) + [{**content[-1], "cache_control": CACHE}]
+    return messages[:-1] + [{**last, "content": content}]
 
 
 # --- what was spent this month ---------------------------------------------------
@@ -139,16 +186,27 @@ def system_prompt(today: date | None = None, about: str = "", where: str = "") -
     """The chat's instructions; ``about`` is what he wrote about himself in
     Settings (``settings.about_me``), added at the end when there is any;
     ``where`` the page he has the chat open on (``where_text``)."""
-    out = _instructions(today)
+    return "\n\n".join(b["text"] for b in system_blocks(today, about, where))
+
+
+def system_blocks(today: date | None = None, about: str = "", where: str = "") -> list[dict]:
+    """The instructions as the API gets them: first the part that is the same
+    for every question of a day, marked for the prompt cache (the tools sit
+    in front of it and are stored with it), then what differs per question:
+    the page he is on, and what he wrote about himself."""
+    blocks = [{"type": "text", "text": _instructions(today), "cache_control": CACHE}]
+    extra = []
     if where:
-        out += (f"\n\nHe has the chat open on {where}. When he says \"this\", "
-                "\"here\", \"this day\", \"this food\", \"this week\" or \"this "
-                "period\", he means what that page shows.")
+        extra.append(f"He has the chat open on {where}. When he says \"this\", "
+                     "\"here\", \"this day\", \"this food\", \"this week\" or \"this "
+                     "period\", he means what that page shows.")
     if about:
-        out += ("\n\nAbout him, in his own words (Settings → Assistant). Take it "
-                "into account, but his data and the planner still decide every "
-                "number:\n" + about)
-    return out
+        extra.append("About him, in his own words (Settings → Assistant). Take it "
+                     "into account, but his data and the planner still decide every "
+                     "number:\n" + about)
+    if extra:
+        blocks.append({"type": "text", "text": "\n\n".join(extra)})
+    return blocks
 
 
 # The pages, by the first part of their address: what the chat is told.
@@ -216,20 +274,25 @@ day's note too), value for money (price_ranking, food_costs), how an \
 experiment went (experiments), how much energy he uses (energy_use: an \
 estimate with an interval; say so).
 - After the tool results, always write the answer. Never end with only a \
-tool call.
+look-up. The one exception is a card (propose_log, propose_food, \
+propose_changes, propose_meal): once it is made there is no turn after it, \
+and its note is your answer to him.
 - Dates are ISO (YYYY-MM-DD). Work out "last Friday" or "this month" yourself \
 from today's date.
 - You cannot change anything yourself. When he asks you to log, add or plan \
-food, find the foods with search_foods and call propose_log once: he then \
-sees the list, can change the amounts, and adds it with a tap. After that, \
-say in one line what you put in the proposal. Never say that something has \
-been logged or added: it has not, until he taps Add.
+food, look everything up in ONE search_foods call (queries: one entry per \
+thing he named) and then call propose_log once: he sees the list as a card, \
+can change the amounts, and adds it with a tap. Put what he needs to know in \
+its note (see the tool). Never say that something has been logged or added: \
+it has not, until he taps Add.
 - A food he wants to log that is not in his library (a product from a \
 shop, a restaurant dish, something he cooked) goes into propose_log with a \
 name instead of a food_id, always: never propose_food for it, and never ask \
 him to save it first. Its values, in this order: (1) the values he gave \
 himself (typed, or on a label): per_100g, values_from "him", exactly as \
-given; (2) a packaged product (a brand or shop is named): search_products \
+given; (1b) search_foods shows it under eaten_before (he logged the same \
+thing just once before): same_as with its once_id, so it gets the same \
+values again; (2) a packaged product (a brand or shop is named): search_products \
 (Open Food Facts) and, if it is there, its barcode; (3) not there: \
 web_search, for instance the shop's own product page, and if a page gives \
 the values per 100 g: per_100g with values_from "web" and source_url; (4) \
@@ -238,8 +301,8 @@ how it was made, what the photo shows), and the app has its values \
 estimated by a more capable model; they come back in the tool result. Never \
 give nutrient numbers for it yourself, other than those. The card lets him \
 choose, per food, whether it goes into his library or is logged just this \
-once, so do not ask him which. In your answer say where the values come \
-from (his, a label on Open Food Facts, which site, or an estimate).
+once, so do not ask him which. The card says where each food's values come \
+from; you need not repeat it.
 - When a photo came along, set photo_shows_it on each food that is not in \
 his library (propose_log, propose_food): true only when the photo shows \
 that food itself (the food, the front of its package, a plate with it on). \
@@ -251,12 +314,12 @@ bottle, a sandwich), with the weight on its label or package. Only for a \
 pack that is clearly many portions (a bag of rice or pasta, a box of \
 cereal, a loaf) take one usual portion. Do not ask how much, and do not ask \
 whether to log it: unless it is in his log already, call propose_log right \
-away and say in one line which amount you took. If he had less, he says so \
+away and say in the note which amount you took. If he had less, he says so \
 or changes it on the card.
 - Amounts: when he names pieces or a share of something (three quarters \
 of a baguette, half a pizza, two slices, a handful), work out the grams \
 yourself from what such a thing usually weighs, use web_search if you are \
-unsure, and say which weight you assumed so he can correct it. Do not ask \
+unsure, and say in the note which weight you assumed so he can correct it. Do not ask \
 him for a weight he does not know. A food's portion_g is one portion as he \
 stored it (portion_is says what it is, often a slice): use it only when it \
 is the same thing he names, never as the weight of the whole.
@@ -274,23 +337,22 @@ he was shown held and where its values came from; rely on them.
 and estimate its grams; any amount he gives replaces your estimate. Large \
 portions are easily underestimated from a photo: judge the size from the \
 plate, cutlery and depth. Look each part up with search_foods, then call \
-propose_log once with all of them. In your answer list the parts with their \
-grams, and say plainly that the amounts are estimates from a photo, which he \
-can correct before he adds them.
+propose_log once with all of them. Say in the note that the amounts are \
+estimates from a photo, which he can correct before he adds them.
 - When he asks you to add a new food or product to his library without \
 logging it, or gives you a label to add, call propose_food: he then checks the values in the food form \
 and saves it himself; after that he can ask you to log it. With a label, use \
 its numbers exactly (converted to per 100 g if needed) and set estimate to \
 false. When he has no label, an estimate is made only if he asks for one: \
 set estimate to true and describe the food; a more capable model estimates \
-the values, and they come back in the tool result. Say plainly in your \
-answer that they are an estimate, not label values. Never say the food has \
-been added: it has not, until he saves it.
-- The food names in his library are mostly Dutch ("Banaan", "Kwark (Franse \
-Magere)"), and search_foods only finds names that contain every word you \
-search for. So search with the Dutch word, one or two words at most. If a \
-search finds nothing, try again with another word (the English or Dutch \
-name, a synonym, the singular) before you say a food is not in his library.
+the values. Never say the food has been added: it has not, until he saves \
+it.
+- The food names in his library are mostly Dutch ("Banaan", "Kwark - Franse \
+Magere"). Search with the Dutch word, one or two words per query (a brand \
+may be one of them). A result marked near has no food with every word, only \
+similar ones: take one only when it is the same thing he means. Search a \
+second time only when a result is empty and another word (a synonym, the \
+singular, the English name) could find it.
 - When he asks to change an amount, move something to another day, take \
 something out of his log, or says he ate something he had planned: find the \
 entries with day_summary (each has an entry_id) and call propose_changes once \
@@ -320,7 +382,8 @@ median, n), and do not explain basic statistics. Do not present a pattern in \
 a handful of days as a finding; say how many days it rests on.
 - Use the units of the data (kcal, g, kg). Round sensibly.
 - Plain text or light Markdown. A small table is fine when comparing.
-- Answer in the language he writes in.
+- Answer in the language he writes in, a note with a card too: Dutch when \
+he writes Dutch, with "je", never "u".
 - You may use general nutrition knowledge to interpret, clearly apart from \
 what the data shows. You are not a doctor or dietitian; say so only when \
 the question is a medical one."""
@@ -428,6 +491,74 @@ def _result_text(result: dict) -> str:
     return text
 
 
+_PROPOSE = {t["name"] for t in (chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
+                                chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL)}
+_DUTCH = set("ik een het de en heb gegeten gedronken met van op gisteren vandaag mijn "
+             "wat niet voor ook nog net was waren bij als dit dat deze zet voeg "
+             "toe hoeveel welke plan morgen eergisteren haal eruit".split())
+_ENGLISH = set("i the a an had ate drank with of my and yesterday today for what how "
+               "much which please add put was were this that tomorrow remove".split())
+_MONTHS_NL = ("januari februari maart april mei juni juli augustus september oktober "
+              "november december").split()
+
+
+def dutch(words: str) -> bool:
+    """Whether he wrote in Dutch (his usual language): for the one line the
+    app itself writes with a card. In doubt, Dutch."""
+    found = re.findall(r"[a-zà-ÿ']+", (words or "").lower())
+    return sum(w in _DUTCH for w in found) >= sum(w in _ENGLISH for w in found)
+
+
+def _day_words(day: str, nl: bool) -> str:
+    today = clock.today()
+    d = date.fromisoformat(day)
+    near = {0: ("vandaag", "today"), 1: ("gisteren", "yesterday"),
+            -1: ("morgen", "tomorrow")}.get((today - d).days)
+    if near:
+        return near[0 if nl else 1]
+    return f"{d.day} {_MONTHS_NL[d.month - 1]}" if nl else f"{d:%B} {d.day}"
+
+
+def card_line(question: str, *, proposal: dict | None = None, new_food: dict | None = None,
+              changes: dict | None = None, meal: dict | None = None) -> str:
+    """The line with a card when the model gave none of its own, in his
+    language: what is ready and that nothing is saved until his tap. Made
+    here instead of by one more round of the model."""
+    nl = dutch(question)
+    if proposal:
+        day = _day_words(proposal["day"], nl)
+        n, kcal = len(proposal["items"]), proposal["energy_kcal"]
+        guessed = any((i.get("new") or {}).get("is_estimate") for i in proposal["items"])
+        if nl:
+            return (f"{'Plan' if proposal['planned'] else 'Kaart'} voor {day}: "
+                    f"{n} {'regel' if n == 1 else 'regels'}, {kcal:g} kcal"
+                    + (", deels geschat" if guessed else "")
+                    + ". Nog niet gelogd: pas aan wat niet klopt en tik op Add.")
+        return (f"{'Plan' if proposal['planned'] else 'Card'} for {day}: "
+                f"{n} {'line' if n == 1 else 'lines'}, {kcal:g} kcal"
+                + (", partly estimated" if guessed else "")
+                + ". Nothing is logged yet: change what is off and tap Add.")
+    if changes:
+        n = len(changes["changes"])
+        return (f"{n} {'wijziging staat' if n == 1 else 'wijzigingen staan'} klaar. "
+                "Nog niets veranderd: tik op Apply." if nl else
+                f"{n} {'change is' if n == 1 else 'changes are'} ready. Nothing is "
+                "changed yet: tap Apply.")
+    if meal:
+        return (f"De maaltijd {meal['name']} staat klaar. Nog niet opgeslagen: "
+                "controleer hem en sla hem zelf op." if nl else
+                f"The meal {meal['name']} is ready. Not saved yet: check it and save "
+                "it yourself.")
+    food = new_food or {}
+    guess = bool(food.get("is_estimate"))
+    return (f"{food.get('name', 'Het product')} staat klaar"
+            + (" (een schatting, geen etiketwaarden)" if guess else "")
+            + ". Nog niet opgeslagen: controleer de waarden en sla het zelf op." if nl else
+            f"{food.get('name', 'The food')} is ready"
+            + (" (an estimate, not label values)" if guess else "")
+            + ". Not saved yet: check the values and save it yourself.")
+
+
 async def ask(db: NutritionDB, history: list[dict], question: str,
               client=None, photo: dict | None = None, where: str = "",
               photo_earlier: bool = False) -> Reply:
@@ -467,14 +598,15 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         messages.append({"role": "user", "content": question})
     name = model(db)
     estimator = estimate_model(name)
-    instructions = system_prompt(about=settings.about_me(db), where=where)
+    instructions = system_blocks(about=settings.about_me(db), where=where)
     extra_in = extra_out = 0          # the estimates, at the estimator's price
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
     new_food: dict | None = None
     changes: dict | None = None
     meal: dict | None = None
-    tokens_in = tokens_out = 0
+    used = Tokens()
+    card_note = None                  # the model's line with a card: the answer
     searches = 0                      # web searches, billed per search
     searched = False
     found_urls: set[str] = set()      # pages web search found
@@ -494,8 +626,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             else:
                 tools = {"tools": TOOLS + web}
             request = dict(model=name, max_tokens=MAX_TOKENS_PHOTO if photo
-                           else MAX_TOKENS, system=instructions, messages=messages,
-                           **tools)
+                           else MAX_TOKENS, system=instructions,
+                           messages=_cached_to_here(messages), **tools)
             try:
                 response = await client.messages.create(**request)
             except Exception as problem:
@@ -515,8 +647,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         and getattr(block, "name", "") == "web_search"):
                     searched = True
                     lookups.append(("web_search", dict(getattr(block, "input", {}) or {})))
-            tokens_in += getattr(response.usage, "input_tokens", 0) or 0
-            tokens_out += getattr(response.usage, "output_tokens", 0) or 0
+            used.add(response)
             stop = response.stop_reason or ""
             text = "".join(b.text for b in response.content
                            if getattr(b, "type", "") == "text").strip()
@@ -542,8 +673,11 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 break
             messages.append({"role": "assistant", "content": response.content})
             results = []
+            carded = False            # a card was made in this round
             for call in calls:
                 arguments = dict(call.input or {})
+                if call.name in _PROPOSE:
+                    said = str(arguments.pop("note", "") or "").strip()
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     wrong = _from_products(arguments, products)
                     result = ({"error": wrong} if wrong
@@ -567,6 +701,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                            "himself, and these are not in what he "
                                            "wrote. Give a description instead, so "
                                            "the values are estimated."}
+                    if fresh:
+                        # the same thing as once before: the same values, no estimate
+                        await asyncio.to_thread(chat_actions.reuse_earlier, db, fresh)
                     unknown = chat_actions.new_foods(fresh) if fresh else []
                     if unknown:
                         # their values come from a more capable model
@@ -587,6 +724,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                                         MODEL_LABELS.get(estimator, ""))
                     if "proposal" in result:
                         proposal = fresh                     # the last one counts
+                        carded, card_note = True, said
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees this list with an Add and a "
                                           "Cancel button. Nothing is logged yet.",
@@ -620,6 +758,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                                        estimator, "")}}
                     if "proposal" in result:
                         new_food = result["proposal"]        # the last one counts
+                        carded, card_note = True, said
                         if arguments.get("photo_shows_it") is True:
                             # only then may his photo become its picture
                             new_food["photo_shows_it"] = True
@@ -632,6 +771,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     result = chat_actions.check_changes(db, arguments)
                     if "proposal" in result:
                         changes = result["proposal"]                # the last one counts
+                        carded, card_note = True, said
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees these changes with an Apply "
                                           "and a Cancel button. Nothing is changed "
@@ -640,6 +780,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     result = chat_actions.check_meal(db, arguments)
                     if "proposal" in result:
                         meal = result["proposal"]                   # the last one counts
+                        carded, card_note = True, said
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees this meal with a button that "
                                           "opens the meal builder, to check and save "
@@ -655,28 +796,29 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 results.append({"type": "tool_result", "tool_use_id": call.id,
                                 "content": _result_text(result),
                                 **({"is_error": True} if "error" in result else {})})
+            if carded and not any(r.get("is_error") for r in results):
+                # The card is the answer: no round more just to describe it.
+                # His line with it is the model's note, or one made here.
+                text = ""
+                break
+            card_note = None
             messages.append({"role": "user", "content": results})
     except Exception as problem:     # network, key, limit: say it, don't crash the page
-        dollars = (cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
+        dollars = (used.cost(name) + cost(estimator, extra_in, extra_out)
                    + searches * WEB_SEARCH_PRICE)
-        if tokens_in or tokens_out:
-            _add_usage(db, tokens_in + extra_in, tokens_out + extra_out, dollars)
+        if used.all_input or used.output:
+            _add_usage(db, used.all_input + extra_in, used.output + extra_out, dollars)
         kind = type(problem).__name__
         detail = str(getattr(problem, "message", "") or problem)[:300]
         return Reply(f"The assistant could not answer ({kind}): {detail}",
                      lookups, dollars, error=True)
 
-    dollars = (cost(name, tokens_in, tokens_out) + cost(estimator, extra_in, extra_out)
+    dollars = (used.cost(name) + cost(estimator, extra_in, extra_out)
                + searches * WEB_SEARCH_PRICE)
-    _add_usage(db, tokens_in + extra_in, tokens_out + extra_out, dollars)
-    if not text and proposal is not None:
-        text = "Here is what I would add."
-    if not text and new_food is not None:
-        text = "Here is the new food, for you to check."
-    if not text and changes is not None:
-        text = "Here is what I would change."
-    if not text and meal is not None:
-        text = "Here is the meal, for you to check."
+    _add_usage(db, used.all_input + extra_in, used.output + extra_out, dollars)
+    if not text and (proposal or new_food or changes or meal):
+        text = card_note or card_line(question, proposal=proposal, new_food=new_food,
+                                      changes=changes, meal=meal)
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")

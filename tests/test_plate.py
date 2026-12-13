@@ -13,7 +13,7 @@ from PIL import Image
 
 from nutrition import chat, chat_actions, nutrients
 from nutrition.db import today_iso
-from tests.test_chat import Scripted, response, text, use
+from tests.test_chat import Scripted, instructions, response, text, unmarked, use
 
 KAPSALON = {"name": "Kapsalon", "grams": 450,
             "description": "fries, döner meat, gouda, salad, garlic sauce"}
@@ -98,17 +98,18 @@ async def test_a_photo_goes_with_the_question_only(seeded):
     reply = await chat.ask(db, [], "What is on my plate?", client=client, photo=sent)
     first = client.sent[0]
     assert first["max_tokens"] == chat.MAX_TOKENS_PHOTO
-    image, words = first["messages"][-1]["content"]
+    image, words = unmarked(first["messages"])[-1]["content"]
     assert image == {"type": "image", "source": {"type": "base64",
                                                  "media_type": "image/webp", "data": "AAAA"}}
     assert words == {"type": "text", "text": "What is on my plate?"}
-    assert "photo of his plate" in first["system"]
+    assert "photo of his plate" in instructions(first)
     history = [{"role": "user", "content": "What is on my plate?"},
                {"role": "assistant", "content": reply.text}]
     await chat.ask(db, history, "The rice was 300 g", client=client)
     later = client.sent[1]
     assert later["max_tokens"] == chat.MAX_TOKENS
-    assert all(isinstance(m["content"], str) for m in later["messages"])   # no photo again
+    assert all(isinstance(m["content"], str)
+               for m in unmarked(later["messages"]))                       # no photo again
 
 
 # --- the panel ------------------------------------------------------------------------
@@ -251,10 +252,9 @@ def test_only_a_photo_that_shows_the_food_may_be_its_picture(seeded):
 
 async def test_the_chat_takes_his_values_without_an_estimate(seeded):
     db, _ = seeded
-    client = Scripted(response(use("propose_log", {"items": [SALAD]}), stop="tool_use"),
-                      response(text("Klaargezet: 680 g, 734 kcal.")))
+    client = Scripted(response(use("propose_log", {"items": [SALAD]}), stop="tool_use"))
     reply = await chat.ask(db, [], HIS_TEXT, client=client)
-    assert len(client.sent) == 2                       # no call to the estimator
+    assert len(client.sent) == 1                       # no call to the estimator
     salad, = reply.proposal["items"]
     assert salad["values_from"] == "him" and salad["new"]["energy_kcal"] == 108
 
@@ -339,7 +339,8 @@ async def test_the_photo_goes_along_with_follow_ups(seeded, user, monkeypatch):
     user.find(marker="ask-photo-remove").click()             # stop sending it
     await user.should_not_see("Your earlier photo still goes along.")
     await _ask(user, clients, "En nu?")
-    assert all(isinstance(m["content"], str) for m in clients[2].sent[0]["messages"])
+    assert all(isinstance(m["content"], str)
+               for m in unmarked(clients[2].sent[0]["messages"]))
 
 
 async def _ask(user, clients, question: str) -> None:

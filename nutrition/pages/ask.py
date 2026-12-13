@@ -244,7 +244,8 @@ def _whole_photo(proposal: dict) -> str | None:
 async def _image_for(item: dict) -> str:
     """The ``image_path`` for a new food from a chat card: the photo sent in
     the chat, else the one found online (Claude's crop), else the product's
-    photo URL from Open Food Facts, else none."""
+    photo URL from Open Food Facts, else the picture it had the last time
+    he logged it (``same_as``), else none."""
     if item.get("photo"):
         return labels.as_upload(item["photo"])
     if item.get("web_photo"):
@@ -253,7 +254,8 @@ async def _image_for(item: dict) -> str:
             return await run.io_bound(photopick.prepare, item["web_photo"], box)
         except (ValueError, OSError):
             return item["web_photo"].get("full", "")
-    return item.get("image", "")
+    # nothing new: the picture it had when he logged the same thing before
+    return item.get("image") or item.get("image_path") or ""
 
 
 def _data_uri(photo: dict) -> str:
@@ -1160,7 +1162,8 @@ def install(db: NutritionDB) -> None:
         Claude's pick, cropped as Claude suggests when it is used. The cross
         on the card leaves it off."""
         wanted = [i for i in proposal["items"] if not i.get("food_id")
-                  and not i.get("photo") and i.get("new")][:CARD_PHOTOS]
+                  and not i.get("photo") and i.get("new")
+                  and not i.get("image_path")][:CARD_PHOTOS]   # it has last time's
         if not wanted or not chat.available():
             return
         for item in wanted:

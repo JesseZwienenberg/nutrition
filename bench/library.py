@@ -151,6 +151,12 @@ def build(db) -> dict:
     e["d0_kwark_planned"] = db.add_entry(day(0), ids["kwark_mager"], 250, planned=True)
     ids["entries"] = e
 
+    # something from outside, logged just this once three days ago (an estimate)
+    db.add_entries(day(3), [({"name": "Broodje hete kip", "serving_grams": 190,
+                              "is_custom": 1, "is_estimate": 1, "icon": "🥪",
+                              **values(245, 13, 24, 3, 10.5, 2.2, 1.6, 1.4)}, 190)])
+    ids["once_hete_kip"] = db.entries_for_day(day(3))[-1]["food_id"]
+
     day_notes.set_note(db, day(1), "Lunch bij de bakker: broodje kipfilet. Nog loggen.")
     day_notes.set_note(db, day(4), "Bij oma: 2 stroopwafels en een cappuccino. Nog loggen.")
     return ids
