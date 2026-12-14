@@ -309,7 +309,9 @@ What the tests are:
   (`ask._photos_after_add` -> `photopick.auto_photo(..., once=True)`).
   **Getting it in (13 December).** A page can hand the chat something:
   `await ask.open_with(text, send=...)` (the panel hangs its `from_page` on the client
-  as `ph_ask`). Today has a box that sends to the chat (`today._chat_box`), and a logged
+  as `ph_ask`). Today has a box that sends to the chat (`today._chat_box`; its camera icon runs
+  `ask.PHOTO_FROM_PAGE` in the browser, which opens the chat's own picker through
+  `window.phChatPhoto` within his tap, then opens the chat unfocused), and a logged
   line's dialog has "Change with the chat" (`ask.change_text`: the entry with its
   `entry_id` in the box). `propose_log` may carry `replaces` (entry ids): the card comes
   instead of those entries, `apply` adds first and then removes them

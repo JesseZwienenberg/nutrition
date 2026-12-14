@@ -121,3 +121,43 @@ async def test_a_shortcut_opens_the_chat_at_once(seeded, user, monkeypatch):
     assert shortcuts["Photo of my plate"] == "/today?ask=photo"
     assert shortcuts["Log food"] == "/quick/"                       # still the first
     assert list(shortcuts)[0] == "Log food"
+
+
+# --- a photo from the box on Today -------------------------------------------------------
+async def test_the_camera_in_the_box_on_today_opens_the_chat_with_what_was_typed(
+        seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    await user.open(f"/today/{SOON}")
+    user.find(marker="today-ask").type("Lunch bij de bakker")
+    user.find(marker="today-ask-photo").click()
+    await user.should_see(marker="ask-box", retries=20)
+    box = next(iter(user.find(marker="ask-box").elements))
+    assert box.value == "Lunch bij de bakker"                 # moved, not sent
+    assert next(iter(user.find(marker="today-ask").elements)).value == ""
+    await user.should_see(marker="ask-photo")                  # where the photo arrives
+
+
+def test_the_camera_opens_the_chats_picker_within_his_tap():
+    import json
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("node is not installed")
+
+    def tap(with_chat: bool) -> dict:
+        script = f"""
+const done = [];
+globalThis.window = {{}};
+if ({json.dumps(with_chat)}) window.phChatPhoto = () => done.push('picker');
+const emit = () => done.push('server');
+({ask.PHOTO_FROM_PAGE})();
+console.log(JSON.stringify(done));
+"""
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+        return json.loads(out.stdout)
+    assert tap(True) == ["picker", "server"]          # the picker first: still his tap
+    assert tap(False) == ["server"]                    # no chat script yet: no error
+    assert ask._PICK_PHOTO_JS % {"picker": 7} == (
+        "window.phChatPhoto = () => runMethod(7, 'pickFiles', [])")

@@ -213,7 +213,10 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
 - **A box on Today.** "Dat je een invoerveld hebt boven vandaag": under Add
   food, "Or tell the chat what you ate…". What he types there is sent to the
   chat, which opens with its card for that day. The card shows in the chat
-  panel, not in the page itself. (13 December)
+  panel, not in the page itself. (13 December) With a camera icon in the box,
+  as in the chat: it opens the chat's photo picker, and the chat opens with
+  what he typed in its box; he taps Send there. (14 December: "Ik mis een
+  afbeelding icoontje in het tekstvak")
 - **The question box is never under the keyboard.** The panel moves up with
   the phone's keyboard and back down when it closes. Before, "Change with the
   chat" opened the chat with the keyboard over the box (14 December): the
