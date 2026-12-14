@@ -218,6 +218,13 @@ def change(entry: str, action: str, grams: float | None = None, to_day: int | No
     return f"wijziging: {entry} {action}", check
 
 
+def instead_of(entry: str):
+    def check(r):
+        got = [x["entry_id"] for x in (r.reply.proposal or {}).get("replaces", [])]
+        return None if got == [r.ids["entries"][entry]] else f"vervangt: {got}"
+    return f"komt in plaats van {entry}", check
+
+
 def new_food(kcal: float, estimate: bool):
     def check(r):
         food = r.reply.new_food
@@ -431,6 +438,10 @@ def cases() -> list[Case]:
         Case("gepland-gegeten", "Gepland wordt gegeten",
              [Turn("De geplande kwark van vandaag heb ik gegeten")],
              [change("d0_kwark_planned", "eaten")], "#43"),
+        Case("vervangen", "Wat iets echt was: één kaart die het gelogde vervangt",
+             [Turn("De kipfilet van gisteren was eigenlijk een zalmfilet van 125 gram")],
+             [card(), on_day(1), has("zalm", 125), instead_of("d1_kip"), lines(1)],
+             "13 dec: verbeteren vanuit de dag"),
         # --- planner, questions, library ----------------------------------------------------
         Case("plan-morgen", "Een plan komt van de planner, als gepland",
              [Turn("Plan morgen voor me")],

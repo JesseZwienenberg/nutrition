@@ -203,8 +203,11 @@ _VOICE_JS = """
 # The question box's Enter: send (and no new line) only where there is a
 # real keyboard, i.e. not on a touch screen; never while a word is still
 # being composed (autocorrect, accents).
+# A touch screen is "pointer: coarse". Not "hover: none" as well: Samsung
+# phones say their touch screen can hover (like a touchpad), so with that in
+# the test Enter kept sending on his phone.
 _ENTER_SENDS = """(e) => {
-  if (e.isComposing || matchMedia('(hover: none) and (pointer: coarse)').matches) return;
+  if (e.isComposing || matchMedia('(pointer: coarse)').matches) return;
   e.preventDefault();
   emit();
 }"""
@@ -290,6 +293,25 @@ def _photos_after_add(db: NutritionDB, proposal: dict, entry_ids: list[int]) -> 
                     name=f"photo for food {foods[entry]}")
     except Exception as problem:      # a photo is a nicety: never in the way of Add
         print(f"chat: no photo after Add: {problem}")
+
+
+async def open_with(text: str = "", send: bool = False) -> bool:
+    """From a page: open the chat with ``text`` in its box, or sent at once.
+    False when this page has no chat (no panel was installed)."""
+    hand_over = getattr(ui.context.client, "ph_ask", None)
+    if hand_over is None:
+        return False
+    await hand_over(text, send)
+    return True
+
+
+def change_text(row: dict, day: str) -> str:
+    """What goes into the chat's box for "Change with the chat" on a logged
+    line: which entry, for him to finish with what it really was."""
+    name = (f'{row["group_name"]} - {row["name"]}' if row.get("group_name")
+            else row["name"])
+    return (f'Wijzig {name} ({fmt(row["grams"], "g")} g, {day}, '
+            f'entry_id {row["entry_id"]}): ')
 
 
 def take_just_added() -> dict | None:
@@ -690,6 +712,10 @@ def install(db: NutritionDB) -> None:
                 f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"):
             ui.label(("Plan for " if proposal["planned"] else "Add to ") + when
                      ).classes("text-sm").style("font-weight:600")
+            for old in proposal.get("replaces") or []:
+                ui.label(f'Instead of {old["name"]}, {fmt(old["grams"], "g")} g'
+                         + ("" if old["day"] == day else f' on {old["day"]}')).classes(
+                    "text-xs").style(f"color:{theme.NOTE}").mark("ask-replaces")
             as_one = bool(proposal.get("as_one")) and len(items) > 1
             if len(items) > 1 and is_open:
                 # the whole as one product, just this once (a wrap, not its parts)
@@ -946,6 +972,9 @@ def install(db: NutritionDB) -> None:
                         item["image_path"] = await _image_for(item)
                 if message.get("proposal_state") != "adding":
                     return
+                # what it comes instead of, as it was: for the Undo on the day
+                was = [snap for snap in (db.entry_snapshot(r["entry_id"])
+                                         for r in proposal.get("replaces") or []) if snap]
                 new_ids = chat_actions.apply(db, proposal)
                 message["proposal_state"] = "added"
                 _photos_after_add(db, proposal, new_ids)
@@ -956,7 +985,7 @@ def install(db: NutritionDB) -> None:
                     # the new lines lit up and an Undo (pages/today.py).
                     store = _store()
                     store["open"] = False
-                    store["just_added"] = {"day": day, "ids": new_ids}
+                    store["just_added"] = {"day": day, "ids": new_ids, "was": was}
                     ui.navigate.to(f"/today/{day}")
 
             def cancel() -> None:
@@ -1407,6 +1436,17 @@ def install(db: NutritionDB) -> None:
     # send button is right there, so there Enter is just a new line.
     box.on("keydown.enter.exact", lambda: send(), js_handler=_ENTER_SENDS)
 
+    async def from_page(text: str = "", send_it: bool = False) -> None:
+        """A page hands the chat something: opened, with ``text`` sent, or put
+        in the box (the cursor after it) for him to finish. See ``open_with``."""
+        show()
+        if send_it and text.strip():
+            await send(text)
+            return
+        box.value = text
+        box.run_method("focus")
+    client.ph_ask = from_page
+
     async def restore() -> None:
         """After moving to another page: open again if it was open. Also
         wires up the microphone, once the browser is there to ask."""
@@ -1426,8 +1466,20 @@ def install(db: NutritionDB) -> None:
             ui.on("ph_timing", measured)
             ui.run_javascript(timing.BROWSER_JS % {"launcher": launcher.id,
                                                    "panel": panel.id})
-        if _store()["open"]:
+        # /today?ask=1: a shortcut on the phone's home screen opens the chat
+        # at once, ready to type; ?ask=photo also asks for a photo (a browser
+        # may refuse that without a tap: the camera button is right there).
+        wanted = ""
+        try:
+            wanted = client.request.query_params.get("ask", "")
+        except Exception:
+            pass
+        if _store()["open"] or wanted:
             with panel:
                 show()
+                if wanted:
+                    box.run_method("focus")
+                if wanted == "photo":
+                    ui.run_javascript(f"runMethod({picker.id}, 'pickFiles', [])")
 
     ui.timer(0, restore, once=True)

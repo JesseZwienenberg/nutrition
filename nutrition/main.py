@@ -57,7 +57,10 @@ MANIFEST = {
          "type": "image/png", "purpose": "maskable"},
     ],
     # Log food: the quick page, which opens at once, offline too (see below)
+    # ... and the chat, opened at once on today (pages/ask.py reads ?ask=)
     "shortcuts": [{"name": "Log food", "url": "/quick/"},
+                  {"name": "Tell the chat", "url": "/today?ask=1"},
+                  {"name": "Photo of my plate", "url": "/today?ask=photo"},
                   {"name": "Weigh in", "url": "/weight"}],
 }
 

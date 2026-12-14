@@ -1,0 +1,123 @@
+"""Getting it into the chat (13 December): the box on Today, the shortcuts on
+the home screen, and "Change with the chat" on a logged line, which swaps the
+entry for what it really was. Scripted client: no network, no key."""
+from __future__ import annotations
+
+from nutrition import chat, chat_actions
+from nutrition.pages import ask
+from tests.test_chat import SOON, Scripted, instructions, response, use
+
+
+def _logged(db, ids, grams=150.0) -> int:
+    return db.add_entries(SOON, [(ids["chicken"], grams)])[0]
+
+
+# --- instead of what was logged ------------------------------------------------------
+def test_a_card_can_come_instead_of_a_logged_entry(seeded):
+    db, ids = seeded
+    old = _logged(db, ids)
+    card = chat_actions.check(db, {"day": SOON, "replaces": [old], "items": [
+        {"food_id": ids["banana"], "grams": 120}]})["proposal"]
+    assert card["replaces"] == [{"entry_id": old, "day": SOON, "name": "Chicken breast",
+                                 "grams": 150}]
+    note = chat_actions.card_note({"proposal": card})
+    assert f"instead of Chicken breast 150 g (entry_id {old})" in note
+    new = chat_actions.apply(db, card)
+    rows = db.entries_for_day(SOON)
+    assert [r["entry_id"] for r in rows] == new and rows[0]["food_id"] == ids["banana"]
+    for wrong, word in (([999999], "no entry with id"), (["x"], "entry_ids")):
+        assert word in chat_actions.check(db, {"replaces": wrong, "items": [
+            {"food_id": ids["banana"], "grams": 120}]})["error"]
+    plain = chat_actions.check(db, {"items": [{"food_id": ids["banana"], "grams": 1}]})
+    assert "replaces" not in plain["proposal"]
+
+
+def test_with_several_days_what_is_replaced_stays_on_the_first_card(seeded):
+    db, ids = seeded
+    first, second = chat_actions.by_day({"replaces": [5], "items": [
+        {"food_id": ids["banana"], "grams": 120},
+        {"food_id": ids["chicken"], "grams": 100, "day": "yesterday"}]})
+    assert first["replaces"] == [5] and "replaces" not in second
+
+
+async def test_the_chat_is_told_how_to_swap_and_to_use_an_entry_id_it_is_given(seeded):
+    db, ids = seeded
+    old = _logged(db, ids)
+    client = Scripted(response(use("propose_log", {"day": SOON, "replaces": [old], "items": [
+        {"food_id": ids["banana"], "grams": 120}]}), stop="tool_use"))
+    reply = await chat.ask(db, [], ask.change_text(
+        {"entry_id": old, "name": "Chicken breast", "group_name": None, "grams": 150.0},
+        SOON) + "dat was een banaan", client=client)
+    assert reply.proposal["replaces"][0]["entry_id"] == old and len(client.sent) == 1
+    rules = instructions(client.sent[0])
+    assert "replaces holding its entry_id" in rules
+    assert "names an entry_id, use it as it is" in rules
+
+
+def test_what_change_with_the_chat_puts_in_the_box():
+    row = {"entry_id": 12, "name": "Franse Magere", "group_name": "Kwark", "grams": 250.0}
+    assert ask.change_text(row, "2026-12-13") == (
+        "Wijzig Kwark - Franse Magere (250 g, 2026-12-13, entry_id 12): ")
+
+
+# --- from the day ---------------------------------------------------------------------
+async def test_the_box_on_today_sends_to_the_chat_and_undo_puts_back_what_was_replaced(
+        seeded, user, monkeypatch):
+    db, ids = seeded
+    old = _logged(db, ids)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    sent = []
+
+    def scripted():
+        client = Scripted(response(use("propose_log", {
+            "day": SOON, "replaces": [old],
+            "items": [{"food_id": ids["banana"], "grams": 120}]}), stop="tool_use"))
+        sent.append(client)
+        return client
+    monkeypatch.setattr(chat, "_client", scripted)
+    await user.open(f"/today/{SOON}")
+    user.find(marker="today-ask").type("De kip was eigenlijk een banaan")
+    user.find(marker="today-ask-send").click()
+    await user.should_see(f"Add to {SOON}", retries=20)          # the chat opened itself
+    await user.should_see("Instead of Chicken breast, 150 g")
+    assert "De kip was eigenlijk een banaan" in str(sent[0].sent[0]["messages"][-1])
+    assert f"Today, the day {SOON}" in instructions(sent[0].sent[0])   # it knows the day
+    user.find(marker="ask-add").click()
+    await user.should_see("Added 1 line from the chat", retries=20)
+    assert [r["food_id"] for r in db.entries_for_day(SOON)] == [ids["banana"]]
+    user.find(marker="undo").click()
+    await user.should_not_see(marker="just-added")
+    rows = db.entries_for_day(SOON)
+    assert [(r["food_id"], r["grams"]) for r in rows] == [(ids["chicken"], 150)]
+
+
+async def test_without_a_key_there_is_no_box_on_today(seeded, user, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    await user.open(f"/today/{SOON}")
+    await user.should_not_see(marker="today-ask")
+
+
+async def test_change_with_the_chat_opens_it_with_the_entry_in_the_box(
+        seeded, user, monkeypatch):
+    db, ids = seeded
+    old = _logged(db, ids)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    await user.open(f"/today/{SOON}")
+    user.find(marker=f"entry-{old}").click()
+    user.find(marker="entry-with-chat").click()
+    await user.should_see(marker="ask-box")
+    box = next(iter(user.find(marker="ask-box").elements))
+    assert box.value == f"Wijzig Chicken breast (150 g, {SOON}, entry_id {old}): "
+
+
+# --- from the home screen ----------------------------------------------------------------
+async def test_a_shortcut_opens_the_chat_at_once(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    await user.open("/today?ask=1")
+    await user.should_see(marker="ask-box", retries=20)
+    from nutrition import main        # here: the page tests run main.py anew each time
+    shortcuts = {s["name"]: s["url"] for s in main.MANIFEST["shortcuts"]}
+    assert shortcuts["Tell the chat"] == "/today?ask=1"
+    assert shortcuts["Photo of my plate"] == "/today?ask=photo"
+    assert shortcuts["Log food"] == "/quick/"                       # still the first
+    assert list(shortcuts)[0] == "Log food"

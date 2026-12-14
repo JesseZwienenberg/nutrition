@@ -111,6 +111,12 @@ PROPOSE_LOG = {
                        "description": "true when he asked to log it as one product "
                                       "(give together_name too)."},
             "note": NOTE,
+            "replaces": {"type": "array", "items": {"type": "integer"},
+                         "description": "entry_ids (from day_summary, or named in "
+                                        "his message) of logged entries these items "
+                                        "come instead of, when he says what something "
+                                        "he logged really was. Add then swaps them: "
+                                        "one card, not a removal and a new log."},
             "items": {
                 "type": "array", "minItems": 1, "maxItems": MAX_ITEMS,
                 "items": {"type": "object",
@@ -313,7 +319,23 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
                     "kcal_per_100": per_100, "energy_kcal": round(per_100 * grams / 100)})
     together = str(arguments.get("together_name") or "").strip()[:MAX_NAME]
+    replaced = []
+    if arguments.get("replaces"):
+        try:
+            ids = sorted({int(i) for i in arguments["replaces"]})
+        except (TypeError, ValueError):
+            return {"error": "replaces must hold entry_ids (integers) from day_summary"}
+        entries = db.entries_by_id(ids)
+        gone = [i for i in ids if i not in entries]
+        if gone:
+            return {"error": f"there is no entry with id {gone[0]}; take entry_id from "
+                             "day_summary"}
+        replaced = [{"entry_id": i, "day": entries[i]["day"],
+                     "name": (f'{entries[i]["group_name"]} - {entries[i]["name"]}'
+                              if entries[i]["group_name"] else entries[i]["name"]),
+                     "grams": round(entries[i]["grams"], 1)} for i in ids]
     return {"proposal": {"day": day, "planned": bool(arguments.get("planned")),
+                         **({"replaces": replaced} if replaced else {}),
                          "items": out,
                          "energy_kcal": sum(i["energy_kcal"] for i in out),
                          "together_name": together or together_default(out),
@@ -343,9 +365,12 @@ def by_day(arguments: dict) -> list[dict] | str:
         return str(problem)
     if len(days) == 1 or not isinstance(arguments.get("items"), list):
         return [{**arguments, "day": first}]
-    whole = {k: v for k, v in arguments.items() if k not in ("together_name", "as_one")}
-    return [{**whole, "day": day, "items": items}
-            for day, items in days.items() if items]
+    whole = {k: v for k, v in arguments.items()
+             if k not in ("together_name", "as_one", "replaces")}
+    parts = [{**whole, "day": day, "items": items} for day, items in days.items() if items]
+    if arguments.get("replaces"):        # what it comes instead of: on the first card
+        parts[0]["replaces"] = arguments["replaces"]
+    return parts
 
 
 def drop_added(arguments: dict, added: list[dict]) -> list[str]:
@@ -519,6 +544,10 @@ def card_note(message: dict) -> str:
         state = _STATES.get(message.get("proposal_state", "open"), "")
         whole = (f' as one product "{proposal.get("together_name", "")}"'
                  if proposal.get("as_one") else "")
+        if proposal.get("replaces"):
+            whole += " instead of " + ", ".join(
+                f'{r["name"]} {r["grams"]:g} g (entry_id {r["entry_id"]})'
+                for r in proposal["replaces"])
         notes.append(f'[Card: {"plan" if proposal["planned"] else "log"} for '
                      f'{proposal["day"]}{whole}, {state}: ' + "; ".join(parts) + "]")
     if message.get("remember"):
@@ -571,8 +600,10 @@ def apply(db: NutritionDB, proposal: dict) -> list[int]:
     saved into the library (it then has a ``food_id``) or ``choice`` "once"."""
     if proposal.get("as_one"):
         food, grams = combine(db, proposal, proposal.get("together_name", ""))
-        return db.add_entries(proposal["day"], [(food, grams)],
-                              planned=proposal["planned"])
+        new = db.add_entries(proposal["day"], [(food, grams)],
+                             planned=proposal["planned"])
+        _take_out_replaced(db, proposal)
+        return new
     rows = []
     for item in proposal["items"]:
         if item.get("food_id"):
@@ -584,7 +615,18 @@ def apply(db: NutritionDB, proposal: dict) -> list[int]:
                          item["grams"]))
         else:
             raise ValueError(f"{item['name']}: library or just this once?")
-    return db.add_entries(proposal["day"], rows, planned=proposal["planned"])
+    new = db.add_entries(proposal["day"], rows, planned=proposal["planned"])
+    _take_out_replaced(db, proposal)
+    return new
+
+
+def _take_out_replaced(db: NutritionDB, proposal: dict) -> None:
+    """The entries a card comes instead of go out, after the new ones are in:
+    if anything fails in between he has both, never neither."""
+    gone = [{"entry_id": r["entry_id"], "action": "remove"}
+            for r in proposal.get("replaces") or []]
+    if gone:
+        db.apply_entry_changes(gone)
 
 
 # --- a new food ----------------------------------------------------------------

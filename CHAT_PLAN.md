@@ -89,13 +89,22 @@ after another.
 
 ### Block 4: getting it in
 
-- [ ] A box above Today: type there, and the card appears in the day.
-- [ ] The return key is a new line on his Samsung.
-- [ ] Shortcuts on the home screen: "Log" and "Photo".
-- [ ] Change a logged line from the day: "Change with the chat".
+- [x] A box on Today: type there, and the chat opens with its card for that
+  day. (The card shows in the chat panel, not inside the page.)
+- [x] The return key is a new line on his Samsung. To confirm on his phone.
+- [x] Shortcuts on the home screen: "Tell the chat" and "Photo of my plate".
+  To confirm on his phone (reinstall or update the app first).
+- [x] Change a logged line from the day: "Change with the chat", and a card
+  that comes instead of the logged entry.
 
 ### Then
 
+- [ ] **Blocked since 13 December, 12:26:** GitHub does not start jobs
+  ("recent account payments have failed or your spending limit needs to be
+  increased"). Block 1 (#81) is merged but was never deployed; blocks 2 to 4
+  wait as pull requests. Jesse has to look at Billing and plans on GitHub.
+  Then: run the deploy of main again, merge the waiting pull requests in
+  order (rebase each on main first), and check each deploy.
 - [ ] One whole round of the bench on Fast (agreed), compare with the
   baseline, repair what it shows (a second run under 10 cents).
 - [ ] Tell him what to try on his phone.
