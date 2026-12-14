@@ -21,8 +21,10 @@ only speed up logging library foods have a low priority.
 - He uses the app mostly on his Samsung phone, in Samsung Internet.
 - **Money.** The chat bench (`bench/`) costs real money. A run stays at about
   10 cents (`--only` the situations a change is about). Anything more only
-  after asking him. He agreed to **one whole round on Fast** (about $0.15 to
-  $0.30) after the first go below, and nothing on Balanced.
+  after asking him. Spent so far: $4.31 for the baseline (13 December, Fast
+  and Balanced), $0.12 for the round after the first go (14 December, Fast).
+- **GitHub Actions.** The repository is public since 14 December, so its
+  minutes are free; the workflow is frugal anyway (see CLAUDE.md, Pitfalls).
 - Build in a few pull requests, each with ordinary tests (free), merged when
   green. The paid bench runs once at the end of a go, not per pull request.
   New situations are not first run against the old code (that costs money
@@ -99,15 +101,43 @@ after another.
 
 ### Then
 
-- [ ] **Blocked since 13 December, 12:26:** GitHub does not start jobs
-  ("recent account payments have failed or your spending limit needs to be
-  increased"). Block 1 (#81) is merged but was never deployed; blocks 2 to 4
-  wait as pull requests. Jesse has to look at Billing and plans on GitHub.
-  Then: run the deploy of main again, merge the waiting pull requests in
-  order (rebase each on main first), and check each deploy.
-- [ ] One whole round of the bench on Fast (agreed), compare with the
-  baseline, repair what it shows (a second run under 10 cents).
-- [ ] Tell him what to try on his phone.
+- [x] GitHub stopped starting jobs on 13 December (the month's free Actions
+  minutes were used up). On 14 December the repository was made public
+  (Actions are free there) and the workflow made frugal (#85). Blocks 1 to 4
+  went live the same morning (#81 to #84).
+- [x] One whole round of the bench on Fast (14 December, commit 6b61fbe).
+- [ ] Jesse tries it on his phone (what to try: below).
+
+**The round after the first go** (14 December, Fast):
+
+| | Baseline (13 Dec) | After the first go |
+|---|---|---|
+| Right | 32 of 39 | 43 of 44 (plus 1 not built) |
+| Cost of the round | $0.31 | $0.12 |
+| A simple log | about $0.004 | about $0.001 |
+| Until the card is there | median 4 s, slowest 40 s | median 2.8 s, slowest 8 s |
+| Until everything is done | | median 3 s, slowest 26 s |
+| Answers with "u" | some | 0 of 49 |
+
+The bench asks its questions within minutes of each other, so most of them
+read the prompt cache: that is the best case. A single question after more
+than five minutes pays to store the cache (a quarter more than plain input on
+that part); with a round less per log it should still cost less than before,
+but that is an estimate, not measured.
+
+Still wrong: "driekwart stokbrood" got his library's sliced white bread
+("Brood - Wit", 190 g) instead of a new food. Close in values, and the
+answer said so, but against the rule "a library food only when it is the
+same thing". The variation by chat is not built (on purpose, see below).
+
+What he should try on his phone: a dish from outside ("broodje kroket bij de
+bakker"): the card at once, its kcal a moment later, Small/Normal/Large and
+the range; Add: the chat goes away, the line lights up, Undo; on another
+day's page "vandaag een appel"; after Add "o ja, ook nog een stroopwafel";
+"gisteren een appel en vandaag een banaan"; the return key in the chat box;
+the box on Today; a logged line → the chat icon → "… was eigenlijk zalm";
+a lasting correction ("met een bolletje bedoel ik altijd…") → Remember this?;
+the shortcuts (long press on the app icon; the app may need reinstalling).
 
 ## Second go (after he has tried the first on his phone)
 
