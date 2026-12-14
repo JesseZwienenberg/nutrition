@@ -170,8 +170,13 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   bottom:calc(72px + env(safe-area-inset-bottom)); width:52px; height:52px;
   background:var(--ph-primary) !important; color:#fff !important;
   box-shadow:0 6px 18px rgba(0,0,0,.22) !important; }}
-.ph-chat {{ position:fixed; z-index:2100; left:0; right:0; bottom:0;
-  height:min(82dvh, 700px); display:flex; flex-direction:column;
+/* --ph-kb: how much of the screen's bottom the phone's keyboard covers, and
+   --ph-vvh: the height still visible (pages/ask.py, _KEYBOARD_JS). A fixed
+   panel at bottom:0 sits under the keyboard otherwise, and the browser only
+   scrolls a box into view when he taps it himself. */
+.ph-chat {{ position:fixed; z-index:2100; left:0; right:0; bottom:var(--ph-kb, 0px);
+  height:min(82dvh, 700px, calc(var(--ph-vvh, 100dvh) - 8px));
+  display:flex; flex-direction:column;
   background:var(--ph-surface); border:1px solid var(--ph-line);
   border-radius:22px 22px 0 0; box-shadow:0 -10px 40px rgba(0,0,0,.25); }}
 .ph-chat-thread {{ flex:1 1 auto; min-height:0; overflow-y:auto;
@@ -187,8 +192,9 @@ html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
   50% {{ box-shadow:0 0 0 9px rgba(201,96,63,0); }} }}
 @media (min-width:600px) {{
   .ph-chat-fab {{ left:auto; right:24px; bottom:24px; }}
-  .ph-chat {{ left:auto; right:24px; bottom:24px; width:430px;
-    height:min(660px, calc(100dvh - 48px)); border-radius:22px;
+  .ph-chat {{ left:auto; right:24px; bottom:calc(24px + var(--ph-kb, 0px)); width:430px;
+    height:min(660px, calc(100dvh - 48px), calc(var(--ph-vvh, 100dvh) - 48px));
+    border-radius:22px;
     box-shadow:0 12px 44px rgba(0,0,0,.25); }}
 }}
 /* the assistant's answers (Markdown) */

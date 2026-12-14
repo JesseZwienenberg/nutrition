@@ -212,6 +212,30 @@ _ENTER_SENDS = """(e) => {
   emit();
 }"""
 
+# The panel stays above the phone's keyboard. The keyboard only shrinks the
+# visible part of the page (the visual viewport), not the page itself, so the
+# panel, fixed to the bottom, would sit under it. The browser scrolls a box
+# into view when he taps it himself, but not when a page opens the chat with
+# the box focused ("Change with the chat", the shortcut): then the box was
+# hidden (14 December). So the panel follows what is visible: --ph-kb is how
+# much the keyboard covers, --ph-vvh how much is left (core/theme.py). Left
+# alone while the page is pinch-zoomed.
+_KEYBOARD_JS = """(() => {
+  const vv = window.visualViewport;
+  if (!vv || window.phKeyboard) return;
+  window.phKeyboard = true;
+  const root = document.documentElement.style;
+  const place = () => {
+    const zoomed = vv.scale > 1.01;
+    const covered = zoomed ? 0 : Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    root.setProperty('--ph-kb', Math.round(covered) + 'px');
+    root.setProperty('--ph-vvh', Math.round(zoomed ? window.innerHeight : vv.height) + 'px');
+  };
+  vv.addEventListener('resize', place);
+  vv.addEventListener('scroll', place);
+  place();
+})()"""
+
 _VOICE_ERRORS = {
     "not-allowed": "The microphone is blocked. Allow it for this site in the "
                    "browser (the icon left of the address), then try again.",
@@ -1454,6 +1478,7 @@ def install(db: NutritionDB) -> None:
             await client.connected(timeout=30)
         except TimeoutError:
             return
+        ui.run_javascript(_KEYBOARD_JS)
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
                                        "box": box.id,
                                        "quiet_ms": VOICE_QUIET_SECONDS * 1000,
