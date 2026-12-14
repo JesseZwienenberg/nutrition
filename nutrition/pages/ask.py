@@ -236,6 +236,13 @@ _KEYBOARD_JS = """(() => {
   place();
 })()"""
 
+# A photo for the chat from another place on the page (the box on Today):
+# the chat's own picker is opened in the browser, within his tap, so the phone
+# offers the camera; then the server opens the chat. The chat's script makes
+# window.phChatPhoto once it is there.
+_PICK_PHOTO_JS = "window.phChatPhoto = () => runMethod(%(picker)s, 'pickFiles', [])"
+PHOTO_FROM_PAGE = "() => { if (window.phChatPhoto) window.phChatPhoto(); emit(); }"
+
 _VOICE_ERRORS = {
     "not-allowed": "The microphone is blocked. Allow it for this site in the "
                    "browser (the icon left of the address), then try again.",
@@ -319,13 +326,15 @@ def _photos_after_add(db: NutritionDB, proposal: dict, entry_ids: list[int]) -> 
         print(f"chat: no photo after Add: {problem}")
 
 
-async def open_with(text: str = "", send: bool = False) -> bool:
+async def open_with(text: str = "", send: bool = False, focus: bool = True) -> bool:
     """From a page: open the chat with ``text`` in its box, or sent at once.
-    False when this page has no chat (no panel was installed)."""
+    ``focus``: put the cursor in the box (not while a photo is being picked:
+    the keyboard would come up over the camera). False when this page has no
+    chat (no panel was installed)."""
     hand_over = getattr(ui.context.client, "ph_ask", None)
     if hand_over is None:
         return False
-    await hand_over(text, send)
+    await hand_over(text, send, focus)
     return True
 
 
@@ -1460,15 +1469,17 @@ def install(db: NutritionDB) -> None:
     # send button is right there, so there Enter is just a new line.
     box.on("keydown.enter.exact", lambda: send(), js_handler=_ENTER_SENDS)
 
-    async def from_page(text: str = "", send_it: bool = False) -> None:
+    async def from_page(text: str = "", send_it: bool = False, focus: bool = True) -> None:
         """A page hands the chat something: opened, with ``text`` sent, or put
         in the box (the cursor after it) for him to finish. See ``open_with``."""
         show()
         if send_it and text.strip():
             await send(text)
             return
-        box.value = text
-        box.run_method("focus")
+        if text or not box.value:
+            box.value = text
+        if focus:
+            box.run_method("focus")
     client.ph_ask = from_page
 
     async def restore() -> None:
@@ -1479,6 +1490,7 @@ def install(db: NutritionDB) -> None:
         except TimeoutError:
             return
         ui.run_javascript(_KEYBOARD_JS)
+        ui.run_javascript(_PICK_PHOTO_JS % {"picker": picker.id})
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
                                        "box": box.id,
                                        "quiet_ms": VOICE_QUIET_SECONDS * 1000,

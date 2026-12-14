@@ -247,10 +247,22 @@ def _chat_box(state: dict) -> None:
         box.value = ""
         await ask.open_with(text, send=True)
 
+    async def photo() -> None:
+        """The camera icon: the chat's photo picker opens in the browser
+        (ask.PHOTO_FROM_PAGE), and the chat opens with what was typed here in
+        its box; the photo arrives there, and he taps Send."""
+        text = (box.value or "").strip()
+        box.value = ""
+        await ask.open_with(text, focus=False)
+
     with ui.row().classes("w-full items-center no-wrap gap-2"):
         box = ui.input(placeholder="Or tell the chat what you ate…").props(
             'outlined dense rounded enterkeyhint=send aria-label="Tell the chat what '
             'you ate"').classes("grow").on("keydown.enter", send).mark("today-ask")
+        with box.add_slot("prepend"):
+            ui.button(icon="photo_camera").props(
+                'flat round dense color=primary aria-label="A photo for the chat"'
+                ).on("click", photo, js_handler=ask.PHOTO_FROM_PAGE).mark("today-ask-photo")
         ui.button(icon="send", on_click=send, color=None).props(
             'unelevated round dense aria-label="Send to the chat"').style(
             f"background:{theme.PRIMARY};color:white;flex:0 0 auto").mark("today-ask-send")
