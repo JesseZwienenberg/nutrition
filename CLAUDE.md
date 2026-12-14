@@ -496,10 +496,13 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   the page before. A page with no page of the app before it goes Home
   (`theme.BACK_HOME_SCRIPT`, also on `/paused`; touch screens only, since on a computer Esc
   is a close request too): at its first tap Home is put in the history under it (an entry
-  added before a tap is skipped by Chrome's back), and before that a `CloseWatcher` tries.
-  On the installed app the back gesture did not reach it right after opening, so that case
-  may still close the app. Desktop Esc is handled in the page, Android back by the
-  browser: an Esc test in desktop Chrome does not prove the phone. The quick page keeps
+  added before a tap is skipped by Chrome's back), and before that a `CloseWatcher`.
+  Android's back reaches a close watcher only in the frame Chrome holds as focused
+  (`CloseListenerManager.java`), and a just-opened app has none until a tap or until
+  something in the page takes focus: so the script focuses an element of its own for a
+  moment (`focusFrame`; `window.focus()` does nothing without a tap). Without that, back
+  right after opening closed the app on Jesse's phone. Desktop Esc is handled in the page,
+  Android back by the browser: an Esc test in desktop Chrome does not prove the phone. The quick page keeps
   the phone's own back.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).

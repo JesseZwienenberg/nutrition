@@ -1,7 +1,7 @@
 """The back gesture on a phone (theme.BACK_HOME_SCRIPT): on a page with no page
 of the app before it, back goes Home instead of closing the app. Before the
-first tap through a CloseWatcher, from the first tap on through Home put into
-the history under the page. The script runs with node against a fake
+first tap through a CloseWatcher (for which the page takes focus), from the
+first tap on through Home put into the history under the page. The script runs with node against a fake
 browser; skipped where node is not installed."""
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ needs_node = pytest.mark.skipif(not NODE, reason="node is not installed")
 # A fake browser around the script. ``s.steps`` is what happens after the page
 # loaded: "back" (the gesture: the newest CloseWatcher gets it, if one is
 # active), "tap" / "tap-without-activation" (a pointerup), "esc" (an Escape
-# keydown), "popstate:<json>".
+# keydown), "popstate:<json>", "body" (the page's body arrives, for a script
+# that ran in the head before it) and "load".
 FAKE = """
 const s = SETUP;
 const log = [];
@@ -46,7 +47,21 @@ globalThis.history = {
   pushState: (state, _, url) => log.push(['pushState', state, url]),
 };
 globalThis.matchMedia = (q) => ({matches: s.touch && q === '(pointer: coarse)'});
-globalThis.focus = () => log.push(['focus']);
+// the page's own focus: an element made for it, focused and taken out again
+const body0 = {
+  appendChild: (el) => { el.inPage = true; },
+  removeChild: (el) => { el.inPage = false; if (doc.activeElement === el) doc.activeElement = body; },
+};
+const body = s.body ? body0 : null;
+const doc = globalThis.document = {
+  body: body, documentElement: {}, activeElement: s.focusedElement ? {} : body,
+  createElement: (tag) => ({tag: tag, style: {}, focus(options) {
+    if (!this.inPage || this.tabIndex !== -1 || !options.preventScroll) return;
+    doc.activeElement = this;
+    log.push(['focus']);
+  }}),
+  addEventListener: (t, f) => { (listeners['document ' + t] = listeners['document ' + t] || []).push(f); },
+};
 Object.defineProperty(globalThis, 'navigator', {
   value: {userActivation: {get isActive() { return active; }}},
   configurable: true, writable: true,
@@ -67,6 +82,11 @@ for (const step of s.steps) {
   } else if (step === 'esc') {
     active = true;
     fire('keydown', {type: 'keydown', key: 'Escape'});
+  } else if (step === 'body') {
+    doc.body = doc.activeElement = body0;
+    fire('document DOMContentLoaded');
+  } else if (step === 'load') {
+    fire('load'); fire('pageshow');
   } else if (step.startsWith('popstate:')) {
     fire('popstate', {state: JSON.parse(step.slice(9))});
   }
@@ -77,12 +97,13 @@ console.log(JSON.stringify(log));
 
 def _run(path: str = "/today", *steps: str, touch: bool = True, page_before: bool = False,
          close_watcher: bool = True, navigation_api: bool = True,
-         history_length: int | None = None) -> list:
+         history_length: int | None = None, body: bool = True,
+         focused_element: bool = False) -> list:
     """Load a page with the script, do ``steps``, return what happened."""
     setup = {"path": path, "touch": touch, "pageBefore": page_before,
              "closeWatcher": close_watcher, "navigationApi": navigation_api,
              "historyLength": history_length or (2 if page_before else 1),
-             "steps": list(steps)}
+             "body": body, "focusedElement": focused_element, "steps": list(steps)}
     script = FAKE.replace("SETUP", json.dumps(setup)).replace("CODE", CODE)
     out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
@@ -97,6 +118,20 @@ HOME_UNDERNEATH = [["destroy"], ["replaceState", {"phHome": 1}, "/"],
 @pytest.mark.parametrize("path", ["/today", "/weight", "/food/12", "/paused"])
 def test_back_before_any_tap_goes_home_through_the_close_watcher(path):
     assert _run(path, "back") == SET_UP + [["replace", "/"]]
+
+
+@needs_node
+def test_the_page_takes_focus_once_so_that_chrome_hands_it_back():
+    # Chrome gives back to the close watcher of the focused frame only, and a
+    # page that was just opened is not that until something in it has focus
+    assert _run("/today", "load", "back") == SET_UP + [["replace", "/"]]
+    # the script is in the head: no body yet, so as soon as there is one
+    assert _run("/today", body=False) == [["watcher"]]
+    assert _run("/today", "body", "load", body=False) == SET_UP
+    # something has focus already (an autofocus): leave it there
+    assert _run("/today", "load", focused_element=True) == [["watcher"]]
+    # and not once the tap has put Home in the history
+    assert _run("/today", "tap", "body", body=False) == [["watcher"]] + HOME_UNDERNEATH
 
 
 @needs_node
