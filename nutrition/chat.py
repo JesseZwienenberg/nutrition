@@ -174,7 +174,8 @@ def usage(db: NutritionDB, today: date | None = None) -> dict:
 def _add_usage(db: NutritionDB, input_tokens: int, output_tokens: int,
                dollars: float, what: str = "questions") -> dict:
     now = usage(db)
-    now[what] += 1
+    if what:                      # "" adds to the cost without counting a thing
+        now[what] += 1
     now["input_tokens"] += input_tokens
     now["output_tokens"] += output_tokens
     now["cost"] = round(now["cost"] + dollars, 6)
@@ -427,6 +428,10 @@ class Reply:
     meal: dict | None = None       # a new meal, waiting for him to check and save
     more: list[dict] = field(default_factory=list)   # cards for other days he named
     remember: str | None = None    # a line to remember, waiting for his tap
+    # With ``estimate_later``: a card whose new foods still need their values
+    # has ``estimating`` True; ``await reply.finish(card)`` fills them in (in
+    # place) and returns ``(what went wrong or None, dollars)``.
+    finish: object = None
 
 
 def _client():
@@ -586,14 +591,16 @@ def card_line(question: str, *, proposal: dict | None = None, new_food: dict | N
         n, kcal = len(proposal["items"]), proposal["energy_kcal"]
         guessed = any((i.get("new") or {}).get("is_estimate") for i in proposal["items"])
         if nl:
+            energy = ("de kcal volgen zo (schatting)" if proposal.get("estimating")
+                      else f"{kcal:g} kcal" + (", deels geschat" if guessed else ""))
             return (f"{'Plan' if proposal['planned'] else 'Kaart'} voor {day}: "
-                    f"{n} {'regel' if n == 1 else 'regels'}, {kcal:g} kcal"
-                    + (", deels geschat" if guessed else "")
-                    + ". Nog niet gelogd: pas aan wat niet klopt en tik op Add.")
+                    f"{n} {'regel' if n == 1 else 'regels'}, {energy}"
+                    ". Nog niet gelogd: pas aan wat niet klopt en tik op Add.")
+        energy = ("the kcal follow in a moment (an estimate)" if proposal.get("estimating")
+                  else f"{kcal:g} kcal" + (", partly estimated" if guessed else ""))
         return (f"{'Plan' if proposal['planned'] else 'Card'} for {day}: "
-                f"{n} {'line' if n == 1 else 'lines'}, {kcal:g} kcal"
-                + (", partly estimated" if guessed else "")
-                + ". Nothing is logged yet: change what is off and tap Add.")
+                f"{n} {'line' if n == 1 else 'lines'}, {energy}"
+                ". Nothing is logged yet: change what is off and tap Add.")
     if changes:
         n = len(changes["changes"])
         return (f"{n} {'wijziging staat' if n == 1 else 'wijzigingen staan'} klaar. "
@@ -617,7 +624,8 @@ def card_line(question: str, *, proposal: dict | None = None, new_food: dict | N
 
 async def ask(db: NutritionDB, history: list[dict], question: str,
               client=None, photo: dict | None = None, where: str = "",
-              photo_earlier: bool = False, added: list[dict] | None = None) -> Reply:
+              photo_earlier: bool = False, added: list[dict] | None = None,
+              estimate_later: bool = False) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
     appends the new question and the answer afterwards. ``photo`` goes with
@@ -627,7 +635,11 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     sent again so a follow-up can still see it (the panel keeps it until a
     new photo or a new conversation). ``where``: the page he asks from (``where_text``).
     ``added``: what cards in this conversation already put in his log
-    (``[{"day", "food_id", "name"}]``): a new card never holds those again. Never raises:
+    (``[{"day", "food_id", "name"}]``): a new card never holds those again.
+    ``estimate_later``: do not wait for the estimate of a food that is not in
+    the library; the card comes back at once with ``estimating`` set, and
+    ``Reply.finish`` fills the values in afterwards (the panel shows the card
+    meanwhile). Never raises:
     what goes wrong comes back as a ``Reply`` with ``error=True``."""
     question = (question or "").strip()
     if not question:
@@ -701,7 +713,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             # the same thing as once before: the same values, no estimate
             await asyncio.to_thread(chat_actions.reuse_earlier, db, fresh)
         unknown = chat_actions.new_foods(fresh) if fresh else []
-        if unknown:
+        if unknown and estimate_later:
+            fresh["estimating"] = True        # the card first, the values after
+        elif unknown:
             # their values come from a more capable model
             made = await estimates.refine(
                 db, [{"name": i["name"], "description": i["description"],
@@ -717,6 +731,32 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             chat_actions.fill_estimates(fresh, made.values,
                                         MODEL_LABELS.get(estimator, ""))
         return fresh, result
+
+    async def finish(card: dict) -> tuple[str | None, float]:
+        """Estimate the new foods of a card that was shown without waiting
+        for them (``estimating``): their values are filled in, in place.
+        Returns what went wrong (the card then keeps ``estimate_failed``) or
+        None, and what it cost. Never raises."""
+        unknown = chat_actions.new_foods(card)
+        if not unknown:
+            card.pop("estimating", None)
+            return None, 0.0
+        made = await estimates.refine(
+            db, [{"name": i["name"], "description": i["description"],
+                  "grams": i["grams"]} for i in unknown],
+            model=estimator, client=client, question=question, photo=photo)
+        dollars = cost(estimator, made.tokens_in, made.tokens_out)
+        if made.tokens_in or made.tokens_out:
+            _add_usage(db, made.tokens_in, made.tokens_out, dollars, "")
+        card.pop("estimating", None)
+        if made.values is None:
+            card["estimate_failed"] = made.error or "no estimate came back"
+            return card["estimate_failed"], dollars
+        # he may have taken a line off the card while it was being estimated
+        left = {id(i) for i in chat_actions.new_foods(card)}
+        values = [v for i, v in zip(unknown, made.values) if id(i) in left]
+        chat_actions.fill_estimates(card, values, MODEL_LABELS.get(estimator, ""))
+        return None, dollars
 
     try:
         for round_number in range(MAX_ROUNDS + 2):
@@ -921,5 +961,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                      lookups, dollars, error=True)
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
+    waiting = any(p.get("estimating") for p in ([proposal] if proposal else []) + more)
     return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food,
-                 changes=changes, meal=meal, more=more, remember=remember)
+                 changes=changes, meal=meal, more=more, remember=remember,
+                 finish=finish if waiting else None)

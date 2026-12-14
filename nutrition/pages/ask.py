@@ -258,6 +258,49 @@ async def _image_for(item: dict) -> str:
     return item.get("image") or item.get("image_path") or ""
 
 
+# One tap on a card for a smaller or a larger portion than the chat took.
+SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
+ESTIMATE_WAIT = 90        # seconds Add waits for an estimate that is on its way
+
+
+def _size(base: float, factor: float) -> float:
+    """``base`` grams times ``factor``, rounded to 5 g (to 1 g when small)."""
+    grams = base * factor
+    return float(base if factor == 1 else round(grams / 5) * 5 if grams >= 30
+                 else max(1, round(grams)))
+
+
+def _photos_after_add(db: NutritionDB, proposal: dict, entry_ids: list[int]) -> None:
+    """A photo for each new food that was added before one was found (he
+    tapped Add quickly): looked up in the background and given to the food
+    if it still has none. Not for one he took the photo off."""
+    try:
+        foods = {e: row["food_id"] for e, row in db.entries_by_id(entry_ids).items()}
+        if proposal.get("as_one"):
+            lacking = [] if (proposal.get("image_path") or proposal.get("no_photo")) \
+                else entry_ids[:1]
+        else:
+            lacking = [entry for entry, item in zip(entry_ids, proposal["items"])
+                       if item.get("choice") == "once" and not item.get("image_path")
+                       and not item.get("no_photo")]
+        for entry in lacking:
+            if entry in foods:
+                background_tasks.create(
+                    photopick.auto_photo(db, foods[entry], once=True),
+                    name=f"photo for food {foods[entry]}")
+    except Exception as problem:      # a photo is a nicety: never in the way of Add
+        print(f"chat: no photo after Add: {problem}")
+
+
+def take_just_added() -> dict | None:
+    """What a chat card just added (``{"day", "ids"}``), once: the day page
+    shows those lines lit up, with an Undo. None when there is nothing."""
+    try:
+        return _store().pop("just_added", None)
+    except Exception:                 # no tab store yet (not connected)
+        return None
+
+
 def _data_uri(photo: dict) -> str:
     return f'data:{photo["mime"]};base64,{photo["data"]}'
 
@@ -697,10 +740,22 @@ def install(db: NutritionDB) -> None:
             def kcal(item: dict) -> int:
                 return round((item.get("kcal_per_100") or 0) * (item["grams"] or 0) / 100)
 
+            def waiting(item: dict) -> bool:
+                """Its values are still being estimated (the card came first)."""
+                return (not item.get("food_id") and not item.get("new")
+                        and bool(proposal.get("estimating")))
+
             def recount() -> None:
                 for item, label in zip(items, kcal_labels):
-                    label.set_text(f"{kcal(item)} kcal")
-                total.set_text(f"{sum(kcal(i) for i in items)} kcal together")
+                    label.set_text("… kcal" if waiting(item) else f"{kcal(item)} kcal")
+                total.set_text(f"{sum(kcal(i) for i in items)} kcal together"
+                               + (", an estimate still to come"
+                                  if any(waiting(i) for i in items) else ""))
+                for item, label in range_labels:
+                    span = chat_actions.kcal_range(item)
+                    label.set_text(f"probably {span[0]}–{span[1]} kcal" if span else "")
+
+            range_labels: list = []
 
             for index, item in enumerate(items):
                 new = not item.get("food_id")
@@ -726,7 +781,7 @@ def install(db: NutritionDB) -> None:
                                 if is_open:
                                     ui.button(icon="close", on_click=lambda it=item: (
                                         it.pop("photo", None), it.pop("web_photo", None),
-                                        draw())).props(
+                                        it.update(no_photo=True), draw())).props(
                                         'flat round dense size=xs color=grey-7 '
                                         'aria-label="Without the photo"').style(
                                         f"position:absolute;top:-8px;right:-8px;"
@@ -739,11 +794,27 @@ def install(db: NutritionDB) -> None:
                                 ui.label("Not in your library · " + chat_actions.source_text(
                                     item)).classes("text-xs ph-muted").style(
                                     "overflow-wrap:anywhere")
+                            elif new and waiting(item):
+                                with ui.row().classes("items-center gap-1 no-wrap"):
+                                    ui.spinner(size="xs", color="primary").props(
+                                        'aria-label="Estimating"')
+                                    ui.label("Not in your library · estimating its "
+                                             "values…").classes("text-xs ph-muted").mark(
+                                        f"ask-estimating-{index}")
+                            elif new and not item.get("new"):
+                                ui.label("Not in your library · its values could not "
+                                         "be estimated: leave it out, or ask again"
+                                         ).classes("text-xs").style(
+                                    f"color:{theme.WARN};overflow-wrap:anywhere").mark(
+                                    f"ask-no-estimate-{index}")
                             elif new:
                                 by = item.get("estimated_by")
                                 ui.label("Not in your library · estimated by Claude"
                                          + (f" ({by})" if by else "")).classes(
                                     "text-xs").style(f"color:{theme.NOTE}")
+                                # how far off it may be, for the grams on the card
+                                range_labels.append((item, ui.label().classes(
+                                    "text-xs ph-muted").mark(f"ask-range-{index}")))
                         if is_open:
                             def set_grams(e, it=item) -> None:
                                 try:
@@ -766,6 +837,23 @@ def install(db: NutritionDB) -> None:
                                       ).props('flat round dense color=grey-7 '
                                               'aria-label="Leave this one out"').mark(
                                 f"ask-leave-{index}")
+                    if new and is_open:
+                        # One tap for a smaller or larger portion than the chat
+                        # took: the amount of something eaten out is a guess.
+                        base = item.setdefault("base_grams", item["grams"])
+                        with ui.row().classes("gap-1 no-wrap items-center").style(
+                                "margin-top:4px"):
+                            ui.label("Portion").classes("text-xs ph-muted")
+                            for text, factor in SIZES:
+                                grams = _size(base, factor)
+                                on = abs((item["grams"] or 0) - grams) < 0.05
+                                ui.button(text, on_click=lambda g=grams, it=item: (
+                                    it.update(grams=g), draw())).props(
+                                    "no-caps dense size=sm " + (
+                                        "unelevated color=primary" if on
+                                        else "flat color=primary")).style(
+                                    "padding:0 8px;border-radius:10px").mark(
+                                    f"ask-size-{text.lower()}-{index}")
                     if new and is_open and not as_one:
                         choice = item.get("choice")
                         with ui.row().classes("gap-2 no-wrap").style("margin-top:4px"):
@@ -835,6 +923,18 @@ def install(db: NutritionDB) -> None:
                     ui.notify("Give the product a name.", type="warning")
                     return
                 message["proposal_state"] = "adding"      # one tap, one add
+                for _ in range(ESTIMATE_WAIT * 5):        # the estimate is on its way
+                    if not proposal.get("estimating"):
+                        break
+                    await asyncio.sleep(0.2)
+                missing = next((i["name"] for i in items
+                                if not i.get("food_id") and not i.get("new")), None)
+                if missing:
+                    message["proposal_state"] = "open"
+                    ui.notify(f"{missing} has no values yet: leave it out, or ask "
+                              "again.", type="warning")
+                    draw()
+                    return
                 if proposal.get("as_one"):
                     proposal["image_path"] = "" if proposal.get("no_photo") else \
                         await _image_for({"photo": next((i["photo"] for i in items
@@ -846,13 +946,17 @@ def install(db: NutritionDB) -> None:
                         item["image_path"] = await _image_for(item)
                 if message.get("proposal_state") != "adding":
                     return
-                chat_actions.apply(db, proposal)
+                new_ids = chat_actions.apply(db, proposal)
                 message["proposal_state"] = "added"
+                _photos_after_add(db, proposal, new_ids)
                 if panel.is_deleted:
                     return
                 with panel:        # this button may have been redrawn meanwhile
-                    ui.notify("Added", type="positive")
-                    # show it: the day's page, with this panel open on top again
+                    # Show it: the chat goes away and the day's page opens, with
+                    # the new lines lit up and an Undo (pages/today.py).
+                    store = _store()
+                    store["open"] = False
+                    store["just_added"] = {"day": day, "ids": new_ids}
                     ui.navigate.to(f"/today/{day}")
 
             def cancel() -> None:
@@ -949,6 +1053,7 @@ def install(db: NutritionDB) -> None:
                 message["changes_state"] = "applied"
                 ui.notify("Changed", type="positive")
                 first = changes[0]
+                _store()["open"] = False          # show the day, not the chat on top
                 ui.navigate.to(f'/today/{first.get("day_after") or first["day"]}')
 
             def cancel() -> None:
@@ -1156,7 +1261,8 @@ def install(db: NutritionDB) -> None:
             reply = await chat.ask(db, earlier, question, photo=photo,
                                    photo_earlier=photo is not None and not fresh,
                                    where=chat.where_text(here["path"], here["detail"]),
-                                   added=added_so_far(state["messages"]))
+                                   added=added_so_far(state["messages"]),
+                                   estimate_later=True)
         except Exception as problem:            # chat.ask should not raise; be sure
             reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page
@@ -1193,9 +1299,26 @@ def install(db: NutritionDB) -> None:
             draw()
         if reply.proposal:
             # the stored copies: the tab's store keeps its own (observable) copy
-            for message in state["messages"][-cards:]:
-                stored = message["proposal"]
-                await asyncio.gather(find_photos(stored), find_whole_photo(stored))
+            answer = state["messages"][-cards]
+
+            async def estimate(stored: dict) -> None:
+                """The values of the card's new foods, after the card is up."""
+                if not (reply.finish and stored.get("estimating")):
+                    return
+                try:
+                    _, dollars = await reply.finish(stored)
+                except Exception as problem:      # finish should not raise; be sure
+                    stored.pop("estimating", None)
+                    stored["estimate_failed"] = str(problem)
+                    dollars = 0.0
+                answer["cost"] = (answer.get("cost") or 0.0) + dollars
+                if client.has_socket_connection and not panel.is_deleted:
+                    with panel:
+                        draw()
+
+            await asyncio.gather(*(
+                job(message["proposal"]) for message in state["messages"][-cards:]
+                for job in (estimate, find_photos, find_whole_photo)))
 
     async def find_whole_photo(proposal: dict) -> None:
         """A photo for the whole, when it is logged as one product and there
@@ -1227,7 +1350,7 @@ def install(db: NutritionDB) -> None:
         Claude's pick, cropped as Claude suggests when it is used. The cross
         on the card leaves it off."""
         wanted = [i for i in proposal["items"] if not i.get("food_id")
-                  and not i.get("photo") and i.get("new")
+                  and not i.get("photo")
                   and not i.get("image_path")][:CARD_PHOTOS]   # it has last time's
         if not wanted or not chat.available():
             return
@@ -1237,9 +1360,9 @@ def install(db: NutritionDB) -> None:
             with panel:
                 draw()
         found = await asyncio.gather(*(photopick.find(db, {
-            "name": i["name"], "brand": i["new"].get("brand", ""),
-            "source": i["new"].get("source", ""),
-            "product_id": i["new"].get("product_id", "")}) for i in wanted),
+            "name": i["name"], "brand": (i.get("new") or {}).get("brand", ""),
+            "source": (i.get("new") or {}).get("source", ""),
+            "product_id": (i.get("new") or {}).get("product_id", "")}) for i in wanted),
             return_exceptions=True)
         for item, result in zip(wanted, found):
             item.pop("finding_photo", None)

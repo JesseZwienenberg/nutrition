@@ -107,6 +107,19 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   question if the answer would change the card), or else one line the app
   writes itself, in the language he wrote in. The answer never repeats what
   is on the card. (13 December)
+- **After Add, the day shows, without the chat on top.** "Zodat je ook echt
+  de feedback krijgt dat het daadwerkelijk is toegevoegd." The chat goes away,
+  the day's page opens with the new lines lit up for a moment, and an Undo
+  takes them out again. Apply on a changes card puts the chat away too.
+  (12 December; the lit lines and the Undo were suggestions he agreed to on
+  13 December)
+- **The card shows at once.** A food that isn't in his library no longer
+  holds the card back while its values are estimated: the card comes first
+  ("estimating its values…"), the kcal follow. Add waits for them if he is
+  quicker. (13 December)
+- **Small, Normal, Large.** One tap on a new food's line for a smaller or
+  larger portion than the chat took, because the amount of something eaten
+  out is a guess. (13 December)
 - **The card can be edited:** amounts can be changed, ✕ leaves a line out,
   and Add checks the amounts. (#30)
 - **A correction replaces the card.** The chat makes a new card instead of
@@ -140,6 +153,9 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   (`eaten_before` in the search, `same_as` on the card), and a new food with
   the same name as an earlier one gets its values without a new estimate. It
   keeps its emoji and picture. (13 December)
+- **An estimate shows how sure it is.** The estimator says how far off its
+  energy may be, and the card shows the range for the grams on it ("probably
+  720–1350 kcal"). (13 December; asked for in the estimate chats, see below)
 - **The card says where the values come from.** (#33, #59)
 
 ## Photos
@@ -149,6 +165,10 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   chocoladeletter"). The chat says per new food whether his photo shows the
   food itself (`photo_shows_it`); when it doesn't, a photo is found online.
   (chocolate letter, 12 December, #68)
+- **Also when he taps Add quickly.** A food logged just this once before its
+  photo was found gets one in the background afterwards (not when he took the
+  photo off the card). On 12 December two cupcakes ended up without one.
+  (13 December)
 - **Every new food on a card gets a picture.** "Waarom krijgt dit niet een
   plaatje van een corndog?" Without a usable photo of his, one is found online
   right after the answer (Open Food Facts and free photo sites, Claude's pick
@@ -223,22 +243,6 @@ question about hidden oil or dressing goes with the card, never instead of it.
 Irritations from real use, newest last. Each has what went wrong (found in the
 code) and the wish behind it. Turn each into a test situation before fixing it.
 
-### 12 December: two cupcakes and two small sandwiches (what is left)
-
-"Op 7 december heb ik twee cupcakes gegeten, klein bolletje met carpaccio en
-een klein bolletje met eiersalade." Most of what went wrong there is built
-now and has become wishes under Logging (a dish is one product, the same
-thing only, already added stays out, pieces are portions). Left:
-
-- **No photo for the cupcakes.** Not certain why. In the code: the photo
-  search only starts when the chat is open and connected as the answer
-  arrives (`send`); Add uses a photo only when it is already there
-  (`_image_for`); and a food logged just once never gets one later
-  (`auto_photo` skips one-offs). The "photo picks" counter stayed at 3 all
-  day, so Claude was never asked to pick a photo for these cards: check the
-  server logs. Wish: every new food gets a photo, also when he taps Add
-  quickly.
-
 ### 12 December: the "Earlier conversations" list is ugly
 
 Titles that wrap to two lines are centred, while one-line titles and the
@@ -250,21 +254,6 @@ empty space.
   ends up centred. Wish: a tidy list in the style of the rest of the app:
   every row left-aligned, the title on one or two lines with "…", the time
   small and muted, rows clearly apart, the open conversation marked.
-
-### 12 December: after Add, show the day without the chat on top
-
-"Wanneer je een product toevoegt aan een dag via de chat, zou het mooi zijn
-dat na het toevoegen de chat minimaliseert en dat je gaat naar de pagina van
-de dag. Zodat je ook echt de feedback krijgt dat het daadwerkelijk is
-toegevoegd."
-
-- **Now:** after Add the app says "Added" and opens the day's page, but with
-  the chat open on top again (`add()` in `pages/ask.py`; the tab store keeps
-  the panel open). On a phone the panel covers the page, so he doesn't see
-  the new lines. Apply on a changes card opens the day the same way.
-- **Wish:** after Add, put the chat away and show the day's page, so he sees
-  what was added. Maybe with the new lines lit up for a moment (a
-  suggestion, not his words).
 
 ### 12 December: the return key still sends on his phone
 

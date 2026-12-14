@@ -95,7 +95,7 @@ def test_the_report_counts_and_shows_what_went_wrong():
          "failed": [("variant", "kan nog niet")], "cost": 0.0, "seconds": 1.0, "turns": []}]
     made = run.report(results, "claude-haiku-5-5", 9.0)
     assert "**1 van 2 goed** (plus 1 die nog niet gebouwd is)" in made
-    assert "kosten **$0.030**" in made
+    assert "kosten **$0.030**" in made and "tot de kaart er staat" in made
     assert "Antwoorden met u/uw: 1 van 2" in made and "al is toegevoegd: 1" in made
     assert "✗ op vandaag: dag x" in made and "| 🚧 | c |" in made
 

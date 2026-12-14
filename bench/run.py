@@ -109,6 +109,8 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
     db = NutritionDB(f"sqlite:///{path}")
     messages: list[dict] = []
     replies = []
+    costs: list[float] = []           # per turn, the estimate after the card too
+    shown: list[float] = []           # seconds until the card (or answer) was there
     started = time.monotonic()
     photo = None
     try:
@@ -117,10 +119,19 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             photo = fresh or photo
             where = chat.where_text(turn.where) if turn.where else chat.where_text("/")
             earlier = _history(messages)
+            asked = time.monotonic()
             messages.append({"role": "user", "text": turn.question})
             reply = await chat.ask(db, earlier, turn.question, client=client, photo=photo,
                                    photo_earlier=photo is not None and fresh is None,
-                                   where=where, added=_added(messages[:-1]))
+                                   where=where, added=_added(messages[:-1]),
+                                   estimate_later=True)
+            shown.append(time.monotonic() - asked)     # the card is on his screen
+            extra = 0.0
+            if reply.finish:            # as the panel: the estimate after the card
+                for waiting in (reply.proposal, *reply.more):
+                    if waiting.get("estimating"):
+                        extra += (await reply.finish(waiting))[1]
+            costs.append(reply.cost + extra)
             if reply.proposal:
                 for m in messages:
                     if m.get("proposal") and m.get("proposal_state", "open") == "open":
@@ -150,8 +161,9 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
         db.db.dispose()
     return {"id": case.id, "title": case.title, "wish": case.wish, "gap": case.gap,
             "passed": not failed, "failed": failed,
-            "cost": sum(r.cost for r in replies),
+            "cost": sum(costs),
             "seconds": round(time.monotonic() - started, 1),
+            "to_card": round(max(shown), 1) if shown else 0.0,
             "turns": [{"question": t.question, "answer": r.text, "error": r.error,
                        "lookups": [n for n, _ in r.lookups],
                        "card": _card_text(r)} for t, r in zip(case.turns, replies)]}
@@ -211,6 +223,7 @@ async def run_all(chosen: list[Case], repeat: int, max_cost: float, client=None)
             if spent >= max_cost:
                 return {"id": case.id, "title": case.title, "wish": case.wish,
                         "gap": case.gap, "passed": False, "cost": 0.0, "seconds": 0.0,
+                        "to_card": 0.0,
                         "failed": [("binnen het budget", f"gestopt bij ${spent:.2f}")],
                         "turns": []}
             try:
@@ -218,6 +231,7 @@ async def run_all(chosen: list[Case], repeat: int, max_cost: float, client=None)
             except Exception as problem:  # noqa: BLE001 - one broken case, not the round
                 result = {"id": case.id, "title": case.title, "wish": case.wish,
                           "gap": case.gap, "passed": False, "cost": 0.0, "seconds": 0.0,
+                          "to_card": 0.0,
                           "failed": [("draait", f"{type(problem).__name__}: {problem}")],
                           "turns": []}
             spent += result["cost"]
@@ -247,18 +261,21 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
     answers = [t["answer"] for r in results for t in r["turns"]]
     cost = sum(r["cost"] for r in results)
     seconds = [r["seconds"] for r in results if r["seconds"]]
+    to_card = [r.get("to_card") for r in results if r.get("to_card")]
     out = [f"## Chat bench: {chat.MODEL_LABELS.get(model_name, model_name)} "
            f"({model_name})", "",
            f"**{passed} van {len(built)} goed**"
            + (f" (plus {len(by_id) - len(built)} die nog niet gebouwd is)"
               if len(by_id) != len(built) else "")
-           + f" · kosten **${cost:.3f}** · mediaan {statistics.median(seconds or [0]):.0f} s"
-           f" per situatie, langste {max(seconds or [0]):.0f} s · ronde {wall:.0f} s"
+           + f" · kosten **${cost:.3f}** · tot de kaart er staat: mediaan "
+           f"{statistics.median(to_card or [0]):.1f} s, langste {max(to_card or [0]):.0f} s"
+           f" · alles klaar (met schatting): mediaan {statistics.median(seconds or [0]):.0f} s,"
+           f" langste {max(seconds or [0]):.0f} s · ronde {wall:.0f} s"
            f" · commit {_commit()}", "",
            f"Antwoorden met u/uw: {sum(bool(re.search(FORMAL, a, re.I)) for a in answers)}"
            f" van {len(answers)} · antwoorden die zeggen dat iets al is toegevoegd: "
            f"{sum(bool(re.search(CLAIMS_DONE, a, re.I)) for a in answers)}", "",
-           "| | Situatie | Moet | $ | s |", "|---|---|---|---|---|"]
+           "| | Situatie | Moet | $ | kaart s | klaar s |", "|---|---|---|---|---|---|"]
     for case_id, runs in by_id.items():
         good = sum(r["passed"] for r in runs)
         mark = "✅" if good == len(runs) else ("🚧" if runs[0]["gap"] else "❌")
@@ -266,6 +283,7 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
             mark = f"⚠️ {good}/{len(runs)}"
         out.append(f'| {mark} | {case_id} | {runs[0]["title"]} | '
                    f'{sum(r["cost"] for r in runs) / len(runs):.3f} | '
+                   f'{statistics.mean(r.get("to_card", 0) for r in runs):.0f} | '
                    f'{statistics.mean(r["seconds"] for r in runs):.0f} |')
     wrong = [r for r in results if not r["passed"]]
     if wrong:

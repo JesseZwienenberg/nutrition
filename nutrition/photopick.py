@@ -309,11 +309,14 @@ async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -
     return Found(photos, made, error)
 
 
-async def auto_photo(db: NutritionDB, food_id: int, client=None) -> str | None:
+async def auto_photo(db: NutritionDB, food_id: int, client=None,
+                     once: bool = False) -> str | None:
     """Give a new food without a photo Claude's pick, cropped, in the
     background (setting ``auto_photo``). Only a food that still has no photo
     when the photo is ready gets it, so one chosen meanwhile is never
-    replaced. Returns the photo's name, or None. Never raises."""
+    replaced. ``once``: a food logged just this once from a chat card, added
+    before its photo was found (otherwise such foods are left alone).
+    Returns the photo's name, or None. Never raises."""
     from . import settings
     try:
         if settings.get(db, "auto_photo") != "on":
@@ -321,8 +324,9 @@ async def auto_photo(db: NutritionDB, food_id: int, client=None) -> str | None:
         if client is None and not chat.available():
             return None
         food = db.get_food(food_id)
-        if (not food or food.get("image_path") or food.get("is_meal")
-                or food.get("archived") or food.get("is_custom")):
+        if not food or food.get("image_path") or food.get("is_meal"):
+            return None
+        if (food.get("archived") or food.get("is_custom")) and not once:
             return None
         found = await find(db, food, client=client)
         made = found.pick
