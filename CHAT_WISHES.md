@@ -75,6 +75,33 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   onto the Add card; never "save it as a food first, then ask me again". (#58)
 - **He chooses per new food, each time:** Just this once, or Into my library.
   (#30, "as you asked")
+- **A dish he names as one thing is one product.** A broodje kroket, a
+  small roll with carpaccio, a salad in a restaurant: one new food with a
+  description, not built from library foods; two such things on one card are
+  two products. Only what he lists as parts, or made from his own products,
+  is split. (12 December, "Ik wil broodje met carpaccio als een product en
+  broodje met eiersalade als een product"; in the instructions)
+- **A library food only when it is the same thing.** Not a similar one: for
+  "klein bolletje" the chat once took his Kaiserbroodje. The search marks
+  similar foods `near`. (12 December; in the instructions)
+- **What a card already added never comes back.** The panel tells the chat
+  what its cards put in his log, and the code takes those items off a new
+  card and says so. Having the same again is still possible ("nog een
+  banaan"). (12 December; in code: `chat_actions.drop_added`)
+- **"Vandaag" is always today.** Also with the chat open on the page of
+  another day: when he says vandaag, vanmorgen, vanavond or today and names
+  no other day, the card is for today's date. Only "deze dag" means the day
+  on the screen. (12 December, he logged patat on the wrong day; in code:
+  `chat.means_today`)
+- **Several days in one message give a card per day.** "Gisteren een appel,
+  vandaag een banaan": one answer, two cards, each with its own Add.
+  (13 December)
+- **A count is portions.** Two cupcakes that aren't in his library are one
+  line of both together, and one cupcake is the food's portion: 2 portions,
+  not 1. (12 December; `pieces` on the card, `chat_actions.portion_of`)
+- **Je, not u.** And Dutch when he writes Dutch. (12 December: "uw
+  Today-pagina"; in the instructions, and the app's own line is in his
+  language)
 - **The card is the answer.** Once a card is made there is no round more to
   describe it. With it comes the model's short note (what it assumed, and a
   question if the answer would change the card), or else one line the app
@@ -158,6 +185,10 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
 - **It knows the page it's opened on,** so "this day" or "this food" means what
   is on screen. (#45)
 - **Follow-ups know what the cards held.** (#59)
+- **It can remember a correction.** "Met een bolletje bedoel ik een wit
+  pistoletje van 50 g": the chat proposes one line to remember, on a card;
+  his tap adds it to About you, where he can read and change it. Nothing is
+  remembered without that tap. (13 December)
 - **Conversations are kept for a day, no longer:** "Ze hoeven echt maximaal
   een dag bewaard te worden wat mij betreft." (#66)
 
@@ -192,32 +223,13 @@ question about hidden oil or dressing goes with the card, never instead of it.
 Irritations from real use, newest last. Each has what went wrong (found in the
 code) and the wish behind it. Turn each into a test situation before fixing it.
 
-### 12 December: two cupcakes and two small sandwiches
+### 12 December: two cupcakes and two small sandwiches (what is left)
 
 "Op 7 december heb ik twee cupcakes gegeten, klein bolletje met carpaccio en
-een klein bolletje met eiersalade." Then: "Ik wil broodje met carpaccio als
-een product en broodje met eiersalade als een product."
+een klein bolletje met eiersalade." Most of what went wrong there is built
+now and has become wishes under Logging (a dish is one product, the same
+thing only, already added stays out, pieces are portions). Left:
 
-- **A different product from his library.** For "klein bolletje" the chat
-  searched "bolletje" (nothing), then "broodje", and took his Kaiserbroodje.
-  They were plain rolls. Cause: the instructions say to try another word, not
-  that the food must be the same thing. Wish: a library food only when it is
-  the same thing; otherwise a new food.
-- **Two dishes, each as one product: not possible.** "As one product" puts
-  the whole card under one name. The chat could have made each sandwich one
-  new food ("Broodje carpaccio"), but its instructions have it split a dish
-  into parts and look each part up. Wish: a dish he names as one thing is one
-  product, also when there are several on one card.
-- **Already added, proposed again.** He had added only the cupcakes from the
-  first card and left the rest out with ✕. The history told the chat so
-  ("added to his log: Cupcake 120 g"), but the second card had the cupcakes
-  again. Cause: the model; nothing in the code stops it. Wish: what is already
-  in his log is never proposed again.
-- **1 portion instead of 2.** "Just this once" makes the amount eaten one
-  portion (`apply`: `serving_grams` is the card's grams), so two cupcakes
-  became 1 portion of 120 g, although the estimator gives a usual portion.
-  Into my library fills in the form the same way. Wish: a food's portion is
-  one piece (one cupcake), so 120 g is 2 portions.
 - **No photo for the cupcakes.** Not certain why. In the code: the photo
   search only starts when the chat is open and connected as the answer
   arrives (`send`); Add uses a photo only when it is already there
@@ -226,23 +238,6 @@ een product en broodje met eiersalade als een product."
   day, so Claude was never asked to pick a photo for these cards: check the
   server logs. Wish: every new food gets a photo, also when he taps Add
   quickly.
-- **The answer pushed the work back to him:** "Als je de broodjes apart wilt
-  loggen, moet je dat op de kaart zelf doen." Against "a correction replaces
-  the card" above.
-
-### 12 December: "vandaag" became the day on screen
-
-"Vandaag heb ik patat met Mexicano gegeten", with the chat open on Today
-showing 7 December. The card was for 2026-12-07 ("voor 2026-12-07, uw
-Today-pagina"), and he added it before he noticed.
-
-- **Cause:** the chat is told "He has the chat open on Today, the day
-  2026-12-07" (`where_text` in `chat.py`), next to "Today is Saturday
-  2026-12-12". The page is called Today, so "vandaag" got the page's day.
-  Wish: "vandaag" (today) is always today's date; only "deze dag" or "this
-  day" means the day on screen. The page could be described as "the Today
-  page, showing 7 December, not today".
-- Also in that answer: "uw" instead of the "je" it uses elsewhere.
 
 ### 12 December: the "Earlier conversations" list is ugly
 

@@ -25,7 +25,7 @@ def case(case_id: str):
 
 def test_the_cases_are_thirty_to_forty_with_ids_of_their_own():
     found = bench_cases.cases()
-    assert 30 <= len(found) <= 45
+    assert 30 <= len(found) <= 50
     assert len({c.id for c in found}) == len(found)
     assert all(c.turns and c.checks and c.title for c in found)
 

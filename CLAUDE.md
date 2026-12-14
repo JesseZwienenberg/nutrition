@@ -100,7 +100,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember).
 
 ## Conventions
 
@@ -280,7 +280,18 @@ What the tests are:
   `near` when none has every word; `eaten_before` lists foods he logged just once
   (`db.once_foods`), which `propose_log` takes as `same_as` (`chat_actions.earlier_food`,
   `values_from` "earlier"). A new food with the name of one logged once before gets its
-  values without the estimator (`chat_actions.reuse_earlier`). A new look-up is a function in
+  values without the estimator (`chat_actions.reuse_earlier`).
+  **The card right in one go (13 December).** `chat.ask(..., added=)` gets what the
+  cards of this conversation put in his log (`ask.added_so_far`), and
+  `chat_actions.drop_added` takes those off a new card (unless an item says `again`, or
+  nothing new is left). `chat.means_today`: when he says "vandaag" and names no other
+  day, the card is for today whatever page the chat is open on. A `propose_log` item may
+  name its own `day`: `chat_actions.by_day` splits the call, `Reply.more` holds the
+  cards for the other days, and the panel shows each as a message of its own
+  (`ask._history` joins them into one turn). `pieces` on a new food makes one piece its
+  portion (`chat_actions.portion_of`). `propose_remember` (`check_remember`,
+  `Reply.remember`) shows a line to remember; only his tap adds it to About you
+  (`settings.remember`). A new look-up is a function in
   `assistant.py` with a schema and a test; `tests/test_assistant.py` fails if that file
   contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the

@@ -1,0 +1,194 @@
+"""The card right in one go (13 December): "vandaag" is today, what was added
+does not come back, a card per day, pieces as portions, and a line to
+remember. Scripted client: no network, no key."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from nutrition import chat, chat_actions, settings
+from nutrition.db import today_iso
+from nutrition.pages import ask
+from tests.scenario import day
+from tests.test_chat import Scripted, instructions, response, use
+
+TODAY = date.today().isoformat()
+YESTERDAY = (date.today() - timedelta(days=1)).isoformat()
+CUPCAKES = {"name": "Cupcake", "grams": 120, "pieces": 2, "description": "two cupcakes",
+            "per_100g": {"energy_kcal": 395, "protein_g": 5, "carbs_g": 50, "fat_g": 19}}
+
+
+# --- "vandaag" ---------------------------------------------------------------------------
+@pytest.mark.parametrize("words, today", [
+    ("Vandaag heb ik patat met mayonaise gegeten", True),
+    ("Vanmorgen een banaan gegeten", True),
+    ("I had fries tonight", True),
+    ("Ik heb net een appel gegeten", False),             # no word for a day: the model's
+    ("Zet op deze dag ook een banaan", False),
+    ("Gisteren patat, vandaag een appel", False),        # two days: the model's days stand
+    ("Vandaag de notitie van 7 december loggen", False),
+    ("Plan morgen voor me", False),
+])
+def test_which_words_mean_today(words, today):
+    assert chat.means_today(words) is today
+
+
+async def test_vandaag_is_today_whatever_page_the_chat_is_open_on(seeded):
+    db, ids = seeded
+    card = {"day": day(5), "items": [{"food_id": ids["chicken"], "grams": 150}]}
+    where = chat.where_text(f"/today/{day(5)}")
+    client = Scripted(response(use("propose_log", card), stop="tool_use"))
+    reply = await chat.ask(db, [], "Vandaag heb ik kip gegeten", client=client, where=where)
+    assert reply.proposal["day"] == TODAY
+    assert "always count from today's date" in instructions(client.sent[0])
+    # "deze dag" is the day on the screen: the model's day stands
+    client = Scripted(response(use("propose_log", card), stop="tool_use"))
+    reply = await chat.ask(db, [], "Zet op deze dag ook kip", client=client, where=where)
+    assert reply.proposal["day"] == day(5)
+
+
+# --- already added ----------------------------------------------------------------------
+async def test_what_a_card_already_added_does_not_come_back(seeded):
+    db, ids = seeded
+    added = [{"day": TODAY, "food_id": ids["banana"], "name": "Banana"},
+             {"day": TODAY, "food_id": None, "name": "Cupcake"}]
+    again = {"items": [{"food_id": ids["banana"], "grams": 120},
+                       {"name": "cupcake", "grams": 120, "description": "two"},
+                       {"food_id": ids["chicken"], "grams": 150}]}
+    client = Scripted(response(use("propose_log", again), stop="tool_use"))
+    reply = await chat.ask(db, [], "O ja, ook nog 150 g kip", client=client, added=added)
+    assert [i["food_id"] for i in reply.proposal["items"]] == [ids["chicken"]]
+    assert reply.text.endswith(
+        "Al toegevoegd, dus niet opnieuw op de kaart: Banana, Cupcake.")
+    assert len(client.sent) == 1                    # and no estimate for the cupcake
+
+
+def test_the_same_once_more_and_another_day_are_kept(seeded):
+    db, ids = seeded
+    added = [{"day": TODAY, "food_id": ids["banana"], "name": "Banana"}]
+    banana = {"food_id": ids["banana"], "grams": 120}
+    only = {"day": TODAY, "items": [dict(banana)]}
+    assert chat_actions.drop_added(only, added) == [] and len(only["items"]) == 1
+    marked = {"day": TODAY, "items": [{**banana, "again": True},
+                                      {"food_id": ids["chicken"], "grams": 100}]}
+    assert chat_actions.drop_added(marked, added) == [] and len(marked["items"]) == 2
+    other_day = {"day": YESTERDAY, "items": [dict(banana),
+                                             {"food_id": ids["chicken"], "grams": 100}]}
+    assert chat_actions.drop_added(other_day, added) == []
+
+
+def test_the_panel_tells_the_chat_what_its_cards_added():
+    messages = [
+        {"role": "user", "text": "banaan en cupcake"},
+        {"role": "assistant", "text": "Kaart.", "proposal_state": "added", "proposal": {
+            "day": TODAY, "planned": False, "items": [
+                {"food_id": 4, "name": "Banana", "grams": 120},
+                {"food_id": None, "name": "Cupcake", "grams": 120, "new": None}]}},
+        {"role": "assistant", "text": "", "proposal_state": "cancelled", "proposal": {
+            "day": YESTERDAY, "planned": False, "items": [
+                {"food_id": 1, "name": "Chicken", "grams": 100}]}}]
+    assert ask.added_so_far(messages) == [
+        {"day": TODAY, "food_id": 4, "name": "Banana"},
+        {"day": TODAY, "food_id": None, "name": "Cupcake"}]
+    # two cards of one answer are one turn in what is sent along
+    history = ask._history(messages)
+    assert [m["role"] for m in history] == ["user", "assistant"]
+    assert history[1]["content"].count("[Card: log for") == 2
+
+
+# --- a card per day -----------------------------------------------------------------------
+async def test_several_days_in_one_message_give_a_card_per_day(seeded):
+    db, ids = seeded
+    call = {"together_name": "x", "items": [
+        {"food_id": ids["banana"], "grams": 120},
+        {"food_id": ids["chicken"], "grams": 150, "day": "yesterday"},
+        {"food_id": ids["oats"], "grams": 40, "day": YESTERDAY}]}
+    client = Scripted(response(use("propose_log", call), stop="tool_use"))
+    reply = await chat.ask(db, [], "Gisteren kip en havermout, en nu een banaan",
+                           client=client)
+    assert (reply.proposal["day"], len(reply.proposal["items"])) == (TODAY, 1)
+    other, = reply.more
+    assert (other["day"], [i["food_id"] for i in other["items"]]) == (
+        YESTERDAY, [ids["chicken"], ids["oats"]])
+    assert reply.text.startswith("2 kaarten, één per dag (vandaag, gisteren)")
+    assert "day must be" in chat_actions.by_day({"items": [{"day": "soon", "grams": 1}]})
+    one, = chat_actions.by_day({"day": "yesterday", "items": [{"grams": 1}]})
+    assert one["day"] == YESTERDAY
+
+
+# --- pieces ---------------------------------------------------------------------------------
+def test_two_cupcakes_are_two_portions(seeded):
+    db, _ = seeded
+    card = chat_actions.check(db, {"items": [CUPCAKES]})["proposal"]
+    item, = card["items"]
+    assert (item["grams"], item["pieces"], item["portion_g"]) == (120, 2, 60)
+    item["choice"] = "once"
+    chat_actions.apply(db, card)
+    entry = db.entries_for_day(today_iso())[-1]
+    assert entry["grams"] == 120 and db.get_food(entry["food_id"])["serving_grams"] == 60
+    # he had only one after all: the portion is never more than what he had
+    assert chat_actions.portion_of({"grams": 50, "portion_g": 60}) == 50
+    assert chat_actions.portion_of({"grams": 180}) == 180
+    for odd in (1, 0, "x", None, 500):
+        plain = chat_actions.check(db, {"items": [{**CUPCAKES, "name": "Muffin",
+                                                   "pieces": odd}]})["proposal"]
+        assert "portion_g" not in plain["items"][0]
+
+
+# --- something to remember ---------------------------------------------------------------------
+LINE = "Met een bolletje bedoelt hij een wit pistoletje van 50 g."
+
+
+async def test_a_line_to_remember_is_only_kept_on_his_tap(seeded):
+    db, ids = seeded
+    client = Scripted(response(
+        use("propose_log", {"note": "Ik nam 50 g.", "items": [
+            {"food_id": ids["chicken"], "grams": 50}]}),
+        use("propose_remember", {"text": "  " + LINE + "  "}, "call_2"), stop="tool_use"))
+    reply = await chat.ask(db, [], "Met een bolletje bedoel ik een pistoletje van 50 g",
+                           client=client)
+    assert reply.remember == LINE and reply.proposal and reply.text == "Ik nam 50 g."
+    assert chat_actions.PROPOSE_REMEMBER in client.sent[0]["tools"]
+    assert settings.about_me(db) == ""                        # nothing kept yet
+    settings.set_about_me(db, "Ik speel padel.")
+    assert settings.remember(db, LINE) and settings.remember(db, LINE)      # once
+    assert settings.about_me(db) == "Ik speel padel.\n" + LINE
+    assert "that is remembered already" in chat_actions.check_remember(
+        {"text": LINE}, settings.about_me(db))["error"]
+    assert "one short line" in chat_actions.check_remember({"text": "x" * 201})["error"]
+    assert "error" in chat_actions.check_remember({"text": " "})
+    settings.set_about_me(db, "x" * 990)
+    assert settings.remember(db, LINE) is False and settings.about_me(db) == "x" * 990
+    note = chat_actions.card_note({"remember": LINE, "remember_state": "saved"})
+    assert note == f'[Card: remember "{LINE}", he keeps it]'
+
+
+async def test_only_a_line_to_remember_asks_whether_to(seeded):
+    db, _ = seeded
+    client = Scripted(response(use("propose_remember", {"text": LINE}), stop="tool_use"))
+    reply = await chat.ask(db, [], "Onthoud dat een bolletje een pistoletje is",
+                           client=client)
+    assert reply.text == "Zal ik dit onthouden voor volgende gesprekken?"
+
+
+async def test_the_panel_shows_a_card_per_day_and_keeps_the_line(seeded, user, monkeypatch):
+    db, ids = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    call = {"items": [{"food_id": ids["banana"], "grams": 120},
+                      {"food_id": ids["chicken"], "grams": 150, "day": "yesterday"}]}
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(response(
+        use("propose_log", call),
+        use("propose_remember", {"text": LINE}, "call_2"), stop="tool_use")))
+    before = len(db.entries_for_day(YESTERDAY))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Gisteren kip, en nu een banaan")
+    user.find(marker="ask-send").click()
+    await user.should_see(f"Add to {YESTERDAY}")
+    await user.should_see("2 kaarten, één per dag (vandaag, gisteren)")
+    await user.should_see("Remember this?")
+    user.find(marker="ask-remember-yes").click()
+    await user.should_see("Remembered: it is in About you (Settings → Assistant).")
+    assert settings.about_me(db) == LINE
+    assert len(db.entries_for_day(YESTERDAY)) == before      # the cards wrote nothing

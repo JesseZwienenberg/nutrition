@@ -1,6 +1,6 @@
 """What the assistant may *propose* to change. It never changes anything.
 
-Four tools, and none of them writes:
+Five tools, and none of them writes:
 
 - ``propose_log``: the model names foods and amounts for a day. ``check``
   validates it and turns it into a proposal the chat panel shows as a card;
@@ -16,6 +16,9 @@ Four tools, and none of them writes:
 - ``propose_meal``: a recipe made of library foods. ``check_meal`` validates
   it; the panel opens the meal builder filled in, and only its Save writes,
   through ``NutritionDB.save_meal``.
+- ``propose_remember``: one line to remember for later conversations.
+  ``check_remember`` validates it; only his tap adds it to "About you"
+  (``settings.remember``).
 
 So a mistake by the model costs one tap on "Cancel", never a wrong entry or a
 wrong food.
@@ -87,7 +90,8 @@ PROPOSE_LOG = {
         "use the food's portion_g when it is the thing he names, otherwise "
         "estimate the grams (from a photo, or from what such a thing usually "
         "weighs). Either way, say which amount you took. One call holds "
-        "everything for one day; calling it again replaces the card he was "
+        "everything he asks for now, never what a card in this conversation "
+        "already added to his log; calling it again replaces the card he was "
         "shown."),
     "input_schema": {
         "type": "object",
@@ -113,7 +117,26 @@ PROPOSE_LOG = {
                           "properties": {
                               "food_id": {"type": "integer",
                                           "description": "A food in his library."},
-                              "grams": {"type": "number"},
+                              "grams": {"type": "number",
+                                        "description": "The total he had of it."},
+                              "pieces": {"type": "number",
+                                         "description": "For a food that is not in "
+                                                        "his library, when he names a "
+                                                        "count (2 cupcakes: 2): how "
+                                                        "many. grams stays the total; "
+                                                        "one piece becomes its "
+                                                        "portion."},
+                              "day": {"type": "string",
+                                      "description": "Only when this item belongs to "
+                                                     "another day than the call's day "
+                                                     "(he named several days in one "
+                                                     "message): he then gets a card "
+                                                     "per day."},
+                              "again": {"type": "boolean",
+                                        "description": "true only when he says he had "
+                                                       "it another time, after a card "
+                                                       "with it was already added in "
+                                                       "this conversation."},
                               "same_as": {"type": "integer",
                                           "description": "A once_id from search_foods' "
                                                          "eaten_before: the same thing "
@@ -244,7 +267,8 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                       or "")[:300],
                         "brand": str(item.get("brand") or "")[:MAX_NAME],
                         "image": str(item.get("image") or ""),
-                        "photo_shows_it": item.get("photo_shows_it") is True},
+                        "photo_shows_it": item.get("photo_shows_it") is True,
+                        "pieces": _pieces(item.get("pieces"))},
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
@@ -265,6 +289,9 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                         "kcal_per_100": 0, "energy_kcal": 0})
             if food["photo_shows_it"]:        # his photo may become its picture
                 out[-1]["photo_shows_it"] = True
+            if food.get("pieces"):            # 2 cupcakes: one cupcake is the portion
+                out[-1].update(pieces=food["pieces"],
+                               portion_g=round(grams / food["pieces"], 1))
             if given:                  # values from him, a label or a page: as they are
                 out[-1].update(new={**given, "name": label,
                                     "is_estimate": int(food.get("is_estimate", 0)),
@@ -291,6 +318,61 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                          "energy_kcal": sum(i["energy_kcal"] for i in out),
                          "together_name": together or together_default(out),
                          "as_one": bool(arguments.get("as_one")) and len(out) > 1}}
+
+
+def _pieces(value) -> float | None:
+    """How many pieces he had, when that is a believable count above one."""
+    try:
+        pieces = float(value)
+    except (TypeError, ValueError):
+        return None
+    return pieces if 1 < pieces <= 100 else None
+
+
+def by_day(arguments: dict) -> list[dict] | str:
+    """A ``propose_log`` call split into one call per day, the call's own day
+    first: an item may name a day of its own when he told about several days
+    in one message. Returns what is wrong as a string."""
+    try:
+        first = _parse_day(arguments.get("day"))
+        days: dict[str, list] = {first: []}
+        for item in arguments.get("items") or []:
+            own = item.get("day") if isinstance(item, dict) else None
+            days.setdefault(_parse_day(own) if own else first, []).append(item)
+    except ValueError as problem:
+        return str(problem)
+    if len(days) == 1 or not isinstance(arguments.get("items"), list):
+        return [{**arguments, "day": first}]
+    whole = {k: v for k, v in arguments.items() if k not in ("together_name", "as_one")}
+    return [{**whole, "day": day, "items": items}
+            for day, items in days.items() if items]
+
+
+def drop_added(arguments: dict, added: list[dict]) -> list[str]:
+    """Take out of a ``propose_log`` call (one day) the items a card in this
+    conversation already added to that day, and return their names. The
+    model tends to repeat the whole earlier list when he only adds something
+    ("o ja, ook nog een stroopwafel"). Kept as they are: an item marked
+    ``again``, and a call that holds nothing new at all (he asks for the same
+    once more)."""
+    day = arguments.get("day")
+    had_ids = {a["food_id"] for a in added if a["day"] == day and a.get("food_id")}
+    had_names = {_nocase(a["name"]): a["name"] for a in added if a["day"] == day}
+    by_id = {a["food_id"]: a["name"] for a in added if a.get("food_id")}
+    keep, dropped = [], []
+    for item in arguments.get("items") or []:
+        if not isinstance(item, dict) or item.get("again"):
+            keep.append(item)
+        elif item.get("food_id") is not None and item["food_id"] in had_ids:
+            dropped.append(by_id[item["food_id"]])
+        elif item.get("food_id") is None and _nocase(str(item.get("name") or "")) in had_names:
+            dropped.append(had_names[_nocase(str(item["name"]))])
+        else:
+            keep.append(item)
+    if not dropped or not keep:
+        return []
+    arguments["items"] = keep
+    return dropped
 
 
 def earlier_food(food: dict) -> dict:
@@ -426,6 +508,10 @@ def card_note(message: dict) -> str:
                  if proposal.get("as_one") else "")
         notes.append(f'[Card: {"plan" if proposal["planned"] else "log"} for '
                      f'{proposal["day"]}{whole}, {state}: ' + "; ".join(parts) + "]")
+    if message.get("remember"):
+        state = {"saved": "he keeps it", "no": "he did not want it"}.get(
+            message.get("remember_state", ""), "shown, not kept yet")
+        notes.append(f'[Card: remember "{message["remember"]}", {state}]')
     food = message.get("new_food")
     if food:
         state = _STATES.get(message.get("new_food_state", "open"), "")
@@ -451,6 +537,13 @@ def energy_mismatch(values: dict, tolerance: float = 0.15) -> str | None:
     return None
 
 
+def portion_of(item: dict) -> float:
+    """One portion of a new food on a card: one piece when he named a count
+    (and still has at least that much on the card), else all he had."""
+    piece = item.get("portion_g")
+    return piece if piece and piece <= item["grams"] else item["grams"]
+
+
 def once(food: dict) -> dict:
     """The food data for a new food logged just this once: kept out of the
     library, and marked as an estimate unless its values are his own."""
@@ -473,7 +566,7 @@ def apply(db: NutritionDB, proposal: dict) -> list[int]:
             rows.append((item["food_id"], item["grams"]))
         elif item.get("choice") == "once":
             rows.append((once({**item["new"], "name": item["name"],
-                               "serving_grams": item["grams"],
+                               "serving_grams": portion_of(item),
                                "image_path": item.get("image_path") or ""}),
                          item["grams"]))
         else:
@@ -625,6 +718,44 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
         "serving_label": str(arguments.get("serving_label") or "").strip()[:40],
         "price": round(price, 2), "price_grams": round(price_grams, 1) if price else 0,
         **{k: round(v, 3) for k, v in values.items()}}}
+
+
+# --- something to remember ---------------------------------------------------------
+MAX_REMEMBER = 200
+
+PROPOSE_REMEMBER = {
+    "name": "propose_remember",
+    "description": (
+        "Propose one short line to remember for every later conversation. This "
+        "saves NOTHING: he sees the line and keeps it with one tap, or not. "
+        "Call it when he corrects how you understood him in a way that will "
+        "come back (\"met een bolletje bedoel ik een wit pistoletje van 50 g\"), "
+        "or tells you something lasting about how he eats or wants things "
+        "logged. Not for what he ate today. Make the card he asked for in the "
+        "same turn; this comes on top of it."),
+    "input_schema": {
+        "type": "object",
+        "properties": {"text": {"type": "string",
+                                "description": "The line, in his language, as a "
+                                               "fact about him: 'Met een bolletje "
+                                               "bedoelt hij een wit pistoletje van "
+                                               "50 g.'"},
+                       "note": NOTE},
+        "required": ["text"]},
+}
+
+
+def check_remember(arguments: dict, known: str = "") -> dict:
+    """``{"proposal": line}`` for a line he can be asked to keep, or
+    ``{"error": ...}``. ``known``: what is remembered already."""
+    line = " ".join(str(arguments.get("text") or "").split())
+    if not line:
+        return {"error": "text must hold the line to remember"}
+    if len(line) > MAX_REMEMBER:
+        return {"error": f"at most {MAX_REMEMBER} characters: one short line"}
+    if _nocase(line) in _nocase(known):
+        return {"error": "that is remembered already"}
+    return {"proposal": line}
 
 
 # --- changing what is already logged ----------------------------------------------

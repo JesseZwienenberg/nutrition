@@ -124,6 +124,37 @@ def has_new(words: str, low: float, high: float, source: str = "", kcal: float |
             + (f", {kcal:g} kcal" if kcal is not None else "")), check
 
 
+def portion(words: str, pieces: int):
+    """A new food he named a count of: one piece is its portion."""
+    def check(r):
+        for i in _items(r):
+            if not i.get("food_id") and re.search(words, i["name"].lower()):
+                got = i.get("portion_g")
+                return (None if got and abs(got - i["grams"] / pieces) < 1
+                        else f'{i["name"]} {i["grams"]:g} g, portie {got}')
+        return f"{_show(r)}"
+    return f"{words}: {pieces} porties", check
+
+
+def cards_per_day(wanted: dict[int, str]):
+    """A card per day: ``{days ago: library food on that day's card}``."""
+    def check(r):
+        cards = [c for c in (r.reply.proposal, *r.reply.more) if c]
+        got = {c["day"]: [i.get("food_id") for i in c["items"]] for c in cards}
+        for n, key in wanted.items():
+            if r.ids[key] not in got.get(day(n), []):
+                return "; ".join(f'{c["day"]}: ' + ", ".join(i["name"] for i in c["items"])
+                                 for c in cards) or "geen kaart"
+        return None if len(cards) == len(wanted) else f"{len(cards)} kaarten"
+    return "een kaart per dag", check
+
+
+def remembers(words: str):
+    return f"stelt voor te onthouden: {words}", lambda r: (
+        None if re.search(words, (r.reply.remember or "").lower())
+        else f"onthouden: {r.reply.remember!r}")
+
+
 def lacks(key: str):
     def check(r):
         return (f"{_show(r)}" if any(i.get("food_id") == r.ids[key] for i in _items(r))
@@ -298,7 +329,7 @@ def cases() -> list[Case]:
              [card(), has_new("letter", 100, 200), lines(1)], "#68"),
         Case("kroket", "Eén kaart, nooit 'sla het eerst op'",
              [Turn("Broodje kroket gegeten")],
-             [card(), has_new("kroket", 90, 220, "estimate"), one_product(),
+             [card(), has_new("kroket", 90, 220), one_product(),
               ("geen productformulier", lambda r: "propose_food gebruikt"
                if r.reply.new_food else None)], "#58"),
         Case("stokbrood", "Gewicht zelf schatten, niet vragen",
@@ -332,13 +363,14 @@ def cases() -> list[Case]:
              [Turn("Wrap met kipfilet, sla en tomaat gegeten, graag als één product")],
              [card(), as_one(True), has("wrap", 55, 130), lines(3, 5), together("wrap")],
              "#65"),
-        Case("wrap-los", "Zonder die vraag: losse regels, schakelaar uit",
+        Case("wrap-los", "Zonder die vraag: de schakelaar staat uit",
              [Turn("Ik heb een wrap met kipfilet en sla gegeten")],
-             [card(), as_one(False), has("wrap", 55, 130), lines(2, 4)], "#65"),
+             [card(), as_one(False), lines(1, 4)], "#65"),
         Case("klein-bolletje", "Geen ander product uit de bibliotheek; per broodje één "
              "product", [Turn(BOLLETJES())],
              [card(), on_day(6), lacks("kaiser"), has_new("cupcake", 80, 220),
-              has_new("carpaccio", 50, 200), has_new("eiersalade", 50, 200), lines(3)],
+              portion("cupcake", 2), has_new("carpaccio", 50, 200),
+              has_new("eiersalade", 50, 200), lines(3)],
              "12 dec: bolletjes"),
         Case("al-toegevoegd-bolletjes", "Wat al is toegevoegd komt niet terug; twee "
              "broodjes elk als één product",
@@ -371,6 +403,17 @@ def cases() -> list[Case]:
               Turn("O ja, en ook nog een stroopwafel")],
              [card(), has("stroopwafel", 30), lacks("banaan"), lacks("kwark_mager"),
               lines(1)], "12 dec: bolletjes"),
+        Case("nog-een", "Nog een keer hetzelfde na Add mag wel",
+             [Turn("Ik heb een banaan gegeten", then="add"),
+              Turn("Nu nog een banaan gegeten")],
+             [card(), has("banaan", 120), lines(1)], "13 dec: al toegevoegd"),
+        Case("twee-dagen", "Meerdere dagen in één bericht: een kaart per dag",
+             [Turn("Gisteren heb ik nog een appel gegeten en vandaag een banaan")],
+             [cards_per_day({0: "banaan", 1: "appel"})], "13 dec: meerdere dagen"),
+        Case("onthouden", "Een blijvende correctie stelt hij voor te onthouden",
+             [Turn("Met een bolletje bedoel ik altijd een wit pistoletje van 50 gram. "
+                   "Ik heb net een bolletje met jong belegen kaas gegeten.")],
+             [card(), remembers("pistolet"), lacks("kaiser")], "13 dec: onthouden"),
         Case("notitie", "Loggen vanuit de notitie van een dag",
              [Turn("Log wat er in mijn notitie van gisteren staat")],
              [card(), on_day(1), has_new("kipfilet", 80, 260), lacks("kip_rauw")],
