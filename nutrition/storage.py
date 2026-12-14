@@ -41,6 +41,23 @@ def sniff_mime(data: bytes) -> str | None:
     return None
 
 
+def photo_extension(data: bytes | None) -> str | None:
+    """The file extension for ``data`` when it is a picture that can be read
+    (".jpg", ".png", ".webp" or ".gif"), else None: an error page or a broken
+    download is never kept as a food's photo."""
+    from PIL import Image, UnidentifiedImageError
+
+    if not data:
+        return None
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            img.load()
+            kind = (img.format or "").upper()
+    except (UnidentifiedImageError, OSError, ValueError):
+        return None
+    return {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif"}.get(kind)
+
+
 def _safe(name: str) -> bool:
     """A plain file name: never a path that could leave the photo folder."""
     return bool(name) and name == Path(name).name and name not in (".", "..") and "\\" not in name

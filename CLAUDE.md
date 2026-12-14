@@ -103,7 +103,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -515,12 +515,19 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   every start; with no network each attempt waits for its timeout.
 - **A web photo can show on the phone and be refused to the server.** A store's photo that
   stayed a URL (its download failed) loads fine in an `<img>` while the server gets a 403.
-  Code that needs its bytes then asks the browser: `photo_crop.photo_from_browser` (the crop
-  dialog) and `library._fetch_via_browser` ("Save a local copy"). That works only when the
-  website lets other pages read it (CORS), and only with `cache: 'no-store'`: the copy cached
-  for the `<img>` can lack the CORS header. A message from the browser may be at most 1 MB
-  (python-engineio's `max_http_buffer_size`; a larger one drops the connection), so the crop
-  sends a large photo back smaller.
+  The browser then fetches it by itself, with `ui.photo_from_browser`: the food form as soon
+  as its picker shows a URL (`library._photo_picker` -> `_fetch_via_browser`, written like an
+  upload), every page in the background for saved foods (`ui.keep_web_photos` from the page
+  wrapper: `db.web_photos`, `db.keep_web_photo`; once per process and again when
+  `db.web_photos_kept` grew, i.e. `_keep_photo` kept a URL; what failed is not tried again
+  until a restart), and the crop dialog when it needs the picture (`photo_crop.NotDownloaded`).
+  Only a readable picture is kept (`storage.photo_extension`). There is no button for it. That
+  works only when the website lets other pages read it (CORS), and only with
+  `cache: 'no-store'`: the copy cached for the `<img>` can lack the CORS header. A message
+  from the browser may be at most 1 MB (python-engineio's `max_http_buffer_size`; a larger one
+  drops the connection), so a large photo comes back smaller. Tests switch this off
+  (`conftest.no_browser_copies`); mark a test `web_photos` to have it, and answer the fetch
+  with `user.javascript_rules`.
 - **Merging to `main` deploys.** The workflow puts every merge online (after the tests pass on
   SQLite and Postgres). Work on a branch; a pull request only runs the tests.
 - **GitHub Actions minutes are limited.** On 13 December the month's free minutes ran out

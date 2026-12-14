@@ -29,6 +29,7 @@ from nutrition.pages import settings as settings_page
 from nutrition.pages import week as week_page
 from nutrition.pages import weight as weight_page
 from nutrition import backup, clock, planner, quick, settings, trends
+from nutrition import ui as app_ui
 
 PORT = int(os.environ.get("NUTRITION_PORT", 8080))
 # How long the server keeps a page alive after its connection drops. NiceGUI's
@@ -203,6 +204,7 @@ def page(path: str):
                 with timing.timed(f"page {path} built on the server"):
                     result = func(*args, **kwargs)
                     ask_page.install(db)   # the assistant's button, on every page
+                    app_ui.keep_web_photos(db)   # photos still on the web: keep a copy
                 return result
         return ui.page(path)(build)
     return decorate

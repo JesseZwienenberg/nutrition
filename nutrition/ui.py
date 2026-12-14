@@ -9,7 +9,7 @@ import mimetypes
 from datetime import date, timedelta
 
 import requests
-from nicegui import background_tasks, ui
+from nicegui import background_tasks, context, run, ui
 
 from nutrition import storage
 from nutrition.core import theme
@@ -55,6 +55,145 @@ def image_src(image_path: str | None) -> str:
     if image_path.startswith("http"):
         return image_path
     return f"/food-images/{image_path}"
+
+
+# --- web photos: the app keeps its own copy ------------------------------------
+# A food's photo that is still a web address is one whose download failed when
+# it was saved (foods.image_path keeps the URL then). A store's site often
+# refuses the server while the phone shows its photo fine; the browser can then
+# fetch it itself, when that site lets other pages read its pictures (CORS).
+# The food form does that as soon as it shows such a photo (library), every
+# page does it in the background for saved foods (keep_web_photos), and the
+# crop dialog when it needs the picture (photo_crop).
+BROWSER_SECONDS = 20       # the browser's own fetch of a web photo
+_SEND_AS_IS = 600_000      # bytes: a photo this small comes back as it is
+_SEND_LIMIT = 900_000      # characters: the socket refuses a message over 1 MB
+_SEND_SIDES = (1600, 1200, 800)   # px: a larger photo comes back this small, as a JPEG
+
+# Runs in the browser (as the body of an async function); answers a data: URL or null.
+_FROM_BROWSER_JS = """
+try {
+  // no-store: the copy cached for the <img> may lack the header that lets a page read it
+  const r = await fetch(%(url)s, {mode: 'cors', cache: 'no-store'});
+  if (!r.ok) return null;
+  const blob = await r.blob();
+  if (blob.size <= %(as_is)d) {
+    return await new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result);
+      reader.onerror = () => done(null);
+      reader.readAsDataURL(blob);
+    });
+  }
+  const src = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    for (const side of %(sides)s) {
+      const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const pen = canvas.getContext('2d');
+      pen.fillStyle = '#fff';            // a JPEG has no transparency
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const small = canvas.toDataURL('image/jpeg', 0.88);
+      if (small.length <= %(limit)d) return small;
+    }
+    return null;
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+} catch (e) {
+  return null;
+}
+"""
+
+
+async def photo_from_browser(url: str, client=None) -> bytes | None:
+    """The web photo at ``url`` as the browser gets it (``client``'s, else the
+    current page's), for a website that refuses the server while the phone
+    shows its photo fine; None when the browser can't have it either (the
+    website doesn't allow other pages to read it, or it took too long). A
+    photo too large for the connection to the browser (at most 1 MB a
+    message) comes back smaller, as a JPEG."""
+    code = _FROM_BROWSER_JS % {"url": json.dumps(url), "as_is": _SEND_AS_IS,
+                               "sides": json.dumps(list(_SEND_SIDES)),
+                               "limit": _SEND_LIMIT}
+    run_js = client.run_javascript if client is not None else ui.run_javascript
+    try:
+        answer = await run_js(code, timeout=BROWSER_SECONDS)
+    except TimeoutError:
+        return None
+    if not isinstance(answer, str) or not answer.startswith("data:") or "," not in answer:
+        return None
+    try:
+        return base64.b64decode(answer.split(",", 1)[1], validate=True) or None
+    except ValueError:
+        return None
+
+
+WEB_PHOTOS_AT_ONCE = 25    # fetched for one page at most; the next page goes on
+# on: the browser fetches web photos by itself (off in tests, see conftest);
+# done: db.web_photos_kept when every web photo was last tried; failed: what
+# the browser couldn't have since the app started (tried again after a restart).
+_web_photos = {"on": True, "done": None, "running": False, "failed": set()}
+
+
+def browser_copies() -> bool:
+    """Whether the browser fetches web photos by itself (see above)."""
+    return _web_photos["on"]
+
+
+def _web_photos_due() -> bool:
+    from nutrition import db as db_module
+    return (_web_photos["on"] and not _web_photos["running"]
+            and _web_photos["done"] != db_module.web_photos_kept)
+
+
+def keep_web_photos(db) -> None:
+    """Have this page's browser fetch the food photos that are still web
+    addresses, in the background, so the app keeps its own copy of each (the
+    same picture). Once after the app starts, and again after a save kept a
+    web address (``db.web_photos_kept``); never while the page is built."""
+    if _web_photos_due():
+        background_tasks.create(_keep_web_photos(db, context.client), name="web photos")
+
+
+async def _keep_web_photos(db, client) -> None:
+    from nutrition import db as db_module
+
+    try:
+        await asyncio.wait_for(client.connected(), 30)
+    except Exception:  # noqa: BLE001 - no browser came (a prefetch, a check by a script)
+        return
+    # The first page whose browser is there does it; a page that never
+    # connects must not hold it up for the others.
+    if client.is_deleted or not _web_photos_due():
+        return
+    kept = db_module.web_photos_kept
+    _web_photos["running"] = True
+    try:
+        urls = [u for u in await run.io_bound(db.web_photos)
+                if u not in _web_photos["failed"]]
+        for url in urls[:WEB_PHOTOS_AT_ONCE]:
+            data = await photo_from_browser(url, client)
+            if client.is_deleted or not client.has_socket_connection:
+                return                  # the page was left: the next page goes on
+            ext = storage.photo_extension(data)
+            if not ext:
+                _web_photos["failed"].add(url)
+                continue
+            name = await run.io_bound(storage.photos.save, data, ext)
+            await run.io_bound(db.keep_web_photo, url, name)
+        if len(urls) <= WEB_PHOTOS_AT_ONCE:
+            _web_photos["done"] = kept
+    except Exception as exc:  # noqa: BLE001 - a photo is a nicety
+        print(f"[nutrition] web photos not kept: {exc!r}")
+    finally:
+        _web_photos["running"] = False
 
 
 # --- pie-slice photos (used by any per-nutrient breakdown donut) -------------

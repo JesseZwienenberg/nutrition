@@ -2,16 +2,14 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import csv
 import io
-import json
-import mimetypes
 import os
 from uuid import uuid4
 
 from nicegui import run, ui
 
+from nutrition import storage
 from nutrition.core import config, theme
 
 from .. import chat, checkup, clock, foodsearch, importer, labels, photopick
@@ -20,8 +18,8 @@ from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
                          CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
-from ..ui import (barcode_dialog, photo_in_background, confirm_dialog, fmt, fmt_price, food_square,
-                  food_thumb, portion_inputs)
+from ..ui import (barcode_dialog, browser_copies, photo_from_browser, photo_in_background,
+                  confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs)
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -282,49 +280,21 @@ async def _upload_with_bytes(event) -> tuple[str, bytes]:
     return fname, (config.IMAGES_DIR / fname).read_bytes()
 
 
-_MAX_BROWSER_FETCH_BYTES = 10_000_000
-
-
 async def _fetch_via_browser(url: str) -> str | None:
-    """Fetches ``url`` with the browser's own ``fetch()`` and saves the
-    result locally, returning the new filename — or None if the browser
-    couldn't load it either.
+    """The web photo at ``url`` fetched by this browser and written to the
+    photo folder like an upload (``_save_upload``: ``upsert_food`` keeps it),
+    returning its name; None when the browser can't have it either.
 
-    Some store sites' photos 403 a server-side download (NutritionDB
-    retries that on every startup for any food still pointing at a raw
-    URL, and some never succeed — anti-bot/hotlink protection blocking
-    non-browser requests) while loading fine in an ``<img>`` tag, which
-    is exempt from that site's access checks. This reuses that same
-    access the browser already has, instead of a plain ``<img>``
-    rendering the bytes straight to the screen, it reads them back into
-    Python and writes them to disk — so the library gets a real local
-    copy, same as "Choose photo" or a successful auto-download would."""
-    js = f"""
-        try {{
-            const r = await fetch({json.dumps(url)}, {{mode: 'cors'}});
-            if (!r.ok) return null;
-            const buf = await r.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let binary = '';
-            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-            return {{data: btoa(binary), mime: r.headers.get('content-type') || ''}};
-        }} catch (e) {{ return null; }}
-    """
-    try:
-        result = await ui.run_javascript(js, timeout=12.0)
-    except TimeoutError:
+    Some store sites refuse the server's download (anti-bot protection) while
+    their photo shows fine in an ``<img>``; the browser can then read it when
+    the site allows that (``ui.photo_from_browser``)."""
+    data = await photo_from_browser(url)
+    ext = storage.photo_extension(data)
+    if not ext:
         return None
-    if not result or not result.get("data"):
-        return None
-    raw = base64.b64decode(result["data"])
-    if not raw or len(raw) > _MAX_BROWSER_FETCH_BYTES:
-        return None
-    ext = (mimetypes.guess_extension((result.get("mime") or "").split(";")[0].strip())
-          or mimetypes.guess_extension(mimetypes.guess_type(url)[0] or "") or ".jpg")
-    if ext == ".jpe":
-        ext = ".jpg"
     fname = f"{uuid4().hex}{ext}"
-    (config.IMAGES_DIR / fname).write_bytes(raw)
+    config.IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    (config.IMAGES_DIR / fname).write_bytes(data)
     return fname
 
 
@@ -483,26 +453,29 @@ def _photo_picker(current: dict, lookup=None, db=None):
         current.update(image_path=value)
         draw()
 
-    async def retry_via_browser() -> None:
-        url = current.get("image_path", "")
-        fname = await _fetch_via_browser(url)
-        if fname:
-            current.update(image_path=fname)
-        # The dialog may have closed during the (up to 12s) fetch.
-        if holder.is_deleted:
+    tried: set[str] = set()     # web addresses this form already had the browser fetch
+
+    async def keep_copy(url: str) -> None:
+        """A photo that is a web address (an import, a pasted link) gets the
+        app's own copy by itself, fetched by this browser: a store's site may
+        refuse the server. If that fails too, the server tries once more when
+        the food is saved."""
+        if url in tried:
             return
-        if fname:
-            # Notify before draw(): draw() clears holder, deleting the
-            # button whose slot this handler's UI context belongs to.
-            ui.notify("Saved a local copy", type="positive")
+        tried.add(url)
+        fname = await _fetch_via_browser(url)
+        # the form may have closed, or got another photo, during the fetch
+        if fname and not holder.is_deleted and current.get("image_path") == url:
+            current.update(image_path=fname)
             draw()
-        else:
-            ui.notify("Couldn't load that image from your browser either",
-                      type="warning")
 
     def draw():
         holder.clear()
         with holder:
+            shown = current.get("image_path", "")
+            if (shown.startswith(("http://", "https://")) and shown not in tried
+                    and browser_copies()):
+                ui.timer(0.1, lambda url=shown: keep_copy(url), once=True)
             # The photo and the buttons side by side when they fit; in a
             # narrower dialog (a phone) the buttons wrap to below the photo.
             # Without that the row squeezed the photo away and pushed the
@@ -538,30 +511,13 @@ def _photo_picker(current: dict, lookup=None, db=None):
                             "flat no-caps dense color=primary").style(
                             "align-self:flex-start;margin-top:-4px").mark(
                             "photo-from-off")
-                    image_path = current.get("image_path", "")
-                    # Still a raw URL means a server-side download never
-                    # succeeded for it (see _fetch_via_browser) — offer to
-                    # fetch it through the browser instead, which this site
-                    # may allow even though the server-side one doesn't.
-                    if image_path.startswith(("http://", "https://")):
-                        with ui.row().classes(
-                                "items-center gap-1 no-wrap").style(
-                                "margin-top:-4px"):
-                            ui.icon("warning", color="amber-8").classes(
-                                "text-sm")
-                            ui.label("This photo couldn't be saved to your "
-                                     "library automatically.").classes(
-                                "text-xs").style(f"color:{theme.NOTE}")
-                        ui.button("Save a local copy",
-                                 on_click=retry_via_browser).props(
-                            "flat no-caps dense color=primary")
                     with ui.row().classes("gap-2 w-full no-wrap items-center"):
                         url_input = ui.input(
                             placeholder="or paste an image URL…").props(
                             "outlined dense").classes("grow")
                         ui.button(icon="link",
                                   on_click=lambda: use_url(url_input.value)).props(
-                            "flat dense round color=grey-7")
+                            "flat dense round color=grey-7").mark("photo-link")
                     if current.get("image_path"):
                         ui.button("Remove photo", icon="close",
                                   on_click=lambda: (current.update(image_path=""),

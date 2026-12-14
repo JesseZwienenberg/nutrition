@@ -240,6 +240,15 @@ see [Photo storage](#photo-storage)) and shown everywhere that food appears. Foo
 Supermarket imports pull in the product photo automatically when one is
 available.
 
+**Photos from other websites are kept by the app.** A photo that comes from a
+website (an import, a pasted link, a photo the chat found) is copied into the
+app, so it keeps working when the website changes it, and it can be cropped and
+shown in the pie charts. Some sites, stores especially, refuse the app's server
+but let your browser in; then your browser fetches the photo itself, without
+you doing anything: the food form as soon as it shows the photo, and any page
+in the background for foods saved earlier. That works only when the site
+allows it; otherwise the photo stays a link to the site and shows as before.
+
 **A photo found online.** On a food's page, **Choose photo** (and **Find a
 photo online** in the food form, also when you edit a food) looks in two
 places: Open Food Facts (for a scanned product all of its photos, front ones
