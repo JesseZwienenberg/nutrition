@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme, timing
 
-from .. import cards, chat, clock, daytypes, planner, settings
+from .. import backlog, cards, chat, clock, daytypes, planner, settings
 from ..db import NutritionDB
 
 _FORMULA_TEXT = {
@@ -30,6 +30,38 @@ _THEME_TEXT = {
     "light": ("Light", ""),
     "dark": ("Dark", ""),
 }
+
+
+def _back_log() -> None:
+    """The back gesture's log from this phone's browser (backlog.py), read
+    when Show is tapped; Copy puts it on the clipboard to paste in a chat."""
+    shown = {"text": ""}
+    out = ui.label("").classes("text-xs").style(
+        "white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;"
+        "margin-top:8px;overflow-wrap:anywhere").mark("back-log")
+
+    async def show() -> None:
+        try:
+            raw = await ui.run_javascript(backlog.READ_JS, timeout=5)
+        except Exception:  # noqa: BLE001 - no answer from the browser: nothing to show
+            raw = None
+        shown["text"] = backlog.as_text(raw)
+        out.set_text(shown["text"] or "Nothing yet. Open the app on your phone "
+                                      "and press back.")
+        copy.set_visibility(bool(shown["text"]))
+
+    def copy_log() -> None:
+        ui.clipboard.write(shown["text"])
+        ui.notify("Copied", type="positive")
+
+    with ui.row().classes("gap-2").style("margin-top:8px"):
+        ui.button("Show", icon="history", on_click=show).props(
+            "outline no-caps dense color=primary").style(
+            "padding:2px 10px").mark("show-back-log")
+        copy = ui.button("Copy", icon="content_copy", on_click=copy_log).props(
+            "outline no-caps dense color=primary").style(
+            "padding:2px 10px").mark("copy-back-log")
+        copy.set_visibility(False)
 
 
 def _choice(db: NutritionDB, key: str, options: dict[str, tuple[str, str]],
@@ -246,8 +278,8 @@ def render(db: NutritionDB) -> None:
                     "off": ("Off", "No photo unless you choose one.")})
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Diagnostics").classes("ph-display text-xl")
-                ui.label("For finding out why something is slow. Nothing "
-                         "changes in the app itself.").classes(
+                ui.label("For finding out why something is slow or doesn't "
+                         "work. Nothing changes in the app itself.").classes(
                     "ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "timing_logs", {
                     "on": ("Timing logs on", "The server's log notes how long pages, "
@@ -255,6 +287,12 @@ def render(db: NutritionDB) -> None:
                            "when the server was busy."),
                     "off": ("Off", "Nothing extra in the log.")},
                     on_change=lambda v: timing.set_enabled(v == "on"))
+                ui.label("Back on the phone").classes("text-sm").style(
+                    "font-weight:600;margin-top:14px")
+                ui.label("What the back gesture did on the first page after "
+                         "opening the app, the last 8 times. Kept on this phone "
+                         "only.").classes("ph-muted text-xs")
+                _back_log()
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Backup").classes("ph-display text-xl")
                 ui.label("One file with everything: foods, photos, every day "

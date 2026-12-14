@@ -205,9 +205,12 @@ so you never tap on a page that isn't listening.
 
 The back gesture goes to the page you were on before. The page the app
 opened on (Today, or Weight from its shortcut) has none, so there back goes
-to Home, and back on Home closes the app. That also holds right after
-opening, before you've touched the screen (in Chrome; a browser without
-close watchers needs one tap first).
+to Home, and back on Home closes the app. Once you've touched the screen,
+Home sits in the history under that page. Right after opening, before any
+touch, it depends on Chrome handing the gesture to the page (a browser
+without close watchers never does). If back closes the app there, **Settings
+→ Diagnostics → Back on the phone** shows what the page saw: tap **Show**,
+then **Copy** to paste it somewhere.
 
 **Log food, quickly.** Long-press the app icon and choose **Log food**: that
 opens a small separate page, `/quick/`, which your phone keeps a copy of. It
