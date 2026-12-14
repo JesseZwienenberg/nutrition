@@ -29,6 +29,10 @@ from .nutrients import (BY_KEY, DRINKING_DAY_MIN_G, NUTRIENT_KEYS, NUTRIENTS,
 _IMAGE_FETCH_TIMEOUT = 8.0
 _IMAGE_UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
+# Counts the saves that kept a photo as a web address (its download failed),
+# so the next page lets the browser fetch it (ui.keep_web_photos).
+web_photos_kept = 0
+
 
 def local_image_filename(url: str) -> str | None:
     """If ``url`` actually points at this app's own ``/food-images/<file>``
@@ -561,12 +565,30 @@ class NutritionDB:
         startup. A photo the food form just wrote to the local folder is
         handed to the photo backend (a no-op unless photos live in the
         database)."""
+        global web_photos_kept
         image_path = (image_path or "").strip()
         if image_path.startswith(("http://", "https://")):
-            return _download_image(image_path) or image_path
+            name = _download_image(image_path)
+            if name:
+                return name
+            web_photos_kept += 1        # the browser tries next (ui.keep_web_photos)
+            return image_path
         if image_path:
             storage.photos.adopt(image_path)
         return image_path
+
+    def web_photos(self) -> list[str]:
+        """The food photos that are still web addresses (their download
+        failed when they were saved), each once."""
+        rows = self.db.query(
+            "SELECT DISTINCT image_path FROM foods WHERE image_path LIKE 'http%'")
+        return sorted(r["image_path"] for r in rows)
+
+    def keep_web_photo(self, url: str, name: str) -> None:
+        """The app's own copy ``name`` (in photo storage) replaces the web
+        address ``url`` as the photo of every food that has it: the same
+        picture, kept by the app."""
+        self.db.execute("UPDATE foods SET image_path = ? WHERE image_path = ?", (name, url))
 
     def set_food_photo_if_none(self, food_id: int, image_path: str) -> bool:
         """Give a food this photo only if it still has none (the photo found

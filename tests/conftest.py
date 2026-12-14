@@ -68,6 +68,19 @@ def no_photo_search(request, monkeypatch):
                         lambda query, limit=6: {"photos": [], "error": None})
 
 
+@pytest.fixture(autouse=True)
+def no_browser_copies(request, monkeypatch):
+    """The browser fetching photos that are still web addresses by itself
+    (the food form, and every page in the background: ui.keep_web_photos)
+    would wait for a browser the tests don't have: off, and its memory
+    fresh. A test marked ``web_photos`` gets it (answering the fetch with
+    ``user.javascript_rules``)."""
+    from nutrition import ui
+    monkeypatch.setattr(ui, "_web_photos", {"on": "web_photos" in request.keywords,
+                                            "done": None, "running": False,
+                                            "failed": set()})
+
+
 def _postgres_url() -> str | None:
     """TEST_POSTGRES_URL: an empty scratch database to also run every test on."""
     return os.environ.get("TEST_POSTGRES_URL")
