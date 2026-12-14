@@ -1,7 +1,11 @@
-"""Cropping a food's photo (the picture handling; the dialog is browser-side)."""
+"""Cropping a food's photo: the picture handling, and a photo that is still a
+web address the server can't download (a store's photo the phone shows fine:
+the browser's copy is cropped instead). The dragging itself is browser-side."""
 from __future__ import annotations
 
+import base64
 import io
+import re
 
 import pytest
 from PIL import Image
@@ -58,3 +62,109 @@ def test_something_that_is_not_a_picture_is_refused():
 def test_a_very_thin_box_still_gives_at_least_one_pixel():
     data, _ = photo_crop.crop_image(_png(100, 100), (0.5, 0.5, 0.5001, 0.5001))
     assert min(_size(data)) >= 1
+
+
+# --- a photo that is still a web address -------------------------------------
+WEB_PHOTO = "https://shop.example/images/toblerone.jpg"
+FETCH = re.compile(r"(?s).*fetch\(")          # photo_from_browser's script
+BOX = re.compile(r".*window\.__crop\b")       # the dialog asking for the box
+
+
+def _jpeg(width: int = 400, height: int = 300) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), "orange").save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _web_photo(db, food_id: int) -> None:
+    """Give the food a web address as its photo. The tests have no network,
+    so the download fails, as it does for a store that refuses the server:
+    the address is kept, as it was for the Toblerone."""
+    db.set_food_photo(food_id, WEB_PHOTO)
+    assert db.get_food(food_id)["image_path"] == WEB_PHOTO
+
+
+def _browser_has(user, data: bytes | None) -> list[str]:
+    """The browser's answer to photo_from_browser; returns the scripts it ran."""
+    asked: list[str] = []
+
+    def answer(match):
+        asked.append(match.string)
+        return None if data is None else (
+            "data:image/jpeg;base64," + base64.b64encode(data).decode())
+    user.javascript_rules[FETCH] = answer
+    return asked
+
+
+async def _crop_on_food_page(user, food_id: int) -> None:
+    user.javascript_rules[BOX] = lambda _: [0.25, 0, 0.75, 1]   # the middle half
+    await user.open(f"/food/{food_id}")
+    user.find(marker="food-photo").click()
+    await user.should_see(marker="save-crop")
+    user.find(marker="save-crop").click()
+
+
+async def test_a_web_photo_the_server_cant_download_is_cropped_from_the_browsers_copy(
+        seeded, user):
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+    asked = _browser_has(user, _jpeg(400, 300))
+    await _crop_on_food_page(user, ids["chicken"])
+    await user.should_see("Photo cropped")
+    assert len(asked) == 1 and WEB_PHOTO in asked[0]
+    food = db.get_food(ids["chicken"])
+    assert not food["image_path"].startswith("http")       # now a photo of its own
+    data, _ = db.photos.read(food["image_path"])
+    assert Image.open(io.BytesIO(data)).size == (200, 300)  # of 400 × 300
+
+
+async def test_when_the_browser_cant_have_it_either_it_says_so_and_changes_nothing(
+        seeded, user):
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+    _browser_has(user, None)        # e.g. the website doesn't let other pages read it
+    await _crop_on_food_page(user, ids["chicken"])
+    await user.should_see("Couldn't crop: the app couldn't get a copy of this photo "
+                          "from the website it's on. Choose another photo, then crop "
+                          "that one.")
+    assert db.get_food(ids["chicken"])["image_path"] == WEB_PHOTO
+
+
+async def test_a_web_photo_the_server_can_download_is_cropped_without_the_browser(
+        seeded, user, monkeypatch):
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+
+    class Answer:
+        content = _jpeg(400, 300)
+
+        def raise_for_status(self):
+            pass
+    monkeypatch.setattr(photo_crop.requests, "get", lambda url, **_: Answer())
+    asked = _browser_has(user, None)
+    await _crop_on_food_page(user, ids["chicken"])
+    await user.should_see("Photo cropped")
+    assert asked == []
+    data, _ = db.photos.read(db.get_food(ids["chicken"])["image_path"])
+    assert Image.open(io.BytesIO(data)).size == (200, 300)
+
+
+def test_only_a_web_address_is_worth_asking_the_browser_for(seeded):
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+    with pytest.raises(photo_crop.NotDownloaded) as raised:
+        photo_crop.crop_food_photo(db, ids["chicken"], (0, 0, 1, 1))
+    assert raised.value.url == WEB_PHOTO
+    db.set_food_photo(ids["oats"], "gone.jpg")             # a photo of ours that isn't there
+    with pytest.raises(ValueError, match="no photo that can be loaded") as raised:
+        photo_crop.crop_food_photo(db, ids["oats"], (0, 0, 1, 1))
+    assert not isinstance(raised.value, photo_crop.NotDownloaded)
+
+
+def test_the_bytes_the_browser_hands_over_are_cropped_like_a_download(seeded):
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+    name = photo_crop.crop_food_photo(db, ids["chicken"], (0, 0, 0.5, 0.5), _jpeg(400, 300))
+    assert db.get_food(ids["chicken"])["image_path"] == name
+    data, _ = db.photos.read(name)
+    assert Image.open(io.BytesIO(data)).size == (200, 150)

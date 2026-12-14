@@ -17,6 +17,8 @@ nutrition/schema.py      the current tables as SQLAlchemy Core objects (for Alem
 nutrition/migrations/    Alembic: env.py, baseline.py (frozen 0001 schema), versions/
 nutrition/legacy.py      one-time completion of pre-Alembic SQLite files           do not extend
 nutrition/storage.py     photo backends (local folder / database) + shrink()
+nutrition/photo_crop.py  crop a food's photo on the server (Pillow) + the crop dialog; a web
+                         photo the server can't download is cropped from the browser's copy
 nutrition/importer.py    Open Food Facts, Albert Heijn, Jumbo; never raises        no DB, no UI
 nutrition/nutrients.py   NUTRIENTS: the single list of what is tracked
 nutrition/planner.py     day grade and Plan-a-day maths                             pure
@@ -509,6 +511,14 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
 - **NiceGUI versions.** Tested on 4.0; `pyproject.toml` allows 3.15+.
 - **Startup downloads.** `_localize_remote_images` retries foods whose photo is still a URL at
   every start; with no network each attempt waits for its timeout.
+- **A web photo can show on the phone and be refused to the server.** A store's photo that
+  stayed a URL (its download failed) loads fine in an `<img>` while the server gets a 403.
+  Code that needs its bytes then asks the browser: `photo_crop.photo_from_browser` (the crop
+  dialog) and `library._fetch_via_browser` ("Save a local copy"). That works only when the
+  website lets other pages read it (CORS), and only with `cache: 'no-store'`: the copy cached
+  for the `<img>` can lack the CORS header. A message from the browser may be at most 1 MB
+  (python-engineio's `max_http_buffer_size`; a larger one drops the connection), so the crop
+  sends a large photo back smaller.
 - **Merging to `main` deploys.** The workflow puts every merge online (after the tests pass on
   SQLite and Postgres). Work on a branch; a pull request only runs the tests.
 - **GitHub Actions minutes are limited.** On 13 December the month's free minutes ran out

@@ -7,16 +7,25 @@ rules for pictures never get in the way). The cropped picture is saved as a new
 photo and replaces the food's old one; the old file is left alone, since another
 food (a copied variation) may still use it.
 
+Some websites refuse the server's download while the phone shows their photo
+fine (a store's photo that stayed a web address because the download failed
+when it was saved). Then the browser fetches the photo itself
+(``photo_from_browser``) and the server crops that copy. A page may read
+another website's picture only when that website allows it (CORS), so this can
+fail too; the message then says to choose another photo.
+
 The dialog (``open_crop_dialog``) lets you drag a box over the picture and
 resize it from its corners — by touch or mouse — and hands the box, as fractions
 of the picture's width and height, to ``crop_food_photo``.
 """
 from __future__ import annotations
 
+import base64
 import io
+import json
 
 import requests
-from nicegui import ui
+from nicegui import run, ui
 
 from nutrition import storage
 from nutrition.core import theme
@@ -90,19 +99,106 @@ def load_photo(image_path: str) -> bytes | None:
     return found[0] if found else None
 
 
-def crop_food_photo(db: NutritionDB, food_id: int, box) -> str:
+class NotDownloaded(ValueError):
+    """The food's photo is a web address the server could not download."""
+
+    def __init__(self, url: str):
+        super().__init__("the app couldn't get a copy of this photo from the website "
+                         "it's on. Choose another photo, then crop that one.")
+        self.url = url
+
+
+def crop_food_photo(db: NutritionDB, food_id: int, box, data: bytes | None = None) -> str:
     """Replace the photo of food ``food_id`` by its crop to ``box``. Returns the
-    new photo's name. Raises ValueError if the food has no photo that can be
-    loaded, or the box or picture is unusable."""
+    new photo's name. ``data``: the photo's bytes when they were had another
+    way (the browser's copy of a web photo, ``photo_from_browser``). Raises
+    NotDownloaded when the photo is a web address the server couldn't
+    download, and ValueError if the food has no photo that can be loaded, or
+    the box or picture is unusable."""
+    box = parse_box(box)
     food = db.get_food(food_id)
-    data = load_photo(food["image_path"]) if food else None
-    if not data:
+    if not food:
         raise ValueError("this food has no photo that can be loaded")
-    cropped, ext = crop_image(data, parse_box(box))
+    path = food.get("image_path") or ""
+    if data is None:
+        data = load_photo(path)
+    if not data:
+        if path.startswith(("http://", "https://")):
+            raise NotDownloaded(path)
+        raise ValueError("this food has no photo that can be loaded")
+    cropped, ext = crop_image(data, box)
     name = storage.photos.save(cropped, ext)
     storage.photos.adopt(name)
     db.db.execute("UPDATE foods SET image_path = ? WHERE id = ?", (name, food_id))
     return name
+
+
+BROWSER_SECONDS = 20       # the browser's own fetch of a web photo
+_SEND_AS_IS = 600_000      # bytes: a photo this small comes back as it is
+_SEND_LIMIT = 900_000      # characters: the socket refuses a message over 1 MB
+_SEND_SIDES = (1600, 1200, 800)   # px: a larger photo comes back this small, as a JPEG
+
+# Runs in the browser (as the body of an async function); answers a data: URL or null.
+_FROM_BROWSER_JS = """
+try {
+  // no-store: the copy cached for the <img> may lack the header that lets a page read it
+  const r = await fetch(%(url)s, {mode: 'cors', cache: 'no-store'});
+  if (!r.ok) return null;
+  const blob = await r.blob();
+  if (blob.size <= %(as_is)d) {
+    return await new Promise((done) => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result);
+      reader.onerror = () => done(null);
+      reader.readAsDataURL(blob);
+    });
+  }
+  const src = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    for (const side of %(sides)s) {
+      const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const pen = canvas.getContext('2d');
+      pen.fillStyle = '#fff';            // a JPEG has no transparency
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const small = canvas.toDataURL('image/jpeg', 0.88);
+      if (small.length <= %(limit)d) return small;
+    }
+    return null;
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+} catch (e) {
+  return null;
+}
+"""
+
+
+async def photo_from_browser(url: str) -> bytes | None:
+    """The web photo at ``url`` as this browser gets it, for a website that
+    refuses the server while the phone shows its photo fine; None when the
+    browser can't have it either (the website doesn't allow other pages to
+    read it, or it took too long). A photo too large for the connection to
+    the browser (at most 1 MB a message) comes back smaller, as a JPEG."""
+    code = _FROM_BROWSER_JS % {"url": json.dumps(url), "as_is": _SEND_AS_IS,
+                               "sides": json.dumps(list(_SEND_SIDES)),
+                               "limit": _SEND_LIMIT}
+    try:
+        answer = await ui.run_javascript(code, timeout=BROWSER_SECONDS)
+    except TimeoutError:
+        return None
+    if not isinstance(answer, str) or not answer.startswith("data:") or "," not in answer:
+        return None
+    try:
+        return base64.b64decode(answer.split(",", 1)[1], validate=True) or None
+    except ValueError:
+        return None
 
 
 # --- the dialog -------------------------------------------------------------
@@ -227,7 +323,14 @@ def open_crop_dialog(db: NutritionDB, food: dict, on_saved) -> None:
                 "window.__crop.x1, window.__crop.y1] : null")
             save_btn.props("loading")
             try:
-                crop_food_photo(db, food["id"], box)
+                try:
+                    await run.io_bound(crop_food_photo, db, food["id"], box)
+                except NotDownloaded as exc:
+                    # the website refuses the server: crop the browser's copy
+                    data = await photo_from_browser(exc.url)
+                    if not data:
+                        raise
+                    await run.io_bound(crop_food_photo, db, food["id"], box, data)
             except ValueError as exc:
                 save_btn.props(remove="loading")
                 ui.notify(f"Couldn't crop: {exc}", type="negative")
