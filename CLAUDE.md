@@ -60,7 +60,8 @@ nutrition/pages/*.py     one page each, exposing render(db, ...)
 nutrition/trends/        the Trends page, split into sections; data.py loads TrendData once
 scripts/migrate_to_cloud.py   local SQLite + photos -> another database (thin: nutrition/backup.py)
 Dockerfile, .dockerignore     the Cloud Run container (python -m nutrition.serve, port 8080)
-.github/workflows/deploy.yml  PR: tests (SQLite + Postgres). Merge to main: tests, then deploy
+.github/workflows/deploy.yml  PR: tests (SQLite + Postgres). Merge to main: deploy (tests again only when main is
+                         not exactly what its PR was tested on). Text alone (*.md) runs nothing
 .github/workflows/chat-bench.yml  the chat bench in Actions (secret CHAT_BENCH_API_KEY): by hand only, never by itself
 bench/                   the chat bench: situations from CHAT_WISHES.md sent to the REAL model and scored by code
                          (library.py: a made-up Dutch library; cases.py; run.py: `python -m bench.run --model fast`).
@@ -486,6 +487,14 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   every start; with no network each attempt waits for its timeout.
 - **Merging to `main` deploys.** The workflow puts every merge online (after the tests pass on
   SQLite and Postgres). Work on a branch; a pull request only runs the tests.
+- **GitHub Actions minutes are limited.** On 13 December the month's free minutes ran out
+  (each test run is about 10 minutes, ~150 runs that month) and GitHub stopped starting
+  jobs, deploys too. Since 14 December the repo is public (Actions free on public repos),
+  and the workflow is frugal: `*.md` alone runs nothing, a newer push to a pull request
+  cancels the older run, and after a merge job `tested` skips a second test run when
+  main's tree equals the pull request's head that was tested green. So: run the tests
+  locally first, push a pull request when it is ready (not every small fix), and rebase
+  it on `main` just before merging, so main is not tested again.
 - **Online, the server's disk is temporary.** Each Cloud Run start begins from the image, so
   nothing written under `data/` survives a restart: keep everything that matters in the
   database (that is why `NUTRITION_PHOTOS=database` is set there). The online database is
