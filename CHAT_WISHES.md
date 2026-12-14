@@ -214,6 +214,10 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   food, "Or tell the chat what you ate…". What he types there is sent to the
   chat, which opens with its card for that day. The card shows in the chat
   panel, not in the page itself. (13 December)
+- **The question box is never under the keyboard.** The panel moves up with
+  the phone's keyboard and back down when it closes. Before, "Change with the
+  chat" opened the chat with the keyboard over the box (14 December): the
+  browser only scrolls a box into view when he taps it himself.
 - **Shortcuts on the home screen:** "Tell the chat" opens Today with the chat
   ready to type; "Photo of my plate" also asks for a photo (a browser may
   want a tap for that). They appear after the app is installed again or
