@@ -49,6 +49,7 @@ nutrition/static/        app icons; main.py serves them and /manifest.webmanifes
 nutrition/static/quick/  the quick-log page (/quick/): html, css, js, service worker   no NiceGUI
 nutrition/quick.py       the quick page's data and logging (/api/quick/...)       uses db, no UI
 nutrition/highlights.py  home-page highlights                                       uses db
+nutrition/backlog.py     the back gesture's log from the phone, as text (Settings > Diagnostics)  pure
 nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
 nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
                          (main.py also reads NUTRITION_PORT and NUTRITION_RECONNECT_SECONDS; chat.py reads
@@ -102,7 +103,7 @@ What the tests are:
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
-  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
+  `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
   4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
@@ -497,13 +498,18 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   (`theme.BACK_HOME_SCRIPT`, also on `/paused`; touch screens only, since on a computer Esc
   is a close request too): at its first tap Home is put in the history under it (an entry
   added before a tap is skipped by Chrome's back), and before that a `CloseWatcher`.
-  Android's back reaches a close watcher only in the frame Chrome holds as focused
-  (`CloseListenerManager.java`), and a just-opened app has none until a tap or until
-  something in the page takes focus: so the script focuses an element of its own for a
-  moment (`focusFrame`; `window.focus()` does nothing without a tap). Without that, back
-  right after opening closed the app on Jesse's phone. Desktop Esc is handled in the page,
-  Android back by the browser: an Esc test in desktop Chrome does not prove the phone. The quick page keeps
-  the phone's own back.
+  Android's back reaches it only while Chrome's `CloseListenerManager.java` holds a yes:
+  for the frame Chrome holds as focused, as of its last re-check (a navigation-state
+  change such as a new title, or the page's close-watcher status changing for the
+  focused frame). Back right after opening still closed the app on Jesse's phone on 13
+  and 14 Dec (also after focusing an element once), so the script now nudges at load, after
+  1, 3 and 6 s and when shown again: focus into a hidden frame and back, and the title
+  changed for 50 ms (`poke`). Sign-in entries (`/_gcp_...`) before a page don't count as a
+  page before. Each first page logs what happened to the phone's localStorage
+  (`ph-back-log`, last 8), shown under Settings > Diagnostics > Back on the phone
+  (`backlog.as_text`): ask Jesse for that log before guessing again. Desktop Esc is
+  handled in the page, Android back by the browser: an Esc test in desktop Chrome does
+  not prove the phone. The quick page keeps the phone's own back.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).
 - **Reconnecting by hand needs the message id.** `core/idle.py` reconnects the socket when

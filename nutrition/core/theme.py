@@ -514,44 +514,133 @@ _SCHEME_SCRIPT = """<script>
 #   then lands on that entry, and popstate (or Chrome itself, if the page has
 #   been left meanwhile) loads Home there. It waits for a tap because Chrome's
 #   back skips history entries that a page added before it was tapped.
-# - Before any tap, a CloseWatcher, which Android's back gesture reaches
-#   before the history. Chrome hands back only to the close watcher of the
-#   frame it holds as the focused one (CloseListenerManager.java:
-#   getFocusedFrame), and in an app that was just opened no frame is: a page
-#   becomes the focused frame at the first tap, or when something in it takes
-#   focus. That is why back closed the app on Jesse's phone (13 Dec 2026). So
-#   the page takes focus itself, for a moment, on an element made for it
-#   (focusFrame). window.focus() does nothing without a tap.
+# - Before any tap, a CloseWatcher. Chrome on Android hands back to it only
+#   while its CloseListenerManager.java holds a yes, and that yes is (a) for
+#   the frame Chrome holds as focused and (b) as of the last re-check: when
+#   the tab's navigation state changed (a new title counts) or the page's
+#   close-watcher status changed for the focused frame. Back right after
+#   opening still closed the app on Jesse's phone (13 and 14 Dec 2026, also
+#   with the page focusing an element of its own once), so the page now makes
+#   sure of both, at load, a few times in the first seconds and when it is
+#   shown again (nudge): focus goes into a hidden frame and back, so Chrome
+#   notes the focused frame twice and the page's status flips off and on, and
+#   the title changes for a moment (poke), so Chrome re-checks.
+# Entries of the Google sign-in in front of the app (IAP, /_gcp_...) don't
+# count as a page before: Chrome's back skips them. Each first page writes
+# what happened to the phone's localStorage ("ph-back-log", the last 8), shown
+# under Settings > Diagnostics (backlog.py): if back still closes the app, the
+# log says why.
 # Only on a touch screen: on a computer Esc triggers a CloseWatcher too, and
 # Esc is how a dialog is closed there. Also on the idle page (core/idle.py).
-BACK_HOME_SCRIPT = """<script>
+BACK_HOME_SCRIPT = r"""<script>
 (function () {
-  if (location.pathname === '/' || !window.matchMedia
-      || !matchMedia('(pointer: coarse)').matches) return;
-  var nav = window.navigation;
-  var pageBefore = nav && typeof nav.canGoBack === 'boolean'
-    ? nav.canGoBack : history.length > 1;
-  if (pageBefore) return;
-  var watcher = null, focused = false;
-  function focusFrame() {
-    var body = document.body, at = document.activeElement;
-    if (focused || !watcher || !body) return;
-    focused = true;
-    if (at && at !== body && at !== document.documentElement) return;
-    var el = document.createElement('span');
-    el.tabIndex = -1;
-    el.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;'
-      + 'opacity:0;outline:none;pointer-events:none';
-    body.appendChild(el);
-    try { el.focus({preventScroll: true}); } catch (e) {}
-    body.removeChild(el);
+  if (!window.matchMedia || !matchMedia('(pointer: coarse)').matches) return;
+  var nav = window.navigation, before = [];
+  if (nav && nav.entries && nav.currentEntry) {
+    nav.entries().forEach(function (e) {
+      if (e.index < nav.currentEntry.index) {
+        before.push(e.url ? new URL(e.url).pathname : '?');
+      }
+    });
   }
+  var pageBefore = nav && nav.currentEntry
+    ? before.some(function (p) { return p.indexOf('/_gcp_') !== 0; })
+    : history.length > 1;
+  if (pageBefore) return;
+  var t0 = Date.now(), ua = navigator.userAgent, leaving = false;
+  var rec = {
+    id: t0 + '-' + Math.random().toString(36).slice(2, 7),
+    at: new Date(t0).toLocaleString('en-GB', {day: 'numeric', month: 'short',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'}),
+    page: location.pathname + location.search,
+    how: (matchMedia('(display-mode: standalone)').matches ? 'app' : 'browser')
+      + ', ' + (ua.match(/SamsungBrowser\/\d+|Chrome\/\d+|Firefox\/\d+/) || ['?'])[0]
+        .replace('/', ' '),
+    history: history.length + (before.length ? ', before it: ' + before.join(' ') : ''),
+    ev: []};
+  function note(what) {
+    rec.ev.push([Date.now() - t0, what]);
+    var all = [];
+    try { all = JSON.parse(localStorage.getItem('ph-back-log') || '[]'); } catch (e) {}
+    if (!Array.isArray(all)) all = [];
+    all = all.filter(function (r) { return r && r.id !== rec.id; });
+    all.push(rec);
+    try { localStorage.setItem('ph-back-log', JSON.stringify(all.slice(-8))); } catch (e) {}
+  }
+  addEventListener('pagehide', function () { leaving = true; note('page left'); });
+  document.addEventListener('visibilitychange', function () {
+    if (leaving) return;
+    note(document.hidden ? 'hidden: the app closed or went to the background'
+                         : 'shown again');
+    if (!document.hidden) nudge('shown again');
+  });
+  if (location.pathname === '/') { note('Home: back closes the app here'); return; }
+  var watcher = null;
   if (window.CloseWatcher) {
     watcher = new CloseWatcher();
-    watcher.onclose = function () { location.replace('/'); };
-    focusFrame();
-    document.addEventListener('DOMContentLoaded', focusFrame);
-    ['load', 'pageshow'].forEach(function (t) { addEventListener(t, focusFrame); });
+    watcher.onclose = function () {
+      watcher = null;
+      note('back reached the page: to Home');
+      location.replace('/');
+    };
+    note('waiting for back');
+  } else {
+    note('no CloseWatcher in this browser: back goes Home only after a tap');
+  }
+  function yes(b) { return b ? 'yes' : 'no'; }
+  var poking = null;
+  function poke() {
+    if (poking) return;   // the change still pending makes Chrome re-check
+    var title = document.title, marked = title + '\u200b';
+    poking = setTimeout(function () {
+      poking = null;
+      if (document.title === marked) document.title = title;
+    }, 50);
+    document.title = marked;
+  }
+  var HIDDEN = 'position:fixed;top:0;left:0;width:1px;height:1px;border:0;'
+    + 'opacity:0;outline:none;pointer-events:none';
+  function nudge(when) {
+    var body = document.body, at = document.activeElement;
+    if (!watcher || !body) return;
+    var had = document.hasFocus();
+    if (at && at !== body && at !== document.documentElement) {
+      poke();
+      note(when + ': focus ' + yes(had) + ', left on a ' + at.tagName.toLowerCase());
+      return;
+    }
+    var frame = document.createElement('iframe'), spot = document.createElement('span');
+    frame.tabIndex = spot.tabIndex = -1;
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = spot.style.cssText = HIDDEN;
+    body.appendChild(frame);
+    body.appendChild(spot);
+    var inside = false, back = false;
+    try {
+      var doc = frame.contentDocument, x = doc.createElement('span');
+      x.tabIndex = -1;
+      doc.body.appendChild(x);
+      x.focus({preventScroll: true});
+      inside = doc.activeElement === x;
+    } catch (e) {}
+    try {
+      spot.focus({preventScroll: true});
+      back = document.activeElement === spot;
+    } catch (e) {}
+    body.removeChild(spot);
+    body.removeChild(frame);
+    poke();
+    note(when + ': focus ' + yes(had) + ' -> ' + yes(document.hasFocus())
+      + (inside ? '' : ', the hidden frame took no focus')
+      + (back ? '' : ', the page took no focus'));
+  }
+  if (watcher) {
+    document.addEventListener('DOMContentLoaded', function () { nudge('page ready'); });
+    addEventListener('load', function () { nudge('page loaded'); });
+    addEventListener('pageshow', function (e) { if (e.persisted) nudge('page back'); });
+    [1000, 3000, 6000].forEach(function (ms) {
+      setTimeout(function () { nudge('after ' + ms / 1000 + ' s'); }, ms);
+    });
   }
   var taps = ['pointerup', 'click', 'keydown'];
   function homeUnderneath(e) {
@@ -563,8 +652,13 @@ BACK_HOME_SCRIPT = """<script>
     var here = location.pathname + location.search + location.hash;
     history.replaceState({phHome: 1}, '', '/');
     history.pushState(null, '', here);
+    note('tapped: Home is now under this page in the history');
     addEventListener('popstate', function (e) {
-      if (e.state && e.state.phHome) location.reload();
+      if (e.state && e.state.phHome) {
+        leaving = true;
+        note('back: to Home through the history');
+        location.reload();
+      }
     });
   }
   taps.forEach(function (t) { addEventListener(t, homeUnderneath, true); });
