@@ -300,6 +300,12 @@ async def _image_for(item: dict) -> str:
 
 SHOPS = {"ah": "Albert Heijn"}      # importer.shop_page's shops, as he calls them
 
+
+def _shop_photo(item: dict) -> str:
+    """The shop's own photo of a new food on a card whose values came from
+    Albert Heijn's range: its picture, so no photo is looked up for it."""
+    return item.get("image", "") if item.get("values_from") == "ah" else ""
+
 # One tap on a card for a smaller or a larger portion than the chat took.
 SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
 ESTIMATE_WAIT = 90        # seconds Add waits for an estimate that is on its way
@@ -936,7 +942,7 @@ def install(db: NutritionDB) -> None:
                     with ui.row().classes("items-center w-full no-wrap gap-2"):
                         shown = (_small(item["photo"]) if item.get("photo") else
                                  item["web_photo"]["thumb"] if item.get("web_photo")
-                                 else None)
+                                 else _shop_photo(item))
                         if new and item.get("finding_photo") and is_open:
                             ui.spinner(size="sm", color="primary").style(
                                 "flex:0 0 auto").props(
@@ -952,6 +958,7 @@ def install(db: NutritionDB) -> None:
                                 if is_open:
                                     ui.button(icon="close", on_click=lambda it=item: (
                                         it.pop("photo", None), it.pop("web_photo", None),
+                                        _shop_photo(it) and it.pop("image", None),
                                         it.update(no_photo=True), draw())).props(
                                         'flat round dense size=xs color=grey-7 '
                                         'aria-label="Without the photo"').style(
@@ -1592,7 +1599,7 @@ def install(db: NutritionDB) -> None:
         Claude's pick, cropped as Claude suggests when it is used. The cross
         on the card leaves it off."""
         wanted = [i for i in proposal["items"] if not i.get("food_id")
-                  and not i.get("photo")
+                  and not i.get("photo") and not _shop_photo(i)   # AH's own photo
                   and not i.get("image_path")][:CARD_PHOTOS]   # it has last time's
         if not wanted or not chat.available():
             return

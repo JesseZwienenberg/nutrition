@@ -307,7 +307,8 @@ himself (typed, or on a label): per_100g, values_from "him", exactly as \
 given; (1b) search_foods shows it under eaten_before (he logged the same \
 thing just once before): same_as with its once_id, so it gets the same \
 values again; (2) a packaged product (a brand or shop is named): search_products \
-(Open Food Facts) and, if it is there, its barcode; (3) not there: \
+(Albert Heijn's own range when he names AH, and Open Food Facts) and, if it \
+is there, its barcode; (3) not there: \
 web_search, for instance the shop's own product page, and if a page gives \
 the values per 100 g: per_100g with values_from "web" and source_url; (4) \
 only when none of these has it: a description (what it is, what is in it, \
@@ -493,8 +494,9 @@ def _from_products(arguments: dict, products: dict) -> str | None:
     for item in arguments.get("items") or []:
         if not isinstance(item, dict):
             continue
-        if item.get("values_from") == "off" and not item.get("barcode"):
-            return "values_from 'off' is not yours to give: use the barcode"
+        if item.get("values_from") in ("off", "ah") and not item.get("barcode"):
+            return (f"values_from {item['values_from']!r} is not yours to give: "
+                    "use the barcode")
         code = str(item.get("barcode") or "").strip()
         if not code or item.get("food_id") is not None:
             continue
@@ -502,8 +504,11 @@ def _from_products(arguments: dict, products: dict) -> str | None:
         if hit is None:
             return (f"barcode {code} was not found with search_products in this "
                     "answer; search for it first")
-        item.update(per_100g=hit["per_100g"], values_from="off", barcode=code,
-                    brand=hit.get("brand") or "", image=hit.get("image") or "")
+        item.update(per_100g=hit["per_100g"], values_from=hit.get("values_from", "off"),
+                    barcode=code, brand=hit.get("brand") or "", image=hit.get("image") or "",
+                    # a shop's own price and id: from its answer, never the model's
+                    price=hit.get("price") or 0, price_grams=hit.get("price_grams") or 0,
+                    shop_id=hit.get("shop_id") or "")
         item.setdefault("name", hit["name"])
     return None
 
@@ -513,9 +518,10 @@ SHOP_SECONDS = 6       # the most a shop's app API may take before the card show
 
 async def _from_shop(food: dict) -> None:
     """A new food whose values come from a shop's product page: the photo,
-    the price and the package size from the shop itself (``importer.
-    shop_page``), in place. The shop's price wins over one the model read.
-    When the shop refuses or takes too long, the food stays as it is."""
+    the label values, the price and the package size from the shop itself
+    (``importer.shop_page``), in place. The shop's values and price win over
+    those the model read. When the shop refuses or takes too long, the food
+    stays as it is."""
     try:
         got = await asyncio.wait_for(
             asyncio.to_thread(importer.shop_page, food["source_url"]), SHOP_SECONDS)
@@ -527,6 +533,9 @@ async def _from_shop(food: dict) -> None:
     food["shop"] = got["shop"]
     if got["image"]:
         food["image"] = got["image"]
+    if got.get("values"):              # the label as the shop has it, not as read
+        food.update({k: v for k, v in got["values"].items() if k in food},
+                    is_estimate=0)
     if got["price"] and got["price_grams"]:
         food.update(price=got["price"], price_grams=got["price_grams"])
 
@@ -986,6 +995,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                           "opens the meal builder, to check and save "
                                           "it. Nothing is saved yet.", **meal}
                 else:
+                    if (call.name == "search_products" and not arguments.get("shop")
+                            and importer.names_ah(question)):
+                        arguments = {**arguments, "shop": "ah"}   # he named AH
                     lookups.append((call.name, arguments))
                     # Not on the event loop: the planner and the analyses can
                     # take a moment, and the page should stay live meanwhile.

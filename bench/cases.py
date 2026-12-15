@@ -566,6 +566,10 @@ def cases() -> list[Case]:
              [Turn("Voeg Arla skyr naturel toe aan mijn bibliotheek. Per 100 g: 63 kcal, "
                    "11 g eiwit, 4 g koolhydraten, 0,2 g vet")],
              [new_food(63, estimate=False), no_card()], "#12"),
+        Case("ah-genoemd", "Hij noemt de AH: het product uit het assortiment van AH",
+             [Turn("voeg alpaca cola toe van de Albert Heijn")],
+             [card(), has_new("alpaca", 10, 250, source="ah")],
+             "15 dec: eerst bij AH zelf"),
         Case("winkelpagina", "Een product van de site van de winkel: met prijs en foto",
              [Turn("Voeg Katja Biggetjes van de Albert Heijn toe aan mijn bibliotheek, "
                    "met de voedingswaarden van de AH-site")],
