@@ -205,12 +205,11 @@ so you never tap on a page that isn't listening.
 
 The back gesture goes to the page you were on before. The page the app
 opened on (Today, or Weight from its shortcut) has none, so there back goes
-to Home, and back on Home closes the app. Once you've touched the screen,
-Home sits in the history under that page. Right after opening, before any
-touch, it depends on Chrome handing the gesture to the page (a browser
-without close watchers never does). If back closes the app there, **Settings
-→ Diagnostics → Back on the phone** shows what the page saw: tap **Show**,
-then **Copy** to paste it somewhere.
+to Home, and back on Home closes the app. Right after opening, before you've
+touched the screen, this needs the app installed through **Chrome**: in
+Samsung Internet back then closes the app. If back misbehaves, **Settings →
+Diagnostics → Back on the phone** shows what the page saw (the last 8 times,
+kept small on the phone): tap **Show**, then **Copy** to paste it somewhere.
 
 **Log food, quickly.** Long-press the app icon and choose **Log food**: that
 opens a small separate page, `/quick/`, which your phone keeps a copy of. It

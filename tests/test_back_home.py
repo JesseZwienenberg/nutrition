@@ -347,6 +347,36 @@ def test_the_log_says_where_and_how_and_keeps_the_last_8():
 
 
 @needs_node
+def test_a_page_left_open_keeps_30_lines_at_most():
+    # every switch away and back adds two; the quick page's queue shares the
+    # storage, so the log must stay small
+    result = _run("/today", "tap", *["hide", "show"] * 60)
+    lines = [what for _, what in _records(result)[-1]["ev"]]
+    assert len(lines) == 31
+    assert lines[-1] == "later lines not kept"
+    assert lines[:2] == ["waiting for back",
+                         "tapped: Home is now under this page in the history"]
+
+
+@needs_node
+def test_the_whole_log_stays_under_16000_characters():
+    big = [{"id": f"old{i}", "at": "13 Dec", "page": "/today",
+            "ev": [[n, "hidden: the app closed or went to the background"]
+                   for n in range(200)]} for i in range(8)]
+    result = _run("/today", "ready", log=json.dumps(big))
+    assert len(result["log"]) <= 16000
+    records = _records(result)
+    assert records[-1]["page"] == "/today" and records[-1]["ev"][0][1] == "waiting for back"
+    assert [r["id"] for r in records[:-1]] == [f"old{i}" for i in range(8 - len(records) + 1, 8)]
+
+
+@needs_node
+def test_a_long_address_is_cut():
+    record = _records(_run("/today", search="?ask=" + "x" * 500))[-1]
+    assert len(record["page"]) == 120 and record["page"].endswith("...")
+
+
+@needs_node
 def test_a_broken_log_is_started_again():
     assert len(_records(_run("/today", log="{not json"))) == 1
 

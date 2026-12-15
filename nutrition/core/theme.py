@@ -527,9 +527,11 @@ _SCHEME_SCRIPT = """<script>
 #   the title changes for a moment (poke), so Chrome re-checks.
 # Entries of the Google sign-in in front of the app (IAP, /_gcp_...) don't
 # count as a page before: Chrome's back skips them. Each first page writes
-# what happened to the phone's localStorage ("ph-back-log", the last 8), shown
-# under Settings > Diagnostics (backlog.py): if back still closes the app, the
-# log says why.
+# what happened to the phone's localStorage ("ph-back-log": the last 8 pages,
+# 30 lines each, 16,000 characters in all), shown under Settings > Diagnostics
+# (backlog.py): if back still closes the app, the log says why. That is how
+# Samsung Internet showed up: there back right after opening never reached the
+# page (15 Dec 2026); installed through Chrome instead, it goes Home.
 # Only on a touch screen: on a computer Esc triggers a CloseWatcher too, and
 # Esc is how a dialog is closed there. Also on the idle page (core/idle.py).
 BACK_HOME_SCRIPT = r"""<script>
@@ -552,20 +554,30 @@ BACK_HOME_SCRIPT = r"""<script>
     id: t0 + '-' + Math.random().toString(36).slice(2, 7),
     at: new Date(t0).toLocaleString('en-GB', {day: 'numeric', month: 'short',
       hour: '2-digit', minute: '2-digit', second: '2-digit'}),
-    page: location.pathname + location.search,
+    page: cut(location.pathname + location.search, 120),
     how: (matchMedia('(display-mode: standalone)').matches ? 'app' : 'browser')
       + ', ' + (ua.match(/SamsungBrowser\/\d+|Chrome\/\d+|Firefox\/\d+/) || ['?'])[0]
         .replace('/', ' '),
-    history: history.length + (before.length ? ', before it: ' + before.join(' ') : ''),
+    history: cut(history.length + (before.length ? ', before it: ' + before.join(' ') : ''), 160),
     ev: []};
+  function cut(text, n) { return text.length > n ? text.slice(0, n - 3) + '...' : text; }
+  // The log stays small: the quick-log page's queue is in the same storage.
+  // At most 8 pages, 30 lines each (then one line saying so), 16,000
+  // characters in all (the oldest pages go first).
   function note(what) {
-    rec.ev.push([Date.now() - t0, what]);
+    if (rec.ev.length > 30) return;
+    rec.ev.push([Date.now() - t0, rec.ev.length < 30 ? what : 'later lines not kept']);
     var all = [];
     try { all = JSON.parse(localStorage.getItem('ph-back-log') || '[]'); } catch (e) {}
     if (!Array.isArray(all)) all = [];
-    all = all.filter(function (r) { return r && r.id !== rec.id; });
+    all = all.filter(function (r) { return r && r.id !== rec.id; }).slice(-7);
     all.push(rec);
-    try { localStorage.setItem('ph-back-log', JSON.stringify(all.slice(-8))); } catch (e) {}
+    var text = JSON.stringify(all);
+    while (text.length > 16000 && all.length > 1) {
+      all.shift();
+      text = JSON.stringify(all);
+    }
+    try { localStorage.setItem('ph-back-log', text); } catch (e) {}
   }
   addEventListener('pagehide', function () { leaving = true; note('page left'); });
   document.addEventListener('visibilitychange', function () {
