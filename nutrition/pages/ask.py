@@ -14,14 +14,14 @@ history button in the panel's header opens one of those again.
 from __future__ import annotations
 
 import asyncio
-import base64
 from datetime import date, datetime, timezone
 
 from nicegui import app, background_tasks, run, ui
 
 from nutrition.core import theme, timing
 
-from .. import chat, chat_actions, chat_history, clock, labels, photopick, settings, voice
+from .. import (chat, chat_actions, chat_history, chat_photos, clock, labels, photopick,
+                settings, voice)
 from ..db import NutritionDB, today_iso
 from ..ui import fmt
 from .library import _food_form, _meal_dialog
@@ -66,9 +66,6 @@ def _here(client) -> dict:
     """``{"path", "detail"}``: the page this client is, for the chat."""
     return client.__dict__.setdefault("_ph_where", {"path": "", "detail": ""})
 
-
-# What a photo is sent with when nothing is typed.
-PLATE_QUESTION = "What is on my plate? Estimate it for my log."
 
 # Talking to the chat: the browser's own speech recognition (Chrome has it, on
 # the phone and on the PC; it sends the sound to Google to be written out).
@@ -268,13 +265,19 @@ def _after(before: str, words: str) -> str:
 CARD_PHOTOS = 3        # new foods on one card that get a photo looked up
 
 
+def _his_photo(proposal: dict) -> dict | None:
+    """The photo of his for the whole (as one product): one he sent for the
+    whole itself, else one of a part."""
+    return proposal.get("photo") or next(
+        (i["photo"] for i in proposal["items"] if i.get("photo")), None)
+
+
 def _whole_photo(proposal: dict) -> str | None:
     """What to show as the photo of the whole (as one product)."""
     if proposal.get("no_photo"):
         return None
-    chat_photo = next((i["photo"] for i in proposal["items"] if i.get("photo")), None)
-    if chat_photo:
-        return _data_uri(chat_photo)
+    if _his_photo(proposal):
+        return _small(_his_photo(proposal))
     return (proposal.get("web_photo") or {}).get("thumb")
 
 
@@ -298,6 +301,7 @@ async def _image_for(item: dict) -> str:
 # One tap on a card for a smaller or a larger portion than the chat took.
 SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
 ESTIMATE_WAIT = 90        # seconds Add waits for an estimate that is on its way
+UPLOAD_WAIT = 60          # seconds Send waits for photos that are on their way
 
 
 def _size(base: float, factor: float) -> float:
@@ -362,8 +366,9 @@ def take_just_added() -> dict | None:
         return None
 
 
-def _data_uri(photo: dict) -> str:
-    return f'data:{photo["mime"]};base64,{photo["data"]}'
+def _small(photo: dict) -> str:
+    """A photo of his as the panel shows it (its small copy)."""
+    return photo.get("thumb") or f'data:{photo["mime"]};base64,{photo["data"]}'
 
 
 def _lookup_text(name: str, arguments: dict) -> str:
@@ -495,13 +500,17 @@ def install(db: NutritionDB) -> None:
         with ui.column().classes("w-full gap-1").style(
                 f"padding:8px 12px calc(10px + env(safe-area-inset-bottom));"
                 f"border-top:1px solid {theme.LINE};flex:0 0 auto"):
-            attached = ui.row().classes("w-full items-center gap-2 no-wrap")
+            attached = ui.column().classes("w-full gap-2")
             attached.set_visibility(False)
             # The pickers stay hidden; their buttons open them in the browser,
             # so the phone counts it as his tap. Two, because a phone shows only
             # one way: "capture" opens the camera at once, and without it
-            # Samsung Internet opens just the gallery (15 December).
-            picker = ui.upload(auto_upload=True, max_files=1,
+            # Samsung Internet opens just the gallery (15 December). From the
+            # gallery he can take several photos at once (a product and its
+            # label), each sent in a request of its own: Cloud Run takes at
+            # most 32 MB per request.
+            picker = ui.upload(auto_upload=True, multiple=True,
+                               max_files=chat_photos.MAX_PHOTOS,
                                max_file_size=25_000_000).props(
                 'accept="image/*"').classes("hidden").mark("ask-photo-upload")
             camera = ui.upload(auto_upload=True, max_files=1,
@@ -517,7 +526,7 @@ def install(db: NutritionDB) -> None:
                     ).mark("ask-photo")
                 ui.button(icon="photo_library").props(
                     'flat round dense color=primary '
-                    'aria-label="A photo from the gallery"').style(
+                    'aria-label="Photos from the gallery"').style(
                     "flex:0 0 auto;margin-bottom:4px").on(
                     "click", js_handler=f"() => runMethod({picker.id}, 'pickFiles', [])"
                     ).mark("ask-gallery")
@@ -573,21 +582,28 @@ def install(db: NutritionDB) -> None:
                          "secret.").classes("ph-muted text-sm").mark("ask-no-key")
             if not state["messages"]:
                 ui.label("Ask anything about what you logged, tell it what you "
-                         "ate, or send a photo of your plate. It reads your data; "
-                         "anything it wants to add you confirm first.").classes(
+                         "ate, or send photos: your plate, or a product and its label. "
+                         "It reads your data; anything it wants to add you confirm "
+                         "first.").classes(
                     "ph-muted text-sm")
                 for suggestion in suggestions(here["path"]):
                     ui.button(suggestion,
                               on_click=lambda s=suggestion: send(s)).props(
                         "outline no-caps dense color=primary").style(
                         "border-radius:999px;padding:4px 12px;text-align:left")
-            for m in state["messages"]:
+            # A card that got a photo of his afterwards shows again with the
+            # answer to that photo, so the card to add is always the last one.
+            shown_at = {m["card_from"]: n for n, m in enumerate(state["messages"])
+                        if m.get("card_from") is not None}
+            for n, m in enumerate(state["messages"]):
                 if m["role"] == "user":
-                    if m.get("photo"):
-                        with ui.row().classes("w-full justify-end"):
-                            ui.image(m["photo"]).style(
-                                "width:140px;border-radius:14px").props(
-                                'alt="Your photo"')
+                    if m.get("photos"):
+                        with ui.row().classes("w-full justify-end gap-2"):
+                            for photo in m["photos"]:
+                                ui.image(photo).style("border-radius:14px;" + (
+                                    "width:140px" if len(m["photos"]) == 1 else
+                                    "width:104px;height:104px;object-fit:cover")).props(
+                                    'alt="Your photo"').mark("ask-his-photo")
                     with ui.row().classes("w-full justify-end"):
                         ui.label(m["text"]).classes("text-sm").style(
                             f"background:{theme.PRIMARY_SOFT};color:{theme.INK};"
@@ -600,16 +616,13 @@ def install(db: NutritionDB) -> None:
                             f"color:{theme.WARN}")
                     elif m["text"]:
                         ui.markdown(m["text"]).classes("text-sm ph-answer")
-                    if m.get("proposal"):
-                        proposal_card(m)
-                    if m.get("remember"):
-                        remember_card(m)
-                    if m.get("new_food"):
-                        food_card(m)
-                    if m.get("changes"):
-                        changes_card(m)
-                    if m.get("meal"):
-                        meal_card(m)
+                    if shown_at.get(n, n) == n:
+                        cards(m)
+                    else:
+                        ui.label("This card is further down, with your photo.").classes(
+                            "ph-muted text-xs").mark("ask-card-moved")
+                    if shown_at.get(m.get("card_from")) == n:
+                        cards(state["messages"][m["card_from"]])
                     looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
                     parts = ([f"Looked up: {looked}"] if looked else []) + (
                         [_money(m["cost"])] if m["cost"] else [])
@@ -639,6 +652,14 @@ def install(db: NutritionDB) -> None:
         draw_attached()
         to_bottom()
         keep(state)
+
+    def cards(message: dict) -> None:
+        """What an answer has to tap: its cards."""
+        for key, card in (("proposal", proposal_card), ("remember", remember_card),
+                          ("new_food", food_card), ("changes", changes_card),
+                          ("meal", meal_card), ("picture", picture_card)):
+            if message.get(key):
+                card(message)
 
     def keep(state: dict) -> None:
         """Into the database when the conversation changed since it was last
@@ -703,50 +724,120 @@ def install(db: NutritionDB) -> None:
         state["messages"] = messages
         state["conversation_id"] = conversation_id
         state["kept"] = chat_history.for_keeping(messages)
-        state.pop("last_photo", None)
-        state.pop("photo", None)
+        state.pop("last_photos", None)
+        state.pop("photos", None)
         draw()
 
-    def draw_attached() -> None:
-        """The photo waiting to go with the next question, if any; else the
-        one sent earlier, which still goes along with follow-ups until a new
-        photo, a new conversation or its cross."""
-        state = _store()
-        photo = state.get("photo")
-        earlier = None if photo else state.get("last_photo")
-        attached.clear()
-        attached.set_visibility(bool(photo or earlier))
-        if not (photo or earlier):
-            return
-        key = "photo" if photo else "last_photo"
-        with attached:
-            ui.image(_data_uri(photo or earlier)).style(
-                ("width:44px;height:44px" if photo else "width:28px;height:28px")
-                + ";border-radius:10px;object-fit:cover").props(
-                'alt="Photo to send"' if photo else 'alt="Earlier photo"')
-            ui.label("Goes with your next message." if photo else
-                     "Your earlier photo still goes along.").classes(
-                "ph-muted text-xs grow").mark("ask-photo-note")
-            ui.button(icon="close", on_click=lambda: (
-                _store().pop(key, None), draw_attached())).props(
-                'flat round dense color=grey-7 aria-label="'
-                + ("Remove the photo" if photo else "Stop sending the earlier photo")
-                + '"').mark("ask-photo-remove")
+    # Photos he picked that are not here yet (one from the phone can take some
+    # seconds): how many. They are made ready one at a time, because a large
+    # photo takes a lot of memory while it is scaled down.
+    coming = {"n": 0}
+    one_by_one = asyncio.Lock()
 
-    async def attach(event) -> None:
-        data = await event.file.read()
-        picker.reset()                    # so another photo can be picked later
-        camera.reset()
-        try:
-            image, mime = await asyncio.to_thread(labels.prepare, data)
-        except ValueError as problem:
-            ui.notify(str(problem), type="warning")
-            return
-        _store()["photo"] = {"mime": mime,
-                             "data": base64.b64encode(image).decode("ascii")}
+    def draw_attached() -> None:
+        """What goes along with the next message: the photos waiting for it,
+        each with a cross, and how many are still on their way; below them the
+        ones sent earlier, which still go along (``chat_photos.going_along``)
+        until a new conversation or their cross."""
+        state = _store()
+        waiting, uploading = state.get("photos") or [], max(0, coming["n"])
+        earlier = [p for p in chat_photos.going_along(
+            state.get("last_photos") or [], waiting, state["messages"]) if p.get("earlier")]
+        attached.clear()
+        attached.set_visibility(bool(waiting or uploading or earlier))
+        with attached:
+            if waiting or uploading:
+                with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                    for n, photo in enumerate(waiting):
+                        with ui.element("div").style("position:relative;flex:0 0 auto"):
+                            ui.image(_small(photo)).style(
+                                "width:44px;height:44px;border-radius:10px;"
+                                "object-fit:cover").props('alt="Photo to send"').mark(
+                                "ask-photo-waiting")
+                            ui.button(icon="close", on_click=lambda n=n: (
+                                _store()["photos"].pop(n), draw_attached())).props(
+                                'flat round dense size=xs color=grey-7 '
+                                'aria-label="Remove the photo"').style(
+                                f"position:absolute;top:-8px;right:-8px;"
+                                f"background:{theme.PAPER}").mark(
+                                f"ask-photo-remove ask-photo-remove-{n}")
+                    if uploading:
+                        ui.spinner(size="sm", color="primary").style("flex:0 0 auto")
+                    ui.label(
+                        ("Uploading a photo…" if uploading == 1 else
+                         f"Uploading {uploading} photos…") if uploading else
+                        {1: "Goes", 2: "Both go"}.get(len(waiting), "All go")
+                        + " with your next message.").classes(
+                        "ph-muted text-xs grow").mark("ask-photo-note")
+            if earlier:
+                several = len(earlier) > 1
+                with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                    for photo in earlier:
+                        ui.image(_small(photo)).style(
+                            "width:28px;height:28px;border-radius:8px;flex:0 0 auto;"
+                            "object-fit:cover").props('alt="Earlier photo"')
+                    ui.label("Your earlier photos still go along." if several else
+                             "Your earlier photo still goes along.").classes(
+                        "ph-muted text-xs grow").mark("ask-earlier-note")
+                    ui.button(icon="close", on_click=lambda: (
+                        _store().pop("last_photos", None), draw_attached())).props(
+                        'flat round dense color=grey-7 aria-label="Stop sending the earlier '
+                        + ('photos"' if several else 'photo"')).mark("ask-earlier-remove")
+
+    def on_the_way(n: int) -> None:
+        """``n`` photos more on their way (picked), or less (here, or lost)."""
+        coming["n"] += n
         if not panel.is_deleted:
             with panel:
                 draw_attached()
+
+    async def attach(event) -> None:
+        """A photo he picked has arrived: it waits for the next message."""
+        try:
+            async with one_by_one:
+                photo = await asyncio.to_thread(labels.for_chat, await event.file.read())
+            waiting = _store().setdefault("photos", [])
+            if len(waiting) >= chat_photos.MAX_PHOTOS:
+                raise ValueError(f"At most {chat_photos.MAX_PHOTOS} photos go with "
+                                 "one message.")
+            waiting.append(photo)
+        except ValueError as problem:
+            ui.notify(str(problem), type="warning")
+        finally:
+            on_the_way(-1)
+
+    def lost(e) -> None:
+        on_the_way(-int(e.args or 0))
+        ui.notify("A photo did not come through. Pick it again.", type="warning")
+
+    def refused(e) -> None:
+        """Photos the picker left out: too many at once, or too large."""
+        if "max-files" in (e.args or []):
+            ui.notify(f"At most {chat_photos.MAX_PHOTOS} photos at a time: the rest is "
+                      "left out.", type="warning")
+        elif "max-file-size" in (e.args or []):
+            ui.notify("That photo is too large (at most 25 MB).", type="warning")
+
+    async def all_here() -> bool:
+        """Wait for the photos that are still on their way: they belong with
+        the message he is sending. False when they don't come; a next tap on
+        Send then goes without them."""
+        send_button.props("loading")
+        for _ in range(UPLOAD_WAIT * 10):
+            if coming["n"] <= 0 or panel.is_deleted:
+                break
+            await asyncio.sleep(0.1)
+        missing = coming["n"] > 0
+        if missing:
+            coming["n"] = 0
+        if not panel.is_deleted:
+            send_button.props(remove="loading")
+            with panel:
+                draw_attached()
+        if missing:
+            ui.notify("A photo is not coming through. Pick it again, or tap Send to go "
+                      "without it.", type="warning")
+        return not missing
 
     def proposal_card(message: dict) -> None:
         """Foods the assistant suggests logging. The amounts can be changed and
@@ -841,7 +932,7 @@ def install(db: NutritionDB) -> None:
                         f"border-top:1px solid {theme.LINE};padding:6px 0"
                         if index else "padding:6px 0"):
                     with ui.row().classes("items-center w-full no-wrap gap-2"):
-                        shown = (_data_uri(item["photo"]) if item.get("photo") else
+                        shown = (_small(item["photo"]) if item.get("photo") else
                                  item["web_photo"]["thumb"] if item.get("web_photo")
                                  else None)
                         if new and item.get("finding_photo") and is_open:
@@ -1015,8 +1106,7 @@ def install(db: NutritionDB) -> None:
                     return
                 if proposal.get("as_one"):
                     proposal["image_path"] = "" if proposal.get("no_photo") else \
-                        await _image_for({"photo": next((i["photo"] for i in items
-                                                         if i.get("photo")), None),
+                        await _image_for({"photo": _his_photo(proposal),
                                           "web_photo": proposal.get("web_photo"),
                                           "web_box": proposal.get("web_box")})
                 for item in items:
@@ -1233,8 +1323,13 @@ def install(db: NutritionDB) -> None:
             ui.label(("New food: an estimate" + (f" ({by})" if by else ""))
                      if estimate else "New food").classes(
                 "text-sm").style("font-weight:600")
-            ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
-                     ).classes("text-sm").style("overflow-wrap:anywhere")
+            with ui.row().classes("items-center w-full no-wrap gap-2"):
+                if message.get("photo"):          # his, for its form and its picture
+                    ui.image(_small(message["photo"])).style(
+                        "width:40px;height:40px;border-radius:8px;flex:0 0 auto;"
+                        "object-fit:cover").props('alt="Its photo"').mark("ask-food-photo")
+                ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
+                         ).classes("text-sm").style("overflow-wrap:anywhere")
             ui.label(f'Per 100 g: {fmt(food["energy_kcal"], "kcal")} kcal · '
                      f'protein {fmt(food["protein_g"], "g")} g · '
                      f'carbs {fmt(food["carbs_g"], "g")} g · '
@@ -1294,6 +1389,60 @@ def install(db: NutritionDB) -> None:
                 ui.label("Cancelled, nothing was saved.").classes("text-xs").style(
                     f"color:{theme.MUTED};margin-top:4px")
 
+    def picture_card(message: dict) -> None:
+        """His photo for a food that is in his log or library already: it
+        becomes its picture only with his tap."""
+        picture = message["picture"]
+        state = message.get("picture_state", "open")      # open | saved | no
+        photo = picture.get("photo")                 # not in a conversation kept
+        with ui.element("div").classes("w-full").style(
+                f"border:1px solid {theme.LINE};border-radius:16px;"
+                f"padding:10px 12px;margin-top:8px;background:{theme.PAPER}"
+                ).mark("ask-picture"):
+            with ui.row().classes("items-center w-full no-wrap gap-3"):
+                if photo:
+                    ui.image(_small(photo)).style(
+                        "width:56px;height:56px;border-radius:12px;flex:0 0 auto;"
+                        "object-fit:cover").props('alt="Your photo"')
+                ui.label(f'Your photo for {picture["name"]}').classes("text-sm").style(
+                    "font-weight:600;overflow-wrap:anywhere")
+
+            def use_it() -> None:
+                if message.get("picture_state", "open") != "open":
+                    return
+                entry_id, food_id = picture.get("entry_id"), picture.get("food_id")
+                if entry_id:
+                    food_id = db.entries_by_id([entry_id]).get(entry_id, {}).get("food_id")
+                if not food_id:
+                    ui.notify(f'{picture["name"]} is no longer in your log.', type="warning")
+                    return
+                db.set_food_photo(food_id, labels.as_upload(photo))
+                message["picture_state"] = "saved"
+                if picture.get("day"):        # show it there, without the chat on top
+                    _store()["open"] = False
+                    ui.navigate.to(f'/today/{picture["day"]}')
+                else:
+                    draw()
+
+            def no() -> None:
+                message["picture_state"] = "no"
+                draw()
+
+            if state == "open" and photo:
+                with ui.row().classes("w-full justify-end gap-2").style(
+                        "margin-top:6px"):
+                    ui.button("No", on_click=no).props(
+                        "flat no-caps dense color=grey-7").mark("ask-picture-no")
+                    ui.button("Use this photo", icon="check", on_click=use_it,
+                              color=None).props("unelevated no-caps dense").style(
+                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        "padding:2px 14px").mark("ask-picture-use")
+            else:
+                ui.label("This is its picture now." if state == "saved"
+                         else "Not used.").classes("text-xs").style(
+                    f"color:{theme.GOOD if state == 'saved' else theme.MUTED};"
+                    "margin-top:4px")
+
     def show() -> None:
         state = _store()
         state["open"] = True
@@ -1313,34 +1462,35 @@ def install(db: NutritionDB) -> None:
         if state["busy"]:
             return
         state["messages"] = []
-        state.pop("last_photo", None)
+        state.pop("last_photos", None)
         state.pop("conversation_id", None)     # the next question starts a new one
         state.pop("kept", None)
         draw()
 
     async def send(text: str | None = None) -> None:
         state = _store()
+        if coming["n"] > 0 and not state["busy"] and not await all_here():
+            return
         question = (text if text is not None else box.value or "").strip()
-        photo = state.get("photo")
-        if photo and not question:
-            question = PLATE_QUESTION
+        fresh = list(state.get("photos") or [])
+        if fresh and not question:
+            question = chat_photos.question_for(len(fresh), state["messages"])
         if not question or state["busy"]:
             return
         box.value = ""
-        state.pop("photo", None)
-        fresh = photo is not None
-        if fresh:
-            state["last_photo"] = photo           # goes along with follow-ups too
-        else:
-            photo = state.get("last_photo")
+        state.pop("photos", None)
+        photos = chat_photos.going_along(state.get("last_photos") or [], fresh,
+                                         state["messages"])
+        state["last_photos"] = photos             # they go along with follow-ups too
         earlier = _history(state["messages"])
+        foods = chat_photos.foods_here(state["messages"])
         state["messages"].append({"role": "user", "text": question,
-                                  **({"photo": _data_uri(photo)} if fresh else {})})
+                                  **({"photos": [_small(p) for p in fresh]}
+                                     if fresh else {})})
         state["busy"] = True
         draw()
         try:
-            reply = await chat.ask(db, earlier, question, photo=photo,
-                                   photo_earlier=photo is not None and not fresh,
+            reply = await chat.ask(db, earlier, question, photos=photos, foods=foods,
                                    where=chat.where_text(here["path"], here["detail"]),
                                    added=added_so_far(state["messages"]),
                                    estimate_later=True)
@@ -1353,26 +1503,26 @@ def install(db: NutritionDB) -> None:
             for m in state["messages"]:
                 if m.get("proposal") and m.get("proposal_state", "open") == "open":
                     m["proposal_state"] = "replaced"
-        if photo and reply.proposal:
-            # the photo can become the picture of a food that is not in the
-            # library yet, when it shows that food: a photo of just its label
-            # does not, and such a food gets one found online (find_photos),
-            # as without a photo. A cross on the card leaves either out.
-            for item in [i for p in (reply.proposal, *reply.more) for i in p["items"]]:
-                if not item.get("food_id") and item.get("photo_shows_it"):
-                    item["photo"] = photo
-        his_photo = photo and reply.new_food and reply.new_food.get("photo_shows_it")
+        # A photo of his can become the picture of a food that is not in the
+        # library yet, when it shows that food: a photo of just its label does
+        # not, and such a food gets one found online (find_photos), as without
+        # a photo. A cross on the card leaves either out.
+        chat_photos.hand_out(photos, [p for p in (reply.proposal, *reply.more) if p])
+        his_photo = chat_photos.numbered(photos, (reply.new_food or {}).get("photo_number"))
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
             "proposal": reply.proposal, "new_food": reply.new_food,
             "changes": reply.changes, "meal": reply.meal, "remember": reply.remember,
             # without it, the food gets a photo by itself when saved (auto_photo)
-            **({"photo": photo} if his_photo else {})})
-        cards = 1 + len(reply.more)
+            **({"photo": his_photo} if his_photo else {})})
+        answered = len(state["messages"]) - 1
         for other in reply.more:          # he named several days: a card per day
             state["messages"].append({"role": "assistant", "text": "", "error": False,
                                       "lookups": [], "cost": 0.0, "proposal": other})
+        if reply.picture:                 # his photo for a food on an earlier card
+            chat_photos.give(state["messages"], answered, reply.picture["name"],
+                             chat_photos.numbered(photos, reply.picture["photo_number"]))
         state["busy"] = False
         if not client.has_socket_connection or panel.is_deleted:
             return
@@ -1380,7 +1530,7 @@ def install(db: NutritionDB) -> None:
             draw()
         if reply.proposal:
             # the stored copies: the tab's store keeps its own (observable) copy
-            answer = state["messages"][-cards]
+            answer = state["messages"][answered]
 
             async def estimate(stored: dict) -> None:
                 """The values of the card's new foods, after the card is up."""
@@ -1398,7 +1548,8 @@ def install(db: NutritionDB) -> None:
                         draw()
 
             await asyncio.gather(*(
-                job(message["proposal"]) for message in state["messages"][-cards:]
+                job(message["proposal"])
+                for message in state["messages"][answered:answered + 1 + len(reply.more)]
                 for job in (estimate, find_photos, find_whole_photo)))
 
     async def find_whole_photo(proposal: dict) -> None:
@@ -1406,8 +1557,7 @@ def install(db: NutritionDB) -> None:
         is no photo from the chat: found online for its name."""
         if (not proposal.get("as_one") or proposal.get("no_photo")
                 or proposal.get("web_photo") or proposal.get("finding_photo")
-                or any(i.get("photo") for i in proposal["items"])
-                or not chat.available()):
+                or _his_photo(proposal) or not chat.available()):
             return
         proposal["finding_photo"] = True
         if client.has_socket_connection and not panel.is_deleted:
@@ -1479,8 +1629,16 @@ def install(db: NutritionDB) -> None:
 
     ui.on("ph_voice_text", heard)
     ui.on("ph_voice_error", voice_problem)
-    picker.on_upload(attach)
-    camera.on_upload(attach)
+    for source in (picker, camera):
+        source.on_upload(attach)
+        source.on("added", lambda e: on_the_way(int(e.args or 0)),
+                  js_handler="(files) => emit(files.length)")
+        source.on("failed", lost, js_handler="(e) => emit(e.files.length)")
+        source.on("rejected", refused,
+                  js_handler="(files) => emit(files.map((f) => f.failedPropValidation))")
+        # Emptied when all are in, so the same photo can be picked again. Not
+        # sooner: a reset also stops the ones that are still uploading.
+        source.on("finish", js_handler=f"() => runMethod({source.id}, 'reset', [])")
     launcher.on_click(show)
     new_button.on_click(start_over)
     send_button.on_click(lambda: send())

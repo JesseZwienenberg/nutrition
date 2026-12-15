@@ -11,7 +11,7 @@ from tests.test_chat import Scripted, response, text
 def _conversation(photo=True):
     return [
         {"role": "user", "text": "What is on my plate?",
-         **({"photo": "data:image/jpeg;base64,AAAA"} if photo else {})},
+         **({"photos": ["data:image/jpeg;base64,AAAA"]} if photo else {})},
         {"role": "assistant", "text": "Pasta, about 400 g.", "error": False,
          "lookups": [["get_goals", {}]], "cost": 0.01,
          "proposal": {"items": [{"name": "Pasta", "grams": 400,
@@ -26,7 +26,7 @@ def _conversation(photo=True):
 # --- what is kept ------------------------------------------------------------------
 def test_photos_are_left_out_and_the_rest_is_kept():
     kept = json.loads(chat_history.for_keeping(_conversation()))
-    assert "photo" not in kept[0] and "photo" not in kept[1]
+    assert "photos" not in kept[0] and "photo" not in kept[1]
     item = kept[1]["proposal"]["items"][0]
     assert "photo" not in item and "finding_photo" not in item
     assert item["web_photo"] == {"thumb": "https://x/t.jpg"} and item["grams"] == 400
@@ -36,7 +36,7 @@ def test_photos_are_left_out_and_the_rest_is_kept():
 def test_keeping_does_not_change_the_tab_s_own_messages():
     messages = _conversation()
     chat_history.for_keeping(messages)
-    assert messages[0]["photo"] and messages[1]["proposal"]["items"][0]["photo"]
+    assert messages[0]["photos"] and messages[1]["proposal"]["items"][0]["photo"]
 
 
 def test_the_title_is_the_first_question_shortened():

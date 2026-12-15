@@ -37,6 +37,7 @@ nutrition/labels.py      a photo of a label -> food values, one call (Read a lab
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
 nutrition/chat_history.py  the chat's conversations kept for a day: as JSON without photos  pure
+nutrition/chat_photos.py   the photos in a conversation: which go along, numbered, which food gets which  pure
 nutrition/voice.py       a spoken question tidied (misheard words, punctuation) by Fast; never raises  uses db, no UI
 nutrition/photopick.py   a food's photo online (find: Open Food Facts + Openverse/Commons, search_terms), Claude's pick + crop, prepare, auto_photo; time limits TERMS/SEARCH/PICK_SECONDS  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
@@ -104,7 +105,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -230,15 +231,28 @@ What the tests are:
   The panel asks per such item "just this once" (logged
   through `db.add_entries` with a dict: `add_custom_entry`, `is_custom` +
   `is_estimate`) or "into my library" (the food form first). Amounts on the card
-  are editable; validate them in Python before `apply`. A photo in the chat
-  (`chat.ask(..., photo=)`, scaled by `labels.prepare`) goes with its question, and
-  the panel sends it again with follow-ups (`last_photo` in the tab store,
-  `photo_earlier=True`) until a new photo, "New conversation" or its cross; the
-  history itself stays text. A new food on a card gets that photo (`item["photo"]`,
-  written out by `labels.as_upload` when it is logged or its form opens) only
-  when the model says it shows that food (`photo_shows_it` true on the
-  `propose_log` item or `propose_food`; a photo of just its label is not its
-  picture, and left out counts as no). A
+  are editable; validate them in Python before `apply`. Photos in the chat
+  (`chat.ask(..., photos=[...])`, made by `labels.for_chat`: scaled, plus a small
+  `thumb` for the screen, because every redraw sends the photos to the browser
+  again) go with their question, and the panel sends them again with follow-ups
+  (`last_photos` in the tab store, marked `earlier`) until "New conversation" or
+  their cross; the history itself stays text. `chat_photos.going_along`: a new photo
+  joins the earlier ones (`MAX_PHOTOS`) until the last card is added or saved, then
+  it takes their place. The model gets several numbered, and a new food on a card
+  gets the one it names (`photo_number` on the `propose_log` item or
+  `propose_food`; 0 is none, because a photo of just its label is not its picture;
+  left out, the call goes back, `chat_actions.photo_unsaid`): `item["photo"]`,
+  written out by `labels.as_upload` when it is logged or its form opens. A new food
+  that `replaces` one with the same name keeps its picture (`_keep_pictures`: its
+  label came after Add). A photo of a food that is on a card already goes
+  through `propose_photo` (`check_photo`, `Reply.picture`, `chat_photos.give`):
+  straight onto a card that is still open, which then shows again with the new
+  answer (`card_from`), and for a food in the log (`proposal["entry_ids"]`) or the
+  library as a card, where only his tap calls `db.set_food_photo`. Send waits for
+  photos still uploading (`coming`, counted from the picker's `added` event). Each
+  photo is a request of its own: not `on_multi_upload`, which puts all of them in
+  one, and Cloud Run takes at most 32 MB per request. Reset a picker only on its
+  `finish`: a reset stops what is still uploading. A
   `propose_log` item for a new food may carry `per_100g`: values he gave (typed or
   a label), used as given (`given_by_user`, `is_estimate` 0, no estimator), and only
   when they are in what he wrote or a photo came along (`chat._his_values`).

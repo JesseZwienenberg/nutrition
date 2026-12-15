@@ -2,8 +2,8 @@
 
 The chat's own model names such a food, describes it and judges the amount;
 the values per 100 g come from here, from one more request to a more capable
-model (Balanced; Best when the chat itself runs on Best), with the photo when
-the question had one. The Fast model's own guesses were too far off to log.
+model (Balanced; Best when the chat itself runs on Best), with the photos when
+the question had any. The Fast model's own guesses were too far off to log.
 
 The answer comes through the ``estimates`` tool and goes through the same
 checks as any new food (``chat_actions.check_food``), plus one more: the
@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from . import chat_actions
+from . import chat_actions, chat_photos
 from .db import NutritionDB, clean_icon
 
 MAX_TOKENS = 4000          # it thinks first, and that counts here too
@@ -59,7 +59,7 @@ ESTIMATES = {
 SYSTEM = """You estimate nutrients for Jesse's food log, for foods that are not \
 in his food library: a restaurant dish, a snack-bar meal, something homemade. \
 For each food you get a number, its name, a description, and how much he ate; \
-sometimes the photo it was seen on, and what he asked.
+sometimes the photos it was seen on, and what he asked.
 
 Give typical values per 100 g of the food as eaten: prepared, cooked, with its \
 sauce. For a Dutch dish (kapsalon, frikandel speciaal, stamppot) take the way \
@@ -91,18 +91,13 @@ class Estimate:
     notes: list[str] = field(default_factory=list)
 
 
-def _message(foods: list[dict], question: str, photo: dict | None) -> dict:
+def _message(foods: list[dict], question: str, photos: list[dict]) -> dict:
     lines = [{"number": n, "name": f["name"], "description": f.get("description", ""),
               "grams_eaten": f.get("grams")} for n, f in enumerate(foods, 1)]
     text = ("Foods to estimate:\n" + json.dumps(lines, ensure_ascii=False)
             + (f"\n\nWhat he asked: {question}" if question else ""))
-    content: list[dict] = []
-    if photo:
-        content.append({"type": "image", "source": {"type": "base64",
-                                                    "media_type": photo["mime"],
-                                                    "data": photo["data"]}})
-    content.append({"type": "text", "text": text})
-    return {"role": "user", "content": content}
+    return {"role": "user", "content": [*map(chat_photos.image, photos),
+                                        {"type": "text", "text": text}]}
 
 
 def _check(db: NutritionDB, foods: list[dict], arguments: dict) -> tuple[list | None, str]:
@@ -156,11 +151,11 @@ def _portion(line: dict) -> dict:
 
 
 async def refine(db: NutritionDB, foods: list[dict], *, model: str, client,
-                 question: str = "", photo: dict | None = None) -> Estimate:
+                 question: str = "", photos: list[dict] | None = None) -> Estimate:
     """Estimate ``foods`` (``[{"name", "description", "grams"}, ...]``) with
     ``model``. Never raises: what goes wrong comes back in ``error``."""
     out = Estimate()
-    messages = [_message(foods, question, photo)]
+    messages = [_message(foods, question, photos or [])]
     try:
         for attempt in range(TRIES):
             response = await client.messages.create(

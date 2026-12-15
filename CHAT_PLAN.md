@@ -22,7 +22,9 @@ only speed up logging library foods have a low priority.
 - **Money.** The chat bench (`bench/`) costs real money. A run stays at about
   10 cents (`--only` the situations a change is about). Anything more only
   after asking him. Spent so far: $4.31 for the baseline (13 December, Fast
-  and Balanced), $0.12 for the round after the first go (14 December, Fast).
+  and Balanced), $0.12 for the round after the first go (14 December, Fast),
+  $0.07 for the photo situations (15 December, Fast, four small runs; all
+  right in the last run of each).
 - **GitHub Actions.** The repository is public since 14 December, so its
   minutes are free; the workflow is frugal anyway (see CLAUDE.md, Pitfalls).
 - Build in a few pull requests, each with ordinary tests (free), merged when

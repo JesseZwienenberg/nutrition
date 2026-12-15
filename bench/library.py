@@ -210,22 +210,39 @@ LABEL_LINES = ["Voedingswaarden per 100 g", "Energie            321 kJ / 76 kcal
                "cacaopoeder, zetmeel, zoetstoffen."]
 
 
-def label_photo() -> dict:
-    """A picture of a nutrition label (drawn here), as the chat gets a photo:
-    ``{"mime", "data"}``."""
+def _font(size: int):
+    from PIL import ImageFont
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:                         # an older Pillow
+        return ImageFont.load_default()
+
+
+def photo(kind: str) -> dict:
+    """A photo as the chat gets it (``{"mime", "data"}``), drawn here, with
+    its ``kind``: "label", the nutrition label of a chocolate pudding, or
+    "product", the cup it comes in."""
     import base64
     import io
 
-    from PIL import Image, ImageDraw, ImageFont
-    image = Image.new("RGB", (900, 700), "white")
-    draw = ImageDraw.Draw(image)
-    try:
-        font = ImageFont.load_default(size=40)
-    except TypeError:                         # an older Pillow
-        font = ImageFont.load_default()
-    for n, line in enumerate(LABEL_LINES):
-        draw.text((40, 30 + n * 56), line, fill="black", font=font)
-    draw.rectangle((20, 15, 880, 480), outline="black", width=3)
+    from PIL import Image, ImageDraw
+    if kind == "label":
+        image = Image.new("RGB", (900, 700), "white")
+        draw = ImageDraw.Draw(image)
+        for n, line in enumerate(LABEL_LINES):
+            draw.text((40, 30 + n * 56), line, fill="black", font=_font(40))
+        draw.rectangle((20, 15, 880, 480), outline="black", width=3)
+    else:
+        image = Image.new("RGB", (900, 900), "#d9c7a8")             # on a table
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((170, 770, 730, 860), fill="#bba684")           # its shadow
+        draw.polygon([(150, 190), (750, 190), (680, 810), (220, 810)], fill="#5b3420")
+        draw.ellipse((130, 130, 770, 250), fill="#e9e4dc")           # the lid
+        for n, (line, size) in enumerate([("PROTEIN", 70), ("PUDDING", 92),
+                                          ("chocolade", 60), ("200 g", 46)]):
+            draw.text((450, 340 + n * 115), line, fill="#f6ead7", font=_font(size),
+                      anchor="mm")
     out = io.BytesIO()
     image.save(out, "PNG")
-    return {"mime": "image/png", "data": base64.b64encode(out.getvalue()).decode()}
+    return {"mime": "image/png", "data": base64.b64encode(out.getvalue()).decode(),
+            "kind": kind}

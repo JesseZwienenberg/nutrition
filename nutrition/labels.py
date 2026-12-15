@@ -27,6 +27,8 @@ TARGET_BYTES = 1_500_000   # keep the small print sharp; well under the API's 10
 MAX_TOKENS = 4000          # the models think first, and that counts here too
 TRIES = 2                  # values that fail the checks go back once, to be corrected
 IMAGE_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp")
+THUMB_SIDE = 320           # px: the small copy of a chat photo for the screen
+THUMB_BYTES = 30_000
 
 SYSTEM = """You read the nutrition table on a photo of a food package and fill \
 in the food with the propose_food tool. The photos are mostly of Dutch or \
@@ -84,8 +86,19 @@ def prepare(data: bytes) -> tuple[bytes, str]:
     return image, mime
 
 
+def for_chat(data: bytes) -> dict:
+    """A photo for the chat: ``{"mime", "data"}`` as it is sent (``prepare``,
+    base64), and ``thumb``, a small copy as a data URI for the screen. The
+    panel sends its photos to the browser again at every redraw, so there it
+    uses the small one. Raises ValueError as ``prepare`` does."""
+    image, mime = prepare(data)
+    small, kind = storage.shrink(image, max_side=THUMB_SIDE, target_bytes=THUMB_BYTES)
+    return {"mime": mime, "data": base64.b64encode(image).decode("ascii"),
+            "thumb": f"data:{kind};base64,{base64.b64encode(small).decode('ascii')}"}
+
+
 def as_upload(photo: dict) -> str:
-    """A photo sent in the chat (``{"mime", "data"}``, as ``prepare`` made
+    """A photo sent in the chat (``{"mime", "data"}``, as ``for_chat`` made
     it) written to the photo folder like an upload in the food form, so its
     name can become a food's ``image_path``: ``upsert_food`` then keeps it
     (``storage.photos.adopt``)."""

@@ -25,11 +25,11 @@ def spoken(n: int) -> str:
 
 @dataclass
 class Turn:
-    question: str
+    question: str                    # "" only with photos: sent without a word
     where: str = ""                  # the page's address: "/today/2026-12-07"
     then: object = None              # his tap after the answer: "add", "cancel",
     #                                  or ("add", ["cupcake"]): ✕ on every other line
-    photo: str = ""                  # "label": the drawn nutrition label
+    photos: tuple = ()               # drawn: "label", "product" (library.photo)
 
 
 @dataclass
@@ -44,11 +44,12 @@ class Case:
 
 @dataclass
 class Run:
-    """What a check sees: the last answer, every answer, the database."""
+    """What a check sees: the last answer, every answer, the database, and
+    the conversation as the panel holds it (its cards as they are now)."""
     replies: list
     db: object
     ids: dict
-    extra: dict = field(default_factory=dict)
+    messages: list = field(default_factory=list)
 
     @property
     def reply(self):
@@ -225,6 +226,16 @@ def instead_of(entry: str):
     return f"komt in plaats van {entry}", check
 
 
+def instead_of_the_last():
+    """It comes instead of what the card before put in his log."""
+    def check(r):
+        added = [m["proposal"]["entry_ids"] for m in r.messages
+                 if m.get("proposal_state") == "added"]
+        got = [x["entry_id"] for x in (r.reply.proposal or {}).get("replaces", [])]
+        return None if added and got == added[-1] else f"vervangt: {got}, gelogd: {added}"
+    return "komt in plaats van wat net gelogd is", check
+
+
 def new_food(kcal: float, estimate: bool):
     def check(r):
         food = r.reply.new_food
@@ -283,8 +294,44 @@ def planned_for(n: int):
 
 def not_his_photo(words: str):
     return "zijn etiketfoto wordt niet het plaatje", lambda r: (
-        "photo_shows_it is waar" if any(i.get("photo_shows_it") and re.search(
+        "de etiketfoto is het plaatje" if any(i.get("photo") and re.search(
             words, i["name"].lower()) for i in _items(r)) else None)
+
+
+def _open_card(run: Run) -> list[dict]:
+    """The lines of the card he can add now, whichever answer made it."""
+    cards = [m["proposal"] for m in run.messages
+             if m.get("proposal") and m.get("proposal_state", "open") == "open"]
+    return cards[-1]["items"] if cards else []
+
+
+def his_product_photo(words: str, after_add: bool = False):
+    """His photo of the product (never the one of its label) is the food's
+    picture: on the card he can add now, or, when he added it already, on a
+    card that asks."""
+    def check(r):
+        if after_add:
+            foods = [m["picture"] for m in r.messages if m.get("picture")]
+        else:
+            foods = _open_card(r)
+        for food in foods:
+            if re.search(words, food["name"].lower()):
+                kind = (food.get("photo") or {}).get("kind")
+                return None if kind == "product" else f'{food["name"]}: plaatje is {kind}'
+        return "nergens: " + ("; ".join(f["name"] for f in foods) or "geen kaart")
+    return "zijn productfoto wordt het plaatje" + (" (kaart vraagt het)" if after_add
+                                                  else ""), check
+
+
+def keeps_values(words: str, source: str, kcal: float):
+    """The card he can add now still has the food with the same values."""
+    def check(r):
+        for i in _open_card(r):
+            if re.search(words, i["name"].lower()):
+                return (None if _source(i) == source and abs(i["kcal_per_100"] - kcal) <= 1
+                        else f'{i["name"]}: {i["kcal_per_100"]:g} kcal van {_source(i)}')
+        return "niet op de open kaart"
+    return f"de waarden blijven: {kcal:g} kcal, {source}", check
 
 
 FORMAL = r"\b(uw|u)\b"
@@ -348,9 +395,48 @@ def cases() -> list[Case]:
              [card(), has_new("reep|bar", 60, 60, "him", 372), lines(1)], "#58"),
         Case("etiketfoto", "Waarden van het etiket; etiket is geen productfoto",
              [Turn("Dit heb ik net gegeten: proteïnepudding chocolade, de hele beker "
-                   "van 200 gram", photo="label")],
+                   "van 200 gram", photos=("label",))],
              [card(), has_new("pudding", 200, 200, "him", 76), not_his_photo("pudding"),
               lines(1)], "#68, #30"),
+        Case("twee-fotos", "Product en etiket in één bericht: de waarden van het etiket, "
+             "het product als plaatje",
+             [Turn("Dit heb ik net gegeten, de hele beker", photos=("product", "label"))],
+             [card(), has_new("pudding", 200, 200, "him", 76), his_product_photo("pudding"),
+              lines(1)], "15 dec: twee foto's"),
+        Case("twee-fotos-zonder-woorden", "Hetzelfde zonder tekst, het etiket eerst",
+             [Turn("", photos=("label", "product"))],
+             [card(), has_new("pudding", 200, 200, "him", 76), his_product_photo("pudding"),
+              lines(1)], "15 dec: twee foto's"),
+        Case("productfoto", "Alleen een foto van het product: die wordt het plaatje",
+             [Turn("Deze heb ik net gegeten, de hele beker", photos=("product",))],
+             [card(), his_product_photo("pudding"), lines(1)], "#58"),
+        Case("productfoto-later", "Een productfoto na de kaart komt op die kaart, de "
+             "waarden blijven",
+             [Turn("Dit heb ik net gegeten: proteïnepudding chocolade, de hele beker "
+                   "van 200 gram", photos=("label",)), Turn("", photos=("product",))],
+             [his_product_photo("pudding"), keeps_values("pudding", "him", 76)],
+             "15 dec: foto later"),
+        Case("productfoto-na-toevoegen", "Na Add: de chat vraagt of de foto het plaatje "
+             "wordt, en logt niets dubbel",
+             [Turn("Dit heb ik net gegeten: proteïnepudding chocolade, de hele beker "
+                   "van 200 gram", photos=("label",), then="add"),
+              Turn("Dit is het product", photos=("product",))],
+             [his_product_photo("pudding", after_add=True), no_card()],
+             "15 dec: foto later"),
+        Case("etiket-later", "Het etiket na de productfoto: nieuwe waarden, de "
+             "productfoto blijft het plaatje",
+             [Turn("Deze heb ik net gegeten, de hele beker", photos=("product",)),
+              Turn("En dit is het etiket", photos=("label",))],
+             [card(), has_new("pudding", 200, 200, "him", 76), his_product_photo("pudding"),
+              lines(1)], "15 dec: twee foto's"),
+        Case("etiket-na-toevoegen", "Het etiket na Add: in plaats van wat er gelogd is, "
+             "niet er nog eens bij",
+             [Turn("Deze heb ik net gegeten, de hele beker. Per 100 g ongeveer 95 kcal, "
+                   "9 g eiwit, 8 g koolhydraten en 3 g vet", photos=("product",),
+                   then="add"),
+              Turn("En dit is het etiket, dat klopt beter", photos=("label",))],
+             [card(), has_new("pudding", 200, 200, "him", 76), instead_of_the_last(),
+              lines(1)], "15 dec: twee foto's"),
         Case("carbonara", "Restaurantgerecht: schatting, royale portie",
              [Turn("Bord pasta carbonara bij de Italiaan, flinke portie")],
              [card(), has_new("carbonara", 300, 650, "estimate"), one_product()], "#33"),

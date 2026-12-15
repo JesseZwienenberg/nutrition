@@ -60,13 +60,13 @@ async def fill_in(db: NutritionDB, name: str, description: str = "",
     if spent["cost"] >= chat.budget():
         return Filled(error=f"This month's budget for Claude is used up "
                             f"(${spent['cost']:.2f} of ${chat.budget():.2f}).")
-    picture = None
+    pictures = []
     if photo:
         try:
             image, mime = await asyncio.to_thread(labels.prepare, photo)
         except ValueError as problem:
             return Filled(error=str(problem))
-        picture = {"mime": mime, "data": base64.b64encode(image).decode("ascii")}
+        pictures = [{"mime": mime, "data": base64.b64encode(image).decode("ascii")}]
 
     client = client or await asyncio.to_thread(chat._client)
     model = chat.estimate_model(chat.model(db))
@@ -74,7 +74,7 @@ async def fill_in(db: NutritionDB, name: str, description: str = "",
         db, [{"name": name, "description": description, "grams": None}],
         model=model, client=client,
         question="He is adding this food to his log and has no label for it.",
-        photo=picture)
+        photos=pictures)
     dollars = chat.cost(model, made.tokens_in, made.tokens_out)
     if made.tokens_in or made.tokens_out:
         chat._add_usage(db, made.tokens_in, made.tokens_out, dollars, what="estimates")
