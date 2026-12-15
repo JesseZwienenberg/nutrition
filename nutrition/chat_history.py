@@ -14,8 +14,8 @@ import copy
 import json
 
 TITLE_LENGTH = 60
-# Keys that hold a photo (a data URI or {"mime", "data"}) or a passing state.
-_DROP = ("photo", "finding_photo")
+# Keys that hold photos (a data URI or {"mime", "data"}) or a passing state.
+_DROP = ("photo", "photos", "finding_photo")
 
 
 def _strip(value):

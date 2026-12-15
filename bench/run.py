@@ -32,7 +32,7 @@ from pathlib import Path
 os.environ.setdefault("NUTRITION_DATA", tempfile.mkdtemp(prefix="chat-bench-data-"))
 os.environ.pop("DATABASE_URL", None)
 
-from nutrition import chat, chat_actions, importer  # noqa: E402
+from nutrition import chat, chat_actions, chat_photos, importer  # noqa: E402
 from nutrition.db import NutritionDB  # noqa: E402
 
 from . import library  # noqa: E402
@@ -112,18 +112,21 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
     costs: list[float] = []           # per turn, the estimate after the card too
     shown: list[float] = []           # seconds until the card (or answer) was there
     started = time.monotonic()
-    photo = None
+    photos: list[dict] = []           # that go along, as in the panel
+    asked_with: list[str] = []
     try:
         for turn in case.turns:
-            fresh = library.label_photo() if turn.photo == "label" else None
-            photo = fresh or photo
+            fresh = [library.photo(kind) for kind in turn.photos]
+            question = turn.question or chat_photos.question_for(len(fresh), messages)
+            photos = chat_photos.going_along(photos, fresh, messages)
             where = chat.where_text(turn.where) if turn.where else chat.where_text("/")
-            earlier = _history(messages)
+            earlier, foods = _history(messages), chat_photos.foods_here(messages)
             asked = time.monotonic()
-            messages.append({"role": "user", "text": turn.question})
-            reply = await chat.ask(db, earlier, turn.question, client=client, photo=photo,
-                                   photo_earlier=photo is not None and fresh is None,
-                                   where=where, added=_added(messages[:-1]),
+            asked_with.append(question + "".join(f" [foto: {k}]" for k in turn.photos))
+            messages.append({"role": "user", "text": question,
+                             **({"photos": list(turn.photos)} if fresh else {})})
+            reply = await chat.ask(db, earlier, question, client=client, photos=photos,
+                                   foods=foods, where=where, added=_added(messages[:-1]),
                                    estimate_later=True)
             shown.append(time.monotonic() - asked)     # the card is on his screen
             extra = 0.0
@@ -136,6 +139,8 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
                 for m in messages:
                     if m.get("proposal") and m.get("proposal_state", "open") == "open":
                         m["proposal_state"] = "replaced"
+            chat_photos.hand_out(photos, [p for p in (reply.proposal, *reply.more) if p])
+            answer = len(messages)
             messages.append({"role": "assistant", "text": reply.text, "error": reply.error,
                              "proposal": reply.proposal, "new_food": reply.new_food,
                              "changes": reply.changes, "meal": reply.meal,
@@ -143,10 +148,13 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             for other in reply.more:
                 messages.append({"role": "assistant", "text": "", "error": False,
                                  "proposal": other})
+            if reply.picture:
+                chat_photos.give(messages, answer, reply.picture["name"],
+                                 chat_photos.numbered(photos, reply.picture["photo_number"]))
             replies.append(reply)
-            for message in messages[-1 - len(reply.more):]:
+            for message in messages[answer:]:
                 _tap(db, message, turn.then)
-        run = Run(replies, db, ids)
+        run = Run(replies, db, ids, messages)
         failed = []
         if replies[-1].error:
             failed.append(("antwoord zonder fout", replies[-1].text[:200]))
@@ -164,9 +172,9 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             "cost": sum(costs),
             "seconds": round(time.monotonic() - started, 1),
             "to_card": round(max(shown), 1) if shown else 0.0,
-            "turns": [{"question": t.question, "answer": r.text, "error": r.error,
+            "turns": [{"question": q, "answer": r.text, "error": r.error,
                        "lookups": [n for n, _ in r.lookups],
-                       "card": _card_text(r)} for t, r in zip(case.turns, replies)]}
+                       "card": _card_text(r)} for q, r in zip(asked_with, replies)]}
 
 
 def _card_text(reply) -> str:
@@ -199,6 +207,9 @@ def _other_card(reply) -> str:
         return "maaltijd: " + reply.meal["name"]
     if reply.new_food:
         return "nieuw product: " + reply.new_food["name"]
+    if reply.picture:
+        return (f'foto {reply.picture["photo_number"]} als plaatje van '
+                f'{reply.picture["name"]}' + ("" if reply.picture["open"] else " (vraagt het)"))
     return ""
 
 

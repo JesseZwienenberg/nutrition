@@ -531,8 +531,8 @@ foods, not an estimate.
 
 ### A photo of your plate
 
-The camera button next to the chat's text box adds a photo of your plate or
-meal to your next message (with no text, it asks "What is on my plate?").
+The camera and gallery buttons next to the chat's text box add a photo of your
+plate or meal to your next message (with no text, it asks "What is on my plate?").
 Claude names what it sees, estimates the grams, and looks each part up in
 your library. Then it shows the foods to add, as with logging by chat, but
 now with an amount you can change on every line, and a cross to leave a line
@@ -565,11 +565,31 @@ another one later on the food's page.
 
 The photo also goes along with your follow-up messages, so "it was just this
 once" or "what about the bread?" can still look at it. A small line above the
-text box says so; its cross stops sending it, and a new photo or a new
-conversation replaces or forgets it. Each follow-up with the photo costs a
+text box says so; its cross stops sending it, and a new conversation forgets
+it. A new photo joins the earlier ones (at most four go along) until you add
+the card; after that it takes their place. Each follow-up with a photo costs a
 little more (the photo is read again in each step of the answer: roughly a
-tenth of a cent on Fast and 2 cents on Balanced, an estimate). Recognising the food and the amounts is done by the chat's model;
+tenth of a cent on Fast and 2 cents on Balanced, an estimate), and two photos
+about twice that. Recognising the food and the amounts is done by the chat's model;
 the values of foods that aren't in your library by Balanced (or Best).
+
+### Photos of a product and its label
+
+For a product that isn't in your library, send two photos: the product, and
+its nutrition label. Pick both at once from the gallery, or take them one
+after the other with the camera; they wait above the text box, each with a
+cross to take it off. The card then has the values from the label, and the
+photo of the product is its picture, whatever the order. Tap Send while a
+photo is still uploading and the message waits for it.
+
+They don't have to come together:
+
+- **The product later.** The photo goes onto the card that is still open;
+  its amounts, values and your choice stay as they are. Did you add it to
+  your log or save it in your library already? Then the chat asks, and **Use
+  this photo** makes it the picture.
+- **The label later.** You get a new card with the values from the label,
+  and the photo of the product stays its picture.
 
 ### Reading a label from a photo
 

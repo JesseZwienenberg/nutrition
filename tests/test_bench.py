@@ -23,9 +23,9 @@ def case(case_id: str):
     return next(c for c in bench_cases.cases() if c.id == case_id)
 
 
-def test_the_cases_are_thirty_to_forty_with_ids_of_their_own():
+def test_the_cases_are_a_few_dozen_with_ids_of_their_own():
     found = bench_cases.cases()
-    assert 30 <= len(found) <= 50
+    assert 30 <= len(found) <= 60
     assert len({c.id for c in found}) == len(found)
     assert all(c.turns and c.checks and c.title for c in found)
 
@@ -79,6 +79,56 @@ async def test_his_add_between_turns_reaches_the_log_and_the_history(bench):
     assert result["passed"], result["failed"]
     second_question = client.sent[1]["messages"]
     assert "added to his log: Banaan 120 g" in second_question[1]["content"]
+
+
+# --- his photos, as the panel sends them ------------------------------------------------
+LABEL = {"energy_kcal": 76, "protein_g": 10, "carbs_g": 5.6, "sugar_g": 4.3, "fat_g": 1.5,
+         "saturated_g": 1, "salt_g": 0.13}
+
+
+def _pudding(photo_number: int, **more) -> dict:
+    return use("propose_log", {"items": [{"name": "Proteïnepudding chocolade", "grams": 200,
+                                          "per_100g": LABEL, "values_from": "him",
+                                          "photo_number": photo_number}], **more})
+
+
+async def test_his_product_photo_is_the_picture_and_his_label_is_not(bench):
+    folder, template, ids = bench
+
+    async def play(case_id, *calls):
+        client = Scripted(*(response(c, stop="tool_use") for c in calls))
+        result = await run.run_case(case(case_id), template, ids, client, folder)
+        return result, client
+    result, client = await play("twee-fotos", _pudding(1))
+    assert result["passed"], result["failed"]
+    assert sum(b["type"] == "image" for b in client.sent[0]["messages"][-1]["content"]) == 2
+    assert result["turns"][0]["question"].endswith("[foto: product] [foto: label]")
+    result, _ = await play("twee-fotos", _pudding(2))                # the label as picture
+    assert [what for _, what in result["failed"]] == [
+        "Proteïnepudding chocolade: plaatje is label"]
+    result, _ = await play("twee-fotos-zonder-woorden", _pudding(2))     # the label came first
+    assert result["passed"], result["failed"]
+    assert result["turns"][0]["question"].startswith("What is on these photos?")
+
+
+async def test_a_photo_after_the_card_goes_on_it_or_asks(bench):
+    folder, template, ids = bench
+    later = use("propose_photo", {"name": "Proteïnepudding chocolade", "photo_number": 2})
+    client = Scripted(response(_pudding(0), stop="tool_use"), response(later, stop="tool_use"))
+    result = await run.run_case(case("productfoto-later"), template, ids, client, folder)
+    assert result["passed"], result["failed"]
+    assert result["turns"][1]["card"] == "foto 2 als plaatje van Proteïnepudding chocolade"
+    # after Add the label is done with: only the new photo goes along
+    later = use("propose_photo", {"name": "Proteïnepudding chocolade", "photo_number": 1})
+    client = Scripted(response(_pudding(0), stop="tool_use"), response(later, stop="tool_use"))
+    result = await run.run_case(case("productfoto-na-toevoegen"), template, ids, client, folder)
+    assert result["passed"], result["failed"]
+    assert result["turns"][1]["card"].endswith("(vraagt het)")
+    # the same food logged again instead: wrong
+    client = Scripted(response(_pudding(0), stop="tool_use"), response(_pudding(1),
+                                                                       stop="tool_use"))
+    result = await run.run_case(case("productfoto-na-toevoegen"), template, ids, client, folder)
+    assert len(result["failed"]) == 2
 
 
 def test_the_report_counts_and_shows_what_went_wrong():

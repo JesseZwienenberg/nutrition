@@ -210,7 +210,7 @@ async def test_a_photo_of_just_the_label_is_not_its_picture(seeded, user: User, 
     """His photo shows only the label: the card finds a photo of the food
     online, as without a photo of his, and that one goes with it."""
     db, _ = seeded
-    asked, used = _chat(monkeypatch, {**CORNDOG, "photo_shows_it": False})
+    asked, used = _chat(monkeypatch, {**CORNDOG, "photo_number": 0})
     await _send_with_photo(user, "Ik had deze corndog")
     await user.should_see(marker="ask-photo-0", retries=40)
     assert asked == ["Corndog"]
@@ -221,7 +221,7 @@ async def test_a_photo_of_just_the_label_is_not_its_picture(seeded, user: User, 
 
 async def test_his_photo_of_the_food_itself_is_its_picture(seeded, user: User, monkeypatch):
     db, _ = seeded
-    asked, used = _chat(monkeypatch, {**CORNDOG, "photo_shows_it": True})
+    asked, used = _chat(monkeypatch, {**CORNDOG, "photo_number": 1})
     await _send_with_photo(user, "Ik had deze corndog")
     await user.should_see(marker="ask-photo-0", retries=40)
     food = await _log_it_once(db, user)
@@ -237,7 +237,7 @@ async def test_a_new_food_from_a_label_photo(seeded, user: User, monkeypatch, sh
     db, _ = seeded
     found = _auto(monkeypatch)
     monkeypatch.setattr(chat, "_client", lambda: Scripted(
-        response(use("propose_food", {**LABEL, "photo_shows_it": shows_it}),
+        response(use("propose_food", {**LABEL, "photo_number": int(shows_it)}),
                  stop="tool_use"),
         response(text("Kijk hem even na."))))
     await _send_with_photo(user, "Voeg deze toe")

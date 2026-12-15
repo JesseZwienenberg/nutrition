@@ -2,12 +2,14 @@
 
 The model gets the read-only tools of ``assistant.py`` (search foods, a day,
 a period, one nutrient day by day, top contributors, goals, weigh-ins, the
-planner and the app's analyses) and three more from ``chat_actions.py``,
-which also change nothing: ``propose_log`` produces foods to log, in
+planner and the app's analyses) and more from ``chat_actions.py``, which
+also change nothing: ``propose_log`` produces foods to log, in
 ``Reply.proposal``, for the user to accept or cancel; ``propose_food`` fills
 in a new food, in ``Reply.new_food``, which the user checks and saves in the
 food form; ``propose_changes`` changes logged entries, in ``Reply.changes``,
-for the user to apply or cancel. The model itself cannot write.
+for the user to apply or cancel; ``propose_photo`` makes a photo he sent the
+picture of a food on a card, in ``Reply.picture``. The model itself cannot
+write.
 
 No UI in here; ``pages/ask.py`` is the chat. No network in the tests: ``ask``
 takes the client as an argument.
@@ -30,7 +32,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import assistant, chat_actions, clock, estimates, planner, settings
+from . import assistant, chat_actions, chat_photos, clock, estimates, planner, settings
 from .db import NutritionDB
 
 # The choice in Settings (settings "assistant_model") -> the model it means.
@@ -48,7 +50,7 @@ PRICES = {
 }
 TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
                            chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL,
-                           chat_actions.PROPOSE_REMEMBER]
+                           chat_actions.PROPOSE_REMEMBER, chat_actions.PROPOSE_PHOTO]
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
@@ -61,8 +63,6 @@ WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3
 WEB_SEARCH_PRICE = 0.01   # dollars per search ($10 per 1,000)
 _web = {"off": False}     # set when the API says web search is not enabled
 
-EARLIER_PHOTO = ("(The photo is the one I sent earlier in this conversation; "
-                 "it comes along again so you can still see it.)")
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
 
@@ -279,8 +279,8 @@ experiment went (experiments), how much energy he uses (energy_use: an \
 estimate with an interval; say so).
 - After the tool results, always write the answer. Never end with only a \
 look-up. The one exception is a card (propose_log, propose_food, \
-propose_changes, propose_meal): once it is made there is no turn after it, \
-and its note is your answer to him.
+propose_changes, propose_meal, propose_photo): once it is made there is no \
+turn after it, and its note is your answer to him.
 - Dates are ISO (YYYY-MM-DD). Work out "last Friday" or "this month" yourself \
 from today's date.
 - You cannot change anything yourself. When he asks you to log, add or plan \
@@ -316,11 +316,20 @@ give nutrient numbers for it yourself, other than those. The card lets him \
 choose, per food, whether it goes into his library or is logged just this \
 once, so do not ask him which. The card says where each food's values come \
 from; you need not repeat it.
-- When a photo came along, set photo_shows_it on each food that is not in \
-his library (propose_log, propose_food): true only when the photo shows \
+- When photos came along, set photo_number on each food that is not in his \
+library (propose_log, propose_food): the number of the photo that shows \
 that food itself (the food, the front of its package, a plate with it on). \
 A photo of just its label (nutrition values, ingredients) or of something \
-else is no picture of it: false, and the app finds a photo of it online.
+else is no picture of it: 0 when there is no other, and the app finds a \
+photo of it online. Of a product he often sends two photos, the package and \
+its label: that is one food, with the values on the label and the package \
+as its picture.
+- A photo he sends when there is a card already may be of the same food. \
+When it shows that food itself or its package: call propose_photo, not \
+propose_log again, also when the card was added. When it shows its label: \
+call propose_log again with the values on the label (per_100g, values_from \
+"him"), and as photo_number still the photo that shows the food itself; if \
+the card was added, with replaces too, so that it is not logged twice.
 - When he says he ate or drank something without saying how much, assume \
 he had all of it: the whole package or piece (a chocolate letter, a bar, a \
 bottle, a sandwich), with the weight on its label or package. Only for a \
@@ -392,7 +401,8 @@ propose_meal once: he checks it in the meal builder and saves it himself, \
 and can then log it like any food. Ingredients that are not in his library \
 go in missing; tell him which, so he can add them first. Never say the meal \
 has been saved.
-- You cannot change goals or the foods in his library; say so if asked.
+- You cannot change goals or the foods in his library (only give one on a \
+card a picture, with propose_photo); say so if asked.
 
 About the data:
 - The day grade runs from 1 to 10 and compares a day's totals with his goals \
@@ -433,6 +443,7 @@ class Reply:
     meal: dict | None = None       # a new meal, waiting for him to check and save
     more: list[dict] = field(default_factory=list)   # cards for other days he named
     remember: str | None = None    # a line to remember, waiting for his tap
+    picture: dict | None = None    # which photo of his becomes which food's picture
     # With ``estimate_later``: a card whose new foods still need their values
     # has ``estimating`` True; ``await reply.finish(card)`` fills them in (in
     # place) and returns ``(what went wrong or None, dollars)``.
@@ -527,7 +538,7 @@ def _result_text(result: dict) -> str:
 
 _PROPOSE = {t["name"] for t in (chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
                                 chat_actions.PROPOSE_CHANGES, chat_actions.PROPOSE_MEAL,
-                                chat_actions.PROPOSE_REMEMBER)}
+                                chat_actions.PROPOSE_REMEMBER, chat_actions.PROPOSE_PHOTO)}
 
 # Words that mean today's date whatever page the chat is open on, and words
 # that name another day (then the model's day stands).
@@ -576,7 +587,8 @@ def _day_words(day: str, nl: bool) -> str:
 
 def card_line(question: str, *, proposal: dict | None = None, new_food: dict | None = None,
               changes: dict | None = None, meal: dict | None = None,
-              more: list[dict] | None = None, remember: str | None = None) -> str:
+              more: list[dict] | None = None, remember: str | None = None,
+              picture: dict | None = None) -> str:
     """The line with a card when the model gave none of its own, in his
     language: what is ready and that nothing is saved until his tap. Made
     here instead of by one more round of the model."""
@@ -591,6 +603,13 @@ def card_line(question: str, *, proposal: dict | None = None, new_food: dict | N
     if remember and not (proposal or new_food or changes or meal):
         return ("Zal ik dit onthouden voor volgende gesprekken?" if nl else
                 "Shall I remember this for later conversations?")
+    if picture and not (proposal or new_food or changes or meal):
+        name = picture["name"]
+        if picture["open"]:
+            return (f"Je foto staat nu op de kaart bij {name}." if nl else
+                    f"Your photo is now on the card, with {name}.")
+        return (f"Zal ik deze foto gebruiken voor {name}?" if nl else
+                f"Shall I use this photo for {name}?")
     if proposal:
         day = _day_words(proposal["day"], nl)
         n, kcal = len(proposal["items"]), proposal["energy_kcal"]
@@ -628,19 +647,21 @@ def card_line(question: str, *, proposal: dict | None = None, new_food: dict | N
 
 
 async def ask(db: NutritionDB, history: list[dict], question: str,
-              client=None, photo: dict | None = None, where: str = "",
-              photo_earlier: bool = False, added: list[dict] | None = None,
+              client=None, photos: list[dict] | None = None, where: str = "",
+              added: list[dict] | None = None, foods: list[dict] | None = None,
               estimate_later: bool = False) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
-    appends the new question and the answer afterwards. ``photo`` goes with
+    appends the new question and the answer afterwards. ``photos`` go with
     this question only (``{"mime", "data"}``, base64, already scaled down:
-    see ``labels.prepare``); the earlier turns in ``history`` are text only.
-    ``photo_earlier``: the photo is one he sent with an earlier question,
-    sent again so a follow-up can still see it (the panel keeps it until a
-    new photo or a new conversation). ``where``: the page he asks from (``where_text``).
+    see ``labels.for_chat``); the earlier turns in ``history`` are text only.
+    One with ``earlier`` was sent with an earlier question and comes along
+    again so a follow-up can still see it (``chat_photos.going_along``).
+    ``where``: the page he asks from (``where_text``).
     ``added``: what cards in this conversation already put in his log
     (``[{"day", "food_id", "name"}]``): a new card never holds those again.
+    ``foods``: the foods on this conversation's cards that one of the photos
+    can be of (``chat_photos.foods_here``).
     ``estimate_later``: do not wait for the estimate of a food that is not in
     the library; the card comes back at once with ``estimating`` set, and
     ``Reply.finish`` fills the values in afterwards (the panel shows the card
@@ -663,14 +684,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     client = client or await asyncio.to_thread(_client)
     messages = [{"role": m["role"], "content": m["content"]}
                 for m in history[-2 * HISTORY_TURNS:]]
-    if photo:
-        messages.append({"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": photo["mime"],
-                                         "data": photo["data"]}},
-            {"type": "text", "text": (EARLIER_PHOTO + "\n" + question)
-             if photo_earlier else question}]})
-    else:
-        messages.append({"role": "user", "content": question})
+    messages.append({"role": "user", "content": chat_photos.content(photos, question)
+                     if photos else question})
     name = model(db)
     estimator = estimate_model(name)
     instructions = system_blocks(about=settings.about_me(db), where=where)
@@ -683,6 +698,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     more: list[dict] = []             # cards for the other days of one message
     left_out: list[str] = []          # already added in this conversation
     remember: str | None = None       # a line he may keep for later conversations
+    picture: dict | None = None       # a photo of his for a food on a card
     used = Tokens()
     card_note = None                  # the model's line with a card: the answer
     searches = 0                      # web searches, billed per search
@@ -699,6 +715,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         """One day's ``propose_log`` call checked and filled in: ``(proposal,
         result)``, the proposal None with what is wrong in the result."""
         nonlocal extra_in, extra_out
+        unsaid = chat_actions.photo_unsaid(arguments.get("items")) if photos else None
+        if unsaid:
+            return None, {"error": unsaid}
         result = chat_actions.check(db, arguments)
         fresh = result.get("proposal")
         unread = [i["name"] for i in (fresh or {}).get("items", [])
@@ -708,7 +727,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                    "web_search found in this answer; search "
                                    "for it, or give a description instead "
                                    "so the values are estimated"}
-        if fresh and not photo and not _his_values(fresh, his_words):
+        if fresh and not photos and not _his_values(fresh, his_words):
             # "his own values" that are nowhere in what he wrote
             return None, {"error": "per_100g is only for values he gave "
                                    "himself, and these are not in what he "
@@ -725,7 +744,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             made = await estimates.refine(
                 db, [{"name": i["name"], "description": i["description"],
                       "grams": i["grams"]} for i in unknown],
-                model=estimator, client=client, question=question, photo=photo)
+                model=estimator, client=client, question=question, photos=photos)
             extra_in += made.tokens_in
             extra_out += made.tokens_out
             if made.values is None:
@@ -749,7 +768,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         made = await estimates.refine(
             db, [{"name": i["name"], "description": i["description"],
                   "grams": i["grams"]} for i in unknown],
-            model=estimator, client=client, question=question, photo=photo)
+            model=estimator, client=client, question=question, photos=photos)
         dollars = cost(estimator, made.tokens_in, made.tokens_out)
         if made.tokens_in or made.tokens_out:
             _add_usage(db, made.tokens_in, made.tokens_out, dollars, "")
@@ -774,7 +793,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                          if web and searched else {})
             else:
                 tools = {"tools": TOOLS + web}
-            request = dict(model=name, max_tokens=MAX_TOKENS_PHOTO if photo
+            request = dict(model=name, max_tokens=MAX_TOKENS_PHOTO if photos
                            else MAX_TOKENS, system=instructions,
                            messages=_cached_to_here(messages), **tools)
             try:
@@ -809,7 +828,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 # A model sometimes ends its turn without a word right after
                 # reading tool results. Ask once more, plainly, before giving up.
                 if (not text and lookups and proposal is None and new_food is None
-                        and changes is None and meal is None and not nudged):
+                        and changes is None and meal is None and picture is None
+                        and not nudged):
                     nudged = True
                     if response.content:
                         messages.append({"role": "assistant",
@@ -855,7 +875,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                           "Cancel button. Nothing is logged yet.",
                                   **proposal}
                 elif call.name == chat_actions.PROPOSE_FOOD["name"]:
-                    result = chat_actions.check_food(db, arguments)
+                    unsaid = chat_actions.photo_unsaid([arguments]) if photos else None
+                    result = ({"error": unsaid} if unsaid else
+                              chat_actions.check_food(db, arguments))
                     if "proposal" in result and result["proposal"]["is_estimate"]:
                         # an estimate, not a label: from a more capable model
                         guess = result["proposal"]
@@ -864,7 +886,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                   "description": str(arguments.get("description")
                                                      or guess["brand"] or "")}],
                             model=estimator, client=client, question=question,
-                            photo=photo)
+                            photos=photos)
                         extra_in += made.tokens_in
                         extra_out += made.tokens_out
                         if made.values is None:
@@ -884,9 +906,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     if "proposal" in result:
                         new_food = result["proposal"]        # the last one counts
                         carded, card_note = True, said
-                        if arguments.get("photo_shows_it") is True:
-                            # only then may his photo become its picture
-                            new_food["photo_shows_it"] = True
+                        shown = chat_actions.photo_number(arguments.get("photo_number"))
+                        if shown:         # only then is a photo of his its picture
+                            new_food["photo_number"] = shown
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees these values with a button "
                                           "that opens the food form, to check and "
@@ -909,6 +931,17 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees the line with a button to "
                                           "keep it. Nothing is remembered yet."}
+                elif call.name == chat_actions.PROPOSE_PHOTO["name"]:
+                    result = chat_actions.check_photo(arguments, len(photos or []),
+                                                      foods or [])
+                    if "proposal" in result:
+                        picture = result["proposal"]                # the last one counts
+                        carded, card_note = True, card_note or said
+                        result = {"shown_to_user": True, "saved": False,
+                                  "note": "The photo is on the card now, with that food."
+                                          if picture["open"] else
+                                          "He now sees the photo with a button to use it "
+                                          "for that food. Nothing is changed yet."}
                 elif call.name == chat_actions.PROPOSE_MEAL["name"]:
                     result = chat_actions.check_meal(db, arguments)
                     if "proposal" in result:
@@ -949,10 +982,10 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     dollars = (used.cost(name) + cost(estimator, extra_in, extra_out)
                + searches * WEB_SEARCH_PRICE)
     _add_usage(db, used.all_input + extra_in, used.output + extra_out, dollars)
-    if not text and (proposal or new_food or changes or meal or remember):
+    if not text and (proposal or new_food or changes or meal or remember or picture):
         text = card_note or card_line(question, proposal=proposal, new_food=new_food,
                                       changes=changes, meal=meal, more=more,
-                                      remember=remember)
+                                      remember=remember, picture=picture)
         if left_out:
             text += ("\n\n" + ("Al toegevoegd, dus niet opnieuw op de kaart: "
                                 if dutch(question) else
@@ -969,4 +1002,4 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     waiting = any(p.get("estimating") for p in ([proposal] if proposal else []) + more)
     return Reply(text, lookups, dollars, proposal=proposal, new_food=new_food,
                  changes=changes, meal=meal, more=more, remember=remember,
-                 finish=finish if waiting else None)
+                 picture=picture, finish=finish if waiting else None)

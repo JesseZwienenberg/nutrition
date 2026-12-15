@@ -11,7 +11,7 @@ import pytest
 from nicegui.elements.upload_files import SmallFileUpload
 from PIL import Image
 
-from nutrition import chat, chat_actions, nutrients
+from nutrition import chat, chat_actions, chat_photos, nutrients
 from nutrition.db import today_iso
 from tests.test_chat import Scripted, instructions, response, text, unmarked, use
 
@@ -95,7 +95,7 @@ async def test_a_photo_goes_with_the_question_only(seeded):
     client = Scripted(response(text("Rice and chicken, about 600 kcal.")),
                       response(text("Then about 750 kcal.")))
     sent = {"mime": "image/webp", "data": "AAAA"}
-    reply = await chat.ask(db, [], "What is on my plate?", client=client, photo=sent)
+    reply = await chat.ask(db, [], "What is on my plate?", client=client, photos=[sent])
     first = client.sent[0]
     assert first["max_tokens"] == chat.MAX_TOKENS_PHOTO
     image, words = unmarked(first["messages"])[-1]["content"]
@@ -116,7 +116,7 @@ async def test_a_photo_goes_with_the_question_only(seeded):
 def _scripted(ids, monkeypatch):
     # a photo of the plate: it shows the kapsalon, so it can be its picture
     plate = {"items": [{"food_id": ids["chicken"], "grams": 150},
-                       {**KAPSALON, "photo_shows_it": True}]}
+                       {**KAPSALON, "photo_number": 1}]}
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     clients = []
 
@@ -240,14 +240,16 @@ def test_his_own_values_are_used_as_given_and_are_no_estimate(seeded):
 def test_only_a_photo_that_shows_the_food_may_be_its_picture(seeded):
     db, ids = seeded
     p = chat_actions.check(db, {"items": [
-        {"food_id": ids["chicken"], "grams": 150, "photo_shows_it": True},
-        {**KAPSALON, "photo_shows_it": True},
-        {**SALAD, "photo_shows_it": False},                 # a photo of just its label
+        {"food_id": ids["chicken"], "grams": 150, "photo_number": 1},
+        {**KAPSALON, "photo_number": 2},
+        {**SALAD, "photo_number": 0},                       # a photo of just its label
         {"name": "Corndog", "grams": 100, "description": "a corn dog"},   # not said
-        {"name": "Stroopwafel", "grams": 30, "description": "one", "photo_shows_it": "yes"}]})
+        {"name": "Stroopwafel", "grams": 30, "description": "one", "photo_number": "yes"}]})
     chicken, kapsalon, salad, corndog, waffle = p["proposal"]["items"]
-    assert kapsalon["photo_shows_it"] is True
-    assert not any("photo_shows_it" in i for i in (chicken, salad, corndog, waffle))
+    assert kapsalon["photo_number"] == 2
+    assert not any("photo_number" in i for i in (chicken, salad, corndog, waffle))
+    assert [chat_actions.photo_number(v) for v in (1, "2", 0, -1, True, None, "x")] == [
+        1, 2, None, None, None, None, None]
 
 
 async def test_the_chat_takes_his_values_without_an_estimate(seeded):
@@ -273,7 +275,7 @@ async def test_values_he_never_gave_are_not_taken_as_his(seeded):
 
 def _salad_once(monkeypatch, *extra):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    salad = {**SALAD, "photo_shows_it": True}              # a photo of the salad
+    salad = {**SALAD, "photo_number": 1}                   # a photo of the salad
     client = Scripted(response(use("propose_log", {"items": [salad]}), stop="tool_use"),
                       response(text("Klaargezet.")), *extra)
     monkeypatch.setattr(chat, "_client", lambda: client)
@@ -334,9 +336,9 @@ async def test_the_photo_goes_along_with_follow_ups(seeded, user, monkeypatch):
     await _ask(user, clients, "Het was eenmalig")
     follow_up = clients[1].sent[0]["messages"][-1]["content"]
     assert follow_up[0]["type"] == "image"
-    assert follow_up[1]["text"] == chat.EARLIER_PHOTO + "\nHet was eenmalig"
+    assert follow_up[1]["text"] == chat_photos.EARLIER_PHOTO + "\nHet was eenmalig"
     assert clients[1].sent[0]["max_tokens"] == chat.MAX_TOKENS_PHOTO
-    user.find(marker="ask-photo-remove").click()             # stop sending it
+    user.find(marker="ask-earlier-remove").click()           # stop sending it
     await user.should_not_see("Your earlier photo still goes along.")
     await _ask(user, clients, "En nu?")
     assert all(isinstance(m["content"], str)

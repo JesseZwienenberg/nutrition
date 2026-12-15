@@ -165,10 +165,23 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
 
 ## Photos
 
+- **Two photos of a product: the package and its label.** "Ik wil een
+  voedingsproduct loggen en daarbij wil ik vaak 2 foto's uploaden. 1 van het
+  product en 1 van de voedingswaarden." Several at once from the gallery, or
+  one by one with the camera, at most four with one message. The values come
+  from the label and the package is the picture, in whatever order they were
+  sent. Send waits for a photo that is still uploading. (15 December)
+- **A photo of the product that comes later becomes its picture too.** "Als
+  ik later in de conversatie een plaatje upload van het product zelf dan
+  wordt het niet de afbeelding." On a card that is still open it goes
+  straight on, and the amounts, the values and his choice stay as they are.
+  What he added or saved already gets it with one tap (Use this photo). The
+  label may come later as well: new values, the same picture. (15 December;
+  `propose_photo`)
 - **A photo of just the label is not the product's picture.** He'd much
   rather have a real picture of the product ("een plaatje van een
-  chocoladeletter"). The chat says per new food whether his photo shows the
-  food itself (`photo_shows_it`); when it doesn't, a photo is found online.
+  chocoladeletter"). The chat says per new food which of his photos shows the
+  food itself (`photo_number`); when none does, a photo is found online.
   (chocolate letter, 12 December, #68)
 - **Also when he taps Add quickly.** A food logged just this once before its
   photo was found gets one in the background afterwards (not when he took the
@@ -180,8 +193,9 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   and crop). The cross leaves it off. (#63)
 - **His own photo of the food** becomes its picture, just this once and in the
   library. (#58)
-- **The photo goes along with follow-ups** until a new photo, New
-  conversation, or its cross. (#58)
+- **His photos go along with follow-ups** until New conversation or their
+  cross. A new photo joins the earlier ones until the card is added or saved;
+  after that it takes their place. (#58; joining since 15 December)
 - **Photos have to be quick.** Waiting five minutes for Claude's pick was
   "completely unusable". Everything now has a time limit, and a new food saved
   without a photo gets one in the background (Settings → Photos for new
@@ -366,7 +380,9 @@ well.
 
 These have only been tested with scripted answers:
 
-- the whole package without asking, and `photo_shows_it` (#68)
+- the whole package without asking (#68)
+- two photos of a real product: the bench has them right on Fast (15
+  December), but with drawn photos of one pudding
 - one card for something that isn't in the library, never "save it first"
   (#58)
 - Open Food Facts and web search on Fast, and weights estimated without asking

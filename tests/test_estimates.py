@@ -29,7 +29,7 @@ async def test_the_estimate_is_asked_with_the_description_the_amount_and_the_pho
     photo = {"mime": "image/webp", "data": "AAAA"}
     made = await estimates.refine(db, FOODS, model=chat.MODELS["balanced"],
                                   client=client, question="What is on my plate?",
-                                  photo=photo)
+                                  photos=[photo])
     (sent,) = client.sent
     assert sent["model"] == "claude-sonnet-5-5" and sent["tools"] == [estimates.ESTIMATES]
     assert sent["max_tokens"] == estimates.MAX_TOKENS and "thinking" not in sent
