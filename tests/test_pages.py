@@ -104,6 +104,22 @@ async def test_a_day_not_fully_logged_says_so_even_with_nothing_logged(db, user:
     await user.should_not_see(marker="partial-on")
 
 
+async def test_the_diary_says_which_days_are_not_fully_logged(seeded, user: User):
+    # Such a day looked like any other there, only with few calories and a low grade.
+    db, _ = seeded
+    await user.open("/diary")
+    await user.should_not_see("Not fully logged")
+    db.set_day_partial(day(4), True)
+    await user.open("/diary")
+    await user.should_see("Not fully logged")
+    await user.should_see(marker=f"partial-{day(4)}")
+    for n in (0, 1, 2, 3, 6, 7, 8):                          # the other logged days: no word on it
+        await user.should_not_see(marker=f"partial-{day(n)}")
+    db.set_day_partial(day(4), False)                        # Mark as complete
+    await user.open("/diary")
+    await user.should_not_see("Not fully logged")
+
+
 async def test_weight_card_says_what_was_saved(db, user: User):
     # After Save the form looked exactly as before, as if nothing had happened.
     await user.open("/weight")
