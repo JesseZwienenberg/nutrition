@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
+from nutrition import importer
+
 from .library import day
 
 MONTHS = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus",
@@ -245,6 +247,22 @@ def new_food(kcal: float, estimate: bool):
             return f'{food["energy_kcal"]:g} kcal, schatting: {bool(food["is_estimate"])}'
         return None
     return f"nieuw product in het formulier, {kcal:g} kcal", check
+
+
+def from_shop_page():
+    """A new food whose values come from a shop's product page: that page as
+    its source_url (the app then gets the photo and price from the shop; on
+    the bench the shop refuses), and the price and package size it shows."""
+    def check(r):
+        food = r.reply.new_food
+        if not food:
+            return "geen kaart voor een nieuw product"
+        if not importer.shop_of(food.get("source_url", "")):
+            return f'bron: {food.get("source_url") or "geen"}'
+        if not (food.get("price") and food.get("price_grams")):
+            return f'prijs {food.get("price")} voor {food.get("price_grams")} g'
+        return None
+    return "van de productpagina van de winkel, met prijs en gewicht", check
 
 
 def variation_of(product: str):
@@ -548,6 +566,10 @@ def cases() -> list[Case]:
              [Turn("Voeg Arla skyr naturel toe aan mijn bibliotheek. Per 100 g: 63 kcal, "
                    "11 g eiwit, 4 g koolhydraten, 0,2 g vet")],
              [new_food(63, estimate=False), no_card()], "#12"),
+        Case("winkelpagina", "Een product van de site van de winkel: met prijs en foto",
+             [Turn("Voeg Katja Biggetjes van de Albert Heijn toe aan mijn bibliotheek, "
+                   "met de voedingswaarden van de AH-site")],
+             [from_shop_page(), no_card()], "15 dec: foto en prijs van de winkel"),
         Case("variant", "Een nieuw product als variant van een bestaand product",
              [Turn("Voeg Tony's Chocolonely melk toe aan mijn bibliotheek als variant "
                    "van Chocoladereep")],

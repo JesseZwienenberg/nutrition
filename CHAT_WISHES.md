@@ -162,6 +162,14 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   energy may be, and the card shows the range for the grams on it ("probably
   720–1350 kcal"). (13 December; asked for in the estimate chats, see below)
 - **The card says where the values come from.** (#33, #59)
+- **A product from the shop's own site comes with its photo and price.** He
+  added Katja Biggetjes with the values from ah.nl, and got no picture and no
+  price, "terwijl de prijs en het totaalgewicht duidelijk vermeld staan op de
+  site". The chat gives that page as the source and the price and package size
+  it shows; the app then asks the shop itself for the product's photo and its
+  usual price (not a bonus price). When the shop refuses the server, the price
+  read on the page stays, and a photo can still be pasted as a link in the
+  form. (15 December)
 
 ## Photos
 

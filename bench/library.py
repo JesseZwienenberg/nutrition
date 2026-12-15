@@ -187,6 +187,13 @@ CATALOGUE = [
 ]
 
 
+def shop_page(url: str) -> dict:
+    """As ``importer.shop_page`` when the shop refuses a server: no photo, no
+    price, so what the bench sees is what the model read on the page."""
+    return {"shop": "", "image": "", "price": 0.0, "price_grams": 0.0, "size": "",
+            "error": "the bench asks no shop"}
+
+
 def off_products(query: str, limit: int = 5, details: int = 3) -> dict:
     """As ``importer.off_products``, from ``CATALOGUE``: the products that
     hold most of the words asked for, best first."""

@@ -224,6 +224,7 @@ def make_template(folder: Path) -> tuple[Path, dict]:
 
 async def run_all(chosen: list[Case], repeat: int, max_cost: float, client=None) -> list[dict]:
     importer.off_products = library.off_products      # Open Food Facts, fixed
+    importer.shop_page = library.shop_page            # a shop's app: refuses, fixed
     client = client or _client()
     folder = Path(tempfile.mkdtemp(prefix="chat-bench-"))
     template, ids = make_template(folder)
