@@ -53,7 +53,7 @@ def render(db: NutritionDB) -> None:
     # empty diary and "scrolled past everything you've ever logged" don't
     # show the same message.
     state: dict = {"cursor": clock.today().isoformat(), "exhausted": False,
-                   "loading": False, "goals": None, "any": False}
+                   "loading": False, "goals": None, "partial": set(), "any": False}
 
     with theme.page_shell("Diary", subtitle="What you've eaten, day by day",
                           active="today"):
@@ -114,13 +114,15 @@ def render(db: NutritionDB) -> None:
                 by_day.setdefault(e["day"], []).append(e)
             if state["goals"] is None:
                 state["goals"] = db.goals()
+                state["partial"] = db.partial_days()
             if len(days) < _PAGE_DAYS:
                 state["exhausted"] = True
             state["cursor"] = (date.fromisoformat(days[-1]) -
                                timedelta(days=1)).isoformat()
             with holder:
                 for day in days:
-                    _draw_day(day, by_day[day], state["goals"])
+                    _draw_day(day, by_day[day], state["goals"],
+                              partial=day in state["partial"])
             state["loading"] = False
 
         ui.on("diary_load_more", lambda _: load_more())
@@ -137,7 +139,7 @@ def render(db: NutritionDB) -> None:
         load_more()
 
 
-def _draw_day(day: str, rows: list[dict], goals: dict) -> None:
+def _draw_day(day: str, rows: list[dict], goals: dict, partial: bool) -> None:
     rows.sort(key=lambda r: r["energy_kcal"] or 0, reverse=True)
     day_kcal = sum(r["energy_kcal"] or 0 for r in rows)
     day_totals = {n.key: sum(r[n.key] or 0 for r in rows)
@@ -148,12 +150,18 @@ def _draw_day(day: str, rows: list[dict], goals: dict) -> None:
                 "items-baseline justify-between w-full no-wrap"
                 ).style("cursor:pointer").on(
                 "click", lambda d=day: ui.navigate.to(f"/today/{d}")):
-            with ui.row().classes("items-baseline gap-2 no-wrap"):
-                ui.label(_day_label(day)).classes("ph-display text-lg")
-                if grade is not None:
-                    _grade_badge(grade)
+            # Beside the grade where it fits; on a phone "Not fully logged"
+            # goes under the date.
+            with ui.row().classes("items-baseline gap-x-2 gap-y-1"):
+                with ui.row().classes("items-baseline gap-2 no-wrap"):
+                    ui.label(_day_label(day)).classes("ph-display text-lg")
+                    if grade is not None:
+                        _grade_badge(grade)
+                if partial:
+                    _partial_badge(day)
             ui.label(f'{fmt(day_kcal, "kcal")} kcal').classes(
-                "ph-num text-sm").style(f"color:{theme.MUTED}")
+                "ph-num text-sm").style(
+                f"color:{theme.MUTED};flex:0 0 auto;white-space:nowrap")
         with ui.element("div").classes("w-full").style(
                 "display:grid;gap:10px;"
                 "grid-template-columns:"
@@ -188,6 +196,20 @@ def _grade_badge(grade) -> None:
             "padding:2px 8px;flex:0 0 auto").tooltip(f'Day grade: {grade.score:.1f} / 10'):
         ui.label(f'{grade.score:.1f}').classes(
             "ph-num text-xs font-semibold")
+
+
+def _partial_badge(day: str) -> None:
+    """The day is marked "not fully logged"; without this it looks like a day
+    of few calories and a bad grade. Same words and colours as the message on
+    the day itself (``today._partial_banner``), which a tap on the date opens
+    and which has the button to mark the day complete."""
+    # baseline: the text lines up with the date and the grade, not the icon
+    with ui.row().classes("items-baseline gap-1 no-wrap").style(
+            f"background:{theme.NOTE_SOFT};color:{theme.NOTE};"
+            f"border:1px solid {theme.NOTE};border-radius:9px;"
+            "padding:1px 8px;flex:0 0 auto").mark(f"partial-{day}"):
+        ui.icon("hourglass_bottom").style("font-size:14px;align-self:center")
+        ui.label("Not fully logged").classes("text-xs font-semibold")
 
 
 def _badge(text: str, color: str) -> None:

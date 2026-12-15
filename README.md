@@ -177,7 +177,8 @@ everything else.
 - **Weight** — type your weight; see the trend and, after six weigh-ins across
   two weeks, an estimate of how much energy you use per day (your logged
   intake minus what your weight says you stored or lost), with its uncertainty.
-- **Diary** — everything you ate, newest first; **Go to a date** jumps back.
+- **Diary** — everything you ate, newest first; a day marked not fully logged
+  says so with its date. **Go to a date** jumps back.
 - **Goals** — switch a goal on for *any* nutrient and set its five thresholds.
   Track everything; set goals only for what matters. A goal can be set per day
   (grams), per 1,000 kcal, or as a share of the day's calories (for nutrients
