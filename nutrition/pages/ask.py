@@ -326,15 +326,18 @@ def _photos_after_add(db: NutritionDB, proposal: dict, entry_ids: list[int]) -> 
         print(f"chat: no photo after Add: {problem}")
 
 
-async def open_with(text: str = "", send: bool = False, focus: bool = True) -> bool:
+async def open_with(text: str = "", send: bool = False, focus: bool = True,
+                    new: bool = False) -> bool:
     """From a page: open the chat with ``text`` in its box, or sent at once.
     ``focus``: put the cursor in the box (not while a photo is being picked:
-    the keyboard would come up over the camera). False when this page has no
-    chat (no panel was installed)."""
+    the keyboard would come up over the camera). ``new``: in a new
+    conversation, as "New conversation" does (the one before stays under
+    Earlier conversations). False when this page has no chat (no panel was
+    installed)."""
     hand_over = getattr(ui.context.client, "ph_ask", None)
     if hand_over is None:
         return False
-    await hand_over(text, send, focus)
+    await hand_over(text, send, focus, new)
     return True
 
 
@@ -1469,10 +1472,20 @@ def install(db: NutritionDB) -> None:
     # send button is right there, so there Enter is just a new line.
     box.on("keydown.enter.exact", lambda: send(), js_handler=_ENTER_SENDS)
 
-    async def from_page(text: str = "", send_it: bool = False, focus: bool = True) -> None:
+    async def from_page(text: str = "", send_it: bool = False, focus: bool = True,
+                        new: bool = False) -> None:
         """A page hands the chat something: opened, with ``text`` sent, or put
-        in the box (the cursor after it) for him to finish. See ``open_with``."""
+        in the box (the cursor after it) for him to finish; ``new`` in a new
+        conversation. See ``open_with``."""
         show()
+        if new and _store()["busy"]:
+            # an answer is still coming: keep that conversation, and his words
+            # wait in the box instead of being lost
+            ui.notify("The chat is still answering; your words are in its box.")
+            send_it = False
+        elif new:
+            start_over()
+            box.value = ""
         if send_it and text.strip():
             await send(text)
             return

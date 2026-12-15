@@ -235,9 +235,10 @@ def _remove_entry(db: NutritionDB, row: dict, refresh_all) -> None:
 
 def _chat_box(state: dict) -> None:
     """Tell the chat what you ate, right on the day: what is typed here is
-    sent to the chat, which opens with its card for this day. For what is
-    not in the library (something eaten out, something new); the button
-    above is for the foods that are."""
+    sent to the chat, which opens with its card for this day, each time in a
+    new conversation (the one before is under Earlier conversations). For
+    what is not in the library (something eaten out, something new); the
+    button above is for the foods that are."""
     from . import ask
 
     async def send() -> None:
@@ -245,7 +246,7 @@ def _chat_box(state: dict) -> None:
         if not text:
             return
         box.value = ""
-        await ask.open_with(text, send=True)
+        await ask.open_with(text, send=True, new=True)
 
     async def photo() -> None:
         """The camera icon: the chat's photo picker opens in the browser
@@ -253,7 +254,7 @@ def _chat_box(state: dict) -> None:
         its box; the photo arrives there, and he taps Send."""
         text = (box.value or "").strip()
         box.value = ""
-        await ask.open_with(text, focus=False)
+        await ask.open_with(text, focus=False, new=True)
 
     with ui.row().classes("w-full items-center no-wrap gap-2"):
         box = ui.input(placeholder="Or tell the chat what you ate…").props(

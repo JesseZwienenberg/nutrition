@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from nutrition import chat, chat_actions
 from nutrition.pages import ask
-from tests.test_chat import SOON, Scripted, instructions, response, use
+from tests.test_chat import SOON, Scripted, instructions, response, text, use
 
 
 def _logged(db, ids, grams=150.0) -> int:
@@ -161,3 +161,72 @@ console.log(JSON.stringify(done));
     assert tap(False) == ["server"]                    # no chat script yet: no error
     assert ask._PICK_PHOTO_JS % {"picker": 7} == (
         "window.phChatPhoto = () => runMethod(7, 'pickFiles', [])")
+
+
+# --- the box on Today starts a new conversation each time -----------------------------------
+def _answers(monkeypatch, *texts):
+    """Each question gets the next answer; returns the clients, to see what was sent."""
+    clients, queue = [], list(texts)
+
+    def scripted():
+        client = Scripted(response(text(queue.pop(0))))
+        clients.append(client)
+        return client
+    monkeypatch.setattr(chat, "_client", scripted)
+    return clients
+
+
+async def _a_conversation_so_far(user):
+    await user.open(f"/today/{SOON}")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Hoeveel eiwit heb ik vandaag?")
+    user.find(marker="ask-send").click()
+    await user.should_see("Antwoord één", retries=20)
+
+
+async def test_the_box_on_today_starts_a_new_conversation(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    clients = _answers(monkeypatch, "Antwoord één", "Antwoord twee")
+    await _a_conversation_so_far(user)
+    user.find(marker="today-ask").type("Broodje kroket gegeten")
+    user.find(marker="today-ask-send").click()
+    await user.should_see("Antwoord twee", retries=20)
+    await user.should_not_see("Antwoord één")
+    asked = clients[1].sent[0]["messages"]
+    assert len(asked) == 1 and "Broodje kroket gegeten" in str(asked[0])   # no history
+
+
+async def test_the_camera_on_today_also_starts_a_new_conversation(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    _answers(monkeypatch, "Antwoord één")
+    await _a_conversation_so_far(user)
+    user.find(marker="ask-box").type("half getypt")
+    user.find(marker="today-ask").type("Lunch")
+    user.find(marker="today-ask-photo").click()
+    await user.should_not_see("Antwoord één")
+    assert next(iter(user.find(marker="ask-box").elements)).value == "Lunch"
+
+
+async def test_while_the_chat_answers_the_words_from_today_wait_in_its_box(
+        seeded, user, monkeypatch):
+    import asyncio
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    go_on = asyncio.Event()
+    real = chat.ask
+
+    async def slow(*args, **kwargs):
+        await go_on.wait()
+        return await real(*args, **kwargs)
+    monkeypatch.setattr(chat, "ask", slow)
+    _answers(monkeypatch, "Antwoord één")
+    await user.open(f"/today/{SOON}")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Hoeveel eiwit heb ik vandaag?")
+    user.find(marker="ask-send").click()
+    await asyncio.sleep(0.1)                       # the answer is on its way
+    user.find(marker="today-ask").type("Broodje kroket gegeten")
+    user.find(marker="today-ask-send").click()
+    await user.should_see("The chat is still answering; your words are in its box.")
+    assert next(iter(user.find(marker="ask-box").elements)).value == "Broodje kroket gegeten"
+    go_on.set()
+    await user.should_see("Antwoord één", retries=20)        # that conversation went on
