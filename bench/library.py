@@ -191,7 +191,38 @@ def shop_page(url: str) -> dict:
     """As ``importer.shop_page`` when the shop refuses a server: no photo, no
     price, so what the bench sees is what the model read on the page."""
     return {"shop": "", "image": "", "price": 0.0, "price_grams": 0.0, "size": "",
-            "error": "the bench asks no shop"}
+            "values": {}, "error": "the bench asks no shop"}
+
+
+# Albert Heijn's own range, as importer.ah_products gives it (made up, like the rest)
+AH_RANGE = [
+    {"barcode": "ah-4711", "shop_id": "4711", "name": "Katjes Sour Alpaca cola",
+     "brand": "Katjes", "image": "https://static.ah.nl/bench/4711.jpg",
+     "per_100g": _off(values(340, 6.1, 77, 55, 0.5, 0.1, 0.5, 0.2)),
+     "price": 2.29, "price_grams": 200.0, "size": "200 g", "shop": "Albert Heijn",
+     "values_from": "ah"},
+    {"barcode": "ah-205", "shop_id": "205", "name": "AH Halfvolle melk",
+     "brand": "AH", "image": "https://static.ah.nl/bench/205.jpg",
+     "per_100g": _off(values(46, 3.5, 4.8, 4.8, 1.5, 1, 0, 0.1)),
+     "price": 1.25, "price_grams": 1000.0, "size": "1 l", "shop": "Albert Heijn",
+     "values_from": "ah"},
+]
+
+
+def ah_products(query: str, limit: int = 3) -> dict:
+    """As ``importer.ah_products``, from ``AH_RANGE``: the products that hold
+    most of the words asked for (the shop's name left out), best first."""
+    from nutrition.importer import without_ah
+    words = [w for w in "".join(c if c.isalnum() else " " for c in without_ah(query).lower()
+                                ).split() if len(w) > 1]
+    scored = []
+    for hit in AH_RANGE:
+        text = f'{hit["brand"]} {hit["name"]}'.lower()
+        score = sum(1 for w in words if w in text)
+        if words and score * 2 >= len(words):
+            scored.append((-score, hit))
+    scored.sort(key=lambda t: t[0])
+    return {"hits": [h for _, h in scored[:limit]], "error": None}
 
 
 def off_products(query: str, limit: int = 5, details: int = 3) -> dict:

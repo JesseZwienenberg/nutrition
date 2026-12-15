@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import requests
 
-from .nutrients import NUTRIENT_KEYS
+from .nutrients import NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
 
 log = logging.getLogger("nutrition.importer")
 
@@ -72,6 +73,8 @@ class ImportResult:
     image: str = ""
     values: dict = field(default_factory=lambda: {k: 0.0 for k in NUTRIENT_KEYS})
     warnings: list[str] = field(default_factory=list)
+    price: float = 0.0              # euros, for price_grams (a shop's usual price)
+    price_grams: float = 0.0
 
 
 # Jumbo periodically bumps its mobile API version and retires old ones (v15 now
@@ -266,7 +269,72 @@ def _first_image(node) -> str:
     return found[0] if found else ""
 
 
+# Albert Heijn's product details give the label as GS1 nutrient codes:
+# tradeItem.nutritionalInformation.nutrientHeaders[].nutrientDetail[], each with
+# nutrientTypeCode.value ("ENER-", "FAT", ...) and quantityContained[] (value and
+# measurementUnitCode.value: "kcal", "kJ", "g", "mg"), for nutrientBasisQuantity
+# (100 g or ml, mostly) of the product as sold (preparationStateCode UNPREPARED).
+_GS1 = {"FAT": "fat_g", "FASAT": "saturated_g", "CHOAVL": "carbs_g", "CHO-": "carbs_g",
+        "SUGAR-": "sugar_g", "SUGAR": "sugar_g", "FIBTG": "fiber_g", "FIB-": "fiber_g",
+        "PRO-": "protein_g", "SALTEQ": "salt_g", "NA": "sodium_mg"}
+_GRAMS_PER = {"g": 1.0, "grm": 1.0, "mg": 0.001, "mgm": 0.001, "mcg": 1e-6, "mc": 1e-6}
+
+
+def _code(node) -> str:
+    """The ``value`` of a code object ({"value": "kcal", "label": ...}), upper case."""
+    return str((node or {}).get("value") if isinstance(node, dict) else node or "").upper()
+
+
+def _ah_nutrition(details: dict) -> dict[str, float]:
+    """The label values per 100 g (ml) in Albert Heijn's product details, or
+    {} when they have none. Energy in kcal (from kJ when that is all)."""
+    info = ((details or {}).get("tradeItem") or {}).get("nutritionalInformation") or {}
+    headers = [h for h in info.get("nutrientHeaders") or [] if isinstance(h, dict)]
+    if not headers:
+        return {}
+    header = next((h for h in headers if _code(h.get("preparationStateCode"))
+                   == "UNPREPARED"), headers[0])
+    basis = header.get("nutrientBasisQuantity") or {}
+    per = _num(basis.get("value")) or 100.0
+    scale = 100.0 / per if 0 < per <= 1000 else 1.0
+    values: dict[str, float] = {}
+    kj = None
+    for line in header.get("nutrientDetail") or []:
+        if not isinstance(line, dict):
+            continue
+        code = _code(line.get("nutrientTypeCode"))
+        for amount in line.get("quantityContained") or []:
+            if not isinstance(amount, dict):
+                continue
+            number = _num(amount.get("value"))
+            unit = _code(amount.get("measurementUnitCode")).lower()
+            if number is None or number < 0:
+                continue
+            number *= scale
+            if code.startswith("ENER"):
+                if unit in ("kcal", "e14"):
+                    values["energy_kcal"] = number
+                elif unit in ("kj", "kjo"):
+                    kj = number
+            elif code in _GS1 and unit in _GRAMS_PER:
+                grams = number * _GRAMS_PER[unit]
+                key = _GS1[code]
+                values[key] = grams * 1000 if key == "sodium_mg" else grams
+    if "energy_kcal" not in values and kj is not None:
+        values["energy_kcal"] = kj / 4.184
+    if "salt_g" in values and "sodium_mg" not in values:
+        values["sodium_mg"] = values["salt_g"] * SODIUM_MG_PER_SALT_G
+    elif "sodium_mg" in values and "salt_g" not in values:
+        values["salt_g"] = values["sodium_mg"] / SODIUM_MG_PER_SALT_G
+    if not values.get("energy_kcal"):
+        return {}
+    return {k: round(values.get(k, 0.0), 3) for k in NUTRIENT_KEYS}
+
+
 def _extract_nutrition(details: dict) -> dict[str, float]:
+    from_ah = _ah_nutrition(details)
+    if from_ah:
+        return from_ah
     values = {k: 0.0 for k in NUTRIENT_KEYS}
 
     def visit(node):
@@ -310,6 +378,11 @@ def import_product(source: str, product_id: str, title: str = "", brand: str = "
     result.values.update(_extract_nutrition(details or {}))
     if not result.image:
         result.image = _first_image(details or {})
+    if source == "ah":
+        shop = shop_details(details or {})
+        result.price, result.price_grams = shop["price"], shop["price_grams"]
+        result.image = shop["image"] or result.image          # its largest photo
+        result.brand = result.brand or str(_first_key(details or {}, ("brand",)) or "")
     if not any(result.values.values()):
         result.warnings.append(
             "No nutrition fields were found for this product — please fill them in.")
@@ -354,9 +427,9 @@ def _largest_image(node) -> str:
     def visit(n) -> None:
         nonlocal best
         if isinstance(n, dict):
-            url, width = n.get("url"), n.get("width")
-            if isinstance(url, str) and url.startswith("http") and isinstance(
-                    width, (int, float)) and width > best[0]:
+            url, width = n.get("url"), _num(n.get("width"))
+            if isinstance(url, str) and url.startswith("http") and width is not None \
+                    and width > best[0]:
                 best = (int(width), url)
             for v in n.values():
                 visit(v)
@@ -383,26 +456,29 @@ def _first_key(node, keys: tuple[str, ...]):
 
 
 def shop_details(details: dict) -> dict:
-    """``{"image", "price", "price_grams", "size"}`` from the shop's product
-    details: the largest photo, the usual price (not a temporary offer) in
-    euros, and the grams (ml) that price is for. Missing ones are empty or 0."""
+    """``{"image", "price", "price_grams", "size", "values"}`` from the shop's
+    product details: the largest photo, the usual price (not a temporary offer)
+    in euros, the grams (ml) that price is for, and the label values per 100 g
+    ({} when it has none). Missing ones are empty or 0."""
     price = _num(_first_key(details, ("priceBeforeBonus", "currentPrice", "price")))
     size = str(_first_key(details, ("salesUnitSize", "unitSize", "packageSize")) or "")
     grams = package_grams(size)
     return {"image": _largest_image(details), "size": size,
             "price": round(price, 2) if price and grams and 0 < price < 1000 else 0.0,
-            "price_grams": grams if price and grams else 0.0}
+            "price_grams": grams if price and grams else 0.0,
+            "values": _ah_nutrition(details)}
 
 
 def shop_page(url: str) -> dict:
     """What a shop's product page shows besides the values, from the shop's
-    app API: ``{"shop", "image", "price", "price_grams", "size", "error"}``.
+    app API: ``{"shop", "image", "price", "price_grams", "size", "values",
+    "error"}``.
     ``error`` says why there is nothing (not a page of a shop it knows, or
     the shop refused). Never raises."""
     known = shop_of(url)
     if not known:
         return {"shop": "", "image": "", "price": 0.0, "price_grams": 0.0, "size": "",
-                "error": "not a product page of a shop the app knows"}
+                "values": {}, "error": "not a product page of a shop the app knows"}
     source, product_id = known
     try:
         details = _connector(source).get_product_details(product_id)
@@ -411,8 +487,78 @@ def shop_page(url: str) -> dict:
         reason = _describe(exc)
         print(f"[import] {source} product page {product_id} failed: {reason}")
         return {"shop": source, "image": "", "price": 0.0, "price_grams": 0.0,
-                "size": "", "error": reason}
+                "size": "", "values": {}, "error": reason}
     return {"shop": source, **shop_details(details or {}), "error": None}
+
+
+# --- Albert Heijn's range, for the chat ---------------------------------------------
+# When he names Albert Heijn, the chat's product search asks AH itself first: its
+# search, then the details of the first few hits (in parallel), for the label
+# values, the photo and the price, all from AH and none from the model.
+_AH_WORDS = re.compile(r"\b(albert[\s-]*heijn|appie|ah)\b", re.I)
+AH_DETAILS = 3
+
+
+def names_ah(text: str) -> bool:
+    """Whether ``text`` names Albert Heijn ("van de Albert Heijn", "AH", "Appie")."""
+    return bool(_AH_WORDS.search(text or ""))
+
+
+def without_ah(query: str) -> str:
+    """The query without the shop's name: AH's own search looks for products,
+    and "albert heijn alpaca cola" finds less than "alpaca cola"."""
+    rest = re.sub(r"\b(van|bij|de|der)\b", " ", _AH_WORDS.sub(" ", query or ""), flags=re.I)
+    return " ".join(rest.split()) or (query or "").strip()
+
+
+def ah_products(query: str, limit: int = AH_DETAILS) -> dict:
+    """Products from Albert Heijn's range with their label values, for the
+    chat: ``{"hits": [{"barcode" ("ah-<id>"), "shop_id", "name", "brand",
+    "image", "per_100g", "price", "price_grams", "size", "shop", "values_from"}],
+    "error"}``. Hits without label values (bundles, loose fruit) are left
+    out. Never raises."""
+    query = without_ah(query)
+    if not query:
+        return {"hits": [], "error": None}
+    try:
+        conn = _connector("ah")
+        raw = conn.search_products(query=query, size=limit * 2, page=0)
+    except Exception as exc:  # noqa: BLE001
+        _CONNECTORS.pop("ah", None)
+        reason = _describe(exc)
+        print(f"[import] ah search for the chat failed: {reason}")
+        return {"hits": [], "error": reason}
+    found = [p for p in (raw.get("products") if isinstance(raw, dict) else None) or []
+             if isinstance(p, dict) and p.get("webshopId")
+             and str(p.get("isVirtualBundle")).lower() != "true"][:limit]
+
+    def details(product: dict):
+        try:
+            return conn.get_product_details(product["webshopId"])
+        except Exception as exc:  # noqa: BLE001
+            print(f"[import] ah details {product['webshopId']} failed: {_describe(exc)}")
+            return None
+
+    with ThreadPoolExecutor(max_workers=max(1, len(found))) as pool:
+        answers = list(pool.map(details, found))
+    hits = []
+    for product, answer in zip(found, answers):
+        shop = shop_details(answer or {})
+        if not shop["values"]:
+            continue
+        if not (shop["price"] and shop["price_grams"]):     # the search hit has them too
+            shop.update({k: v for k, v in shop_details(product).items()
+                         if k in ("price", "price_grams", "size")})
+        card = (answer or {}).get("productCard") or {}
+        hits.append({"barcode": f"ah-{product['webshopId']}",
+                     "shop_id": str(product["webshopId"]),
+                     "name": str(card.get("title") or product.get("title") or ""),
+                     "brand": str(card.get("brand") or product.get("brand") or ""),
+                     "image": shop["image"] or _first_image(product),
+                     "per_100g": shop["values"], "price": shop["price"],
+                     "price_grams": shop["price_grams"], "size": shop["size"],
+                     "shop": "Albert Heijn", "values_from": "ah"})
+    return {"hits": hits, "error": None}
 
 
 # --- Open Food Facts ---------------------------------------------------------

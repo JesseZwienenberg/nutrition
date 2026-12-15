@@ -162,6 +162,15 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   energy may be, and the card shows the range for the grams on it ("probably
   720–1350 kcal"). (13 December; asked for in the estimate chats, see below)
 - **The card says where the values come from.** (#33, #59)
+- **When he names the shop, the shop comes first.** "Voeg alpaca cola toe
+  van de Albert Heijn" found the product on Open Food Facts, with no photo
+  on the card and no price, and the chat said it found no "Albert
+  Heijn-eigen product". Now naming AH (Albert Heijn, AH, Appie) makes the
+  product search ask AH's own range first: its label values, its photo
+  (shown on the card, so none is looked up) and its usual price with the
+  package size, all from AH and none from the model. A log card with "Into
+  my library" is fine for this; the library gets all of it. Open Food Facts
+  still comes after, for what AH doesn't have. (15 December)
 - **A product from the shop's own site comes with its photo and price.** He
   added Katja Biggetjes with the values from ah.nl, and got no picture and no
   price, "terwijl de prijs en het totaalgewicht duidelijk vermeld staan op de

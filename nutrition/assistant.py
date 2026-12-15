@@ -15,6 +15,8 @@ Rules this layer keeps:
 from __future__ import annotations
 
 import statistics
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import date, timedelta
 
 from . import (body, clock, day_notes, daytypes, foodsearch, importer, levers,
@@ -208,21 +210,44 @@ def search_foods(db: NutritionDB, query: str = "", limit=None, queries=None) -> 
             "foods": [_hit(f) for f in found]}
 
 
-def search_products(db: NutritionDB, query: str = "") -> dict:
-    """Packaged products on Open Food Facts, for a product that is not in his
-    library: name, brand, barcode and the label values per 100 g. Search with
-    the brand or shop and the product name, in Dutch ("jumbo dip en smeer").
-    To log one, give its barcode in propose_log; the app then uses these
-    values exactly. Reads only, from the internet."""
+AH_SECONDS = 8      # the most the chat waits for Albert Heijn's own range
+
+
+def search_products(db: NutritionDB, query: str = "", shop: str = "") -> dict:
+    """Packaged products, for a product that is not in his library: name,
+    brand, barcode and the label values per 100 g. When he names Albert Heijn
+    (shop "ah"), from AH's own range first, with its price and package size;
+    then from Open Food Facts. Search with the brand or shop and the product
+    name, in Dutch ("jumbo dip en smeer"). To log one, give its barcode in
+    propose_log; the app then uses these values exactly. Reads only, from the
+    internet."""
     query = str(query or "").strip()
     if not query:
         raise ToolError("give a query: brand or shop and product name")
-    found = importer.off_products(query)
-    if found["error"]:
-        return {"products": [], "error": f"Open Food Facts could not be reached "
-                                         f"({found['error']}); try web_search"}
-    return {"products": [{k: h[k] for k in ("barcode", "name", "brand", "per_100g", "image")}
-                         for h in found["hits"]]}
+    want_ah = str(shop or "").strip().lower() == "ah" or importer.names_ah(query)
+    pool = ThreadPoolExecutor(max_workers=2)
+    asked_off = pool.submit(importer.off_products, query)
+    asked_ah = pool.submit(importer.ah_products, query) if want_ah else None
+    pool.shutdown(wait=False)               # a slow shop is left behind, not waited for
+    found = asked_off.result()
+    ah, ah_note = [], None
+    if asked_ah is not None:
+        try:
+            answer = asked_ah.result(timeout=AH_SECONDS)
+        except FutureTimeout:
+            answer = {"hits": [], "error": "it took too long"}
+        ah = answer["hits"]
+        ah_note = (f"could not be reached ({answer['error']})" if answer["error"] else
+                   None if ah else "no product with label values found")
+    products = ah + [{k: h[k] for k in ("barcode", "name", "brand", "per_100g", "image")}
+                     for h in found["hits"]]
+    out: dict = {"products": products}
+    if ah_note:
+        out["albert_heijn"] = ah_note
+    if found["error"] and not ah:
+        out["error"] = (f"Open Food Facts could not be reached ({found['error']}); "
+                        "try web_search")
+    return out
 
 
 def day_summary(db: NutritionDB, day=None) -> dict:
@@ -683,7 +708,10 @@ TOOLS = [
                          "query": {"type": "string",
                                    "description": "A single look-up; prefer queries."},
                          "limit": _LIMIT}),
-    _tool(search_products, {"query": {"type": "string"}}, ("query",)),
+    _tool(search_products, {"query": {"type": "string"},
+                            "shop": {"type": "string", "enum": ["", "ah"],
+                                     "description": "ah when he names Albert Heijn."}},
+          ("query",)),
     _tool(day_summary, {"day": _DAY}),
     _tool(period_summary, {"start": _DAY, "end": _DAY}),
     _tool(daily_values, {"nutrient": _NUTRIENT, "start": _DAY, "end": _DAY},

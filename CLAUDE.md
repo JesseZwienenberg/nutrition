@@ -105,7 +105,7 @@ What the tests are:
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -304,8 +304,16 @@ What the tests are:
   (`importer.shop_of`: ah.nl `/producten/product/wi…`) `chat._from_shop` asks the shop's
   app API (`importer.shop_page`, `SHOP_SECONDS`) for the largest photo
   (`new_food["image"]`, the form's `image_path`, kept through the usual web-photo
-  machinery) and the usual price with the package size (`package_grams`), which win
-  over the model's; a refusal or a timeout leaves the food as the model gave it.
+  machinery), its label values (`importer._ah_nutrition`) and the usual price with the
+  package size (`package_grams`), which win over the model's; a refusal or a timeout
+  leaves the food as the model gave it. When he names AH (`importer.names_ah`, in his
+  question or the query) `search_products` gets `shop` "ah" (`chat.ask` sets it) and
+  asks AH's range first (`importer.ah_products`: AH's search, then the details of the
+  first `AH_DETAILS` hits in parallel, `assistant.AH_SECONDS`), next to Open Food Facts.
+  An AH hit's `barcode` is `ah-<webshopId>`; `_from_products` puts its values, photo,
+  price and id on the item (`values_from` "ah"; never the model's), the card shows
+  AH's photo (`ask._shop_photo`, no photo search) and the food gets source "ah",
+  `product_id` the webshopId, and the price.
   **The card right in one go (13 December).** `chat.ask(..., added=)` gets what the
   cards of this conversation put in his log (`ask.added_so_far`), and
   `chat_actions.drop_added` takes those off a new card (unless an item says `again`, or
@@ -503,7 +511,12 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   `foods.product_id` = the barcode (`db.food_by_product_id`).
 - **Store importers get blocked**, especially from hosted servers. `importer.search` /
   `import_product` must never raise; return the reason via `_describe`. Open Food Facts is the
-  dependable source.
+  dependable source. AH's app API did answer Cloud Run on 15 December (Import product
+  showed names and photos). Its details give the label as GS1 nutrient codes
+  (`tradeItem.nutritionalInformation.nutrientHeaders[].nutrientDetail[]`: `ENER-` in kJ
+  and kcal, `FAT`, `FASAT`, `CHOAVL`, `SUGAR-`, `FIBTG`, `PRO-`, `SALTEQ`), with numbers
+  and widths often as strings; `importer._ah_nutrition` reads them (the old label walk
+  found nothing there, so imports came without values).
 - **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
 - **The clock is pinned in tests** (`conftest.fixed_clock`: `db._clock` returns "12:00"),
   because entries logged "today" store the time and the snapshot would otherwise change

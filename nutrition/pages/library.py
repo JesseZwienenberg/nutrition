@@ -1373,7 +1373,9 @@ def _import_dialog(db, on_saved, *, search: str = "", on_id=None) -> None:
             dialog.close()
             prefill = {"name": res.name, "brand": res.brand, "source": res.source,
                        "product_id": res.product_id, "serving_grams": 100,
-                       "serving_label": "", "image_path": res.image, **res.values}
+                       "serving_label": "", "image_path": res.image, **res.values,
+                       **({"price": res.price, "price_grams": res.price_grams}
+                          if res.price else {})}
             with ui.dialog().props("persistent") as d2:
                 _food_form(db, d2, None, prefill, on_saved, "Confirm imported food",
                            on_id=on_id)

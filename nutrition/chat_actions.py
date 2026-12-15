@@ -48,9 +48,9 @@ PER_100G = {"type": "object",
                            "pure alcohol (ABV% x 0.789).",
             "properties": {k: {"type": "number"} for k in FOOD_VALUES}}
 
-# "off": filled in by the app from a barcode; "earlier": from a food he logged
-# just once before (same_as)
-VALUES_FROM = ("him", "web", "off")
+# "off" and "ah": filled in by the app from a barcode (Open Food Facts, Albert
+# Heijn's own range); "earlier": from a food he logged just once before (same_as)
+VALUES_FROM = ("him", "web", "off", "ah")
 # Which of the photos he sent may become a new food's picture: a photo of just
 # its label may not (the panel finds one online instead).
 PHOTO_NUMBER = {"type": "integer",
@@ -279,6 +279,12 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                       or "")[:300],
                         "brand": str(item.get("brand") or "")[:MAX_NAME],
                         "image": str(item.get("image") or ""),
+                        # Albert Heijn's id and price: put there by the app
+                        # (chat._from_products), never the model's
+                        **({"shop_id": str(item.get("shop_id") or ""),
+                            "price": _amount(item.get("price")),
+                            "price_grams": _amount(item.get("price_grams"))}
+                           if given and item.get("values_from") == "ah" else {}),
                         "photo_number": photo_number(item.get("photo_number")),
                         "pieces": _pieces(item.get("pieces"))},
                        grams))
@@ -318,6 +324,14 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                 if food["values_from"] == "off":
                     out[-1]["new"].update(brand=food["brand"], source="off",
                                           product_id=food["source"])
+                    if food["image"]:
+                        out[-1]["image"] = food["image"]
+                if food["values_from"] == "ah":       # the shop's photo is its picture
+                    out[-1]["new"].update(brand=food["brand"], source="ah",
+                                          product_id=food["shop_id"])
+                    if food["price"] > 0 and food["price_grams"] > 0:
+                        out[-1]["new"].update(price=round(food["price"], 2),
+                                              price_grams=round(food["price_grams"], 1))
                     if food["image"]:
                         out[-1]["image"] = food["image"]
             continue
@@ -549,6 +563,11 @@ def source_text(item: dict) -> str:
         return "your values"
     if origin == "off":
         return "label values from Open Food Facts"
+    if origin == "ah":
+        new = item.get("new") or {}
+        price = (f' (€ {new["price"]:.2f} for {new["price_grams"]:g} g)'
+                 if new.get("price") and new.get("price_grams") else "")
+        return "label values from Albert Heijn" + price
     if origin == "web":
         site = urlparse(item.get("source") or "").netloc.removeprefix("www.")
         return f"values from {site or 'a web page'} (read by Claude)"
@@ -746,6 +765,15 @@ def _same_name(library: list[dict], name: str, brand: str) -> dict | None:
                 and _nocase(brand) == _nocase(f["brand"] or "")):
             return f
     return None
+
+
+def _amount(value) -> float:
+    """A price or a weight the app put there itself: a number, else 0."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if number == number and 0 < number < 1e6 else 0.0
 
 
 def _number(value, what: str) -> float:
