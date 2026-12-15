@@ -146,21 +146,22 @@ def test_the_camera_opens_the_chats_picker_within_his_tap():
         import pytest
         pytest.skip("node is not installed")
 
-    def tap(with_chat: bool) -> dict:
+    def tap(handler: str, with_chat: bool) -> list:
         script = f"""
 const done = [];
+globalThis.runMethod = (id, name) => done.push(name + ' ' + id);
 globalThis.window = {{}};
-if ({json.dumps(with_chat)}) window.phChatPhoto = () => done.push('picker');
+if ({json.dumps(with_chat)}) {ask._PICK_PHOTO_JS % {"camera": 7, "gallery": 8}};
 const emit = () => done.push('server');
-({ask.PHOTO_FROM_PAGE})();
+({handler})();
 console.log(JSON.stringify(done));
 """
         out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
         return json.loads(out.stdout)
-    assert tap(True) == ["picker", "server"]          # the picker first: still his tap
-    assert tap(False) == ["server"]                    # no chat script yet: no error
-    assert ask._PICK_PHOTO_JS % {"picker": 7} == (
-        "window.phChatPhoto = () => runMethod(7, 'pickFiles', [])")
+    # the picker first, while it is still his tap; then the server
+    assert tap(ask.PHOTO_FROM_PAGE, True) == ["pickFiles 7", "server"]      # the camera
+    assert tap(ask.GALLERY_FROM_PAGE, True) == ["pickFiles 8", "server"]    # the gallery
+    assert tap(ask.PHOTO_FROM_PAGE, False) == ["server"]    # no chat script yet: no error
 
 
 # --- the box on Today starts a new conversation each time -----------------------------------
@@ -230,3 +231,19 @@ async def test_while_the_chat_answers_the_words_from_today_wait_in_its_box(
     assert next(iter(user.find(marker="ask-box").elements)).value == "Broodje kroket gegeten"
     go_on.set()
     await user.should_see("Antwoord één", retries=20)        # that conversation went on
+
+
+async def test_the_chat_has_a_camera_and_a_gallery(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    await user.open(f"/today/{SOON}")
+    user.find(marker="ask-open").click()
+    camera = next(iter(user.find(marker="ask-camera-upload").elements))
+    gallery = next(iter(user.find(marker="ask-photo-upload").elements))
+    assert camera.props["capture"] == "environment"       # opens the camera at once
+    assert "capture" not in gallery.props                  # the phone's own choice
+    await user.should_see(marker="ask-gallery")
+    user.find(marker="ask-close").click()
+    user.find(marker="today-ask").type("Lunch")
+    user.find(marker="today-ask-gallery").click()
+    await user.should_see(marker="ask-box", retries=20)
+    assert next(iter(user.find(marker="ask-box").elements)).value == "Lunch"

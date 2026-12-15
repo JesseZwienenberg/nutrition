@@ -249,9 +249,10 @@ def _chat_box(state: dict) -> None:
         await ask.open_with(text, send=True, new=True)
 
     async def photo() -> None:
-        """The camera icon: the chat's photo picker opens in the browser
-        (ask.PHOTO_FROM_PAGE), and the chat opens with what was typed here in
-        its box; the photo arrives there, and he taps Send."""
+        """The camera or gallery icon: the chat's camera or gallery opens in
+        the browser (ask.PHOTO_FROM_PAGE, GALLERY_FROM_PAGE), and the chat
+        opens with what was typed here in its box; the photo arrives there,
+        and he taps Send."""
         text = (box.value or "").strip()
         box.value = ""
         await ask.open_with(text, focus=False, new=True)
@@ -262,8 +263,12 @@ def _chat_box(state: dict) -> None:
             'you ate"').classes("grow").on("keydown.enter", send).mark("today-ask")
         with box.add_slot("prepend"):
             ui.button(icon="photo_camera").props(
-                'flat round dense color=primary aria-label="A photo for the chat"'
+                'flat round dense color=primary aria-label="Take a photo for the chat"'
                 ).on("click", photo, js_handler=ask.PHOTO_FROM_PAGE).mark("today-ask-photo")
+            ui.button(icon="photo_library").props(
+                'flat round dense color=primary aria-label="A photo from the gallery '
+                'for the chat"').on("click", photo, js_handler=ask.GALLERY_FROM_PAGE
+                                     ).mark("today-ask-gallery")
         ui.button(icon="send", on_click=send, color=None).props(
             'unelevated round dense aria-label="Send to the chat"').style(
             f"background:{theme.PRIMARY};color:white;flex:0 0 auto").mark("today-ask-send")
