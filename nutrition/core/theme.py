@@ -368,6 +368,14 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
     -webkit-box-orient:vertical; overflow-wrap:anywhere; }}
 }}
 
+/* a day in the Diary (pages/diary.py), on a card of its own. On a phone the
+   card runs out to the sides, so its photos are as large as without a card. */
+.ph-diary-day {{ width:100%; padding:16px 18px 18px; }}
+@media (max-width:599px) {{
+  .ph-diary-day {{ width:calc(100% + 24px); margin:0 -12px; padding:13px 11px 15px;
+    border-radius:22px; }}
+}}
+
 /* month calendar dialog (ui.open_day_picker): the close button is pinned to
    the card's top right corner, so the scrolling body leaves room for it */
 .ph-daypicker-close {{ position:absolute; top:10px; right:10px; z-index:2; }}

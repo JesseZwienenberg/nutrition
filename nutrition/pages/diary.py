@@ -1,5 +1,5 @@
 """Diary: a scrollable, photo-forward timeline of what you've actually
-eaten, grouped by day, newest first — a visual complement to Today's
+eaten, a card per day, newest first — a visual complement to Today's
 single-day editing view and Patterns' zoomed-out aggregates."""
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def render(db: NutritionDB) -> None:
             jump_note = ui.label().classes("ph-muted text-sm")
             ui.button("back to today", on_click=lambda: jump_to(
                 clock.today().isoformat())).props("flat no-caps dense color=primary")
-        holder = ui.column().classes("w-full gap-6").style("margin-top:14px")
+        holder = ui.column().classes("w-full gap-4").style("margin-top:14px")
         # A 1px marker at the end of the feed. An IntersectionObserver (set
         # up once below) watches it and loads the next batch of days
         # whenever it scrolls into view — the page never has to build more
@@ -145,7 +145,9 @@ def _draw_day(day: str, rows: list[dict], goals: dict, partial: bool) -> None:
     day_totals = {n.key: sum(r[n.key] or 0 for r in rows)
                  for n in DISPLAY_NUTRIENTS}
     grade = planner.day_grade(day_totals, goals)
-    with ui.column().classes("w-full gap-2"):
+    # A card per day: with only space between them, the days ran into each
+    # other while scrolling past the photos.
+    with ui.column().classes("ph-card ph-diary-day gap-2").mark("diary-day"):
         with ui.row().classes(
                 "items-baseline justify-between w-full no-wrap"
                 ).style("cursor:pointer").on(

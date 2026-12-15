@@ -120,6 +120,14 @@ async def test_the_diary_says_which_days_are_not_fully_logged(seeded, user: User
     await user.should_not_see("Not fully logged")
 
 
+async def test_the_diary_has_a_card_per_day(seeded, user: User):
+    # With only space between them, the days ran into each other.
+    await user.open("/diary")
+    cards = list(user.find(marker="diary-day").elements)
+    assert len(cards) == 8                                   # the logged days (see scenario.py)
+    assert all("ph-card" in card.classes for card in cards)
+
+
 async def test_weight_card_says_what_was_saved(db, user: User):
     # After Save the form looked exactly as before, as if nothing had happened.
     await user.open("/weight")
