@@ -311,9 +311,12 @@ What the tests are:
   **Getting it in (13 December).** A page can hand the chat something:
   `await ask.open_with(text, send=..., new=...)` (`new`: in a new conversation, through
   the panel's `start_over`; not while an answer is coming) (the panel hangs its `from_page` on the client
-  as `ph_ask`). Today has a box that sends to the chat (`today._chat_box`; its camera icon runs
-  `ask.PHOTO_FROM_PAGE` in the browser, which opens the chat's own picker through
-  `window.phChatPhoto` within his tap, then opens the chat unfocused), and a logged
+  as `ph_ask`). Today has a box that sends to the chat (`today._chat_box`; its camera and gallery
+  icons run `ask.PHOTO_FROM_PAGE` / `GALLERY_FROM_PAGE` in the browser, which open one of
+  the chat's own pickers through `window.phChatPhoto(camera)` within his tap, then open
+  the chat unfocused). The chat has two hidden pickers: `capture="environment"` for the
+  camera (`ask-camera-upload`) and one without for the gallery (`ask-photo-upload`):
+  without `capture` Samsung Internet offers only the gallery, and a logged
   line's dialog has "Change with the chat" (`ask.change_text`: the entry with its
   `entry_id` in the box). `propose_log` may carry `replaces` (entry ids): the card comes
   instead of those entries, `apply` adds first and then removes them

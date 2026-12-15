@@ -237,11 +237,14 @@ _KEYBOARD_JS = """(() => {
 })()"""
 
 # A photo for the chat from another place on the page (the box on Today):
-# the chat's own picker is opened in the browser, within his tap, so the phone
-# offers the camera; then the server opens the chat. The chat's script makes
-# window.phChatPhoto once it is there.
-_PICK_PHOTO_JS = "window.phChatPhoto = () => runMethod(%(picker)s, 'pickFiles', [])"
-PHOTO_FROM_PAGE = "() => { if (window.phChatPhoto) window.phChatPhoto(); emit(); }"
+# one of the chat's own pickers is opened in the browser, within his tap (the
+# phone only opens a picker for a tap), then the server opens the chat. The
+# chat's script makes window.phChatPhoto once it is there: true for the
+# camera, false for the gallery.
+_PICK_PHOTO_JS = ("window.phChatPhoto = (camera) => "
+                  "runMethod(camera ? %(camera)s : %(gallery)s, 'pickFiles', [])")
+PHOTO_FROM_PAGE = "() => { if (window.phChatPhoto) window.phChatPhoto(true); emit(); }"
+GALLERY_FROM_PAGE = "() => { if (window.phChatPhoto) window.phChatPhoto(false); emit(); }"
 
 _VOICE_ERRORS = {
     "not-allowed": "The microphone is blocked. Allow it for this site in the "
@@ -494,18 +497,30 @@ def install(db: NutritionDB) -> None:
                 f"border-top:1px solid {theme.LINE};flex:0 0 auto"):
             attached = ui.row().classes("w-full items-center gap-2 no-wrap")
             attached.set_visibility(False)
-            # The picker stays hidden; the camera button opens it in the
-            # browser, so the phone counts it as your tap and offers the camera.
+            # The pickers stay hidden; their buttons open them in the browser,
+            # so the phone counts it as his tap. Two, because a phone shows only
+            # one way: "capture" opens the camera at once, and without it
+            # Samsung Internet opens just the gallery (15 December).
             picker = ui.upload(auto_upload=True, max_files=1,
                                max_file_size=25_000_000).props(
                 'accept="image/*"').classes("hidden").mark("ask-photo-upload")
-            with ui.row().classes("w-full items-end gap-2 no-wrap"):
+            camera = ui.upload(auto_upload=True, max_files=1,
+                               max_file_size=25_000_000).props(
+                'accept="image/*" capture="environment"').classes("hidden").mark(
+                "ask-camera-upload")
+            with ui.row().classes("w-full items-end gap-1 no-wrap"):
                 ui.button(icon="photo_camera").props(
                     'flat round dense color=primary '
-                    'aria-label="Add a photo of your plate"').style(
+                    'aria-label="Take a photo of your plate"').style(
+                    "flex:0 0 auto;margin-bottom:4px").on(
+                    "click", js_handler=f"() => runMethod({camera.id}, 'pickFiles', [])"
+                    ).mark("ask-photo")
+                ui.button(icon="photo_library").props(
+                    'flat round dense color=primary '
+                    'aria-label="A photo from the gallery"').style(
                     "flex:0 0 auto;margin-bottom:4px").on(
                     "click", js_handler=f"() => runMethod({picker.id}, 'pickFiles', [])"
-                    ).mark("ask-photo")
+                    ).mark("ask-gallery")
                 box = ui.textarea(placeholder="Ask about your food log…").props(
                     'outlined dense autogrow rows=1 aria-label="Your question"'
                     ).classes("grow").style("max-height:120px;overflow-y:auto").mark(
@@ -721,6 +736,7 @@ def install(db: NutritionDB) -> None:
     async def attach(event) -> None:
         data = await event.file.read()
         picker.reset()                    # so another photo can be picked later
+        camera.reset()
         try:
             image, mime = await asyncio.to_thread(labels.prepare, data)
         except ValueError as problem:
@@ -1464,6 +1480,7 @@ def install(db: NutritionDB) -> None:
     ui.on("ph_voice_text", heard)
     ui.on("ph_voice_error", voice_problem)
     picker.on_upload(attach)
+    camera.on_upload(attach)
     launcher.on_click(show)
     new_button.on_click(start_over)
     send_button.on_click(lambda: send())
@@ -1503,7 +1520,7 @@ def install(db: NutritionDB) -> None:
         except TimeoutError:
             return
         ui.run_javascript(_KEYBOARD_JS)
-        ui.run_javascript(_PICK_PHOTO_JS % {"picker": picker.id})
+        ui.run_javascript(_PICK_PHOTO_JS % {"camera": camera.id, "gallery": picker.id})
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
                                        "box": box.id,
                                        "quiet_ms": VOICE_QUIET_SECONDS * 1000,
@@ -1530,6 +1547,6 @@ def install(db: NutritionDB) -> None:
                 if wanted:
                     box.run_method("focus")
                 if wanted == "photo":
-                    ui.run_javascript(f"runMethod({picker.id}, 'pickFiles', [])")
+                    ui.run_javascript(f"runMethod({camera.id}, 'pickFiles', [])")
 
     ui.timer(0, restore, once=True)

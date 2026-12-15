@@ -213,14 +213,19 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
 - **A box on Today.** "Dat je een invoerveld hebt boven vandaag": under Add
   food, "Or tell the chat what you ate…". What he types there is sent to the
   chat, which opens with its card for that day. The card shows in the chat
-  panel, not in the page itself. (13 December) With a camera icon in the box,
-  as in the chat: it opens the chat's photo picker, and the chat opens with
-  what he typed in its box; he taps Send there. (14 December: "Ik mis een
+  panel, not in the page itself. (13 December) With the camera and gallery
+  icons in the box, as in the chat: they open the chat's camera or gallery,
+  and the chat opens with what he typed in its box; he taps Send there. (14 December: "Ik mis een
   afbeelding icoontje in het tekstvak") Each time in a new conversation, as
   "New conversation" does; the one before stays under Earlier
   conversations. If the chat is still answering, that conversation goes on
   and his words wait in its box. (15 December: "Nu gaat het verder in de
   huidige conversatie, wat onnodig is.")
+- **A camera and a gallery.** In the chat and in the box on Today, a camera
+  icon opens the camera at once and a gallery icon the photos already taken.
+  With one icon Samsung Internet opened only the gallery ("Ik wil ook de
+  optie hebben om de camera te openen", 15 December). The shortcut "Photo of
+  my plate" opens the camera.
 - **The question box is never under the keyboard.** The panel moves up with
   the phone's keyboard and back down when it closes. Before, "Change with the
   chat" opened the chat with the keyboard over the box (14 December): the
