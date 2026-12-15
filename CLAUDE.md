@@ -501,13 +501,15 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   Android's back reaches it only while Chrome's `CloseListenerManager.java` holds a yes:
   for the frame Chrome holds as focused, as of its last re-check (a navigation-state
   change such as a new title, or the page's close-watcher status changing for the
-  focused frame). Back right after opening still closed the app on Jesse's phone on 13
-  and 14 Dec (also after focusing an element once), so the script now nudges at load, after
-  1, 3 and 6 s and when shown again: focus into a hidden frame and back, and the title
-  changed for 50 ms (`poke`). Sign-in entries (`/_gcp_...`) before a page don't count as a
-  page before. Each first page logs what happened to the phone's localStorage
-  (`ph-back-log`, last 8), shown under Settings > Diagnostics > Back on the phone
-  (`backlog.as_text`): ask Jesse for that log before guessing again. Desktop Esc is
+  focused frame). The script nudges at load, after 1, 3 and 6 s and when shown again:
+  focus into a hidden frame and back, and the title changed for 50 ms (`poke`). Sign-in
+  entries (`/_gcp_...`) before a page don't count as a page before. Each first page logs
+  what happened to the phone's localStorage (`ph-back-log`: the last 8 pages, 30 lines
+  each, 16,000 characters in all, because the quick page's queue shares that storage),
+  shown under Settings > Diagnostics > Back on the phone (`backlog.as_text`): ask Jesse
+  for that log before guessing. It showed (15 Dec) that his app was installed through
+  **Samsung Internet**, where back before a tap never reached the page; installed through
+  **Chrome** it goes Home. Don't assume Chrome on his phone without checking. Desktop Esc is
   handled in the page, Android back by the browser: an Esc test in desktop Chrome does
   not prove the phone. The quick page keeps the phone's own back.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
