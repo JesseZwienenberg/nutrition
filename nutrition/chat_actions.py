@@ -719,10 +719,18 @@ PROPOSE_FOOD = {
             "serving_label": {"type": "string",
                               "description": "What one portion is called: slice, "
                                              "bar, glass…"},
-            "price": {"type": "number", "description": "Price paid in euros, if he "
-                      "said; with price_grams."},
+            "price": {"type": "number", "description": "Price in euros: what he "
+                      "said, or what the shop's page (source_url) shows; with "
+                      "price_grams."},
             "price_grams": {"type": "number",
-                            "description": "How many grams that price is for."},
+                            "description": "How many grams (ml) that price is for: "
+                                           "the package size, 255 for a 255 g bag."},
+            "source_url": {"type": "string",
+                           "description": "When the values come from a page that "
+                                          "web_search found in this answer (a "
+                                          "shop's product page): that page. The "
+                                          "app then also takes the product's photo "
+                                          "and price from the shop."},
             "photo_number": PHOTO_NUMBER,
             "note": NOTE,
         },
@@ -824,6 +832,8 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
         "serving_grams": round(serving, 1),
         "serving_label": str(arguments.get("serving_label") or "").strip()[:40],
         "price": round(price, 2), "price_grams": round(price_grams, 1) if price else 0,
+        **({"source_url": str(arguments["source_url"]).strip()}
+           if str(arguments.get("source_url") or "").strip() else {}),
         **{k: round(v, 3) for k, v in values.items()}}}
 
 

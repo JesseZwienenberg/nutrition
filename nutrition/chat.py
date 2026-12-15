@@ -32,7 +32,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
-from . import assistant, chat_actions, chat_photos, clock, estimates, planner, settings
+from . import (assistant, chat_actions, chat_photos, clock, estimates, importer,
+               planner, settings)
 from .db import NutritionDB
 
 # The choice in Settings (settings "assistant_model") -> the model it means.
@@ -377,8 +378,10 @@ and saves it himself; after that he can ask you to log it. With a label, use \
 its numbers exactly (converted to per 100 g if needed) and set estimate to \
 false. When he has no label, an estimate is made only if he asks for one: \
 set estimate to true and describe the food; a more capable model estimates \
-the values. Never say the food has been added: it has not, until he saves \
-it.
+the values. Values from a shop's product page found with web_search: \
+estimate false, its source_url, and the price and package size (price, \
+price_grams) that page shows. Never say the food has been added: it has \
+not, until he saves it.
 - The food names in his library are mostly Dutch ("Banaan", "Kwark - Franse \
 Magere"). Search with the Dutch word, one or two words per query (a brand \
 may be one of them). A result marked near has no food with every word, only \
@@ -503,6 +506,29 @@ def _from_products(arguments: dict, products: dict) -> str | None:
                     brand=hit.get("brand") or "", image=hit.get("image") or "")
         item.setdefault("name", hit["name"])
     return None
+
+
+SHOP_SECONDS = 6       # the most a shop's app API may take before the card shows
+
+
+async def _from_shop(food: dict) -> None:
+    """A new food whose values come from a shop's product page: the photo,
+    the price and the package size from the shop itself (``importer.
+    shop_page``), in place. The shop's price wins over one the model read.
+    When the shop refuses or takes too long, the food stays as it is."""
+    try:
+        got = await asyncio.wait_for(
+            asyncio.to_thread(importer.shop_page, food["source_url"]), SHOP_SECONDS)
+    except Exception as problem:  # noqa: BLE001 - a timeout, or anything else
+        print(f"chat: no details from the shop's page: {type(problem).__name__}")
+        return
+    if got.get("error"):
+        return
+    food["shop"] = got["shop"]
+    if got["image"]:
+        food["image"] = got["image"]
+    if got["price"] and got["price_grams"]:
+        food.update(price=got["price"], price_grams=got["price_grams"])
 
 
 def _web_urls(response) -> set[str]:
@@ -878,6 +904,13 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     unsaid = chat_actions.photo_unsaid([arguments]) if photos else None
                     result = ({"error": unsaid} if unsaid else
                               chat_actions.check_food(db, arguments))
+                    page = (result.get("proposal") or {}).get("source_url")
+                    if page and page not in found_urls:
+                        result = {"error": "source_url must be a page web_search found "
+                                           "in this answer; search for it, or leave it "
+                                           "out"}
+                    elif page:
+                        await _from_shop(result["proposal"])
                     if "proposal" in result and result["proposal"]["is_estimate"]:
                         # an estimate, not a label: from a more capable model
                         guess = result["proposal"]
@@ -895,7 +928,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                                "he can ask again."}
                         else:
                             kept = {k: guess[k] for k in (
-                                "name", "brand", "price", "price_grams")}
+                                "name", "brand", "price", "price_grams", "source_url",
+                                "image", "shop") if k in guess}
                             if arguments.get("serving_grams"):   # his portion, if he gave one
                                 kept.update(serving_grams=guess["serving_grams"],
                                             serving_label=guess["serving_label"])

@@ -316,6 +316,105 @@ def import_product(source: str, product_id: str, title: str = "", brand: str = "
     return result
 
 
+# --- a shop's product page ------------------------------------------------------
+# A product page the chat's web search found (ah.nl/producten/product/wi123/...)
+# names the product's id in the shop. Its details from the shop's own (unofficial)
+# app API give what the page shows next to the values: the photo, the price and
+# the package size. That API may refuse a hosted server, like the importer.
+_AH_PAGE = re.compile(r"^https?://(www\.)?ah\.(nl|be)/producten/product/wi(\d+)", re.I)
+_SIZE = re.compile(r"(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|kilo|g|gr|gram|l|liter|"
+                   r"litre|cl|ml)\b", re.I)
+_SIZE_GRAMS = {"kg": 1000, "kilo": 1000, "g": 1, "gr": 1, "gram": 1, "l": 1000,
+               "liter": 1000, "litre": 1000, "cl": 10, "ml": 1}
+
+
+def shop_of(url: str) -> tuple[str, str] | None:
+    """``("ah", product id)`` for a shop's product page this module can ask
+    about, else None."""
+    found = _AH_PAGE.match((url or "").strip())
+    return ("ah", found.group(3)) if found else None
+
+
+def package_grams(size: str) -> float | None:
+    """Grams (ml) in a package from what the shop writes: "255 g" 255,
+    "1,5 kg" 1500, "6 x 330 ml" 1980. None for "per stuk" and the like."""
+    found = _SIZE.search(size or "")
+    if not found:
+        return None
+    count = int(found.group(1)) if found.group(1) else 1
+    amount = float(found.group(2).replace(",", "."))
+    grams = count * amount * _SIZE_GRAMS[found.group(3).lower()]
+    return round(grams, 1) if 0 < grams <= 50_000 else None
+
+
+def _largest_image(node) -> str:
+    """The widest picture in the shop's answer (it lists several sizes)."""
+    best: tuple[int, str] = (-1, "")
+
+    def visit(n) -> None:
+        nonlocal best
+        if isinstance(n, dict):
+            url, width = n.get("url"), n.get("width")
+            if isinstance(url, str) and url.startswith("http") and isinstance(
+                    width, (int, float)) and width > best[0]:
+                best = (int(width), url)
+            for v in n.values():
+                visit(v)
+        elif isinstance(n, list):
+            for v in n:
+                visit(v)
+    visit(node)
+    return best[1] or _first_image(node)
+
+
+def _first_key(node, keys: tuple[str, ...]):
+    """The first value under one of ``keys`` (in that order), anywhere."""
+    for key in keys:
+        stack = [node]
+        while stack:
+            n = stack.pop(0)
+            if isinstance(n, dict):
+                if n.get(key) not in (None, ""):
+                    return n[key]
+                stack.extend(n.values())
+            elif isinstance(n, list):
+                stack.extend(n)
+    return None
+
+
+def shop_details(details: dict) -> dict:
+    """``{"image", "price", "price_grams", "size"}`` from the shop's product
+    details: the largest photo, the usual price (not a temporary offer) in
+    euros, and the grams (ml) that price is for. Missing ones are empty or 0."""
+    price = _num(_first_key(details, ("priceBeforeBonus", "currentPrice", "price")))
+    size = str(_first_key(details, ("salesUnitSize", "unitSize", "packageSize")) or "")
+    grams = package_grams(size)
+    return {"image": _largest_image(details), "size": size,
+            "price": round(price, 2) if price and grams and 0 < price < 1000 else 0.0,
+            "price_grams": grams if price and grams else 0.0}
+
+
+def shop_page(url: str) -> dict:
+    """What a shop's product page shows besides the values, from the shop's
+    app API: ``{"shop", "image", "price", "price_grams", "size", "error"}``.
+    ``error`` says why there is nothing (not a page of a shop it knows, or
+    the shop refused). Never raises."""
+    known = shop_of(url)
+    if not known:
+        return {"shop": "", "image": "", "price": 0.0, "price_grams": 0.0, "size": "",
+                "error": "not a product page of a shop the app knows"}
+    source, product_id = known
+    try:
+        details = _connector(source).get_product_details(product_id)
+    except Exception as exc:  # noqa: BLE001
+        _CONNECTORS.pop(source, None)
+        reason = _describe(exc)
+        print(f"[import] {source} product page {product_id} failed: {reason}")
+        return {"shop": source, "image": "", "price": 0.0, "price_grams": 0.0,
+                "size": "", "error": reason}
+    return {"shop": source, **shop_details(details or {}), "error": None}
+
+
 # --- Open Food Facts ---------------------------------------------------------
 def _off_search(query: str, limit: int = 12) -> dict:
     try:

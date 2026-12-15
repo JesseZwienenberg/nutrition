@@ -23,7 +23,7 @@ from nutrition.core import theme, timing
 from .. import (chat, chat_actions, chat_history, chat_photos, clock, labels, photopick,
                 settings, voice)
 from ..db import NutritionDB, today_iso
-from ..ui import fmt
+from ..ui import fmt, food_thumb
 from .library import _food_form, _meal_dialog
 
 SUGGESTIONS = [
@@ -297,6 +297,8 @@ async def _image_for(item: dict) -> str:
     # nothing new: the picture it had when he logged the same thing before
     return item.get("image") or item.get("image_path") or ""
 
+
+SHOPS = {"ah": "Albert Heijn"}      # importer.shop_page's shops, as he calls them
 
 # One tap on a card for a smaller or a larger portion than the chat took.
 SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
@@ -1328,8 +1330,17 @@ def install(db: NutritionDB) -> None:
                     ui.image(_small(message["photo"])).style(
                         "width:40px;height:40px;border-radius:8px;flex:0 0 auto;"
                         "object-fit:cover").props('alt="Its photo"').mark("ask-food-photo")
+                elif food.get("image"):
+                    # the shop's photo (its product page): it becomes the food's
+                    food_thumb({"image_path": food["image"], "name": food["name"]},
+                               size=40)
                 ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
                          ).classes("text-sm").style("overflow-wrap:anywhere")
+            if food.get("price") and food.get("price_grams"):
+                shop = SHOPS.get(food.get("shop", ""), "")
+                ui.label(f'€ {food["price"]:.2f} for {fmt(food["price_grams"], "g")} g'
+                         + (f" at {shop}" if shop else "")).classes(
+                    "ph-num text-xs ph-muted").mark("ask-food-price")
             ui.label(f'Per 100 g: {fmt(food["energy_kcal"], "kcal")} kcal · '
                      f'protein {fmt(food["protein_g"], "g")} g · '
                      f'carbs {fmt(food["carbs_g"], "g")} g · '
@@ -1356,7 +1367,7 @@ def install(db: NutritionDB) -> None:
                     return
                 prefill = {**food, "source": "manual",
                            "image_path": labels.as_upload(message["photo"])
-                           if message.get("photo") else ""}
+                           if message.get("photo") else food.get("image", "")}
                 with panel, ui.dialog().props("persistent") as form:
                     _food_form(db, form, None, prefill, lambda: None,
                                "Check the new food",
