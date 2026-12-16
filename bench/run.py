@@ -323,31 +323,9 @@ URL = ("https://www.jumbo.com/producten/"
 
 
 def _live() -> str:
-    """TEMPORARY, never merged: can a hosted server read Jumbo's product page,
-    and does Claude's own web fetch give the photo's address?"""
-    import requests
-    out = ["", "### Jumbo's page, from a hosted server", ""]
-    for who, agent in (("browser", importer._JUMBO_UA), ("app", importer._OFF_UA)):
-        begin = time.monotonic()
-        try:
-            r = requests.get(URL, headers={"User-Agent": agent, "Accept-Language": "nl"},
-                             timeout=(3, 8))
-            body = r.content.decode("utf-8", "replace")
-            facts = importer._PageFacts(body)
-            out.append(f"- {who}: HTTP {r.status_code}, {len(body)} chars, "
-                       f"{time.monotonic() - begin:.1f} s, server {r.headers.get('server')}, "
-                       f"ended at {r.url}")
-            out.append("  - og: " + json.dumps({k: v for k, v in facts.meta.items()
-                                                if k.startswith("og:") and "desc" not in k}))
-            out.append("  - json-ld: " + json.dumps(importer._product_in(facts.data))[:900])
-        except Exception as problem:  # noqa: BLE001
-            out.append(f"- {who}: {type(problem).__name__}: {str(problem)[:200]}")
-    got = importer.shop_page(URL)
-    out.append(f"- shop_page: {json.dumps(got)}")
-    if got["image"]:
-        r = requests.get(got["image"], headers={"User-Agent": importer._OFF_UA}, timeout=8)
-        out.append(f"- photo: HTTP {r.status_code}, {r.headers.get('content-type')}, "
-                   f"{len(r.content)} bytes, CORS {r.headers.get('access-control-allow-origin')}")
+    """TEMPORARY, never merged: does Claude's own web fetch (a tool of the
+    API, like its web search) give the address of the product's photo?"""
+    out = ["", "### Claude's web fetch on a product page", ""]
     try:
         import anthropic
         begin = time.monotonic()
@@ -356,16 +334,20 @@ def _live() -> str:
             tools=[{"type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 1,
                     "max_content_tokens": 3000}],
             messages=[{"role": "user", "content": f"Fetch {URL} and then answer only: ok"}])
-        out.append(f"- web_fetch: {time.monotonic() - begin:.1f} s, "
-                   f"{reply.usage.input_tokens} in, {reply.usage.output_tokens} out")
+        out.append(f"- {time.monotonic() - begin:.1f} s, {reply.usage.input_tokens} in, "
+                   f"{reply.usage.output_tokens} out")
         for block in reply.content:
             if block.type == "web_fetch_tool_result":
-                words = json.dumps(block.model_dump().get("content"), ensure_ascii=False)
-                at = words.find("og:image")
-                out.append(f"  - {len(words)} chars, og:image at {at}: "
-                           f"{words[:500]!r} ... {words[max(0, at - 20):at + 200]!r}")
+                got = block.model_dump().get("content") or {}
+                words = (((got.get("content") or {}).get("source") or {}).get("data")
+                         or json.dumps(got))
+                out.append(f"- {len(words)} characters; og:image at {words.find('og:image')}, "
+                           f"Prijs at {words.find('Prijs')}")
+                out.append("```\n" + words[:1500] + "\n```")
+                at = words.find("Prijs")
+                out.append("```\n" + words[max(0, at - 300):at + 200] + "\n```")
     except Exception as problem:  # noqa: BLE001
-        out.append(f"- web_fetch: {type(problem).__name__}: {str(problem)[:300]}")
+        out.append(f"- {type(problem).__name__}: {str(problem)[:300]}")
     return "\n".join(out) + "\n"
 
 
@@ -390,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         print(f"Unknown case(s): {', '.join(sorted(missing))}", file=sys.stderr)
         return 2
-    live = _live()                       # TEMPORARY: what a hosted server gets
+    live = _live()                       # TEMPORARY
     started = time.monotonic()
     results = asyncio.run(run_all(chosen, max(1, args.repeat), args.max_cost))
     text = report(results, name, time.monotonic() - started) + live
