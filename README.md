@@ -473,15 +473,25 @@ accepts them from a page that search really found. Only when neither has
 the product are the values estimated (Balanced or Best, see below). Your own
 values always come first.
 
-**Name Albert Heijn or Jumbo and the product comes from there**, with its label
-values, its photo, its brand and its usual price (not an offer) with the package
-size: from AH's own range ("alpaca cola van de AH"), or from the product's page
-on jumbo.com ("krentenbiscuits van de Jumbo"), which Claude searches for and the
-app then reads. The card says so, for example "label values from Jumbo (€ 2.89
-for 225 g)", and Into my library puts it all in the food form for you to check.
-A page without a label gives the photo and the price, and the values are
-estimated; when the shop can't be reached, the chat looks further as above. The
-shop never becomes part of the name.
+**Name the supermarket and the product comes from there**, with its label values,
+its photo, its brand and its usual price (not an offer) with the package size.
+The card says so, for example "label values from Jumbo (€ 2.89 for 225 g)", and
+Into my library puts it all in the food form for you to check. The shop never
+becomes part of the name.
+
+| Shop | What it gives |
+| --- | --- |
+| Albert Heijn, Jumbo, Plus, Hoogvliet, Spar, Poiesz | label, photo and price |
+| Dirk, Vomar | photo and price; the label comes from Open Food Facts |
+| Lidl, Aldi, DekaMarkt and others | nothing yet: Open Food Facts, as above |
+
+Albert Heijn is asked itself. At the other shops the app finds the product in
+the open list of [Checkjebon](https://github.com/supermarkt/checkjebon), which is
+free, and then reads the product's own page. That list is refreshed almost daily
+for Jumbo, Spar and Poiesz; for the others it is older, so a new product can be
+missing and an old one gone. Its prices are not used. A product that isn't on it
+comes from Open Food Facts (without a price), and only then from a web search. A
+page without a label gives the photo and the price, and the values are estimated.
 
 It also estimates amounts itself: "three quarters of a baguette" becomes
 grams from what a baguette usually weighs (searching the web if unsure), and
@@ -494,9 +504,10 @@ first; the card comes at once and says the amount. Had less? Say so, or
 change it on the card.
 
 A web search costs about 1 cent ($10 per 1,000) on top of the tokens, and
-the pages it reads count as input (Jumbo's page: about a tenth of a cent); it
-is in the panel's monthly total. If web search is switched off for your key
-(Claude Console → Settings → Capabilities), the chat simply goes on without it.
+the pages it reads count as input; it is in the panel's monthly total. A product
+from a supermarket needs no search: it costs 0.2 to 0.4 cents, of which the
+shop's page is about 0.1. If web search is switched off for your key (Claude
+Console → Settings → Capabilities), the chat simply goes on without it.
 
 **As one product.** When a card has two or more lines, a switch **As one
 product** logs the whole as one item just this once, with a name you can
@@ -814,6 +825,7 @@ nutrition/
 │  ├─ storage.py     where photos are kept (local folder or database)
 │  ├─ migrations/    Alembic migrations (run at startup)
 │  ├─ importer.py    Open Food Facts / Albert Heijn / Jumbo
+│  ├─ shops.py       supermarkets: finding a product, reading its page
 │  ├─ planner.py     day grade and Plan-a-day maths
 │  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
 │  ├─ assistant.py (the look-ups), chat.py (the conversation), chat_actions.py,

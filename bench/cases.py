@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
-from nutrition import importer
+from nutrition import shops
 
 from .library import day
 
@@ -257,7 +257,7 @@ def from_shop_page():
         food = r.reply.new_food
         if not food:
             return "geen kaart voor een nieuw product"
-        if not importer.shop_of(food.get("source_url", "")):
+        if not shops.shop_of(food.get("source_url", "")):
             return f'bron: {food.get("source_url") or "geen"}'
         if not (food.get("price") and food.get("price_grams")):
             return f'prijs {food.get("price")} voor {food.get("price_grams")} g'
@@ -265,25 +265,32 @@ def from_shop_page():
     return "van de productpagina van de winkel, met prijs en gewicht", check
 
 
-def from_jumbo(brand: str):
-    """A product of Jumbo's on the card: the label, the photo, the price and
-    the package size the app reads on its own page on jumbo.com (the real one,
-    on the bench too), with the brand the model gives and without the shop in
-    its name."""
+def from_shop(shop: str, brand: str, label: str = ""):
+    """A product of a supermarket on the card: the photo, the price and the
+    package size the app reads on its own page there (the real one, on the
+    bench too), with the label of that page (or of ``label``, for a shop that
+    shows none), the brand the model gives, and without the shop in its name."""
     def check(r):
         item = next((i for i in _items(r) if not i.get("food_id")), None)
         if item is None:
             return _show(r)
         new = item.get("new") or {}
-        if _source(item) != "jumbo":
-            return f'waarden van {_source(item)}: {item.get("source")}'
-        if "jumbo" in item["name"].lower() or brand not in (new.get("brand") or "").lower():
+        if item.get("shop") != shop or _source(item) != (label or shop):
+            return f'waarden van {_source(item)}, winkel {item.get("shop")}: {item.get("source")}'
+        if shop in item["name"].lower() or brand not in (new.get("brand") or "").lower():
             return f'{item["name"]}, merk {new.get("brand")!r}'
         if not (new.get("price") and new.get("price_grams") and item.get("image")):
             return (f'prijs {new.get("price")} voor {new.get("price_grams")} g, '
                     f'foto {item.get("image")}')
         return None
-    return f"het etiket van jumbo.com, met merk {brand}, foto, prijs en gewicht", check
+    return f"van de pagina bij {shop}, met merk {brand}, foto, prijs en gewicht", check
+
+
+def no_search():
+    """Web search costs a cent each time; a product in the open list doesn't need it."""
+    return "zonder betaalde zoekopdracht", lambda r: (
+        "zocht op internet" if any(name == "web_search" for reply in r.replies
+                                   for name, _ in reply.lookups) else None)
 
 
 def variation_of(product: str):
@@ -593,12 +600,23 @@ def cases() -> list[Case]:
              "15 dec: eerst bij AH zelf"),
         Case("jumbo-genoemd", "Hij noemt de Jumbo: waarden, merk en prijs van jumbo.com",
              [Turn("voeg toe Liga Evergreen krentenbiscuit van de Jumbo")],
-             [card(), has_new("evergreen|krent", 10, 230, kcal=383), from_jumbo("liga"),
-              lines(1)], "16 dec: ook bij de Jumbo"),
+             [card(), has_new("evergreen|krent", 10, 230, kcal=383),
+              from_shop("jumbo", "liga"), no_search(),
+              looked("search_foods"), lines(1)],
+             "16 dec: ook bij de Jumbo, en niet voor 2 cent"),
         Case("jumbo-voor-off", "Ook als Open Food Facts het product heeft: eerst jumbo.com",
              [Turn("Voeg Arla skyr naturel toe van de Jumbo")],
-             [card(), has_new("skyr", 50, 1000), from_jumbo("arla"), lines(1)],
-             "16 dec: ook bij de Jumbo"),
+             [card(), has_new("skyr", 50, 1000), from_shop("jumbo", "arla"), no_search(),
+              looked("search_foods"), lines(1)], "16 dec: ook bij de Jumbo, en niet voor 2 cent"),
+        Case("plus-genoemd", "Een andere supermarkt uit de open lijst: net zo",
+             [Turn("voeg toe een bakje Arla skyr vanille van de Plus")],
+             [card(), has_new("skyr", 50, 1000), from_shop("plus", "arla"), no_search(),
+              looked("search_foods"), lines(1)], "16 dec: ook de andere supermarkten"),
+        Case("dirk-genoemd", "Geen etiket bij de winkel: dat van Open Food Facts, met de "
+                             "prijs en foto van de winkel",
+             [Turn("300 g Arla skyr naturel van Dirk")],
+             [card(), has_new("skyr", 300, 300), from_shop("dirk", "arla", label="off"),
+              no_search(), looked("search_foods"), lines(1)], "16 dec: ook de andere supermarkten"),
         Case("winkelpagina", "Een product van de site van de winkel: met prijs en foto",
              [Turn("Voeg Katja Biggetjes van de Albert Heijn toe aan mijn bibliotheek, "
                    "met de voedingswaarden van de AH-site")],

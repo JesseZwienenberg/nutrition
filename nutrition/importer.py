@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import requests
 
-from .nutrients import ALCOHOL_DENSITY_G_PER_ML, NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
+from .nutrients import NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
 
 log = logging.getLogger("nutrition.importer")
 
@@ -397,31 +397,13 @@ def import_product(source: str, product_id: str, title: str = "", brand: str = "
 
 
 # --- a shop's product page ------------------------------------------------------
-# A product page the chat's web search found (ah.nl/producten/product/wi123/...,
-# jumbo.com/producten/...-123STK) names the product's id in the shop. The shop
-# then gives what that page shows next to the values: the photo, the price and
-# the package size, and the label as the shop has it. Albert Heijn through its
-# (unofficial) app API, which may refuse a hosted server, like the importer
-# (``shop_page``). Jumbo's app API hangs or is gone, so there it is the page
-# itself, fetched by Claude (``jumbo_details``, ``chat._page_text``).
-_AH_PAGE = re.compile(r"^https?://(www\.)?ah\.(nl|be)/producten/product/wi(\d+)", re.I)
-_JUMBO_PAGE = re.compile(r"^https?://(?:www\.)?jumbo\.com/producten/(?:[^/?#]*-)?"
-                         r"(\d{4,}[a-z]{2,4})/?(?:[?#]|$)", re.I)
-_SIZE = re.compile(r"(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|kilo|g|gr|gram|l|liter|"
-                   r"litre|cl|ml)\b", re.I)
-_SIZE_GRAMS = {"kg": 1000, "kilo": 1000, "g": 1, "gr": 1, "gram": 1, "l": 1000,
-               "liter": 1000, "litre": 1000, "cl": 10, "ml": 1}
-
-
-def shop_of(url: str) -> tuple[str, str] | None:
-    """``("ah" or "jumbo", product id)`` for a shop's product page this module
-    can ask about, else None."""
-    url = (url or "").strip()
-    if found := _AH_PAGE.match(url):
-        return "ah", found.group(3)
-    if found := _JUMBO_PAGE.match(url):
-        return "jumbo", found.group(1).upper()
-    return None
+# Albert Heijn's, through its (unofficial) app API, which may refuse a hosted
+# server like the importer: the photo, the price, the package size and the label.
+# The pages of the other shops are read in ``shops.py``.
+_SIZE = re.compile(r"(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|kilogram|kilo|g|gr|gram|l|"
+                   r"liter|litre|cl|ml|milliliter)\b", re.I)
+_SIZE_GRAMS = {"kg": 1000, "kilogram": 1000, "kilo": 1000, "g": 1, "gr": 1, "gram": 1,
+               "l": 1000, "liter": 1000, "litre": 1000, "cl": 10, "ml": 1, "milliliter": 1}
 
 
 def package_grams(size: str) -> float | None:
@@ -500,10 +482,10 @@ def shop_page(url: str) -> dict:
     app API: ``{"shop", "brand", "image", "price", "price_grams", "size",
     "values", "error"}``. ``error`` says why there is nothing (not such a page,
     or the shop refused). Never raises."""
-    known = shop_of(url)
-    if not known or known[0] != "ah":
-        return {**_NOTHING, "error": "not a product page of a shop the app can ask"}
-    source, product_id = known
+    known = re.search(r"\bah\.(?:nl|be)/producten/product/wi(\d+)", url or "", re.I)
+    if not known:
+        return {**_NOTHING, "error": "not a product page of Albert Heijn"}
+    source, product_id = "ah", known.group(1)
     try:
         details = _connector(source).get_product_details(product_id)
     except Exception as exc:  # noqa: BLE001
@@ -514,95 +496,12 @@ def shop_page(url: str) -> dict:
     return {**_NOTHING, "shop": source, **shop_details(details or {})}
 
 
-def _jumbo_nutrition(page: str) -> dict[str, float]:
-    """The label values per 100 g (ml) in the table on Jumbo's page, or {}:
-
-        | Voedingswaarden |  | Per 100 g  | Per 100 g, %ADH | Per 38 g |
-        | --- | --- | --- | --- | --- |
-        | Energie |  | 1612.0 kJ |  | 605.0 kJ |
-        |  |  | 383.0 kCal |  | 144.0 kCal |
-        | Vetten |  | 9.1 g |  | 3.4 g |
-
-    The alcohol of a drink is in its description ("Alcohol Percentage: 4.5%")."""
-    table = re.search(r"^\| *Voedingswaarden *\|.*\n(?:\|.*\n?)+", page, re.M)
-    if not table or table.end() == len(page):      # none, or the page was cut off in it
-        return {}
-    head, *rows = [[cell.strip().lower() for cell in line.split("|")[1:-1]]
-                   for line in table.group(0).splitlines()]
-    column = next((n for n, cell in enumerate(head)
-                   if re.fullmatch(r"per 100 ?(g|gr|gram|ml|milliliter)", cell)), None)
-    if column is None:
-        return {}
-    values: dict[str, float] = {}
-    kj = None
-    for row in rows:
-        if len(row) <= column:
-            continue
-        for number, unit in re.findall(r"([\d.,]+) ?(kcal|kj|mg|g)\b", row[column]):
-            amount = _num(number) or 0.0
-            if unit == "kcal":
-                values.setdefault("energy_kcal", amount)
-            elif unit == "kj":
-                kj = kj or amount
-            elif "onverzadigd" not in row[0]:
-                key = next((key for word, key in _LABEL_MAP if word in row[0]), None)
-                grams = amount * _GRAMS_PER[unit]
-                if key:
-                    values.setdefault(key, grams * 1000 if key == "sodium_mg" else grams)
-    strength = re.search(r"alcohol ?percentage: ([\d.,]+) ?%", page, re.I)
-    if strength:
-        values["alcohol_g"] = _num(strength.group(1)) * ALCOHOL_DENSITY_G_PER_ML
-    return _whole_label(values, kj)
-
-
-def jumbo_details(page: str, url: str) -> dict:
-    """The same from the text of Jumbo's product page at ``url``, which has the
-    page's meta tags on top:
-
-        meta-og:image: https://www.jumbo.com/dam-images/....png
-        meta-og:title: Turks brood 500g
-        # Turks brood 500g
-        Oude prijs: € 1,29
-        Nieuwe prijs: € 0,96
-        € 1,92 per kilo
-
-    The price is the usual one, not the offer. The package size is what the
-    price buys at the price per kilo (liter), or the size its name ends with:
-    more exact when they agree, and all there is without a price per kilo. The
-    page names no brand. Never raises."""
-    def find(pattern: str, text: str) -> str:
-        found = re.search(pattern, text, re.M)
-        return found.group(1).strip() if found else ""
-
-    if shop_of(find(r"^meta-og:url: (\S+)", page)) != shop_of(url):
-        return {**_NOTHING, "shop": "jumbo", "error": "the page shows no such product"}
-    # from the product's name to the next heading: further down are other products
-    own = re.split(r"^#", page.partition("\n# ")[2], maxsplit=1, flags=re.M)[0]
-    now = _num(find(r"^(?:Nieuwe prijs|Prijs): €\s*([\d.,]+)", own))
-    per = _num(find(r"^€\s*([\d.,]+) per (?:kilo|liter)\b", own))
-    sizes = [found.group(0) for found in
-             _SIZE.finditer(find(r"^meta-og:title: (.+)$", page))]
-    size = sizes[-1] if sizes else ""
-    grams, named = round(now / per * 1000) if now and per else None, package_grams(size)
-    if not grams or (named and abs(grams - named) <= 0.02 * named):
-        grams = named
-    return {**_NOTHING, "shop": "jumbo", "size": size,
-            "image": find(r"^meta-og:image: (https://\S+)", page),
-            **_priced(_num(find(r"^Oude prijs: €\s*([\d.,]+)", own)) or now, grams),
-            "values": _jumbo_nutrition(page)}
-
-
 # --- Albert Heijn's range, for the chat ---------------------------------------------
 # When he names Albert Heijn, the chat's product search asks AH itself first: its
 # search, then the details of the first few hits (in parallel), for the label
 # values, the photo and the price, all from AH and none from the model.
 _AH_WORDS = re.compile(r"\b(albert[\s-]*heijn|appie|ah)\b", re.I)
 AH_DETAILS = 3
-
-
-def names_ah(text: str) -> bool:
-    """Whether ``text`` names Albert Heijn ("van de Albert Heijn", "AH", "Appie")."""
-    return bool(_AH_WORDS.search(text or ""))
 
 
 def without_ah(query: str) -> str:

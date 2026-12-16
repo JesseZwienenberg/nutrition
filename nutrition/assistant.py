@@ -20,7 +20,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import date, timedelta
 
 from . import (body, clock, day_notes, daytypes, foodsearch, importer, levers,
-               mealtimes, planner)
+               mealtimes, planner, shops)
 from .db import NutritionDB, price_per_100g, today_iso, value_ordered, variation_label
 from .nutrients import (BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS, THRESHOLDS,
                         goal_unit_label)
@@ -210,45 +210,67 @@ def search_foods(db: NutritionDB, query: str = "", limit=None, queries=None) -> 
             "foods": [_hit(f) for f in found]}
 
 
-AH_SECONDS = 8      # the most the chat waits for Albert Heijn's own range
+RANGE_SECONDS = 10   # the most the chat waits for a shop's range (or the list of it)
 
 
 def search_products(db: NutritionDB, query: str = "", shop: str = "") -> dict:
     """Packaged products, for a product that is not in his library: name,
-    brand, barcode and the label values per 100 g. When he names Albert Heijn
-    (shop "ah"), from AH's own range first, with its price and package size;
-    then from Open Food Facts. When he names Jumbo, look for the product's
-    page on jumbo.com with web_search before this. Search with the brand or
-    shop and the product name, in Dutch ("milbona skyr naturel"). To log one,
-    give its barcode in propose_log; the app then uses these values exactly.
-    Reads only, from the internet."""
+    barcode and the label values per 100 g. Give ``shop`` when he names one:
+    its own products then come first, without values when the app reads those
+    on the product's page at the shop. After them the products of Open Food
+    Facts. Search with the brand and the product's name in the words of its
+    package, in Dutch ("liga evergreen krenten", "milbona skyr naturel"). To
+    log one, give its barcode in propose_log; the app then takes its label,
+    and of a shop's product the photo and the price too. Reads only, from the
+    internet."""
     query = str(query or "").strip()
     if not query:
-        raise ToolError("give a query: brand or shop and product name")
-    want_ah = str(shop or "").strip().lower() == "ah" or importer.names_ah(query)
+        raise ToolError("give a query: brand and product name")
+    shop = str(shop or "").strip().lower()
+    shop = shop if shop in shops.SHOPS else shops.named("van " + query)
     pool = ThreadPoolExecutor(max_workers=2)
     asked_off = pool.submit(importer.off_products, query)
-    asked_ah = pool.submit(importer.ah_products, query) if want_ah else None
+    asked_shop = pool.submit(_at_the_shop, shop, query) if shop else None
     pool.shutdown(wait=False)               # a slow shop is left behind, not waited for
     found = asked_off.result()
-    ah, ah_note = [], None
-    if asked_ah is not None:
+    out: dict = {"products": []}
+    if asked_shop is not None:
         try:
-            answer = asked_ah.result(timeout=AH_SECONDS)
+            out["products"], out["note"] = asked_shop.result(timeout=RANGE_SECONDS)
         except FutureTimeout:
-            answer = {"hits": [], "error": "it took too long"}
-        ah = answer["hits"]
-        ah_note = (f"could not be reached ({answer['error']})" if answer["error"] else
-                   None if ah else "no product with label values found")
-    products = ah + [{k: h[k] for k in ("barcode", "name", "brand", "per_100g", "image")}
-                     for h in found["hits"]]
-    out: dict = {"products": products}
-    if ah_note:
-        out["albert_heijn"] = ah_note
-    if found["error"] and not ah:
+            out["note"] = f"{shops.SHOPS[shop].name} could not be reached (it took too long)"
+    if found["error"] and not out["products"]:
         out["error"] = (f"Open Food Facts could not be reached ({found['error']}); "
                         "try web_search")
+    out["products"] = out["products"] + [
+        {k: h[k] for k in ("barcode", "name", "brand", "per_100g", "image")}
+        for h in found["hits"]]
     return out
+
+
+def _at_the_shop(shop: str, query: str) -> tuple[list[dict], str]:
+    """The products of ``shop`` for ``query``, and what to do with them (or
+    why there are none). Albert Heijn gives the label itself; of the others
+    only the page is known, and the app reads that when one is chosen."""
+    name = shops.SHOPS[shop].name
+    if shop == "ah":
+        answer = importer.ah_products(query)
+        hits = answer["hits"]
+    else:
+        answer = shops.find(shop, query)
+        hits = [{"barcode": f"{shop}-{h['id']}", "name": h["name"], "size": h["size"],
+                 "shop": name, "page": h["page"]} for h in answer["hits"]]
+    if answer["error"]:
+        return [], f"{name} could not be reached ({answer['error']})"
+    if not hits:
+        return [], f"nothing like it found at {name}"
+    if shop == "ah":
+        return hits, "take Albert Heijn's own when it is the product he means"
+    return hits, (f"take {name}'s own when it is the product he means: the app reads its "
+                  + ("label, photo and price on its page" if shops.SHOPS[shop].label else
+                     f"photo and price on its page. {name} shows no label there, so give "
+                     "label_barcode too: the same product among those of Open Food Facts "
+                     "here; not among them: a description"))
 
 
 def day_summary(db: NutritionDB, day=None) -> dict:
@@ -710,8 +732,9 @@ TOOLS = [
                                    "description": "A single look-up; prefer queries."},
                          "limit": _LIMIT}),
     _tool(search_products, {"query": {"type": "string"},
-                            "shop": {"type": "string", "enum": ["", "ah"],
-                                     "description": "ah when he names Albert Heijn."}},
+                            "shop": {"type": "string", "enum": ["", *shops.SHOPS],
+                                     "description": "The supermarket he names (ah is "
+                                                    "Albert Heijn)."}},
           ("query",)),
     _tool(day_summary, {"day": _DAY}),
     _tool(period_summary, {"start": _DAY, "end": _DAY}),

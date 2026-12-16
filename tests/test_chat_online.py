@@ -56,7 +56,7 @@ def _off(monkeypatch, with_values=True):
 def test_products_come_with_their_label_values(seeded, monkeypatch):
     db, _ = seeded
     asked = _off(monkeypatch)
-    found = assistant.call(db, "search_products", {"query": "jumbo dip en smeer"})
+    found = assistant.call(db, "search_products", {"query": "dip en smeer"})
     hit, = found["products"]
     assert (hit["barcode"], hit["brand"]) == ("8718452000001", "Jumbo")
     assert hit["per_100g"]["energy_kcal"] == 312 and hit["per_100g"]["fat_g"] == 31

@@ -148,14 +148,6 @@ def test_import_product_fills_the_values_price_and_brand(ah):
     assert res.warnings == [] and res.image.endswith("800x800_JPG")
 
 
-@pytest.mark.parametrize("said, named", [
-    ("voeg alpaca cola toe van de Albert Heijn", True), ("zakje chips van de AH", True),
-    ("uit de Appie", True), ("albert-heijn kwark", True), ("Jumbo dip", False),
-    ("ahoi", False), ("chaos", False)])
-def test_when_he_names_albert_heijn(said, named):
-    assert importer.names_ah(said) is named
-
-
 def test_the_shops_name_is_left_out_of_its_own_search():
     assert importer.without_ah("Albert Heijn alpaca cola") == "alpaca cola"
     assert importer.without_ah("alpaca cola van de AH") == "alpaca cola"
@@ -190,7 +182,7 @@ def test_naming_ah_puts_its_range_first(seeded, ah, monkeypatch):
          "per_100g": {"energy_kcal": 345}}], "error": None})
     found = assistant.call(db, "search_products", {"query": "alpaca cola", "shop": "ah"})
     assert [p["barcode"] for p in found["products"]] == ["ah-4711", "4001300"]
-    assert found["products"][0]["price"] == 2.29 and "albert_heijn" not in found
+    assert found["products"][0]["price"] == 2.29 and "Albert Heijn's own" in found["note"]
     by_name = assistant.call(db, "search_products", {"query": "alpaca cola van de AH"})
     assert by_name["products"][0]["barcode"] == "ah-4711"
     ah.searched.clear()
@@ -200,14 +192,14 @@ def test_naming_ah_puts_its_range_first(seeded, ah, monkeypatch):
 
 def test_a_slow_or_refusing_ah_does_not_hold_the_search_back(seeded, monkeypatch, no_off):
     db, _ = seeded
-    monkeypatch.setattr(assistant, "AH_SECONDS", 0.2)
+    monkeypatch.setattr(assistant, "RANGE_SECONDS", 0.2)
     monkeypatch.setitem(importer._CONNECTORS, "ah", FakeAH(slow=1))
     found = assistant.call(db, "search_products", {"query": "alpaca cola", "shop": "ah"})
-    assert found["products"] == [] and "too long" in found["albert_heijn"]
+    assert found["products"] == [] and "too long" in found["note"]
     monkeypatch.setitem(importer._CONNECTORS, "ah", FakeAH(
         refuse=requests.HTTPError("no", response=NS(status_code=403))))
     found = assistant.call(db, "search_products", {"query": "alpaca cola", "shop": "ah"})
-    assert "could not be reached" in found["albert_heijn"] and "error" not in found
+    assert "could not be reached" in found["note"] and "error" not in found
 
 
 async def test_a_product_from_ah_is_logged_with_ahs_values_photo_and_price(

@@ -24,6 +24,7 @@ from nutrition.core import theme, timing
 from .. import (chat, chat_actions, chat_history, chat_photos, chat_simple, clock, labels,
                 photopick, settings, voice)
 from ..db import NutritionDB, today_iso
+from ..shops import SHOPS
 from ..ui import fmt, food_thumb
 from .library import _food_form, _meal_dialog
 
@@ -1351,9 +1352,9 @@ def install(db: NutritionDB) -> None:
                 ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
                          ).classes("text-sm").style("overflow-wrap:anywhere")
             if food.get("price") and food.get("price_grams"):
-                shop = chat_actions.SHOPS.get(food.get("shop", ""), "")
+                shop = SHOPS.get(food.get("shop", ""))
                 ui.label(f'€ {food["price"]:.2f} for {fmt(food["price_grams"], "g")} g'
-                         + (f" at {shop}" if shop else "")).classes(
+                         + (f" at {shop.name}" if shop else "")).classes(
                     "ph-num text-xs ph-muted").mark("ask-food-price")
             ui.label(f'Per 100 g: {fmt(food["energy_kcal"], "kcal")} kcal · '
                      f'protein {fmt(food["protein_g"], "g")} g · '
@@ -1379,7 +1380,7 @@ def install(db: NutritionDB) -> None:
             def check() -> None:
                 if message.get("new_food_state", "open") != "open":
                     return
-                prefill = {**food, "source": "manual",
+                prefill = {"source": "manual", **food,
                            "image_path": labels.as_upload(message["photo"])
                            if message.get("photo") else food.get("image", "")}
                 with panel, ui.dialog().props("persistent") as form:

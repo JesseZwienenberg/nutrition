@@ -51,6 +51,13 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_kept_list(monkeypatch):
+    """The supermarkets' list is kept for the process (shops.py): none yet."""
+    from nutrition import shops
+    monkeypatch.setattr(shops, "_kept", {"until": 0.0, "shops": {}})
+
+
+@pytest.fixture(autouse=True)
 def no_photo_search(request, monkeypatch):
     """Looking for a food's photo online asks Fast for search terms, which
     would use a test's scripted client (or the real API): stubbed to the name
