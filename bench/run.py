@@ -323,20 +323,28 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
 
 
 async def _photos() -> str:
-    """TEMPORARY, never merged: the photo search's two calls to Claude, with
-    the bench's drawn photos (no photo site is asked)."""
-    import base64
-
-    from nutrition import photopick
-    folder = Path(tempfile.mkdtemp(prefix="photo-check-"))
-    db = NutritionDB(f"sqlite:///{folder}/x.db")
+    """TEMPORARY, never merged: Claude's web fetch with and without its cache."""
     client = _client()
-    terms = await photopick.search_terms(db, "Liga Evergreen krentenbiscuits", client=client)
-    thumbs = [base64.b64decode(library.photo(kind)["data"]) for kind in ("label", "product")]
-    made = await photopick.pick(db, "Proteïnepudding chocolade",
-                                [{"thumb": "", "full": ""}] * 2, client=client, thumbs=thumbs)
-    return (f"\n### The photo search\n\n- terms: {terms}\n- pick (1 is the product): {made}\n"
-            f"- counted: {chat.usage(db)}\n")
+    out = ["", "### Web fetch, cached and fresh", ""]
+    fresh = {"type": "web_fetch_20260309", "name": "web_fetch", "max_uses": 1,
+             "max_content_tokens": 5000, "use_cache": False, "allowed_callers": ["direct"]}
+    old = dict(chat.WEB_FETCH)
+    for url in ("https://www.jumbo.com/producten/arla-skyr-naturel-yoghurt-0-vet-450g-161154BKR",
+                "https://www.jumbo.com/producten/liga-evergreen-koekjes-krenten-6-x-2-stuks-225g-208912STK",
+                "https://www.jumbo.com/producten/turks-brood-500g-453486ZK"):
+        for kind, tool in (("cached", old), ("fresh", fresh), ("fresh again", fresh)):
+            chat.WEB_FETCH = tool
+            used, begin = chat.Tokens(), time.monotonic()
+            try:
+                text = await chat._page_text(client, url, used)
+                got = importer.jumbo_details(text, url)
+                out.append(f"- {kind}: {time.monotonic() - begin:.1f} s, {used.all_input} in, "
+                           f"{len(text)} characters, {got}")
+            except Exception as problem:  # noqa: BLE001
+                out.append(f"- {kind}: {time.monotonic() - begin:.1f} s, "
+                           f"{type(problem).__name__}: {str(problem)[:300]}")
+    chat.WEB_FETCH = old
+    return "\n".join(out) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
