@@ -12,6 +12,11 @@ restaurant dish, a new product. What he eats often he logs from his library
 with the quick page or the add sheet, not through the chat. So ideas that
 only speed up logging library foods have a low priority.
 
+Changed on 16 December: he does want to log simple things from his library by
+chat ("nog banaan"), as long as that is free and quick. That is built, without
+AI (see Then). Ideas that cost a call for a library food still have a low
+priority.
+
 ## The rules of the work
 
 - The ground rules of `CHAT_WISHES.md` stay: the chat never writes, nutrition
@@ -108,6 +113,10 @@ after another.
   (Actions are free there) and the workflow made frugal (#85). Blocks 1 to 4
   went live the same morning (#81 to #84).
 - [x] One whole round of the bench on Fast (14 December, commit 6b61fbe).
+- [x] Simple messages without AI (16 December, `chat_simple.py`): an amount,
+  library foods and a day are a card without a call; the rest goes to Claude.
+  Tested for free: `tests/test_chat_simple.py` also puts every situation of the
+  bench through it, and what it answers has to pass that situation's checks.
 - [ ] Jesse tries it on his phone (what to try: below).
 
 **The round after the first go** (14 December, Fast):

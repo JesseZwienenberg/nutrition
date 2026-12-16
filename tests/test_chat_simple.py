@@ -1,0 +1,478 @@
+"""Simple messages in the chat, understood without AI (nutrition/chat_simple.py):
+"nog banaan", "log 3 pannenkoeken gisteren". On the chat bench's made-up Dutch
+library. What it does not understand completely must go to Claude (None)."""
+from __future__ import annotations
+
+import shutil
+from datetime import date, timedelta
+
+import pytest
+
+from bench import cases as bench_cases
+from bench import library, run
+from nutrition import chat, chat_actions, chat_simple, settings
+from nutrition import db as db_module
+from nutrition.nutrients import NUTRIENT_KEYS
+from tests.test_chat import Scripted, response, text, use
+from tests.test_chat_photos import _attach
+from tests.test_round_trips import counting
+
+TODAY = date.today()
+
+
+def ago(days: int) -> str:
+    return (TODAY - timedelta(days=days)).isoformat()
+
+
+def add(db, name: str, portion: float = 100, label: str = "", brand: str = "", **more) -> int:
+    return db.upsert_food({"name": name, "brand": brand, "serving_grams": portion,
+                           "serving_label": label, **dict.fromkeys(NUTRIENT_KEYS, 1.0), **more})
+
+
+@pytest.fixture()
+def shelf(db):
+    """The bench library with pancakes: ``(db, ids)``."""
+    ids = library.build(db)
+    ids["pannenkoek"] = add(db, "Pannenkoek", 80, "stuk")
+    return db, ids
+
+
+def card(db, words: str, messages=(), path: str = "/") -> tuple | None:
+    """``(days ago, {food id: grams})`` of the card, or None for Claude."""
+    reply = chat_simple.answer(db, words, messages, path)
+    if reply is None:
+        return None
+    assert reply.without_ai and not reply.error and reply.cost == 0 and reply.text
+    proposal = reply.proposal
+    assert not proposal["planned"]
+    return ((TODAY - date.fromisoformat(proposal["day"])).days,
+            {i["food_id"]: i["grams"] for i in proposal["items"]})
+
+
+# --- what it understands -----------------------------------------------------------------
+@pytest.mark.parametrize("words, days, foods", [
+    # his own examples
+    ("nog banaan", 0, {"banaan": 120}),
+    ("log 3 pannenkoeken gisteren", 1, {"pannenkoek": 240}),
+    # how much
+    ("Banaan", 0, {"banaan": 120}),
+    ("Ik heb nog een banaan gegeten.", 0, {"banaan": 120}),
+    ("een halve banaan", 0, {"banaan": 60}),
+    ("½ banaan", 0, {"banaan": 60}),
+    ("1/2 banaan", 0, {"banaan": 60}),
+    ("2,5 banaan", 0, {"banaan": 300}),
+    ("anderhalve pannenkoek", 0, {"pannenkoek": 120}),
+    ("2x banaan", 0, {"banaan": 240}),
+    ("banaan x2", 0, {"banaan": 240}),
+    ("nog een keer banaan", 0, {"banaan": 120}),
+    ("2 porties havermout", 0, {"havermout": 80}),
+    ("150g havermout", 0, {"havermout": 150}),
+    ("havermout 50 gram eergisteren", 2, {"havermout": 50}),
+    ("een zalmfilet van 150 gram", 0, {"zalm": 150}),
+    ("een ons jong belegen kaas", 0, {"kaas": 100}),
+    ("0,5 liter halfvolle melk", 0, {"melk": 500}),
+    ("twee glazen halfvolle melk", 0, {"melk": 500}),
+    ("melk 2 glazen", 0, {"melk": 500}),
+    ("kopje koffie zwart", 0, {"koffie": 150}),
+    ("2 sneetjes volkoren brood", 0, {"brood_volkoren": 70}),
+    ("2 plakken kaas", 0, {"kaas": 40}),
+    # what it is called
+    ("2 gekookte eieren", 0, {"ei": 110}),
+    ("eitje", 0, {"ei": 55}),
+    ("kapsalon gegeten", 0, {"kapsalon": 500}),
+    ("pinda kaas", 0, {"pindakaas": 15}),
+    ("proteineshake", 0, {"whey": 30}),
+    ("schaaltje magere kwark", 0, {"kwark_mager": 250}),
+    ("wit brood", 0, {"brood_wit": 35}),
+    ("pizza margherita van Dr. Oetker", 0, {"pizza": 330}),
+    ("blikje cola zero gedronken", 0, {"cola": 330}),
+    ("glas melk", 0, {"melk": 250}),            # the one "Halfvolle melk"
+    ("yoghurt", 0, {"yoghurt": 150}),           # the one "Griekse yoghurt 10%"
+    ("havermoutpap", 0, {"pap": 410}),          # a meal of his
+    # more than one thing
+    ("banaan, 2 appels en 3 pannenkoeken", 0,
+     {"banaan": 120, "appel": 300, "pannenkoek": 240}),
+    ("O ja, en ook nog een stroopwafel", 0, {"stroopwafel": 30}),
+    ("2 bananen en nog een banaan", 0, {"banaan": 360}),
+    ("gisteren een banaan en een appel", 1, {"banaan": 120, "appel": 150}),
+    ("een banaan en een appel gisteren", 1, {"banaan": 120, "appel": 150}),
+    # which day
+    ("gisteravond een stroopwafel", 1, {"stroopwafel": 30}),
+    ("gisteren morgen een banaan", 1, {"banaan": 120}),
+    ("voor gisteren: 2 bananen", 1, {"banaan": 240}),
+    ("I had two stroopwafels yesterday", 1, {"stroopwafel": 60}),
+])
+def test_a_simple_message_is_a_card(shelf, words, days, foods):
+    db, ids = shelf
+    assert card(db, words) == (days, {ids[k]: grams for k, grams in foods.items()})
+
+
+@pytest.mark.parametrize("words", [
+    "", "nog een", "nog 2", "voeg toe", "gisteren", "🍌",
+    # not in his library, or only something like it
+    "broodje kroket", "banaan en een broodje kroket", "klein bolletje", "pizza", "wrap", "cola",
+    "kip", "salade", "chocolade",
+    # two foods that could both be meant
+    "kipfilet", "150 g kipfilet",
+    # an amount that his library does not know
+    "een brood", "half brood", "2 pindakaas", "een stuk pizza margherita", "fles melk",
+    "pannenkoeken", "een paar bananen", "wat havermout", "0 bananen", "150 banaan",
+    "2 bananen van 150 g", "een grote banaan",
+    # bread as well, not just what is on it
+    "2 boterhammen pindakaas", "boterham met pindakaas",
+    # a question, or something else to do
+    "Banaan?", "heb ik gisteren een banaan gegeten", "hoeveel banaan heb ik gegeten",
+    "nog geen banaan gegeten", "haal de banaan eruit", "plan een banaan",
+    "de banaan van gisteren was 100 gram", "3 pannenkoeken van gisteren",
+    "een banaan of een appel", "ik heb zin in een banaan", "doe maar een halve banaan",
+    "als één product: banaan en appel", "voeg banaan toe aan mijn bibliotheek",
+    # more days than one, or a day to come
+    "gisteren een appel en vandaag een banaan", "een banaan en gisteren een appel",
+    "een appel gisteren en een banaan", "morgen een banaan", "straks een banaan",
+    "3 pannenkoeken met stroop", "banaan " * 31,
+])
+def test_anything_else_is_for_claude(shelf, words):
+    db, _ = shelf
+    assert chat_simple.answer(db, words) is None
+
+
+def test_the_line_with_the_card_is_in_his_language(shelf):
+    db, _ = shelf
+    assert chat_simple.answer(db, "nog banaan").text == (
+        "Kaart voor vandaag: 1 regel, 107 kcal. Nog niet gelogd: pas aan wat niet klopt "
+        "en tik op Add.")
+    assert chat_simple.answer(db, "I had two stroopwafels").text.startswith(
+        "Card for today: 1 line, 274 kcal.")
+
+
+def test_it_only_reads_and_asks_the_database_little(shelf):
+    db, ids = shelf
+    before = db.entries_for_day(ago(0), include_planned=True)
+    with counting() as seen:
+        assert card(db, "2 sneetjes brood, een banaan, een appel en 3 pannenkoeken")
+    assert seen["statements"] <= 4
+    with counting() as seen:
+        assert chat_simple.answer(db, "Hoeveel eiwit heb ik vandaag gegeten?") is None
+    assert seen["statements"] == 0                  # a question costs nothing extra
+    assert db.entries_for_day(ago(0), include_planned=True) == before
+
+
+# --- which day -----------------------------------------------------------------------------
+def test_without_a_day_it_is_for_the_day_he_looks_at_and_otherwise_today(shelf):
+    db, ids = shelf
+    there = f"/today/{ago(5)}"
+    banana = {ids["banaan"]: 120}
+    assert card(db, "nog een banaan", path=there) == (5, banana)
+    assert card(db, "zet op deze dag ook een banaan", path=there) == (5, banana)
+    assert card(db, "nog een banaan", path="/today") == (0, banana)
+    assert card(db, "nog een banaan", path=f"/food/{ids['appel']}") == (0, banana)
+    # what he says about the day counts from today, whatever page it is
+    for words, days in (("vandaag een banaan", 0), ("net een banaan gegeten", 0),
+                        ("gisteren een banaan", 1)):
+        assert card(db, words, path=there) == (days, banana)
+    # a day to come, or the planner: planned or eaten? "Deze dag" is no day elsewhere
+    assert card(db, "een banaan", path=f"/today/{ago(-2)}") is None
+    assert card(db, "een banaan", path="/plan") is None
+    assert card(db, "een banaan op deze dag", path="/library") is None
+
+
+def test_a_weekday_is_the_last_one_before_today(shelf):
+    db, ids = shelf
+    names = "maandag dinsdag woensdag donderdag vrijdag zaterdag zondag".split()
+    for back in range(1, 7):
+        name = names[(TODAY - timedelta(days=back)).weekday()]
+        assert card(db, f"{name} 2 bananen") == (back, {ids["banaan"]: 240})
+        assert card(db, f"{name} eet ik een banaan") is None            # a plan
+    assert card(db, f"{names[TODAY.weekday()]} een banaan") is None     # today, or last week?
+
+
+def test_tonight_is_only_today_once_it_is_evening(shelf, monkeypatch):
+    db, ids = shelf
+    assert card(db, "vanavond een banaan") is None              # at 12:00 it is a plan
+    monkeypatch.setattr(db_module, "_clock", lambda: "19:30")
+    assert card(db, "vanavond een banaan") == (0, {ids["banaan"]: 120})
+
+
+# --- which food -----------------------------------------------------------------------------
+def test_a_product_gives_the_variation_he_had_last(shelf):
+    db, ids = shelf
+    reply = chat_simple.answer(db, "2 sneetjes brood")
+    assert [i["food_id"] for i in reply.proposal["items"]] == [ids["brood_volkoren"]]
+    assert reply.text.endswith("Van Brood nam ik Volkoren, die had je het laatst.")
+    db.add_entry(ago(1), ids["brood_wit"], 35)
+    assert card(db, "2 sneetjes brood") == (0, {ids["brood_wit"]: 70})
+    # none of them lately: Claude may ask which
+    assert card(db, "biertje") is None
+    db.add_entry(ago(3), ids["bier_weizen"], 300)
+    assert card(db, "nog een biertje") == (0, {ids["bier_weizen"]: 300})
+    assert card(db, "bier hertog jan") == (0, {ids["bier_hertog"]: 300})    # he says which
+    assert card(db, "bier heineken") is None                     # his library has the 0.0
+    assert card(db, "2 heineken 0.0") == (0, {ids["bier_00"]: 660})
+    assert "nam ik" not in chat_simple.answer(db, "bier hertog jan").text
+
+
+def test_one_word_of_a_name_is_not_enough_for_another_thing(db):
+    db.db.execute("DELETE FROM foods")
+    add(db, "Optimel drinkyoghurt aardbei", brand="Optimel")
+    add(db, "Cup-a-Soup tomaat", brand="Unox")
+    add(db, "Milka melk", brand="Milka")
+    db.create_product("Smoothie", add(db, "Banaan", 250, "flesje"))
+    add(db, "Broodje kaas tomaat")
+    for words in ("aardbeien", "tomaat", "melk", "nog een banaan", "broodje kaas", "brood"):
+        assert card(db, words) is None, words
+    assert card(db, "smoothie banaan") is not None
+    berries = add(db, "AH Aardbeien", 150, brand="AH")           # the shop may be left out
+    assert card(db, "aardbeien") == (0, {berries: 150})
+
+
+def test_every_food_goes_by_its_own_name_and_by_no_other(shelf):
+    """Whatever he types of a name: that food, or Claude. Never another one."""
+    db, _ = shelf
+    foods = db.foods(include_variations=True)
+    for food in foods:
+        name = db_module.variation_label(food)
+        assert card(db, name) == (0, {food["id"]: food["serving_grams"]}), name
+        assert card(db, f"gisteren 150 g {name}") == (1, {food["id"]: 150}), name
+        words = name.replace("(", " ").replace(")", " ").split()
+        for part in {*words, *(" ".join(words[:n]) for n in range(2, len(words)))}:
+            got = card(db, part)
+            holds = [f["id"] for f in foods if part.casefold() in
+                     f'{db_module.variation_label(f)} {f["brand"]}'.casefold()
+                     or food["id"] == f["id"]]
+            assert got is None or set(got[1]) <= set(holds), (part, got)
+
+
+def test_the_plain_one_comes_before_the_special_one(db):
+    db.db.execute("DELETE FROM foods")
+    deli = add(db, "Kipfilet (vleeswaren)", 15, "plak")
+    assert card(db, "kipfilet") == (0, {deli: 15})
+    plain = add(db, "Kipfilet", 150, "stuk")
+    assert card(db, "kipfilet") == (0, {plain: 150})
+    add(db, "Kipfilet", 100)                                     # twice the same name
+    assert card(db, "kipfilet") is None
+    zero, ten = add(db, "Griekse yoghurt 0%"), add(db, "Griekse yoghurt 10%")
+    assert card(db, "yoghurt") is None and card(db, "griekse yoghurt") is None
+    assert card(db, "griekse yoghurt 10%") == (0, {ten: 100}) and zero
+    db.archive_food(zero)
+    assert card(db, "griekse yoghurt") == (0, {ten: 100})
+
+
+def test_a_name_may_hold_a_number_or_join_two_things(db):
+    db.db.execute("DELETE FROM foods")
+    dip = add(db, "Dip en smeer", 30)
+    pizza = add(db, "Pizza 4 kazen", 350, "pizza")
+    zero = add(db, "Heineken 0.0", 330, "flesje", brand="Heineken")
+    sweets = add(db, "M&M's", 45, "zakje")
+    breakfast = add(db, "Mijn ontbijt", 400, "portion")
+    assert card(db, "mijn ontbijt") == (0, {breakfast: 400})
+    assert card(db, "dip en smeer en 2 heineken 0.0") == (0, {dip: 30, zero: 660})
+    assert card(db, "pizza 4 kazen") == (0, {pizza: 350})
+    assert card(db, "2 pizza's 4 kazen") == (0, {pizza: 700})
+    assert card(db, "zakje M&M's") == (0, {sweets: 45})
+    assert card(db, "heineken") is None                          # that is another beer
+
+
+@pytest.mark.parametrize("name, portion, label, words, grams", [
+    ("Pannenkoek", 80, "", "3 pannenkoeken", 240),          # no name for a portion: each is one
+    ("Pannenkoek", 80, "80 g", "3 pannenkoeken", 240),
+    ("Pannenkoek", 80, "portie", "3 pannenkoeken", 240),
+    ("Pannenkoeken", 80, "per stuk", "3 pannenkoeken", 240),
+    ("Pannenkoeken", 80, "grote pannenkoek", "3 pannenkoeken", 240),
+    ("AH Pannenkoeken naturel", 100, "", "3 pannenkoeken", 300),
+    ("Pannenkoeken", 240, "3 stuks (bord)", "2 pannenkoeken", 160),     # a portion is three
+    ("Pannenkoeken", 240, "3 stuks (bord)", "pannenkoeken", 240),
+    ("Pannenkoeken", 240, "portion", "3 pannenkoeken", None),           # a portion is some
+    ("Pannenkoeken", 240, "portion", "3 porties pannenkoeken", 720),
+    ("Aardbeien", 150, "bakje", "5 aardbeien", None),                   # not five of these
+    ("Aardbeien", 150, "", "5 aardbeien", None),
+    ("Aardbeien", 150, "bakje", "2 bakjes aardbeien", 300),
+    ("Aardbeien", 150, "bakje", "bakje aardbeien", 150),
+    ("Aardbeien", 150, "bakje", "bakjes aardbeien", None),              # how many?
+    ("Aardbeien", 150, "bakje", "bak aardbeien", None),                 # another size
+    ("Kwark", 250, "schaaltje", "2 kwark", 500),
+    ("Cola", 330, "blikje 330 ml", "2 cola's", 660),
+    ("Komkommer", 100, "stuk van 10 cm", "een komkommer", None),
+    ("Tarwebrood", 35, "snee brood", "een tarwebrood", None),
+    ("Tarwebrood", 35, "snee", "2 sneetjes tarwebrood", 70),
+])
+def test_what_he_counts_must_be_what_his_portion_is(db, name, portion, label, words, grams):
+    db.db.execute("DELETE FROM foods")
+    food = add(db, name, portion, label)
+    assert card(db, words) == (None if grams is None else (0, {food: grams}))
+
+
+# --- in a conversation -----------------------------------------------------------------------
+def said(words: str) -> dict:
+    return {"role": "user", "text": words}
+
+
+def answered(words: str, **more) -> dict:
+    return {"role": "assistant", "text": words, "error": False, **more}
+
+
+def test_what_may_be_a_reply_to_a_question_is_for_claude(shelf):
+    db, ids = shelf
+    asked = [said("500 g kwark gisteren"), answered("Welke kwark was dat?")]
+    failed = [said("magere kwark"), {**answered("No network."), "error": True}]
+    assert card(db, "magere kwark", asked) is None
+    assert card(db, "magere kwark", asked + failed) is None
+    told = [said("hoeveel eiwit?"), answered("80 g.")]
+    assert card(db, "magere kwark", told) == (0, {ids["kwark_mager"]: 250})
+    assert card(db, "magere kwark", asked + told) is not None
+
+
+def test_what_he_told_the_chat_to_remember_goes_before_the_name(shelf):
+    """"Met brood bedoel ik …" is kept in About you, which only Claude reads."""
+    db, ids = shelf
+    settings.set_about_me(db, "Ik ontbijt met havermout en een banaan.\n"
+                              "Met brood bedoelt hij 2 sneetjes wit brood.")
+    assert card(db, "brood") is None and card(db, "banaan en brood") is None
+    assert card(db, "banaan") == (0, {ids["banaan"]: 120})
+
+
+def test_what_he_names_next_joins_the_card_that_is_still_open(shelf):
+    db, ids = shelf
+    first = chat_simple.answer(db, "2 bananen").proposal
+    first["items"][0]["grams"] = 200                             # changed on the card
+    waiting = [said("2 bananen"), answered("Kaart.", proposal=first)]
+    both = {ids["banaan"]: 200, ids["appel"]: 150}
+    assert card(db, "en een appel", waiting) == (0, both)
+    # the same food or another kind of it may be a correction; another day is not clear
+    assert card(db, "1 banaan", waiting) is None
+    assert card(db, "gisteren een appel", waiting) is None
+    bread = [answered("Kaart.", proposal=chat_simple.answer(db, "wit brood").proposal)]
+    assert card(db, "volkoren brood", bread) is None
+    # a card that is added, cancelled or replaced is done with
+    for state in ("added", "cancelled", "replaced"):
+        done = [said("2 bananen"), answered("Kaart.", proposal=first, proposal_state=state)]
+        assert card(db, "nog een banaan", done) == (0, {ids["banaan"]: 120})
+
+
+def test_a_card_with_more_to_it_is_not_added_to(shelf):
+    db, ids = shelf
+    plain = {"items": [{"food_id": ids["banaan"], "grams": 120}]}
+    logged = db.entries_for_day(ago(1))[0]["entry_id"]
+    for call in ({**plain, "planned": True}, {**plain, "replaces": [logged]},
+                 {"items": [{"name": "Kroket", "grams": 70, "description": "x"}]},
+                 {"items": plain["items"] + [{"food_id": ids["ei"], "grams": 55}],
+                  "as_one": True}):
+        open_card = chat_actions.check(db, call)["proposal"]
+        assert card(db, "een appel", [answered("Kaart.", proposal=open_card)]) is None
+    two = [answered("Kaart.", proposal=chat_actions.check(db, plain)["proposal"])] * 2
+    assert card(db, "een appel", two) is None                    # which of the two?
+
+
+# --- the situations of the chat bench ----------------------------------------------------------
+def test_every_bench_situation_it_answers_is_answered_right(tmp_path):
+    """What is sent to the real model in bench/ (and scored there, for money),
+    here through this module: each answer must pass the situation's checks,
+    and the rest must be left to Claude."""
+    template, ids = run.make_template(tmp_path)
+    by_itself = []
+    for case in bench_cases.cases():
+        mine = shutil.copy(template, tmp_path / f"{case.id}.db")
+        db = db_module.NutritionDB(f"sqlite:///{mine}")
+        messages, replies = [], []
+        for turn in case.turns:
+            reply = (None if turn.photos else
+                     chat_simple.answer(db, turn.question, messages, turn.where or "/"))
+            if reply is None:
+                break
+            replies.append(reply)
+            messages += [said(turn.question), answered(reply.text, proposal=reply.proposal)]
+            if turn.then:
+                run._tap(db, messages[-1], turn.then)
+        if len(replies) == len(case.turns):
+            by_itself.append(case.id)
+            seen = bench_cases.Run(replies, db, ids, messages)
+            wrong = {label: check(seen) for label, check in case.checks if check(seen)}
+            assert not wrong, (case.id, wrong)
+        db.db.dispose()
+    assert by_itself == ["banaan", "kwark-variant", "halve-pizza", "wit-brood", "kapsalon",
+                         "cola", "engels", "net", "deze-dag", "gisteren-elders",
+                         "al-toegevoegd", "nog-een"]
+
+
+# --- the panel ------------------------------------------------------------------------------------
+def _no_claude():
+    raise AssertionError("Claude was asked")
+
+
+async def test_the_panel_shows_the_card_without_asking_claude(seeded, user, monkeypatch):
+    db, _ = seeded
+    banana, pancake = add(db, "Banaan", 120, "stuk"), add(db, "Pannenkoek", 80, "stuk")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", _no_claude)
+    before = len(db.entries_for_day(ago(1)))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("log 3 pannenkoeken gisteren")
+    user.find(marker="ask-send").click()
+    await user.should_see(f"Add to {ago(1)}")
+    await user.should_see("Found in your library, without AI")
+    await user.should_see("Kaart voor gisteren: 1 regel")
+    user.find(marker="ask-box").type("gisteren ook een banaan")
+    user.find(marker="ask-send").click()
+    await user.should_see("Kaart voor gisteren: 2 regels")
+    await user.should_see("Replaced by the newer proposal below.")
+    assert len(db.entries_for_day(ago(1))) == before                 # not before his tap
+    user.find(marker="ask-add").click()
+    await user.should_see("Added 2 lines from the chat", retries=20)
+    added = db.entries_for_day(ago(1))[before:]
+    assert [(r["food_id"], r["grams"]) for r in added] == [(pancake, 240), (banana, 120)]
+    assert chat.usage(db)["questions"] == 0 and chat.usage(db)["cost"] == 0
+
+
+async def test_the_panel_asks_claude_what_is_not_simple(seeded, user, monkeypatch):
+    db, _ = seeded
+    add(db, "Banaan", 120, "stuk")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(text("Dat waren er twee.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open(f"/today/{ago(3)}")
+    user.find(marker="today-ask").type("nog banaan")
+    user.find(marker="today-ask-send").click()
+    await user.should_see(f"Add to {ago(3)}", retries=20)            # the day of the box
+    assert client.sent == []
+    user.find(marker="ask-box").type("Hoeveel bananen had ik gisteren?")
+    user.find(marker="ask-send").click()
+    await user.should_see("Dat waren er twee.", retries=20)
+    # Claude knows what the card before held
+    assert "Banaan 120 g" in str(client.sent[0]["messages"][1])
+
+
+async def test_it_works_without_a_key_and_never_stands_in_the_way(seeded, user, monkeypatch):
+    db, ids = seeded
+    add(db, "Banaan", 120, "stuk")
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("banaan")
+    user.find(marker="ask-send").click()
+    await user.should_see("Add to today")
+    # something wrong in here: the message still reaches Claude
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(response(use(
+        "propose_log", {"note": "Van Claude.", "items": [
+            {"food_id": ids["oats"], "grams": 40}]}), stop="tool_use")))
+
+    def broken(*args):
+        raise RuntimeError("no such luck")
+    monkeypatch.setattr(chat_simple, "answer", broken)
+    user.find(marker="ask-box").type("havermout")
+    user.find(marker="ask-send").click()
+    await user.should_see("Van Claude.", retries=20)
+
+
+async def test_a_message_with_a_photo_is_always_for_claude(seeded, user, monkeypatch):
+    db, _ = seeded
+    add(db, "Banaan", 120, "stuk")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(text("Een mooie banaan.")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    await _attach(user, "product")
+    user.find(marker="ask-box").type("banaan")
+    user.find(marker="ask-send").click()
+    await user.should_see("Een mooie banaan.", retries=20)
+    assert client.sent[0]["messages"][-1]["content"][0]["type"] == "image"
