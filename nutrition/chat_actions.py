@@ -39,6 +39,7 @@ from urllib.parse import urlparse
 from . import chat_photos, clock
 from .db import NutritionDB, _nocase, today_iso, variation_label
 from .nutrients import NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
+from .shops import SHOPS
 
 MAX_ITEMS = 12
 MAX_GRAMS = 10_000.0
@@ -49,11 +50,9 @@ PER_100G = {"type": "object",
                            "pure alcohol (ABV% x 0.789).",
             "properties": {k: {"type": "number"} for k in FOOD_VALUES}}
 
-# The shops whose own label values, photo and price the app can get, as he calls them
-SHOPS = {"ah": "Albert Heijn", "jumbo": "Jumbo"}
 # "off": filled in by the app from a barcode (Open Food Facts); a shop: from that
-# shop itself (Albert Heijn's range, or a product page of either); "earlier": from
-# a food he logged just once before (same_as)
+# shop itself (Albert Heijn's range, or the product's page); "earlier": from a
+# food he logged just once before (same_as)
 VALUES_FROM = ("him", "web", "off", *SHOPS)
 # Which of the photos he sent may become a new food's picture: a photo of just
 # its label may not (the panel finds one online instead).
@@ -66,6 +65,14 @@ PHOTO_NUMBER = {"type": "integer",
                                "you looked up. A single photo is number 1. 0 when "
                                "they show only its label (nutrition values, "
                                "ingredients) or something else."}
+
+BARCODE = {"type": "string",
+           "description": "The barcode of a product found with search_products, as it "
+                          "stands there. When he names a shop: that shop's own."}
+LABEL_BARCODE = {"type": "string",
+                 "description": "Next to barcode, for a shop that shows no label (the "
+                                "note of search_products says so): the same product's "
+                                "barcode at Open Food Facts, for its label values."}
 
 OWN_NAME = ("Without the shop or the package size: 'Liga Evergreen krentenbiscuits', "
             "never '… (Jumbo)' or '… 225 g'.")
@@ -91,12 +98,12 @@ PROPOSE_LOG = {
         "photo of what he ate. Use food ids from search_foods; never "
         "invent an id. A food that is not in his library goes in with a name "
         "instead of a food_id, and its values come from one of: a barcode from "
-        "search_products (the app takes its label values); per_100g with "
+        "search_products (the app takes its label, and at a shop its photo and "
+        "price); per_100g with "
         "values_from 'him' when he gave them himself (typed, or on a label); "
-        "source_url alone for a product's own page on jumbo.com or ah.nl, found "
-        "with web_search (the app reads its label, photo and price there); "
         "per_100g with values_from 'web' and source_url when you read them on "
-        "another page you found; same_as when search_foods shows he "
+        "a page found with web_search (source_url alone for a supermarket's own "
+        "page of the product: the app reads it); same_as when search_foods shows he "
         "logged the same thing just once before; otherwise a description, and "
         "the app has its values per 100 g estimated by a more capable model. Either "
         "way he then chooses on the card whether it goes into his library or is "
@@ -178,9 +185,9 @@ PROPOSE_LOG = {
                                                  "what the photo shows of it; the "
                                                  "estimate of its values starts "
                                                  "from this."},
-                              "barcode": {"type": "string",
-                                          "description": "Only with name: a product "
-                                                         "found with search_products."},
+                              "barcode": {**BARCODE, "description": "Only with name. "
+                                          + BARCODE["description"]},
+                              "label_barcode": LABEL_BARCODE,
                               "per_100g": {
                                   **PER_100G,
                                   "description": "Only with name: values per 100 g "
@@ -193,13 +200,13 @@ PROPOSE_LOG = {
                                                              "(default) or 'web'."},
                               "source_url": {"type": "string",
                                              "description": "The page web_search found. "
-                                                            "A product's own page on "
-                                                            "jumbo.com or ah.nl is "
-                                                            "enough by itself: no "
-                                                            "per_100g, price or "
-                                                            "description. Any other: "
-                                                            "with values_from 'web', "
-                                                            "the page they are on."},
+                                                            "A supermarket's own page "
+                                                            "of the product is enough "
+                                                            "by itself: no per_100g, "
+                                                            "price or description. Any "
+                                                            "other: with values_from "
+                                                            "'web', the page they are "
+                                                            "on."},
                               "price": {"type": "number",
                                         "description": "With values_from 'web': the "
                                                        "price in euros that page shows "
@@ -288,6 +295,10 @@ def check(db: NutritionDB, arguments: dict) -> dict:
         if same:
             return {"error": f"there is already a food called {variation_label(same)!r} "
                              f"(id {same['id']}) in his library; use its food_id"}
+        same = _same_product(library, item)
+        if same:
+            return {"error": f"he has that very product in his library as "
+                             f"{variation_label(same)!r} (id {same['id']}); use its food_id"}
         given = None
         if item.get("per_100g") is not None:
             checked = check_food(db, {"name": name, "estimate": False,
@@ -389,6 +400,15 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                          "energy_kcal": sum(i["energy_kcal"] for i in out),
                          "together_name": together or together_default(out),
                          "as_one": bool(arguments.get("as_one")) and len(out) > 1}}
+
+
+def where_from(food: dict) -> dict:
+    """What the app itself put on a new food (``chat._from_products``,
+    ``_from_pages``): its photo, the shop, and the product its label is of."""
+    found = {k: food[k] for k in ("image", "shop") if food.get(k)}
+    if food.get("values_from") in ("off", *SHOPS):
+        found.update(source=food["values_from"], product_id=str(food.get("shop_id") or ""))
+    return found
 
 
 def _besides_values(item: dict) -> dict:
@@ -603,10 +623,11 @@ def source_text(item: dict) -> str:
              if new.get("price") and new.get("price_grams") else "")
     if origin == "him":
         return "your values"
-    if origin == "off":
-        return "label values from Open Food Facts"
+    if origin == "off":                # the price is of the shop, when he named one
+        return "label values from Open Food Facts" + (
+            f" · {price} at {SHOPS[item['shop']].name}" if price and item.get("shop") else "")
     if origin in SHOPS:
-        return f"label values from {SHOPS[origin]}" + (f" ({price})" if price else "")
+        return f"label values from {SHOPS[origin].name}" + (f" ({price})" if price else "")
     if origin == "web":
         site = urlparse(item.get("source") or "").netloc.removeprefix("www.")
         return (f"values from {site or 'a web page'} (read by Claude)"
@@ -753,7 +774,8 @@ PROPOSE_FOOD = {
         "Call it when he asks you to add or create a food or product. Values are "
         "per 100 g (per 100 ml for a drink). When he gives a label, use exactly "
         "its numbers, converted to per 100 g if the label is per portion, and "
-        "set estimate to false. Only when he has no label and asks you to "
+        "set estimate to false. A product found with search_products: its "
+        "barcode instead of values. Only when he has no label and asks you to "
         "estimate, set estimate to true and describe the food in description: "
         "a more capable model then estimates the values, which replace any you "
         "give. First check with search_foods that it is not in his library "
@@ -766,6 +788,9 @@ PROPOSE_FOOD = {
                      "library, in the language he uses for it (mostly Dutch). "
                      + OWN_NAME},
             "brand": BRAND,
+            "barcode": {**BARCODE, "description": BARCODE["description"] + " Then no "
+                        "per_100g, estimate or price: the app takes them."},
+            "label_barcode": LABEL_BARCODE,
             "description": {"type": "string",
                             "description": "With estimate true: what it is, what is "
                                            "in it and how it is made; a more capable "
@@ -788,14 +813,14 @@ PROPOSE_FOOD = {
             "source_url": {"type": "string",
                            "description": "When the values come from a page that "
                                           "web_search found in this answer (a "
-                                          "shop's product page): that page. Of a "
-                                          "product's own page on jumbo.com or "
-                                          "ah.nl the app reads the label, the "
-                                          "photo and the price itself."},
+                                          "shop's product page): that page. A "
+                                          "supermarket's own page of the product "
+                                          "the app reads itself: the label, the "
+                                          "photo and the price."},
             "photo_number": PHOTO_NUMBER,
             "note": NOTE,
         },
-        "required": ["name", "estimate", "per_100g"],
+        "required": ["name"],
     },
 }
 
@@ -823,6 +848,14 @@ def _same_name(library: list[dict], name: str, brand: str) -> dict | None:
                 and _nocase(brand) == _nocase(f["brand"] or "")):
             return f
     return None
+
+
+def _same_product(library: list[dict], food: dict) -> dict | None:
+    """The library food made from the same product as this new one (the same
+    barcode, or number at the shop), whatever he called it."""
+    source = where_from(food)
+    return next((f for f in library if f["product_id"] and (f["source"], f["product_id"])
+                 == (source.get("source"), source.get("product_id"))), None)
 
 
 def _amount(value) -> float:
@@ -907,8 +940,8 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
     if price and not price_grams:
         return {"error": "give price_grams with the price: how many grams it is for"}
     brand = str(arguments.get("brand") or "").strip()[:MAX_NAME]
-    same = None if for_form else _same_name(db.foods(include_variations=True),
-                                            name, brand)
+    library = [] if for_form else db.foods(include_variations=True)
+    same = _same_name(library, name, brand) or _same_product(library, arguments)
     if same:
         return {"error": f"there is already a food called {variation_label(same)!r} "
                          f"(id {same['id']}) in his library; use that one, or "

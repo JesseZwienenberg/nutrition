@@ -192,6 +192,16 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   package size there, for a card to log as well as for a new food. The shop
   never goes into a name, and the brand has its own place on the card, whatever
   the values come from. (16 December)
+- **A product of a supermarket costs next to nothing, at any of them.** "It cost
+  me 2 cents to add the Jumbo Evergreen (…) I think that's a lot for just a
+  single product." Most of that was the paid web search for the product's page.
+  The app now finds the page itself in Checkjebon's open list, for free; a shop
+  product costs 0.2 to 0.4 cents. And "it also has a lot of data from other
+  supermarkets, right? So we might as well just use that as well": Plus,
+  Hoogvliet, Spar and Poiesz work like Jumbo; Dirk and Vomar show no label, so
+  they give the photo and the price and Open Food Facts the values. The list's
+  own prices are not used: half of those compared were out of date. A paid
+  search only when neither the list nor Open Food Facts has it. (16 December)
 - **A product from the shop's own site comes with its photo and price.** He
   added Katja Biggetjes with the values from ah.nl, and got no picture and no
   price, "terwijl de prijs en het totaalgewicht duidelijk vermeld staan op de

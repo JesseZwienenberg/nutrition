@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from nutrition import chat, chat_actions, importer
+from nutrition import chat, chat_actions, importer, shops
 from tests.test_chat import Scripted, instructions, use
 
 PAGE = "https://www.ah.nl/producten/product/wi4189/katja-biggetjes"
@@ -62,11 +62,11 @@ def test_the_package_size_in_grams(size, grams):
 
 
 def test_which_pages_are_a_shops_product_page():
-    assert importer.shop_of(PAGE) == ("ah", "4189")
-    assert importer.shop_of("https://ah.nl/producten/product/wi12/x?x=1") == ("ah", "12")
+    assert shops.shop_of(PAGE) == ("ah", "4189")
+    assert shops.shop_of("https://ah.nl/producten/product/wi12/x?x=1") == ("ah", "12")
     for other in ("https://www.ah.nl/allerhande/recept/R-R123", "https://www.jumbo.com/x",
                   "https://example.com/producten/product/wi1", ""):
-        assert importer.shop_of(other) is None
+        assert shops.shop_of(other) is None
 
 
 def test_the_shop_gives_its_largest_photo_and_its_usual_price(shop):

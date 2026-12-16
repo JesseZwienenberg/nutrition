@@ -2,8 +2,10 @@
 krentenbiscuit van de Jumbo" gave a food called "... (Jumbo)", without a
 photo, a price or its brand. The chat only finds the product's page; the app
 reads the photo, the price and the label there, through Claude's web fetch.
-Scripted client: no network, no key. The page and its tables are in the shape
-the real ones had that day, shortened."""
+Here it is found by web search, as happens when the product is not in the open
+list (``tests/test_shops.py`` has that, and the other shops). Scripted client:
+no network, no key. The page and its tables are in the shape the real ones had
+that day, shortened."""
 from __future__ import annotations
 
 import asyncio
@@ -11,9 +13,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from nutrition import chat, chat_actions, importer, photopick
+from nutrition import chat, chat_actions, importer, photopick, shops
 from nutrition.db import today_iso
-from tests.test_chat import Scripted, instructions, response, text, use
+from tests.test_chat import Scripted, response, text, use
 
 PAGE = ("https://www.jumbo.com/producten/"
         "liga-evergreen-koekjes-krenten-6-x-2-stuks-225g-208912STK")
@@ -127,23 +129,23 @@ def _setup(monkeypatch):
 
 # --- Jumbo's page --------------------------------------------------------------------
 def test_which_pages_of_jumbo_are_a_product():
-    assert importer.shop_of(PAGE) == ("jumbo", "208912STK")
+    assert shops.shop_of(PAGE) == ("jumbo", "208912STK")
     for same in ("https://jumbo.com/producten/campina-melk-1-l-293407stk?x=1",
                  "http://www.jumbo.com/producten/campina-melk-1-l-293407STK/"):
-        assert importer.shop_of(same) == ("jumbo", "293407STK")
+        assert shops.shop_of(same) == ("jumbo", "293407STK")
     for other in ("https://www.jumbo.com/producten/koek,-snoep/liga/",
                   "https://www.jumbo.com/producten/merk/liga",
                   "https://www.jumbo.com/producten/blikje-330ml",
                   "https://www.jumbo.com/aanbiedingen/alle-liga/3016559",
                   "https://www.jumbo.com/recepten/taart-1234STK",
                   "https://notjumbo.com/producten/x-208912STK"):
-        assert importer.shop_of(other) is None, other
+        assert shops.shop_of(other) is None, other
 
 
 def test_jumbos_page_gives_the_photo_the_price_and_the_package():
-    assert importer.jumbo_details(page(), PAGE) == {
+    assert shops.read_page(page(), PAGE) == {
         "shop": "jumbo", "brand": "", "image": PHOTO, "size": "225 g", "price": 2.89,
-        "price_grams": 225.0, "values": LABEL, "error": None}
+        "price_grams": 225.0, "values": LABEL, "error": None, "prepared": False}
 
 
 @pytest.mark.parametrize("table, about, values", [
@@ -166,7 +168,7 @@ def test_jumbos_page_gives_the_photo_the_price_and_the_package():
     ("| Voedingswaarden | Per stuk |\n| --- | --- |\n| Energie | 60 kcal |", "", None),
     ("Geen informatie", "", None)])
 def test_the_label_in_the_table_on_the_page(table, about, values):
-    got = importer.jumbo_details(page(table=table, about=about), PAGE)["values"]
+    got = shops.read_page(page(table=table, about=about), PAGE)["values"]
     assert {k: round(v, 3) for k, v in got.items() if v} == (
         pytest.approx({**values, **({"sodium_mg": values["salt_g"] * 400}
                                     if "salt_g" in values else {})}, abs=0.01)
@@ -175,7 +177,7 @@ def test_the_label_in_the_table_on_the_page(table, about, values):
 
 def test_a_page_cut_off_in_the_table_gives_no_half_label():
     whole = page()
-    got = importer.jumbo_details(whole[:whole.index("| Eiwitten")], PAGE)
+    got = shops.read_page(whole[:whole.index("| Eiwitten")], PAGE)
     assert got["values"] == {} and got["price"] == 2.89
 
 
@@ -193,14 +195,14 @@ def test_a_page_cut_off_in_the_table_gives_no_half_label():
     ("Scharreleieren 10 stuks", "Prijs: € 3,19\n\n€ 0,32 per stuk", 0, 0),
     ("Krentenbollen 6 stuks", "Niet leverbaar", 0, 0)])
 def test_the_usual_price_and_the_weight_it_is_for(name, price, euros, grams):
-    got = importer.jumbo_details(page(name, price), PAGE)
+    got = shops.read_page(page(name, price), PAGE)
     assert (got["price"], got["price_grams"]) == (euros, grams)
 
 
 def test_another_page_than_the_products_gives_nothing():
     """A product that is gone, or a check for robots, answers with a page too."""
     for body in (page(sku="404868DS"), "---\ntitle: Even geduld\n---\n\n# Even geduld", ""):
-        got = importer.jumbo_details(body, PAGE)
+        got = shops.read_page(body, PAGE)
         assert (got["image"], got["price"]) == ("", 0.0) and got["error"]
 
 
@@ -285,7 +287,7 @@ async def test_without_a_label_the_estimate_has_the_photo_and_the_price(seeded):
              "description": "krentenbol"}]}, "call_2"), stop="tool_use"),
         response(use("estimates", {"foods": [guess]}, "call_3"), stop="tool_use"))
     reply = await chat.ask(db, [], "een krentenbol van de Jumbo", client=client)
-    assert "give a description too" in str(client.sent[2]["messages"][-1])
+    assert "else a description, so they are estimated" in str(client.sent[2]["messages"][-1])
     item, = reply.proposal["items"]
     new = item["new"]
     assert (item["image"], new["brand"], new["price"]) == (PHOTO, "Jumbo", 2.89)
@@ -380,15 +382,11 @@ async def test_a_new_food_for_the_library_gets_them_too(seeded, given):
     assert {k: food[k] for k in LABEL} == LABEL
 
 
-async def test_the_chat_is_told_where_jumbos_products_are(seeded):
-    db, _ = seeded
-    client = Scripted(response(text("Ok")))
-    await chat.ask(db, [], "hoi", client=client)
-    assert "own page on jumbo.com" in instructions(client.sent[0])
+def test_the_chat_is_told_that_the_page_is_enough():
     fields = chat_actions.PROPOSE_LOG["input_schema"]["properties"]["items"]["items"][
         "properties"]
     assert {"brand", "price", "price_grams"} <= set(fields)
-    assert "enough by itself" in fields["source_url"]["description"]
+    assert "enough by itself" in fields["source_url"]["description"].replace("  ", " ")
 
 
 # --- the brand, whatever the values come from --------------------------------------------

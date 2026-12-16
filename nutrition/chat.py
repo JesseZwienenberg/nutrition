@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from . import (assistant, chat_actions, chat_photos, clock, estimates, importer,
-               planner, settings)
+               planner, settings, shops)
 from .db import NutritionDB
 
 # The choice in Settings (settings "assistant_model") -> the model it means.
@@ -313,23 +313,20 @@ him to save it first. Its values, in this order: (1) the values he gave \
 himself (typed, or on a label): per_100g, values_from "him", exactly as \
 given; (1b) search_foods shows it under eaten_before (he logged the same \
 thing just once before): same_as with its once_id, so it gets the same \
-values again; (2) he names Jumbo: when search_foods does not have it, \
-web_search for the product's own page on jumbo.com, and that page as \
-source_url, without per_100g or price: the app reads the label, the photo \
-and the price there itself; (3) any other packaged product (a brand or shop \
-is named), or one that is not on jumbo.com: search_products (Albert Heijn's \
-own range when he names AH, and Open Food Facts) and, if it is there, its \
-barcode; (4) not there: web_search, for instance the shop's own product \
-page, and if a page gives the values per 100 g: per_100g with values_from \
-"web" and source_url, and the price and package size (price, price_grams) \
-that page shows; (5) only when none of these has it: a description (what it \
-is, what is in it, how it was made, what the photo shows), and the app has \
-its values estimated by a more capable model; they come back in the tool \
-result. Never give nutrient numbers for it yourself, other than those. Give \
-its brand too when it has one; the shop is never part of its name. The card \
-lets him choose, per food, whether it goes into his library or is logged \
-just this once, so do not ask him which. The card says where each food's \
-values come from; you need not repeat it.
+values again; (2) a packaged product (a brand or shop is named): \
+search_products in the same turn as search_foods, with the shop he names; \
+not in his library but there, its barcode: the app takes the label, the \
+photo and the price; (3) not there either: web_search, for instance the \
+shop's own product page, and if a page gives the values per 100 g: per_100g \
+with values_from "web" and source_url, and the price and package size \
+(price, price_grams) that page shows; (4) only when none of these has it: a \
+description (what it is, what is in it, how it was made, what the photo \
+shows), and the app has its values estimated by a more capable model; they \
+come back in the tool result. Never give nutrient numbers for it yourself, \
+other than those. Give its brand too when it has one; the shop is never part \
+of its name. The card lets him choose, per food, whether it goes into his \
+library or is logged just this once, so do not ask him which. The card says \
+where each food's values come from; you need not repeat it.
 - When photos came along, set photo_number on each food that is not in his \
 library (propose_log, propose_food): the number of the photo that shows \
 that food itself (the food, the front of its package, a plate with it on). \
@@ -513,52 +510,72 @@ def _as_called(call) -> dict:
         items = arguments.get("items")
         for item in [arguments, *(items if isinstance(items, list) else [])]:
             if isinstance(item, dict):
-                for key in ("image", "shop", "shop_id"):
+                for key in ("image", "shop", "shop_id", "listed_as"):
                     item.pop(key, None)
     return arguments
 
 
-def _from_products(arguments: dict, products: dict) -> str | None:
-    """Put the label values of products found with ``search_products`` (by
-    barcode) into the items of a ``propose_log`` call, so they come from Open
-    Food Facts and not from the model. Returns what is wrong, or None."""
-    for item in arguments.get("items") or []:
+def _from_products(items, products: dict) -> str | None:
+    """Put what ``search_products`` found into the new foods that name a
+    product by its barcode, so it comes from there and not from the model:
+    the label values (of ``label_barcode`` when the shop's own product has
+    none), and the page of a shop's product, which says the rest
+    (``_from_pages``). Returns what is wrong, or None."""
+    for item in items if isinstance(items, list) else []:
         if not isinstance(item, dict):
             continue
         if item.get("values_from") in ("off", *chat_actions.SHOPS) and not item.get("barcode"):
             return (f"values_from {item['values_from']!r} is not yours to give: "
                     "use the barcode or source_url")
-        code = str(item.get("barcode") or "").strip()
+        # a shop's product by its page, which the model has not seen, is that product too
+        by_page = (c for c, h in products.items()
+                   if h.get("page") and h["page"] == item.get("source_url"))
+        code = str(item.get("barcode") or next(by_page, "")
+                   or item.get("label_barcode") or "").strip()
         if not code or item.get("food_id") is not None:
             continue
         hit = products.get(code)
         if hit is None:
             return (f"barcode {code} was not found with search_products in this "
                     "answer; search for it first")
+        item.setdefault("name", hit["name"])
+        if hit.get("page"):
+            item.update(source_url=hit["page"], listed_as=hit["name"])
+            if item.get("per_100g") and item.get("values_from") == "him":
+                continue              # what he gave himself stays
+            code = str(item.get("label_barcode") or "").strip()
+            hit = products.get(code) or {}
+            if not hit.get("per_100g"):
+                item.pop("per_100g", None)                   # numbers of the model's own
+                item.pop("values_from", None)
+                continue
         item.update(per_100g=hit["per_100g"], values_from=hit.get("values_from", "off"),
-                    barcode=code, brand=hit.get("brand") or "", image=hit.get("image") or "",
+                    barcode=code, brand=hit.get("brand") or item.get("brand") or "",
+                    image=hit.get("image") or "", estimate=False,
                     # a shop's own price and id: from its answer, never the model's
                     price=hit.get("price") or 0, price_grams=hit.get("price_grams") or 0,
                     shop="ah" if hit.get("values_from") == "ah" else "",
                     shop_id=hit.get("shop_id") or code)
-        item.setdefault("name", hit["name"])
     return None
 
 
 async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) -> str | None:
-    """Put what a shop says about its product (``ask_shop(url)``) into the new
-    foods that name its page (``source_url``, found by web search in this
-    answer): the label values, the photo, the brand, and the price with the
-    package size. They win over what the model read in the search results,
-    which can be cut off, old or about another product. Returns what is
-    wrong, or None."""
+    """Put what a shop says about its product (``ask_shop(url, name)``) into
+    the new foods that name its page (``source_url``, found by web search in
+    this answer, or put there by ``_from_products``): the label values, the
+    photo, the brand, and the price with the package size. They win over what
+    the model read in the search results, which can be cut off, old or about
+    another product. Returns what is wrong, or None."""
     new = [i for i in (items if isinstance(items, list) else [])
            if isinstance(i, dict) and i.get("food_id") is None]
-    named = [i for i in new if importer.shop_of(str(i.get("source_url") or ""))]
-    made_up = next((i for i in named if i["source_url"] not in found_urls), None)
+    named = [i for i in new if shops.shop_of(str(i.get("source_url") or ""))]
+    made_up = next((i for i in named if i["source_url"] not in found_urls
+                    and not i.get("listed_as")), None)
     if made_up:
         return _NOT_FOUND.format(made_up.get("name"))
-    answers = await asyncio.gather(*(ask_shop(i["source_url"]) for i in named))
+    answers = await asyncio.gather(*(
+        ask_shop(i["source_url"], i.get("listed_as") or str(i.get("name") or ""))
+        for i in named))
     for item, got in zip(named, answers):
         if got:
             item["shop"] = got["shop"]
@@ -570,21 +587,35 @@ async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) ->
             if label and not his and "error" not in chat_actions.check_food(
                     db, {"estimate": False, "per_100g": label}, for_form=True):
                 item.update(per_100g=label, values_from=got["shop"], estimate=False,
-                            shop_id=importer.shop_of(item["source_url"])[1])
-        if item.get("per_100g") or (got and item.get("description")):
+                            shop_id=shops.shop_of(item["source_url"])[1])
+                if got.pop("prepared", False) and 0 < _grams(item) < PREPARED_FROM:
+                    return (f"{item.get('name')}: its label is per 100 g as it is eaten or "
+                            "drunk, with the water in, not of the powder: give grams as "
+                            "prepared (a cup of soup is about 175)")
+        if item.get("per_100g") or item.get("description"):
             continue                  # with its values, or with what to estimate them from
         return (f"{item.get('name')}: the app found no label on {item['source_url']}. "
-                "Give per_100g with values_from 'web' if you read its values there "
-                "yourself; else " + ("give a description too, so they are estimated"
-                                     if got else
-                                     "look it up with search_products, or leave out "
-                                     "source_url and give a description"))
+                "Give label_barcode too, the same product among those of Open Food Facts; "
+                "not there: " + ("" if item.get("listed_as") else
+                                 "per_100g with values_from 'web' if you read its values on "
+                                 "that page yourself, else ")
+                + "a description, so they are estimated")
     return None
 
 
-# The most a shop may take before the card shows: its app API, or its page
-# through Claude's web fetch (2 to 3 seconds when tried).
-SHOP_SECONDS = {"ah": 6, "jumbo": 10}
+PREPARED_FROM = 100     # less than this of something prepared is its powder
+
+
+def _grams(item: dict) -> float:
+    try:
+        return float(item.get("grams") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# The most a shop may take before the card shows: Albert Heijn's app API, or a
+# page through Claude's web fetch (2 to 3 seconds when tried, now and then 6).
+SHOP_SECONDS = {"ah": 6, **{shop: 10 for shop in shops.LISTED}}
 
 
 async def _page_text(client, url: str, used: Tokens) -> str:
@@ -603,16 +634,17 @@ async def _page_text(client, url: str, used: Tokens) -> str:
     return ""
 
 
-async def _ask_shop(url: str, client, used: Tokens) -> dict | None:
-    """What the shop itself says about the product on its page ``url``
-    (``importer.shop_of``), in the shape of ``importer.shop_page``. None when
-    the shop refuses or takes too long. Tokens it takes are added to ``used``."""
-    shop, _ = importer.shop_of(url)
+async def _ask_shop(url: str, name: str, client, used: Tokens) -> dict | None:
+    """What the shop itself says about the product ``name`` on its page
+    ``url`` (``shops.shop_of``), in the shape of ``importer.shop_page``. None
+    when the shop refuses or takes too long. Tokens it takes are added to
+    ``used``."""
+    shop, _ = shops.shop_of(url)
 
     async def ask() -> dict:
-        if shop == "jumbo":
-            return importer.jumbo_details(await _page_text(client, url, used), url)
-        return await asyncio.to_thread(importer.shop_page, url)
+        if shop == "ah":
+            return await asyncio.to_thread(importer.shop_page, url)
+        return shops.read_page(await _page_text(client, url, used), url, name)
     try:
         got = await asyncio.wait_for(ask(), SHOP_SECONDS[shop])
         problem = got.get("error")
@@ -824,18 +856,18 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     searches = 0                      # web searches, billed per search
     searched = False
     found_urls: set[str] = set()      # pages web search found
-    products: dict[str, dict] = {}    # Open Food Facts hits by barcode
+    products: dict[str, dict] = {}    # what search_products found, by barcode
     text = ""
     stop = ""
     nudged = False
     his_words = [question] + [m["content"] for m in history if m["role"] == "user"]
     today_meant = means_today(question)
-    shops: dict[str, dict | None] = {}    # what a shop's page says, read once
+    read: dict[str, dict | None] = {}     # what a shop's page says, read once
 
-    async def ask_shop(url: str) -> dict | None:
-        if url not in shops:
-            shops[url] = await _ask_shop(url, client, pages)
-        return shops[url]
+    async def ask_shop(url: str, name: str) -> dict | None:
+        if url not in read:
+            read[url] = await _ask_shop(url, name, client, pages)
+        return read[url]
 
     async def card_for(arguments: dict) -> tuple[dict | None, dict]:
         """One day's ``propose_log`` call checked and filled in: ``(proposal,
@@ -971,8 +1003,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 if call.name in _PROPOSE:
                     said = str(arguments.pop("note", "") or "").strip()
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
-                    wrong = (_from_products(arguments, products) or await _from_pages(
-                        db, arguments.get("items"), found_urls, ask_shop))
+                    items = arguments.get("items")
+                    wrong = (_from_products(items, products) or await _from_pages(
+                        db, items, found_urls, ask_shop))
                     if today_meant and isinstance(arguments.get("items"), list):
                         # "vandaag": today's date, whatever page he is on
                         arguments["day"] = "today"
@@ -999,17 +1032,18 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                           "Cancel button. Nothing is logged yet.",
                                   **proposal}
                 elif call.name == chat_actions.PROPOSE_FOOD["name"]:
+                    wrong = ((chat_actions.photo_unsaid([arguments]) if photos else None)
+                             or _from_products([arguments], products))
                     page = str(arguments.get("source_url") or "").strip()
-                    wrong = chat_actions.photo_unsaid([arguments]) if photos else None
-                    if not wrong and page and page not in found_urls:
+                    if not wrong and page and page not in found_urls and (
+                            not arguments.get("listed_as")):
                         wrong = ("source_url must be a page web_search found in this "
                                  "answer; search for it, or leave it out")
                     wrong = wrong or await _from_pages(db, [arguments], found_urls, ask_shop)
                     result = {"error": wrong} if wrong else chat_actions.check_food(
                         db, arguments)
                     if "proposal" in result:
-                        result["proposal"].update({k: arguments[k] for k in ("image", "shop")
-                                                   if arguments.get(k)})
+                        result["proposal"].update(chat_actions.where_from(arguments))
                     if "proposal" in result and result["proposal"]["is_estimate"]:
                         # an estimate, not a label: from a more capable model
                         guess = result["proposal"]
@@ -1085,9 +1119,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                           "opens the meal builder, to check and save "
                                           "it. Nothing is saved yet.", **meal}
                 else:
-                    if (call.name == "search_products" and not arguments.get("shop")
-                            and importer.names_ah(question)):
-                        arguments = {**arguments, "shop": "ah"}   # he named AH
+                    if call.name == "search_products" and not arguments.get("shop") and (
+                            his_shop := shops.named(question)):
+                        arguments = {**arguments, "shop": his_shop}
                     lookups.append((call.name, arguments))
                     # Not on the event loop: the planner and the analyses can
                     # take a moment, and the page should stay live meanwhile.

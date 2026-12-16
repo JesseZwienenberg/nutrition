@@ -20,6 +20,8 @@ nutrition/storage.py     photo backends (local folder / database) + shrink()
 nutrition/photo_crop.py  crop a food's photo on the server (Pillow) + the crop dialog; a web
                          photo the server can't download is cropped from the browser's copy
 nutrition/importer.py    Open Food Facts, Albert Heijn, Jumbo; never raises        no DB, no UI
+nutrition/shops.py       supermarkets: which one he names, finding a product in Checkjebon's
+                         open list, reading the label/photo/price on its page        no DB, no UI
 nutrition/nutrients.py   NUTRIENTS: the single list of what is tracked
 nutrition/planner.py     day grade and Plan-a-day maths                             pure
 nutrition/clock.py       what "today" is (the "day ends at" setting)                pure
@@ -107,7 +109,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page: label, photo, price and package; the brand; names without the shop), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -309,32 +311,36 @@ What the tests are:
   (`db.once_foods`), which `propose_log` takes as `same_as` (`chat_actions.earlier_food`,
   `values_from` "earlier"). A new food with the name of one logged once before gets its
   values without the estimator (`chat_actions.reuse_earlier`).
-  A new food on either card may carry `source_url`, a page web search found in that
-  answer (refused otherwise). A shop's product page (`importer.shop_of`: ah.nl
-  `/producten/product/wi…`, jumbo.com `/producten/…-123STK`) is all the model needs to
-  give: before the card is checked `chat._from_pages` asks the shop itself
-  (`_ask_shop`, `SHOP_SECONDS`, a page once per answer): AH's app API
-  (`importer.shop_page`), or Jumbo's page as text through Claude's web fetch
-  (`chat._page_text`, `WEB_FETCH`, on Fast; `importer.jumbo_details` reads the og: tags on
-  top, the price lines under the product's name and the table Voedingswaarden). That
-  gives the label values (`values_from` "ah" or "jumbo"), the photo (`image`, the form's
-  `image_path`, kept through the usual web-photo machinery), the usual price with the
-  package size, and from AH the brand. They win over what the model read in the search
-  results, not over values he gave himself. No label there: the photo and price stay and
-  the values are estimated. No page: the card has what the model read ("web"), or the call
-  goes back. What only the app may fill in (`image`, `shop`, `shop_id`) is taken off a
-  call first (`_as_called`, a copy).
-  The model gives every new food's `brand`, and with values it read on a page the `price`
-  and `price_grams`. Names lose a shop in brackets behind them
-  (`chat_actions.without_shop`), also where they are compared. When he names Jumbo the
-  instructions put its page before Open Food Facts. When he names AH
-  (`importer.names_ah`, in his question or the query) `search_products` gets `shop` "ah"
-  (`chat.ask` sets it) and asks AH's range first (`importer.ah_products`: AH's search, then the details of the
-  first `AH_DETAILS` hits in parallel, `assistant.AH_SECONDS`), next to Open Food Facts.
-  An AH hit's `barcode` is `ah-<webshopId>`; `_from_products` puts its values, photo,
-  price and id on the item (`values_from` "ah"; never the model's), the card shows
-  AH's photo (`ask._shop_photo`, no photo search) and the food gets source "ah",
-  `product_id` the webshopId, and the price.
+  **Products of supermarkets (16 December).** `shops.SHOPS` has the shops it knows; a new
+  one is an entry there (how he names it, its product pages, how it writes prices) and a
+  page in `tests/test_shops.py`. When he names one (`shops.named`, in his question or the
+  query) `search_products` gets `shop` (`chat.ask` sets it when the model doesn't) and puts
+  that shop's products before those of Open Food Facts (`assistant._at_the_shop`,
+  `RANGE_SECONDS`):
+  - Albert Heijn's from its app API (`importer.ah_products`: its search, then the details
+    of the first `AH_DETAILS` hits), label values and all.
+  - The others' from Checkjebon's open list (`shops.find`; 10 MB, fetched at the first
+    question after a start, kept packed in memory for `LIST_HOURS`). A hit is a name, a
+    size and the product's page; the list's prices are not used (see Pitfalls).
+  A hit's `barcode` is `<shop>-<number>`; the model gives that for either card and
+  `chat._from_products` puts the hit on the item, never the model's numbers. The page is
+  then read before the card is checked (`_from_pages` -> `_ask_shop`, `SHOP_SECONDS`, a
+  page once per answer): its text through Claude's web fetch (`_page_text`, `WEB_FETCH`,
+  on Fast, about 0.1 cent), and `shops.read_page` takes the label per 100 g
+  (`values_from` the shop), the photo (`image`, no photo search), the usual price with
+  the package size, and whether it is the page of that product at all. Dirk and Vomar
+  show no label (`Shop.label`): the model adds `label_barcode`, the same product at Open
+  Food Facts. No label anywhere: photo and price stay and the values are estimated. A
+  label of something as prepared (soup per 100 ml) with the grams of its powder goes back
+  (`PREPARED_FROM`). Values he gave himself stay next to a shop's page. A library food
+  with the same `source` and `product_id` is never added twice
+  (`chat_actions._same_product`).
+  Not in the list or at Open Food Facts: web search. A page it found (`source_url`,
+  refused when it was not found in that answer) goes the same way when it is a
+  supermarket's product page (`shops.shop_of`), else the card has what the model read
+  ("web"). What only the app may fill in (`image`, `shop`, `shop_id`) is taken off a call
+  first (`_as_called`, a copy). The model gives every new food's `brand`. Names lose a
+  shop in brackets behind them (`chat_actions.without_shop`), also where they are compared.
   **Without AI first (16 December).** `ask.send` gives a message without a new photo to
   `chat_simple.answer` before `chat.ask`: an amount, foods in his library and a day become a
   card (`Reply.without_ai`, checked by `chat_actions.check`) with no call and no cost.
@@ -548,8 +554,15 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   and kcal, `FAT`, `FASAT`, `CHOAVL`, `SUGAR-`, `FIBTG`, `PRO-`, `SALTEQ`), with numbers
   and widths often as strings; `importer._ah_nutrition` reads them (the old label walk
   found nothing there, so imports came without values).
-  Jumbo's app API hangs or is gone. Its product pages can be read by Claude's web fetch
-  (16 December); whether jumbo.com lets Cloud Run in is not known.
+  Jumbo's app API hangs or is gone. Supermarkets' product pages can be read by Claude's
+  web fetch (16 December); whether they let Cloud Run in is not known. DekaMarkt's pages
+  are not where the list says, and Lidl has none.
+- **Checkjebon's list is not equally fresh.** Compared with its versions since 26
+  September: Jumbo, Spar and Poiesz change almost daily, Lidl now and then, and Albert
+  Heijn, Plus, Dirk, Hoogvliet, DekaMarkt and Vomar not at all. Six of twelve prices
+  differed from the shop's page on 16 December. So take only the name and the page from
+  it, and expect some pages to be gone (Hoogvliet then shows a category, hence
+  `shops.read_page`'s check).
 - **The Claude SDK refuses an option it doesn't know** (a `TypeError`, before anything is
   sent). `messages.create(max_retries=0)` is one: that belongs on the client. From 8 to 16
   December it made every photo pick and its search terms fail, unseen, because those
