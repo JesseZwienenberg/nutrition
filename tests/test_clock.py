@@ -48,16 +48,14 @@ def test_a_late_snack_is_the_days_last_entry_not_its_first():
 
 
 def test_the_evening_and_the_grade_run_on_after_midnight(monkeypatch, at):
-    from nutrition import db as db_module
-    from nutrition.pages import today as today_page
+    from nutrition import db as db_module, ui
     at(NIGHT)
     monkeypatch.setattr(db_module, "_clock", lambda: "00:30")
-    monkeypatch.setattr(today_page, "_clock", lambda: "00:30")
     assert not cards.evening_ready()                    # midnight: a new morning
-    assert today_page._unfinished(today_iso())
+    assert ui.day_is_early(today_iso())
     clock.set_day_end("04:00")
     assert cards.evening_ready()                         # still that evening
-    assert not today_page._unfinished(today_iso())       # past 20:00 of that day
+    assert not ui.day_is_early(today_iso())              # past 20:00 of that day
 
 
 def test_an_entry_after_midnight_goes_to_the_day_before(db, at):

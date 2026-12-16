@@ -14,7 +14,7 @@ from nicegui import background_tasks, context, run, ui
 from nutrition import storage
 from nutrition.core import theme
 
-from . import foodsearch
+from . import clock, db as _db, foodsearch
 from .portions import portions_of
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
@@ -814,6 +814,83 @@ def grade_band(score: float) -> tuple[str, str]:
         if score >= threshold:
             return label, color
     return _GRADE_BANDS[-1][1], _GRADE_BANDS[-1][2]
+
+
+EARLY_UNTIL = "20:00"
+
+
+def day_is_early(day: str) -> bool:
+    """Whether a good part of ``day`` may still be to come: today before
+    20:00, or a day ahead. It never changes a grade, only how one looks
+    (``grade_look``). After midnight on a day that ends later, it is past
+    20:00 of that day (``clock.day_hours``)."""
+    today = _db.today_iso()
+    return day > today or (day == today and clock.day_hours(_db._clock())
+                           < clock.day_hours(EARLY_UNTIL))
+
+
+def grade_look(grade, early: bool) -> tuple[str, str]:
+    """(word, colour) for a ``planner.DayGrade``. Early in a day
+    (``day_is_early``) a low grade mostly says that the food is still to
+    come: then it is a grey "so far", not a red "Tough day". It has a colour
+    early only when there is something to tell: green when the day is good
+    already, amber or red when what is already too much keeps it from
+    becoming good (``DayGrade.at_best``)."""
+    word, color = grade_band(grade.score)
+    if not early or color == theme.GOOD:
+        return word, color
+    _, at_best = grade_band(grade.at_best)
+    return "so far", theme.MUTED if at_best == theme.GOOD else at_best
+
+
+def preliminary_badge(day: str) -> None:
+    """Beside a grade that will still change: today's, or one of foods that
+    are only planned. Early in the day in a calm colour, with a rising sun."""
+    early = day_is_early(day)
+    with ui.row().classes("items-center gap-1 no-wrap").style(
+            f"background:{theme.PRIMARY_SOFT if early else theme.CAUTION};"
+            f"color:{theme.PRIMARY if early else theme.ON_CAUTION};"
+            "border-radius:8px;padding:2px 8px;flex:0 0 auto").tooltip(
+            "Not final yet: it keeps changing as you log more").mark(
+            "grade-preliminary"):
+        if early:
+            ui.icon("wb_twilight").style("font-size:15px")
+        ui.label("PRELIMINARY").classes("text-xs font-semibold")
+
+
+def grade_summary(grade, day: str, *, about: str = "", most: int = 4) -> None:
+    """A ``planner.DayGrade`` as Today and a day's totals show it: the number,
+    and where the points went (the ``most`` worst nutrients, worst first).
+    Early in the day, what is short is not listed as lost points but named as
+    still to come. ``about`` says what is graded when that is not just what
+    is logged ("With your planned foods.")."""
+    early = day_is_early(day)
+    word, color = grade_look(grade, early)
+    with ui.row().classes("items-baseline gap-2").style("margin-top:6px"):
+        ui.label(f"{grade.score:.1f}").classes(
+            "ph-display text-4xl leading-none").style(f"color:{color}").mark("day-grade")
+        ui.label("/ 10").classes("ph-muted text-sm")
+        ui.label(word).classes("text-sm font-medium").style(
+            f"color:{color};margin-left:4px").mark("day-grade-word")
+    still_short = grade.short if early else []
+    lost = [(label, points) for label, points in grade.losses
+            if label not in still_short][:most]
+    if lost:
+        with ui.column().classes("w-full gap-0").style("margin-top:8px"):
+            for label, points in lost:
+                with ui.row().classes("items-baseline justify-between w-full no-wrap"):
+                    ui.label(label).classes("ph-muted text-xs")
+                    ui.label(f"−{points:.1f}").classes("ph-num text-xs")
+    note = about
+    if early and not about:
+        note = ("Graded as if this is all you eat "
+                f"{'today' if day == _db.today_iso() else 'that day'}.")
+    if still_short:
+        note += (f' {"Still short" if about else "Still to come"}: '
+                 f'{", ".join(still_short).lower()}.')
+    if note:
+        ui.label(note).classes("ph-muted text-xs").style("margin-top:6px").mark(
+            "day-grade-note")
 
 
 def rank_color(rank: int, total: int) -> str:

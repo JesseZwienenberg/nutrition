@@ -1,5 +1,5 @@
-"""Insights: every nutrient against its thresholds, plus a per-nutrient
-breakdown of which products/meals it came from."""
+"""Insights: the day's grade, every nutrient against its thresholds, plus a
+per-nutrient breakdown of which products/meals it came from."""
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -11,8 +11,8 @@ from nutrition.core import theme
 from .. import planner
 from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import (nutrient_breakdown, nutrient_pie_chart, portion_inputs,
-                  threshold_bar, nutrient_menu)
+from ..ui import (grade_summary, nutrient_breakdown, nutrient_pie_chart,
+                  portion_inputs, preliminary_badge, threshold_bar, nutrient_menu)
 
 
 def _nice_date(iso: str) -> str:
@@ -29,13 +29,33 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
+def _grade(day: str, totals: dict, goals: dict, entries: list[dict],
+           planned: bool) -> None:
+    """The grade of these totals, the same number as on Today, with every
+    nutrient that cost points."""
+    with ui.element("div").classes("w-full").style("max-width:480px"), theme.card(
+            pad=20, cls="w-full"):
+        with ui.row().classes("items-center justify-between w-full no-wrap"):
+            ui.label("Day grade").classes("ph-muted text-sm")
+            if day == today_iso() or any(r["planned"] for r in entries):
+                preliminary_badge(day)
+        grade = planner.day_grade(totals, goals)
+        if not entries or grade is None:
+            ui.label("Log some food to see your grade" if not entries else
+                     "Set some goals to grade your day").classes(
+                "ph-muted text-sm").style("margin-top:8px")
+            return
+        grade_summary(grade, day, about="With your planned foods." if planned else "",
+                      most=len(grade.losses))
+
+
 def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) -> None:
     day = _valid_day(day)
     totals = db.totals_for_day(day)
     goals = db.goals()
+    entries = db.entries_for_day(day, include_planned=planned)
     if planned:
-        planned_rows = [r for r in db.entries_for_day(day, include_planned=True)
-                        if r["planned"]]
+        planned_rows = [r for r in entries if r["planned"]]
         totals = {k: totals[k] + sum(r[k] or 0 for r in planned_rows)
                   for k in NUTRIENT_KEYS}
     goals = planner.day_goals(goals, totals)        # relative goals: this day's kcal
@@ -46,6 +66,8 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
             ui.navigate.to(f"/today/{day}"))).props(
             "flat no-caps dense color=dark").style(
             "margin-bottom:6px;padding-left:0")
+
+        _grade(day, totals, goals, entries, planned)
 
         with ui.column().classes("w-full gap-3"):
             ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
@@ -137,7 +159,6 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                 def draw_chart() -> None:
                     chart_holder.clear()
                     n = BY_KEY[state["nutrient"]]
-                    entries = db.entries_for_day(day, include_planned=planned)
                     rows = (db.expand_to_products(entries)
                            if state["by_product"] else entries)
                     data = nutrient_breakdown(rows, n.key,
