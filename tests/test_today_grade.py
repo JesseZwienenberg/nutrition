@@ -1,14 +1,15 @@
-"""The day's grade on Today and on the totals pages behind it: one number
-whatever the time, the planned foods' grade when nothing is logged yet, and a
-look that says it is still early."""
+"""The day's grade on Today, on the totals pages behind it and in the Diary:
+one number whatever the time, the planned foods' grade when nothing is logged
+yet, a look that says it is still early, and what a previewed food does to it."""
 from __future__ import annotations
 
 import pytest
+from nicegui import ui
 from nicegui.testing import User
 
 from nutrition import planner, settings
 from nutrition.core import theme
-from nutrition.nutrients import NUTRIENT_KEYS
+from nutrition.nutrients import NUTRIENT_KEYS, THRESHOLDS
 from tests.scenario import day, nutrients
 
 TODAY = day(0)
@@ -38,6 +39,12 @@ def _score(db, *, planned: bool = False) -> str:
     rows = db.entries_for_day(TODAY, include_planned=planned)
     totals = {k: sum(r[k] or 0 for r in rows) for k in NUTRIENT_KEYS}
     return f"{planner.day_grade(totals, db.goals()).score:.1f}"
+
+
+def _score_of(db, food: int, grams: float) -> str:
+    """The grade of a day with nothing but ``grams`` of ``food``."""
+    row = db.get_food(food)
+    return f"{planner.day_grade({k: row[k] * grams / 100 for k in NUTRIENT_KEYS}, db.goals()).score:.1f}"
 
 
 @pytest.mark.parametrize("formula", planner.FORMULAS)
@@ -86,6 +93,57 @@ async def test_too_much_already_is_not_made_to_look_calm(db, food, user: User, a
     assert _shown(user, "day-grade").style["color"] in (theme.WARN, theme.CAUTION)
     await user.should_see("Sugar")                           # what it costs is listed
     assert "sugar" not in _shown(user, "day-grade-note").text
+    color = _shown(user, "day-grade").style["color"]
+    await user.open("/diary")
+    assert _shown(user, f"grade-{TODAY}").style["color"] == color
+
+
+async def test_the_diary_has_todays_grade_in_the_same_look(db, food, user: User, at):
+    # It was red there at breakfast, while Today had it in grey.
+    db.add_entry(TODAY, food, 300)
+    db.add_entry(day(1), food, 300)                          # yesterday: as little, and over
+    for hhmm, today_color in (("08:00", theme.MUTED), ("20:00", theme.WARN)):
+        at(hhmm)
+        await user.open("/diary")
+        assert _shown(user, f"grade-{TODAY}").style["color"] == today_color
+        assert _shown(user, f"grade-{day(1)}").style["color"] == theme.WARN
+        await user.should_see(_score(db))                    # the number is the same
+
+
+async def test_a_previewed_food_shows_what_it_does_to_the_grade(db, food, user: User, at):
+    at("08:00")
+    db.add_entry(TODAY, food, 300)
+    db.add_entry(TODAY, food, 200, planned=True)
+    for url, counted in ((f"/today/{TODAY}/insights", 300),
+                         (f"/today/{TODAY}/insights/planned", 500)):
+        await user.open(url)
+        await user.should_not_see(marker="preview-grade")
+        _shown(user, "preview-food").set_value(food)         # comes with its portion, 100 g
+        before, after = _score_of(db, food, counted), _score_of(db, food, counted + 100)
+        assert _shown(user, "grade-before").text == before
+        assert _shown(user, "grade-after").text == after
+        assert _shown(user, "grade-delta").text == f"(+{float(after) - float(before):.1f})"
+        assert _shown(user, "grade-before").style["color"] == theme.MUTED     # still early
+        grams = next(e for e in user.find(ui.number).elements if e.props.get("suffix") == "g")
+        grams.set_value(1000 - counted)                      # up to a whole day
+        assert _shown(user, "grade-after").text == _score_of(db, food, 1000)
+        assert _shown(user, "grade-after").style["color"] == theme.GOOD
+        assert _shown(user, "day-grade").text == before      # the day's own grade stays as it is
+        _shown(user, "preview-food").set_value(None)
+        await user.should_not_see(marker="preview-grade")
+
+
+async def test_a_previewed_food_on_an_empty_day_or_without_goals(db, food, user: User):
+    await user.open(f"/today/{TODAY}/insights")
+    _shown(user, "preview-food").set_value(food)
+    assert _shown(user, "grade-after").text == _score_of(db, food, 100)
+    await user.should_not_see(marker="grade-before")         # there was no grade yet
+    for key, goal in db.goals().items():
+        db.set_goal(key, enabled=False, **{t: goal[t] for t in THRESHOLDS})
+    await user.open(f"/today/{TODAY}/insights")
+    _shown(user, "preview-food").set_value(food)
+    await user.should_see("No goal set")
+    await user.should_not_see(marker="preview-grade")
 
 
 async def test_planned_foods_have_a_grade_before_anything_is_logged(db, food, user: User, at):

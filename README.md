@@ -89,7 +89,8 @@ everything else.
   planned foods it also shows the grade they would bring, and with nothing
   logged yet the grade is that of the planned foods. Tap **Today's totals**
   or **With planned foods** for that grade and every nutrient against its
-  thresholds. A day can be marked **not fully logged**: it
+  thresholds; **Preview adding a food** there shows what a food would do to
+  the grade and to each nutrient. A day can be marked **not fully logged**: it
   stays in the diary but is left out of averages, records and correlations.
   Such a day says so at the top of the page, with **Mark as complete** right
   there for when you have added what was missing. A **note** for the day holds
@@ -185,7 +186,8 @@ everything else.
 - **Weight** — type your weight; see the trend and, after six weigh-ins across
   two weeks, an estimate of how much energy you use per day (your logged
   intake minus what your weight says you stored or lost), with its uncertainty.
-- **Diary** — everything you ate, a card per day, newest first; a day marked
+- **Diary** — everything you ate, a card per day with its grade, newest first
+  (until 20:00 today's grade has the same calm look as on Today); a day marked
   not fully logged says so with its date. **Go to a date** jumps back.
 - **Goals** — switch a goal on for *any* nutrient and set its five thresholds.
   Track everything; set goals only for what matters. A goal can be set per day

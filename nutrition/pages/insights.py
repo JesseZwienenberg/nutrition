@@ -11,7 +11,7 @@ from nutrition.core import theme
 from .. import planner
 from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import (grade_summary, nutrient_breakdown, nutrient_pie_chart,
+from ..ui import (grade_change, grade_summary, nutrient_breakdown, nutrient_pie_chart,
                   portion_inputs, preliminary_badge, threshold_bar, nutrient_menu)
 
 
@@ -29,18 +29,16 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
-def _grade(day: str, totals: dict, goals: dict, entries: list[dict],
-           planned: bool) -> None:
-    """The grade of these totals, the same number as on Today, with every
-    nutrient that cost points."""
+def _grade_card(day: str, grade, entries: list[dict], planned: bool) -> None:
+    """The grade of the page's totals, the same number as on Today, with every
+    nutrient that cost points. ``grade`` is None without food or without goals."""
     with ui.element("div").classes("w-full").style("max-width:480px"), theme.card(
             pad=20, cls="w-full"):
         with ui.row().classes("items-center justify-between w-full no-wrap"):
             ui.label("Day grade").classes("ph-muted text-sm")
             if day == today_iso() or any(r["planned"] for r in entries):
                 preliminary_badge(day)
-        grade = planner.day_grade(totals, goals)
-        if not entries or grade is None:
+        if grade is None:
             ui.label("Log some food to see your grade" if not entries else
                      "Set some goals to grade your day").classes(
                 "ph-muted text-sm").style("margin-top:8px")
@@ -59,6 +57,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
         totals = {k: totals[k] + sum(r[k] or 0 for r in planned_rows)
                   for k in NUTRIENT_KEYS}
     goals = planner.day_goals(goals, totals)        # relative goals: this day's kcal
+    grade = planner.day_grade(totals, goals) if entries else None
 
     subtitle = "Insights · with planned foods" if planned else "Insights"
     with theme.page_shell(_nice_date(day), subtitle=subtitle, active="today"):
@@ -67,7 +66,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
             "flat no-caps dense color=dark").style(
             "margin-bottom:6px;padding-left:0")
 
-        _grade(day, totals, goals, entries, planned)
+        _grade_card(day, grade, entries, planned)
 
         with ui.column().classes("w-full gap-3"):
             ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
@@ -85,9 +84,24 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                         return None
                     return totals[key] + food[key] * preview["grams"] / 100.0
 
+                def draw_grade() -> None:
+                    """What the previewed food does to the day's grade, above
+                    what it does to each nutrient."""
+                    after = planner.day_grade(
+                        {n.key: preview_for(n.key) for n in DISPLAY_NUTRIENTS}, goals)
+                    if after is None:                   # no goals
+                        return
+                    with ui.row().classes("items-center justify-between w-full "
+                                          "gap-2 no-wrap").mark("preview-grade"):
+                        ui.label("Day grade").classes("text-sm")
+                        with ui.row().classes("items-center gap-2 no-wrap"):
+                            grade_change(grade, after, day)
+
                 def draw_bars() -> None:
                     bars.clear()
                     with bars:
+                        if preview["food_id"] in by_id:
+                            draw_grade()
                         for n in DISPLAY_NUTRIENTS:
                             threshold_bar(n.key, totals[n.key], goals.get(n.key),
                                          preview_total=preview_for(n.key))
@@ -118,7 +132,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                         food_options, label="Preview adding a food",
                         with_input=True, clearable=True).props(
                         "outlined dense").classes("grow").style(
-                        "min-width:200px")
+                        "min-width:200px").mark("preview-food")
                     picker.on_value_change(on_pick)
                     amount_holder = ui.row().classes("items-end gap-2")
 
