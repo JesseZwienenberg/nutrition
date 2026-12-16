@@ -3,8 +3,9 @@ on. A round button (bottom left on a phone, bottom right on a wide screen) is
 on every page; the panel can be put away and brought back, and the
 conversation stays while you move between pages in the same tab.
 
-The conversation loop is ``chat.py``; this only shows it. ``install`` is
-called for every page by the page wrapper in ``main.py``.
+The conversation loop is ``chat.py``; this only shows it. A simple message
+("nog een banaan") is answered by ``chat_simple.py``, without AI, when it can
+be. ``install`` is called for every page by the page wrapper in ``main.py``.
 
 The conversation is kept in the server's memory for this browser tab
 (``app.storage.tab``), and for a day in the database as well
@@ -20,8 +21,8 @@ from nicegui import app, background_tasks, run, ui
 
 from nutrition.core import theme, timing
 
-from .. import (chat, chat_actions, chat_history, chat_photos, clock, labels, photopick,
-                settings, voice)
+from .. import (chat, chat_actions, chat_history, chat_photos, chat_simple, clock, labels,
+                photopick, settings, voice)
 from ..db import NutritionDB, today_iso
 from ..ui import fmt, food_thumb
 from .library import _food_form, _meal_dialog
@@ -634,6 +635,8 @@ def install(db: NutritionDB) -> None:
                     looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
                     parts = ([f"Looked up: {looked}"] if looked else []) + (
                         [_money(m["cost"])] if m["cost"] else [])
+                    if m.get("without_ai"):
+                        parts = ["Found in your library, without AI"]
                     if parts:
                         ui.label(" — ".join(parts)).classes("ph-muted").style(
                             "font-size:10.5px;margin-top:6px")
@@ -1485,6 +1488,14 @@ def install(db: NutritionDB) -> None:
         state.pop("kept", None)
         draw()
 
+    def without_ai(question: str) -> chat.Reply | None:
+        """The card for a simple message, or None: then Claude answers."""
+        try:
+            return chat_simple.answer(db, question, _store()["messages"], here["path"])
+        except Exception as problem:            # never in the way of the chat
+            print(f"chat: not read without AI: {type(problem).__name__}: {problem}")
+            return None
+
     async def send(text: str | None = None) -> None:
         state = _store()
         if coming["n"] > 0 and not state["busy"] and not await all_here():
@@ -1502,18 +1513,22 @@ def install(db: NutritionDB) -> None:
         state["last_photos"] = photos             # they go along with follow-ups too
         earlier = _history(state["messages"])
         foods = chat_photos.foods_here(state["messages"])
+        # "Nog een banaan", "3 pannenkoeken gisteren": from his library, at once
+        # and for free. What that does not understand goes to Claude.
+        reply = None if fresh else without_ai(question)
         state["messages"].append({"role": "user", "text": question,
                                   **({"photos": [_small(p) for p in fresh]}
                                      if fresh else {})})
-        state["busy"] = True
-        draw()
-        try:
-            reply = await chat.ask(db, earlier, question, photos=photos, foods=foods,
-                                   where=chat.where_text(here["path"], here["detail"]),
-                                   added=added_so_far(state["messages"]),
-                                   estimate_later=True)
-        except Exception as problem:            # chat.ask should not raise; be sure
-            reply = chat.Reply(f"Something went wrong: {problem}", error=True)
+        if reply is None:
+            state["busy"] = True
+            draw()
+            try:
+                reply = await chat.ask(db, earlier, question, photos=photos, foods=foods,
+                                       where=chat.where_text(here["path"], here["detail"]),
+                                       added=added_so_far(state["messages"]),
+                                       estimate_later=True)
+            except Exception as problem:        # chat.ask should not raise; be sure
+                reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page
         # while waiting, the answer is there when you open the panel again.
         if reply.proposal:
@@ -1532,6 +1547,7 @@ def install(db: NutritionDB) -> None:
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,
             "proposal": reply.proposal, "new_food": reply.new_food,
             "changes": reply.changes, "meal": reply.meal, "remember": reply.remember,
+            **({"without_ai": True} if reply.without_ai else {}),
             # without it, the food gets a photo by itself when saved (auto_photo)
             **({"photo": his_photo} if his_photo else {})})
         answered = len(state["messages"]) - 1

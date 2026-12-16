@@ -194,8 +194,8 @@ def _chat_box(state: dict) -> None:
     """Tell the chat what you ate, right on the day: what is typed here is
     sent to the chat, which opens with its card for this day, each time in a
     new conversation (the one before is under Earlier conversations). For
-    what is not in the library (something eaten out, something new); the
-    button above is for the foods that are."""
+    what is not in the library (something eaten out, something new), and for
+    a quick "2 bananen", which the chat finds in the library without AI."""
     from . import ask
 
     async def send() -> None:

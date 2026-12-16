@@ -448,6 +448,7 @@ class Reply:
     more: list[dict] = field(default_factory=list)   # cards for other days he named
     remember: str | None = None    # a line to remember, waiting for his tap
     picture: dict | None = None    # which photo of his becomes which food's picture
+    without_ai: bool = False       # a simple message, answered by chat_simple.py: no call
     # With ``estimate_later``: a card whose new foods still need their values
     # has ``estimating`` True; ``await reply.finish(card)`` fills them in (in
     # place) and returns ``(what went wrong or None, dollars)``.

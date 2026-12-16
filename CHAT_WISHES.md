@@ -17,8 +17,10 @@ only after asking him (#80). The order of work is in `CHAT_PLAN.md`.
 
 What the chat is mostly for (13 December): "De chat is voornamelijk voor
 dingen die ik eenmalig eet of voor het eerst." What he eats often he logs
-from his library, not through the chat. And every wish here is a floor, not a
-ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
+from his library, not through the chat. Since 16 December the chat is for
+simple things from his library too, as long as that costs nothing (Simple
+things without AI, below). And every wish here is a floor, not a ceiling: "Zie
+CHAT_WISHES.md als ondergrens, niet als plafond."
 
 ## Ground rules
 
@@ -36,6 +38,15 @@ ceiling: "Zie CHAT_WISHES.md als ondergrens, niet als plafond."
   are read from the prompt cache; a card needs no round to describe it; one
   search looks up everything; the same thing twice is not estimated twice.
   (13 December)
+- **Simple things without AI.** "Stel dat je zegt, nog banaan. Dan wil ik
+  eerst zonder AI gaan kijken in mijn library of er een product is dat banaan
+  heet. En dat dan 1 keer loggen op vandaag. (…) Mocht er niks matchend gevonden
+  zijn in mijn library of iets anders aan het bericht niet begrepen worden, dan
+  wil ik het met AI doen." So "log 3 pannenkoeken gisteren" is a card at once,
+  without a call; one word that is not understood and the whole message goes to
+  Claude. It is still a card he adds himself. Why: the few cents kept him from
+  logging things from his library by chat, and the answer took a moment.
+  (16 December; `chat_simple.py`)
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)
