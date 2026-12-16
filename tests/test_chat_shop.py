@@ -71,8 +71,9 @@ def test_which_pages_are_a_shops_product_page():
 
 def test_the_shop_gives_its_largest_photo_and_its_usual_price(shop):
     got = importer.shop_page(PAGE)
-    assert got == {"shop": "ah", "image": "https://static.ah.nl/k800", "size": "255 g",
-                   "price": 1.79, "price_grams": 255.0, "values": {}, "error": None}
+    assert got == {"shop": "ah", "brand": "", "image": "https://static.ah.nl/k800",
+                   "size": "255 g", "price": 1.79, "price_grams": 255.0, "values": {},
+                   "error": None}
     assert shop.asked == ["4189"]
     no_size = importer.shop_details({"priceBeforeBonus": 1.79, "salesUnitSize": "per stuk"})
     assert (no_size["price"], no_size["price_grams"]) == (0.0, 0.0)  # a price for what?
@@ -129,7 +130,7 @@ async def test_a_page_web_search_did_not_find_is_refused(seeded, shop):
 async def test_a_slow_shop_does_not_hold_the_card_back(seeded, monkeypatch):
     import time
     db, _ = seeded
-    monkeypatch.setattr(chat, "SHOP_SECONDS", 0.2)
+    monkeypatch.setitem(chat.SHOP_SECONDS, "ah", 0.2)
     monkeypatch.setattr(importer, "shop_page", lambda url: time.sleep(1) or {})
     reply = await chat.ask(db, [], "Voeg katja biggetjes toe",
                            client=Scripted(_found(price=1.79, price_grams=255)))

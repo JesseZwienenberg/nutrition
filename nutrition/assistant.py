@@ -217,10 +217,11 @@ def search_products(db: NutritionDB, query: str = "", shop: str = "") -> dict:
     """Packaged products, for a product that is not in his library: name,
     brand, barcode and the label values per 100 g. When he names Albert Heijn
     (shop "ah"), from AH's own range first, with its price and package size;
-    then from Open Food Facts. Search with the brand or shop and the product
-    name, in Dutch ("jumbo dip en smeer"). To log one, give its barcode in
-    propose_log; the app then uses these values exactly. Reads only, from the
-    internet."""
+    then from Open Food Facts. When he names Jumbo, look for the product's
+    page on jumbo.com with web_search before this. Search with the brand or
+    shop and the product name, in Dutch ("milbona skyr naturel"). To log one,
+    give its barcode in propose_log; the app then uses these values exactly.
+    Reads only, from the internet."""
     query = str(query or "").strip()
     if not query:
         raise ToolError("give a query: brand or shop and product name")

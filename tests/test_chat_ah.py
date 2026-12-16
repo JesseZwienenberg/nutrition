@@ -276,6 +276,28 @@ async def test_a_food_from_an_ah_page_gets_ahs_own_label(seeded, ah):
     assert (food["price"], food["price_grams"], food["is_estimate"]) == (2.29, 200, 0)
 
 
+async def test_a_product_to_log_from_an_ah_page_gets_them_too(seeded, ah):
+    """propose_log with an AH page: AH's label, photo, price and brand."""
+    db, _ = seeded
+    page = "https://www.ah.nl/producten/product/wi4711/katjes-sour-alpaca-cola"
+    found = NS(content=[
+        NS(type="web_search_tool_result", tool_use_id="srv_1",
+           content=[NS(type="web_search_result", url=page, title="Alpaca cola")]),
+        use("propose_log", {"items": [{
+            "name": "Alpaca cola (AH)", "grams": 30, "values_from": "web",
+            "source_url": page, "price": 1.5, "price_grams": 100,
+            "per_100g": {"energy_kcal": 300, "carbs_g": 70, "protein_g": 5, "fat_g": 1}}]})],
+        stop_reason="tool_use", usage=NS(input_tokens=2000, output_tokens=100))
+    reply = await chat.ask(db, [], "30 g alpaca cola", client=Scripted(found))
+    item, = reply.proposal["items"]
+    assert (item["name"], item["energy_kcal"], item["new"]["carbs_g"]) == (
+        "Alpaca cola", 102, 77)
+    assert reply.proposal["energy_kcal"] == 102 and item["image"].endswith("800x800_JPG")
+    assert (item["new"]["brand"], item["new"]["price"]) == ("Katjes", 2.29)
+    assert chat_actions.source_text(item) == (
+        "label values from Albert Heijn (€ 2.29 for 200 g)")
+
+
 # --- on the card ---------------------------------------------------------------------
 async def test_the_card_shows_ahs_photo_and_into_my_library_keeps_it_all(
         seeded, user, monkeypatch, ah, no_off):
