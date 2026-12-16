@@ -29,7 +29,8 @@ priority.
   after asking him. Spent so far: $4.31 for the baseline (13 December, Fast
   and Balanced), $0.12 for the round after the first go (14 December, Fast),
   $0.07 for the photo situations (15 December, Fast, four small runs; all
-  right in the last run of each).
+  right in the last run of each), $0.38 for Jumbo's product pages (16 December,
+  Fast, seven small runs; each web search is a cent).
 - **GitHub Actions.** The repository is public since 14 December, so its
   minutes are free; the workflow is frugal anyway (see CLAUDE.md, Pitfalls).
 - Build in a few pull requests, each with ordinary tests (free), merged when

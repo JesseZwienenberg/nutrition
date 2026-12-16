@@ -461,17 +461,27 @@ own analyses, so its numbers are the ones the pages show:
 
 ### It looks things up online
 
-For a product that isn't in your library ("dip en smeer van de Jumbo"), the
+For a product that isn't in your library ("skyr naturel van Milbona"), the
 chat first searches **Open Food Facts** (free). When it finds the product,
 the app takes the label values from there itself, by barcode, and the card
 says "label values from Open Food Facts"; Into my library then keeps the
 barcode and the product photo. Not on Open Food Facts: it **searches the
 web** (Claude's own web search, at most three searches per question, from
 the Netherlands), for instance the shop's product page. Values it reads on a
-page show as "values from jumbo.com (read by Claude)", and the app only
+page show as "values from plus.nl (read by Claude)", and the app only
 accepts them from a page that search really found. Only when neither has
 the product are the values estimated (Balanced or Best, see below). Your own
 values always come first.
+
+**Name Albert Heijn or Jumbo and the product comes from there**, with its label
+values, its photo, its brand and its usual price (not an offer) with the package
+size: from AH's own range ("alpaca cola van de AH"), or from the product's page
+on jumbo.com ("krentenbiscuits van de Jumbo"), which Claude searches for and the
+app then reads. The card says so, for example "label values from Jumbo (€ 2.89
+for 225 g)", and Into my library puts it all in the food form for you to check.
+A page without a label gives the photo and the price, and the values are
+estimated; when the shop can't be reached, the chat looks further as above. The
+shop never becomes part of the name.
 
 It also estimates amounts itself: "three quarters of a baguette" becomes
 grams from what a baguette usually weighs (searching the web if unsure), and
@@ -484,9 +494,9 @@ first; the card comes at once and says the amount. Had less? Say so, or
 change it on the card.
 
 A web search costs about 1 cent ($10 per 1,000) on top of the tokens, and
-the pages it reads count as input; it is in the panel's monthly total. If web
-search is switched off for your key (Claude Console → Settings →
-Capabilities), the chat simply goes on without it.
+the pages it reads count as input (Jumbo's page: about a tenth of a cent); it
+is in the panel's monthly total. If web search is switched off for your key
+(Claude Console → Settings → Capabilities), the chat simply goes on without it.
 
 **As one product.** When a card has two or more lines, a switch **As one
 product** logs the whole as one item just this once, with a name you can

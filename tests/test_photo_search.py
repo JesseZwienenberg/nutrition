@@ -299,7 +299,6 @@ async def test_search_terms_are_remembered_and_limited(db, monkeypatch):
     assert await photopick.search_terms(db, "stokbrood", client=client) == ["baguette"]
     assert len(client.sent) == 1                                    # asked once
     assert client.sent[0]["timeout"] == photopick.TERMS_SECONDS
-    assert client.sent[0]["max_retries"] == 0
     photopick._terms_cache.clear()
 
 

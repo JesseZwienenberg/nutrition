@@ -285,8 +285,8 @@ def _whole_photo(proposal: dict) -> str | None:
 async def _image_for(item: dict) -> str:
     """The ``image_path`` for a new food from a chat card: the photo sent in
     the chat, else the one found online (Claude's crop), else the product's
-    photo URL from Open Food Facts, else the picture it had the last time
-    he logged it (``same_as``), else none."""
+    photo URL from the shop or Open Food Facts, else the picture it had the
+    last time he logged it (``same_as``), else none."""
     if item.get("photo"):
         return labels.as_upload(item["photo"])
     if item.get("web_photo"):
@@ -299,13 +299,10 @@ async def _image_for(item: dict) -> str:
     return item.get("image") or item.get("image_path") or ""
 
 
-SHOPS = {"ah": "Albert Heijn"}      # importer.shop_page's shops, as he calls them
-
-
 def _shop_photo(item: dict) -> str:
-    """The shop's own photo of a new food on a card whose values came from
-    Albert Heijn's range: its picture, so no photo is looked up for it."""
-    return item.get("image", "") if item.get("values_from") == "ah" else ""
+    """The shop's own photo of a new food on a card, from its range or its
+    product page (``shop``): its picture, so no photo is looked up for it."""
+    return item.get("image", "") if item.get("shop") else ""
 
 # One tap on a card for a smaller or a larger portion than the chat took.
 SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
@@ -942,7 +939,11 @@ def install(db: NutritionDB) -> None:
                 with ui.column().classes("w-full gap-0").style(
                         f"border-top:1px solid {theme.LINE};padding:6px 0"
                         if index else "padding:6px 0"):
-                    with ui.row().classes("items-center w-full no-wrap gap-2"):
+                    # A new food has a photo and says where its values come from:
+                    # on a phone its amount then gets a line of its own, instead of
+                    # squeezing those words into a strip.
+                    with ui.row().classes("items-center w-full gap-2"
+                                          + ("" if new else " no-wrap")):
                         shown = (_small(item["photo"]) if item.get("photo") else
                                  item["web_photo"]["thumb"] if item.get("web_photo")
                                  else _shop_photo(item))
@@ -968,7 +969,8 @@ def install(db: NutritionDB) -> None:
                                         f"position:absolute;top:-8px;right:-8px;"
                                         f"background:{theme.PAPER}").mark(
                                         f"ask-no-photo-{index}")
-                        with ui.column().classes("gap-0 grow").style("min-width:0"):
+                        with ui.column().classes("gap-0 grow").style(
+                                "min-width:0" + (";flex-basis:170px" if new else "")):
                             ui.label(item["name"]).classes("text-sm").style(
                                 "overflow-wrap:anywhere")
                             if new and item.get("values_from"):
@@ -996,28 +998,30 @@ def install(db: NutritionDB) -> None:
                                 # how far off it may be, for the grams on the card
                                 range_labels.append((item, ui.label().classes(
                                     "text-xs ph-muted").mark(f"ask-range-{index}")))
-                        if is_open:
-                            def set_grams(e, it=item) -> None:
-                                try:
-                                    it["grams"] = float(e.value or 0)
-                                except (TypeError, ValueError):
-                                    it["grams"] = 0.0
-                                recount()
-                            ui.number(value=item["grams"], step=5).props(
-                                'dense outlined suffix=g aria-label="Grams"').classes(
-                                "ph-num").style("width:96px;flex:0 0 auto").on_value_change(
-                                set_grams).mark(f"ask-grams-{index}")
-                        else:
-                            ui.label(f'{fmt(item["grams"], "g")} g').classes(
-                                "ph-num text-xs ph-muted").style("white-space:nowrap")
-                        kcal_labels.append(ui.label().classes(
-                            "ph-num text-xs ph-muted").style(
-                            "white-space:nowrap;min-width:58px;text-align:right"))
-                        if is_open:
-                            ui.button(icon="close", on_click=lambda i=index: leave_out(i)
-                                      ).props('flat round dense color=grey-7 '
-                                              'aria-label="Leave this one out"').mark(
-                                f"ask-leave-{index}")
+                        with ui.row().classes("items-center no-wrap gap-2").style(
+                                "flex:0 0 auto;margin-left:auto"):
+                            if is_open:
+                                def set_grams(e, it=item) -> None:
+                                    try:
+                                        it["grams"] = float(e.value or 0)
+                                    except (TypeError, ValueError):
+                                        it["grams"] = 0.0
+                                    recount()
+                                ui.number(value=item["grams"], step=5).props(
+                                    'dense outlined suffix=g aria-label="Grams"').classes(
+                                    "ph-num").style("width:96px;flex:0 0 auto").on_value_change(
+                                    set_grams).mark(f"ask-grams-{index}")
+                            else:
+                                ui.label(f'{fmt(item["grams"], "g")} g').classes(
+                                    "ph-num text-xs ph-muted").style("white-space:nowrap")
+                            kcal_labels.append(ui.label().classes(
+                                "ph-num text-xs ph-muted").style(
+                                "white-space:nowrap;min-width:58px;text-align:right"))
+                            if is_open:
+                                ui.button(icon="close", on_click=lambda i=index: leave_out(i)
+                                          ).props('flat round dense color=grey-7 '
+                                                  'aria-label="Leave this one out"').mark(
+                                    f"ask-leave-{index}")
                     if new and is_open:
                         # One tap for a smaller or larger portion than the chat
                         # took: the amount of something eaten out is a guess.
@@ -1347,7 +1351,7 @@ def install(db: NutritionDB) -> None:
                 ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
                          ).classes("text-sm").style("overflow-wrap:anywhere")
             if food.get("price") and food.get("price_grams"):
-                shop = SHOPS.get(food.get("shop", ""), "")
+                shop = chat_actions.SHOPS.get(food.get("shop", ""), "")
                 ui.label(f'€ {food["price"]:.2f} for {fmt(food["price_grams"], "g")} g'
                          + (f" at {shop}" if shop else "")).classes(
                     "ph-num text-xs ph-muted").mark("ask-food-price")
@@ -1615,7 +1619,7 @@ def install(db: NutritionDB) -> None:
         Claude's pick, cropped as Claude suggests when it is used. The cross
         on the card leaves it off."""
         wanted = [i for i in proposal["items"] if not i.get("food_id")
-                  and not i.get("photo") and not _shop_photo(i)   # AH's own photo
+                  and not i.get("photo") and not _shop_photo(i)   # the shop's own
                   and not i.get("image_path")][:CARD_PHOTOS]   # it has last time's
         if not wanted or not chat.available():
             return
@@ -1625,7 +1629,8 @@ def install(db: NutritionDB) -> None:
             with panel:
                 draw()
         found = await asyncio.gather(*(photopick.find(db, {
-            "name": i["name"], "brand": (i.get("new") or {}).get("brand", ""),
+            "name": i["name"],
+            "brand": (i.get("new") or {}).get("brand") or i.get("brand", ""),
             "source": (i.get("new") or {}).get("source", ""),
             "product_id": (i.get("new") or {}).get("product_id", "")}) for i in wanted),
             return_exceptions=True)
