@@ -21,7 +21,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from .nutrients import DISPLAY_NUTRIENTS, NUTRIENTS, THRESHOLDS, goal_scale
+from .nutrients import (DISPLAY_NUTRIENTS, NUTRIENTS, REFERENCE_KCAL, THRESHOLDS,
+                        Nutrient, goal_scale)
 
 _MAX_PORTIONS = 6         # "Compute best planning": most portions of one food it tries
 # The single "next food" suggestion stays near what a person would actually
@@ -205,58 +206,79 @@ class DayGrade:
     # (label, points) for every nutrient that cost something, worst first.
     # The points add up to ``10 - score``: each nutrient's share of the miss.
     losses: list[tuple[str, float]] = field(default_factory=list)
-    # v2, unfinished day only: nutrients still under their healthy band, which
-    # were left out of the score because the day can still fix them.
-    to_go: list[str] = field(default_factory=list)
+    # The labels in ``losses`` that are under their healthy band: eating more
+    # can still bring those points in. The others are over theirs.
+    short: list[str] = field(default_factory=list)
+    # What the day could still end on: the score counting only what is already
+    # too much for a whole day. Shown nowhere; ``ui.grade_look`` tells "the
+    # food is still to come" from "already too much" by it.
+    at_best: float = 10.0
 
 
-def day_grade(totals: dict[str, float], goals: dict[str, dict],
-              unfinished: bool = False) -> DayGrade | None:
+def _cost(nutrient: Nutrient, value: float, goal: dict) -> float:
+    """What a nutrient at ``value`` costs the day grade (its weighted penalty),
+    in the formula in use."""
+    if _formula != "v2":
+        return _penalty(value, goal, nutrient.low_weight, nutrient.high_weight)
+    weight = nutrient.low_weight if value < goal["healthy_low"] else nutrient.high_weight
+    return _compress(_penalty(value, goal)) * weight
+
+
+def _score(cost: float) -> float:
+    """The 1-10 score of a day whose nutrients cost this much together."""
+    return round(_soften_low_grade(min(10.0, 10.0 - cost * _GRADE_SCALE)), 1)
+
+
+def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | None:
     """A single 1-10 grade for a day's totals, weighted by how much each
     nutrient actually matters for health rather than treating every goal
     miss the same — exceeding the saturated fat threshold costs far more
     than falling short on fiber (see Nutrient.low_weight/high_weight).
     None if no goal is enabled, since there'd be nothing to grade against.
 
-    With the "v2" formula (see ``set_formula``) two things differ: a miss past
-    the unhealthy edge is compressed (``_compress``), and for a day that is
-    still going on (``unfinished=True``) only what can't be undone counts, so
-    being short of calories or protein at lunchtime costs nothing yet and is
-    listed in ``to_go`` instead. Classic ignores ``unfinished``."""
+    The grade is for these totals as if they are all that is eaten that day,
+    whatever the time: a day still going on gets no milder number (v2 had one
+    until 20:00, and the same food with two grades was confusing). What lets a
+    page say that it is early is in ``short`` and ``at_best``.
+
+    The "v2" formula (see ``set_formula``) compresses a miss past the
+    unhealthy edge (``_compress``)."""
     enabled = [n for n in DISPLAY_NUTRIENTS
               if goals.get(n.key) and goals[n.key]["enabled"]]
     if not enabled:
         return None
     goals = day_goals(goals, totals)       # a goal per 1,000 kcal: for this day's kcal
-    v2 = _formula == "v2"
-    weighted = 0.0
+    full_day = max(totals.get("energy_kcal") or 0.0,
+                   (goals.get("energy_kcal") or {}).get("ideal") or REFERENCE_KCAL)
+    weighted = too_much = 0.0
     parts: list[tuple[float, str]] = []
-    to_go: list[str] = []
+    under: set[str] = set()
     for n in enabled:
         value, goal = totals.get(n.key, 0.0), goals[n.key]
-        if v2:
-            below = value < goal["healthy_low"]
-            if unfinished and below:
-                if n.low_weight > 0:
-                    to_go.append(n.label)
-                continue
-            units = _penalty(value, goal, 1.0, 1.0)
-            p = _compress(units) * (n.low_weight if below else n.high_weight)
-        else:
-            p = _penalty(value, goal, n.low_weight, n.high_weight)
+        p = _cost(n, value, goal)
         weighted += p
-        if p > 0:
-            parts.append((p, n.label))
-    raw = min(10.0, 10.0 - weighted * _GRADE_SCALE)
-    score = round(_soften_low_grade(raw), 1)
+        if p <= 0:
+            continue
+        parts.append((p, n.label))
+        if value < goal["healthy_low"]:
+            under.add(n.label)
+            continue
+        # A goal per 1,000 kcal grows as the day's calories do, so what is over
+        # it at breakfast may be fine by the evening.
+        goal = goals_for({n.key: goal}, full_day)[n.key]
+        if value > goal["healthy_high"]:
+            too_much += _cost(n, value, goal)
+    score = _score(weighted)
     parts.sort(key=lambda t: t[0], reverse=True)
     lost = 10.0 - score
     losses = ([(label, round(lost * p / weighted, 1)) for p, label in parts]
               if weighted > 0 else [])
+    losses = [(label, pts) for label, pts in losses if pts >= 0.05]
     return DayGrade(score,
                     [label for p, label in parts if p > _GRADE_OFFENDER_MIN][:3],
-                    [(label, pts) for label, pts in losses if pts >= 0.05],
-                    to_go)
+                    losses,
+                    [label for label, _ in losses if label in under],
+                    _score(too_much))
 
 
 def plan_totals(items: list[tuple[dict, float]]) -> dict[str, float]:

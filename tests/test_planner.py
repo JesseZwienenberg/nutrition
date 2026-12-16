@@ -82,23 +82,30 @@ def test_losses_add_up_to_the_points_lost():
     assert planner.day_grade(_ideal_day(), goals).losses == []
 
 
-def test_an_unfinished_day_is_not_blamed_for_what_is_still_to_come(v2):
+@pytest.mark.parametrize("formula", planner.FORMULAS)
+def test_a_grade_tells_what_is_short_from_what_is_too_much(formula, v2):
+    planner.set_formula(formula)
     goals = _goals()
     lunch = {k: v * 0.4 for k, v in _ideal_day().items()}       # 40% of everything
-    so_far = planner.day_grade(lunch, goals, unfinished=True)
-    assert so_far.score == 10.0
-    assert {"Calories", "Protein", "Fiber"} <= set(so_far.to_go)
-    assert planner.day_grade(lunch, goals).score < 8             # the same day, finished
-    # ...but what can't be undone still counts at lunchtime
-    over = dict(lunch, sugar_g=goals["sugar_g"]["unhealthy_high"])
-    assert planner.day_grade(over, goals, unfinished=True).score < 9
+    grade = planner.day_grade(lunch, goals)
+    assert grade.score < 8                                       # as if it were the whole day
+    assert grade.short == [label for label, _ in grade.losses]   # all of it can still come in
+    assert {"Calories", "Protein", "Fiber"} <= set(grade.short)
+    assert grade.at_best == 10.0
+    sweet = planner.day_grade(dict(lunch, sugar_g=goals["sugar_g"]["unhealthy_high"]), goals)
+    assert "Sugar" in dict(sweet.losses) and "Sugar" not in sweet.short
+    assert sweet.score < sweet.at_best < 9                       # eating more won't undo that
 
 
-def test_classic_ignores_unfinished():
+def test_over_a_goal_per_1000_kcal_at_breakfast_is_not_too_much_yet():
     goals = _goals()
-    lunch = {k: v * 0.4 for k, v in _ideal_day().items()}
-    assert (planner.day_grade(lunch, goals, unfinished=True).score
-            == planner.day_grade(lunch, goals).score)
+    goals["salt_g"] = {**goals["salt_g"], "unit": "per_1000_kcal", "stored": {
+        "unhealthy_low": 0, "healthy_low": 0, "ideal": 2, "healthy_high": 3,
+        "unhealthy_high": 4}}                                    # 6 g on a 2,000 kcal day
+    breakfast = {k: v * 0.2 for k, v in _ideal_day().items()}    # 400 kcal
+    salty = planner.day_grade(dict(breakfast, salt_g=3), goals)
+    assert "Salt" in dict(salty.losses) and salty.at_best == 10.0
+    assert planner.day_grade(dict(breakfast, salt_g=8), goals).at_best < 9
 
 
 def test_equal_thresholds_do_not_collapse_the_grade():

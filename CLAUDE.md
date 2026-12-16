@@ -104,6 +104,7 @@ What the tests are:
   `test_review.py`, `test_body.py`, `test_mealtimes.py`, `test_daytypes.py`, `test_experiments.py`, `test_trend_stats.py`, `test_highlights.py`,
   `test_settings.py`, `test_assistant.py`, `test_chat.py`, `test_labels.py`, `test_plate.py`, `test_estimates.py`, `test_cards.py`, `test_relative_goals.py`, `test_backup.py`; `test_theme.py` (both palettes, charts),
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
+  `test_today_grade.py` (the grade on Today and the totals pages: the same at any time, planned foods, its look early in the day),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
   4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
@@ -158,6 +159,12 @@ What the tests are:
   applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.
 - **The day grade has two formulas** (`planner.set_formula("classic" | "v2")`, default
   classic). A change to how the grade is computed must keep classic exactly as it is.
+  **One number whatever the time:** a day is graded on what is logged, as if nothing
+  more is eaten. (v2 was milder until 20:00; Jesse found the same food with two grades
+  confusing, 16 December.) Only the look depends on the time: `ui.day_is_early`,
+  `ui.grade_look` (a low grade early in the day is a grey "so far", unless
+  `DayGrade.at_best` says there is already too much of something) and
+  `ui.grade_summary`, which Today and the totals pages (`pages/insights.py`) share.
 - **Goals can be relative to energy.** `goals.unit` is "g" (per day, as always),
   "per_1000_kcal" or "pct_energy" (`nutrients.GOAL_UNITS`, `goal_units`, `goal_scale`).
   `db.goals()` always hands out thresholds in the nutrient's own unit: a relative goal
@@ -177,7 +184,7 @@ What the tests are:
   `db.today_iso`), never `date.today()`: with the "day ends at" setting (`day_end`,
   applied by the page wrapper like the grade formula) 00:30 can still be the day
   before. A clock time compared within a day goes through `clock.day_hours` (00:30 is
-  24.5 when the day ends at 04:00): the evening card, the grade's "before 20:00",
+  24.5 when the day ends at 04:00): the evening card, the grade's look before 20:00,
   first/last meal in `mealtimes`. Tests reset it to midnight (`conftest`).
 - **Statistics skip days marked "not fully logged".** `db.daily_totals_range` leaves them
   out unless `include_partial=True` (the calendar and the Diary want every day).

@@ -80,8 +80,16 @@ everything else.
   logged item to see its nutrients, change the grams, move, copy or remove it;
   after removing, **Undo** stays on screen for a few seconds. What you log
   on the day itself gets the time you logged it; tap an entry to correct or
-  clear its **Eaten at** time. The grade card
-  shows where the points went. A day can be marked **not fully logged**: it
+  clear its **Eaten at** time. The **day grade** is for what you have logged
+  so far, as if you ate nothing more that day, so it starts low and climbs as
+  you eat. Until 20:00 a grade that is only low because food is still to come
+  is grey with "so far" instead of red, and the card names what is still to
+  come; what is already too much is listed with the points it costs. From
+  20:00, and on past days, the card shows where all the points went. With
+  planned foods it also shows the grade they would bring, and with nothing
+  logged yet the grade is that of the planned foods. Tap **Today's totals**
+  or **With planned foods** for that grade and every nutrient against its
+  thresholds. A day can be marked **not fully logged**: it
   stays in the diary but is left out of averages, records and correlations.
   Such a day says so at the top of the page, with **Mark as complete** right
   there for when you have added what was missing. A **note** for the day holds
@@ -191,9 +199,8 @@ everything else.
   converts its numbers, so it means the same on a day at your calorie goal.
 - **Settings** — **Appearance**: light, dark, or follow your device.
   **Day grade**: the classic formula or the new one (a miss far past the
-  unhealthy edge counts less and less, and today is only graded on what can't
-  be undone until 20:00). Both are saved with your data, so they are the same
-  on every device, and you can switch back at any time.
+  unhealthy edge counts less and less). Both are saved with your data, so they
+  are the same on every device, and you can switch back at any time.
 
 ### On your phone
 

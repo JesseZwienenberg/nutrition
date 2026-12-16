@@ -13,14 +13,11 @@ from ..db import NutritionDB
 _FORMULA_TEXT = {
     "classic": ("Classic",
                 "How it has always been. Every miss counts in a straight line, "
-                "so one nutrient far over its limit can use up the whole scale, "
-                "and today is graded as if it were already over."),
+                "so one nutrient far over its limit can use up the whole scale."),
     "v2": ("New",
            "A miss past the unhealthy edge counts less and less the further "
            "it goes, so a bad day and a terrible day no longer both read as "
-           "\"about 1\". Until 20:00 today is only graded on what can\'t be "
-           "undone (too much sugar, saturated fat, salt, calories); being "
-           "short of calories or protein at lunchtime costs nothing yet."),
+           "\"about 1\"."),
 }
 
 
@@ -155,7 +152,9 @@ def render(db: NutritionDB) -> None:
                 ui.label("Day grade").classes("ph-display text-xl")
                 ui.label("How the 1 to 10 grade of a day is worked out. It "
                          "changes every grade in the app, past days included; "
-                         "switch back at any time and the old numbers return."
+                         "switch back at any time and the old numbers return. "
+                         "Today is graded on what you have logged so far, as if "
+                         "you ate nothing more."
                          ).classes("ph-muted text-sm").style("margin-bottom:10px")
                 _choice(db, "grade_formula", _FORMULA_TEXT,
                         on_change=planner.set_formula)
