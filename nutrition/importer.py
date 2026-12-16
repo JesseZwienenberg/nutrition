@@ -12,10 +12,12 @@ results" or breaking the page.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 
 import requests
 
@@ -390,11 +392,15 @@ def import_product(source: str, product_id: str, title: str = "", brand: str = "
 
 
 # --- a shop's product page ------------------------------------------------------
-# A product page the chat's web search found (ah.nl/producten/product/wi123/...)
-# names the product's id in the shop. Its details from the shop's own (unofficial)
-# app API give what the page shows next to the values: the photo, the price and
-# the package size. That API may refuse a hosted server, like the importer.
+# A product page the chat's web search found (ah.nl/producten/product/wi123/...,
+# jumbo.com/producten/...-123STK) names the product's id in the shop. The shop
+# then gives what that page shows next to the values: the photo, the price, the
+# package size and the brand. Albert Heijn through its (unofficial) app API,
+# Jumbo through the page itself, because its app API hangs or is gone. Either may
+# refuse a hosted server, like the importer.
 _AH_PAGE = re.compile(r"^https?://(www\.)?ah\.(nl|be)/producten/product/wi(\d+)", re.I)
+_JUMBO_PAGE = re.compile(r"^https?://(?:www\.)?jumbo\.com/producten/(?:[^/?#]*-)?"
+                         r"(\d{4,}[a-z]{2,4})/?(?:[?#]|$)", re.I)
 _SIZE = re.compile(r"(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|kilo|g|gr|gram|l|liter|"
                    r"litre|cl|ml)\b", re.I)
 _SIZE_GRAMS = {"kg": 1000, "kilo": 1000, "g": 1, "gr": 1, "gram": 1, "l": 1000,
@@ -402,10 +408,14 @@ _SIZE_GRAMS = {"kg": 1000, "kilo": 1000, "g": 1, "gr": 1, "gram": 1, "l": 1000,
 
 
 def shop_of(url: str) -> tuple[str, str] | None:
-    """``("ah", product id)`` for a shop's product page this module can ask
-    about, else None."""
-    found = _AH_PAGE.match((url or "").strip())
-    return ("ah", found.group(3)) if found else None
+    """``("ah" or "jumbo", product id)`` for a shop's product page this module
+    can ask about, else None."""
+    url = (url or "").strip()
+    if found := _AH_PAGE.match(url):
+        return "ah", found.group(3)
+    if found := _JUMBO_PAGE.match(url):
+        return "jumbo", found.group(1).upper()
+    return None
 
 
 def package_grams(size: str) -> float | None:
@@ -455,40 +465,124 @@ def _first_key(node, keys: tuple[str, ...]):
     return None
 
 
+def _priced(price: float | None, size: str) -> dict:
+    """A shop's price with the package it is for: ``{"price", "price_grams",
+    "size"}``. 0 for both when either is missing: a price says nothing
+    without its weight ("per stuk")."""
+    grams = package_grams(size)
+    known = bool(price and grams and 0 < price < 1000)
+    return {"price": round(price, 2) if known else 0.0,
+            "price_grams": grams if known else 0.0, "size": size}
+
+
 def shop_details(details: dict) -> dict:
-    """``{"image", "price", "price_grams", "size", "values"}`` from the shop's
-    product details: the largest photo, the usual price (not a temporary offer)
-    in euros, the grams (ml) that price is for, and the label values per 100 g
-    ({} when it has none). Missing ones are empty or 0."""
+    """``{"brand", "image", "price", "price_grams", "size", "values"}`` from
+    Albert Heijn's product details: the largest photo, the usual price (not a
+    temporary offer) in euros, the grams (ml) that price is for, and the label
+    values per 100 g ({} when it has none). Missing ones are empty or 0."""
     price = _num(_first_key(details, ("priceBeforeBonus", "currentPrice", "price")))
     size = str(_first_key(details, ("salesUnitSize", "unitSize", "packageSize")) or "")
-    grams = package_grams(size)
-    return {"image": _largest_image(details), "size": size,
-            "price": round(price, 2) if price and grams and 0 < price < 1000 else 0.0,
-            "price_grams": grams if price and grams else 0.0,
+    return {"brand": str(_first_key(details, ("brand",)) or ""),
+            "image": _largest_image(details), **_priced(price, size),
             "values": _ah_nutrition(details)}
 
 
+class _PageFacts(HTMLParser):
+    """What a web page tells other programs about itself: ``meta`` (og:image,
+    og:url, ...: for apps that show a link) and ``data``, its JSON-LD blocks
+    (schema.org: for search engines)."""
+
+    def __init__(self, page: str):
+        super().__init__()
+        self.meta: dict[str, str] = {}
+        self.data: list = []
+        self._block: list[str] | None = None      # the JSON-LD block being read
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        got = {k: v or "" for k, v in attrs}
+        if tag == "meta":
+            self.meta.setdefault((got.get("property") or got.get("name") or "").lower(),
+                                 got.get("content", ""))
+        elif tag == "script" and "ld+json" in got.get("type", "").lower():
+            self._block = []
+
+    def handle_data(self, data):
+        if self._block is not None:
+            self._block.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._block is not None:
+            try:
+                self.data.append(json.loads("".join(self._block)))
+            except ValueError:                     # a broken block: go by the rest
+                pass
+            self._block = None
+
+
+def _product_in(data: list) -> dict:
+    """The schema.org Product in a page's JSON-LD blocks, or {}."""
+    queue = list(data)
+    while queue:
+        node = queue.pop(0)
+        if isinstance(node, list):
+            queue.extend(node)
+        elif isinstance(node, dict):
+            kind = node.get("@type")
+            if "Product" in (kind if isinstance(kind, list) else [kind]):
+                return node
+            queue.extend(node.values())
+    return {}
+
+
+def jumbo_details(page: str, product_id: str) -> dict:
+    """As ``shop_details``, from Jumbo's product page: its photo, brand and
+    usual price, and the package size at the end of the product's name ("...
+    6x2 biscuits 225 g"). No label values: the chat reads those. Raises
+    ValueError when the page is not this product's (it is gone, or Jumbo
+    checks for robots)."""
+    facts = _PageFacts(page)
+    product = _product_in(facts.data)
+    if product_id not in (str(product.get("sku") or "").upper(),
+                          (shop_of(facts.meta.get("og:url", "")) or ("", ""))[1]):
+        raise ValueError("not the page of this product")
+    name = str(product.get("name") or facts.meta.get("og:title") or "")
+    brand = product.get("brand")
+    price = _num(_first_key(product.get("offers"), ("highPrice", "price", "lowPrice")))
+    sizes = [found.group(0) for found in _SIZE.finditer(name)]
+    image = facts.meta.get("og:image") or _first_image(product)
+    return {"brand": str((brand.get("name") if isinstance(brand, dict) else brand) or ""),
+            "image": image if image.startswith("http") else "",
+            **_priced(price, sizes[-1] if sizes else ""), "values": {}}
+
+
+def _jumbo_page(url: str, product_id: str) -> dict:
+    r = requests.get(url, headers={"User-Agent": _JUMBO_UA, "Accept-Language": "nl"},
+                     timeout=(3, 5))
+    r.raise_for_status()
+    return jumbo_details(r.content.decode("utf-8", "replace"), product_id)
+
+
 def shop_page(url: str) -> dict:
-    """What a shop's product page shows besides the values, from the shop's
-    app API: ``{"shop", "image", "price", "price_grams", "size", "values",
-    "error"}``.
-    ``error`` says why there is nothing (not a page of a shop it knows, or
-    the shop refused). Never raises."""
+    """What a shop's product page shows besides the values, from the shop
+    itself: ``{"shop", "brand", "image", "price", "price_grams", "size",
+    "values", "error"}``. ``error`` says why there is nothing (not a page of a
+    shop it knows, or the shop refused). Never raises."""
+    nothing = {"shop": "", "brand": "", "image": "", "price": 0.0, "price_grams": 0.0,
+               "size": "", "values": {}}
     known = shop_of(url)
     if not known:
-        return {"shop": "", "image": "", "price": 0.0, "price_grams": 0.0, "size": "",
-                "values": {}, "error": "not a product page of a shop the app knows"}
+        return {**nothing, "error": "not a product page of a shop the app knows"}
     source, product_id = known
     try:
-        details = _connector(source).get_product_details(product_id)
+        got = (_jumbo_page(url, product_id) if source == "jumbo" else
+               shop_details(_connector(source).get_product_details(product_id) or {}))
     except Exception as exc:  # noqa: BLE001
         _CONNECTORS.pop(source, None)
         reason = _describe(exc)
         print(f"[import] {source} product page {product_id} failed: {reason}")
-        return {"shop": source, "image": "", "price": 0.0, "price_grams": 0.0,
-                "size": "", "values": {}, "error": reason}
-    return {"shop": source, **shop_details(details or {}), "error": None}
+        return {**nothing, "shop": source, "error": reason}
+    return {**got, "shop": source, "error": None}
 
 
 # --- Albert Heijn's range, for the chat ---------------------------------------------

@@ -306,15 +306,20 @@ him to save it first. Its values, in this order: (1) the values he gave \
 himself (typed, or on a label): per_100g, values_from "him", exactly as \
 given; (1b) search_foods shows it under eaten_before (he logged the same \
 thing just once before): same_as with its once_id, so it gets the same \
-values again; (2) a packaged product (a brand or shop is named): search_products \
+values again; (2) he names Jumbo: web_search for the product's own page on \
+jumbo.com, used as in (4), because the app takes its photo and price from \
+that page; (3) any other packaged product (a brand or shop is named), or one \
+that is not on jumbo.com: search_products \
 (Albert Heijn's own range when he names AH, and Open Food Facts) and, if it \
-is there, its barcode; (3) not there: \
+is there, its barcode; (4) not there: \
 web_search, for instance the shop's own product page, and if a page gives \
-the values per 100 g: per_100g with values_from "web" and source_url; (4) \
+the values per 100 g: per_100g with values_from "web" and source_url, and \
+the price and package size (price, price_grams) that page shows; (5) \
 only when none of these has it: a description (what it is, what is in it, \
 how it was made, what the photo shows), and the app has its values \
 estimated by a more capable model; they come back in the tool result. Never \
-give nutrient numbers for it yourself, other than those. The card lets him \
+give nutrient numbers for it yourself, other than those. Give its brand too \
+when it has one; the shop is never part of its name. The card lets him \
 choose, per food, whether it goes into his library or is logged just this \
 once, so do not ask him which. The card says where each food's values come \
 from; you need not repeat it.
@@ -516,28 +521,46 @@ def _from_products(arguments: dict, products: dict) -> str | None:
 SHOP_SECONDS = 6       # the most a shop's app API may take before the card shows
 
 
-async def _from_shop(food: dict) -> None:
-    """A new food whose values come from a shop's product page: the photo,
-    the label values, the price and the package size from the shop itself
-    (``importer.shop_page``), in place. The shop's values and price win over
-    those the model read. When the shop refuses or takes too long, the food
-    stays as it is."""
+async def _ask_shop(url: str) -> dict | None:
+    """What the shop itself says about the product on its page ``url``
+    (``importer.shop_page``). None when it is no product page of a shop the
+    app knows, or the shop refuses or takes too long."""
+    if not importer.shop_of(url):
+        return None
     try:
-        got = await asyncio.wait_for(
-            asyncio.to_thread(importer.shop_page, food["source_url"]), SHOP_SECONDS)
+        got = await asyncio.wait_for(asyncio.to_thread(importer.shop_page, url),
+                                     SHOP_SECONDS)
     except Exception as problem:  # noqa: BLE001 - a timeout, or anything else
         print(f"chat: no details from the shop's page: {type(problem).__name__}")
-        return
-    if got.get("error"):
+        return None
+    return None if got.get("error") else got
+
+
+async def _from_shop(food: dict) -> None:
+    """A new food whose values come from a shop's product page: the photo, the
+    brand, the label values, the price and the package size from the shop
+    itself, in place. They win over those the model read. Without an answer
+    of the shop the food stays as it is."""
+    got = await _ask_shop(food["source_url"])
+    if not got:
         return
     food["shop"] = got["shop"]
-    if got["image"]:
-        food["image"] = got["image"]
-    if got.get("values"):              # the label as the shop has it, not as read
+    food.update({k: got[k] for k in ("image", "brand") if got[k]})
+    if got["values"]:                  # the label as the shop has it, not as read
         food.update({k: v for k, v in got["values"].items() if k in food},
                     is_estimate=0)
     if got["price"] and got["price_grams"]:
         food.update(price=got["price"], price_grams=got["price_grams"])
+
+
+async def _card_from_shops(card: dict) -> None:
+    """The same for the new foods on a card to log (``chat_actions.from_shop``),
+    all asked at once."""
+    read = [i for i in card["items"] if i.get("values_from") == "web"]
+    for item, got in zip(read, await asyncio.gather(*(_ask_shop(i["source"])
+                                                      for i in read))):
+        if got:
+            chat_actions.from_shop(card, item, got)
 
 
 def _web_urls(response) -> set[str]:
@@ -769,6 +792,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                    "wrote. Give a description instead, so "
                                    "the values are estimated."}
         if fresh:
+            await _card_from_shops(fresh)
             # the same thing as once before: the same values, no estimate
             await asyncio.to_thread(chat_actions.reuse_earlier, db, fresh)
         unknown = chat_actions.new_foods(fresh) if fresh else []

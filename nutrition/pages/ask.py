@@ -284,8 +284,8 @@ def _whole_photo(proposal: dict) -> str | None:
 async def _image_for(item: dict) -> str:
     """The ``image_path`` for a new food from a chat card: the photo sent in
     the chat, else the one found online (Claude's crop), else the product's
-    photo URL from Open Food Facts, else the picture it had the last time
-    he logged it (``same_as``), else none."""
+    photo URL from the shop or Open Food Facts, else the picture it had the
+    last time he logged it (``same_as``), else none."""
     if item.get("photo"):
         return labels.as_upload(item["photo"])
     if item.get("web_photo"):
@@ -298,13 +298,16 @@ async def _image_for(item: dict) -> str:
     return item.get("image") or item.get("image_path") or ""
 
 
-SHOPS = {"ah": "Albert Heijn"}      # importer.shop_page's shops, as he calls them
+# importer.shop_page's shops, as he calls them
+SHOPS = {"ah": "Albert Heijn", "jumbo": "Jumbo"}
 
 
 def _shop_photo(item: dict) -> str:
-    """The shop's own photo of a new food on a card whose values came from
-    Albert Heijn's range: its picture, so no photo is looked up for it."""
-    return item.get("image", "") if item.get("values_from") == "ah" else ""
+    """The shop's own photo of a new food on a card, from Albert Heijn's range
+    or from a shop's product page (``shop``): its picture, so no photo is
+    looked up for it."""
+    return (item.get("image", "") if item.get("shop") or item.get("values_from") == "ah"
+            else "")
 
 # One tap on a card for a smaller or a larger portion than the chat took.
 SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
@@ -1599,7 +1602,7 @@ def install(db: NutritionDB) -> None:
         Claude's pick, cropped as Claude suggests when it is used. The cross
         on the card leaves it off."""
         wanted = [i for i in proposal["items"] if not i.get("food_id")
-                  and not i.get("photo") and not _shop_photo(i)   # AH's own photo
+                  and not i.get("photo") and not _shop_photo(i)   # the shop's own
                   and not i.get("image_path")][:CARD_PHOTOS]   # it has last time's
         if not wanted or not chat.available():
             return
@@ -1609,7 +1612,8 @@ def install(db: NutritionDB) -> None:
             with panel:
                 draw()
         found = await asyncio.gather(*(photopick.find(db, {
-            "name": i["name"], "brand": (i.get("new") or {}).get("brand", ""),
+            "name": i["name"],
+            "brand": (i.get("new") or {}).get("brand") or i.get("brand", ""),
             "source": (i.get("new") or {}).get("source", ""),
             "product_id": (i.get("new") or {}).get("product_id", "")}) for i in wanted),
             return_exceptions=True)

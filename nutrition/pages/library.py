@@ -307,7 +307,7 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
     gets the chosen photo, stored like an upload; nothing changes before
     "Use this photo"."""
     code = str(food.get("product_id") or "") if food.get("source") == "off" else ""
-    query = " ".join(str(x) for x in (food.get("name"), food.get("brand")) if x).strip()
+    query = photopick.query(food)
     state = {"photos": [], "loading": True, "error": None, "chosen": None,
              "pick": None, "thinking": False, "crop": True}
     with ui.dialog() as dialog, ui.card().style(

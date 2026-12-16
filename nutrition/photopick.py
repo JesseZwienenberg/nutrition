@@ -271,12 +271,18 @@ class Found:
     error: str | None = None
 
 
+def query(food: dict) -> str:
+    """What to look for: the name, with the brand when the name lacks it."""
+    name, brand = (str(food.get(key) or "").strip() for key in ("name", "brand"))
+    return name if brand.lower() in name.lower() else f"{name} {brand}".strip()
+
+
 async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -> Found:
     """Photo candidates for ``food`` (name, brand, source, product_id) from
     Open Food Facts and the web, and Claude's pick (``pick_it``). Never raises."""
     from . import importer
     code = str(food.get("product_id") or "") if food.get("source") == "off" else ""
-    name = " ".join(str(x) for x in (food.get("name"), food.get("brand")) if x).strip()
+    name = query(food)
     terms = await search_terms(db, str(food.get("name") or ""), client=client)
     empty = {"photos": [], "error": None}
     tasks = [asyncio.ensure_future(asyncio.to_thread(importer.off_photos, code) if code

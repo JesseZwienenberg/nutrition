@@ -265,6 +265,25 @@ def from_shop_page():
     return "van de productpagina van de winkel, met prijs en gewicht", check
 
 
+def from_jumbo(brand: str):
+    """A product of Jumbo's on the card: from its own page on jumbo.com, with
+    the brand, price and package size on that page (on the bench the shop
+    refuses, so this is what the model read), and without the shop's name."""
+    def check(r):
+        item = next((i for i in _items(r) if not i.get("food_id")), None)
+        if item is None:
+            return _show(r)
+        new = item.get("new") or {}
+        if (importer.shop_of(item.get("source", "")) or ("",))[0] != "jumbo":
+            return f'bron: {item.get("source") or _source(item)}'
+        if "jumbo" in item["name"].lower() or brand not in (new.get("brand") or "").lower():
+            return f'{item["name"]}, merk {new.get("brand")!r}'
+        if not (new.get("price") and new.get("price_grams")):
+            return f'prijs {new.get("price")} voor {new.get("price_grams")} g'
+        return None
+    return f"van de pagina op jumbo.com: merk {brand}, prijs en gewicht", check
+
+
 def variation_of(product: str):
     def check(r):
         food = r.reply.new_food or {}
@@ -570,6 +589,14 @@ def cases() -> list[Case]:
              [Turn("voeg alpaca cola toe van de Albert Heijn")],
              [card(), has_new("alpaca", 10, 250, source="ah")],
              "15 dec: eerst bij AH zelf"),
+        Case("jumbo-genoemd", "Hij noemt de Jumbo: waarden, merk en prijs van jumbo.com",
+             [Turn("voeg toe Liga Evergreen krentenbiscuit van de Jumbo")],
+             [card(), has_new("evergreen|krent", 10, 230, "web", 383), from_jumbo("liga"),
+              lines(1)], "16 dec: ook bij de Jumbo"),
+        Case("jumbo-voor-off", "Ook als Open Food Facts het product heeft: eerst jumbo.com",
+             [Turn("Voeg Arla skyr naturel toe van de Jumbo")],
+             [card(), has_new("skyr", 50, 1000, "web"), from_jumbo("arla"), lines(1)],
+             "16 dec: ook bij de Jumbo"),
         Case("winkelpagina", "Een product van de site van de winkel: met prijs en foto",
              [Turn("Voeg Katja Biggetjes van de Albert Heijn toe aan mijn bibliotheek, "
                    "met de voedingswaarden van de AH-site")],
