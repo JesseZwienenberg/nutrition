@@ -14,7 +14,7 @@ from nutrition.core import theme
 from .. import clock, planner
 from ..db import NutritionDB, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import fmt, food_square, grade_band, open_day_picker
+from ..ui import day_is_early, fmt, food_square, grade_look, open_day_picker
 
 _PAGE_DAYS = 14  # days' worth of tiles loaded per scroll batch — see load_more()
 
@@ -158,7 +158,7 @@ def _draw_day(day: str, rows: list[dict], goals: dict, partial: bool) -> None:
                 with ui.row().classes("items-baseline gap-2 no-wrap"):
                     ui.label(_day_label(day)).classes("ph-display text-lg")
                     if grade is not None:
-                        _grade_badge(grade)
+                        _grade_badge(day, grade)
                 if partial:
                     _partial_badge(day)
             ui.label(f'{fmt(day_kcal, "kcal")} kcal').classes(
@@ -191,11 +191,12 @@ def _entry_tile(e: dict) -> None:
             "ph-muted text-xs")
 
 
-def _grade_badge(grade) -> None:
-    _, color = grade_band(grade.score)
+def _grade_badge(day: str, grade) -> None:
+    _, color = grade_look(grade, day_is_early(day))     # today's as on Today: calm while early
     with ui.row().classes("items-center no-wrap").style(
-            f"background:{color}22;color:{color};border-radius:9px;"
-            "padding:2px 8px;flex:0 0 auto").tooltip(f'Day grade: {grade.score:.1f} / 10'):
+            f"background:{theme.rgba(color, .13)};color:{color};border-radius:9px;"
+            "padding:2px 8px;flex:0 0 auto").tooltip(
+            f'Day grade: {grade.score:.1f} / 10').mark(f"grade-{day}"):
         ui.label(f'{grade.score:.1f}').classes(
             "ph-num text-xs font-semibold")
 

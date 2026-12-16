@@ -893,6 +893,26 @@ def grade_summary(grade, day: str, *, about: str = "", most: int = 4) -> None:
             "day-grade-note")
 
 
+def grade_change(before, after, day: str) -> None:
+    """"3.4 → 4.9 (+1.5)": what some foods do to a day's grade, from one
+    ``planner.DayGrade`` to the other, each in its own colour (``grade_look``).
+    Call it inside a row. Without ``before`` (nothing logged yet) it is just
+    the grade after."""
+    early = day_is_early(day)
+    if before is not None:
+        ui.label(f"{before.score:.1f}").classes("ph-num text-sm").style(
+            f"color:{grade_look(before, early)[1]}").mark("grade-before")
+        ui.icon("arrow_forward").classes("text-xs").style(f"color:{theme.MUTED}")
+    ui.label(f"{after.score:.1f}").classes("ph-num text-sm font-medium").style(
+        f"color:{grade_look(after, early)[1]}").mark("grade-after")
+    if before is not None:
+        delta = after.score - before.score
+        color = (theme.GOOD if delta > 0.05 else
+                 theme.WARN if delta < -0.05 else theme.MUTED)
+        ui.label(f'({"+" if delta >= 0 else ""}{delta:.1f})').classes(
+            "text-xs font-medium").style(f"color:{color}").mark("grade-delta")
+
+
 def rank_color(rank: int, total: int) -> str:
     """A hex color interpolated from GOOD (rank 1) to WARN (last rank), so a
     "#2 of 69" reads green and a "#68 of 69" reads red at a glance."""

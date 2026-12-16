@@ -59,27 +59,12 @@ def _grade_card(day: str, totals: dict, goals: dict, has_entries: bool,
         if planned_totals is not None and has_entries:
             planned_grade = planner.day_grade(planned_totals, goals)
             if planned_grade is not None:
-                early = ui_.day_is_early(day)
-                delta = planned_grade.score - grade.score
-                _, color = ui_.grade_look(grade, early)
-                _, planned_color = ui_.grade_look(planned_grade, early)
-                dcolor = (theme.GOOD if delta > 0.05 else
-                         theme.WARN if delta < -0.05 else theme.MUTED)
                 with ui.row().classes("items-center gap-2 no-wrap").style(
                         "margin-top:12px;padding-top:12px;"
                         f"border-top:1px solid {theme.LINE}"):
                     ui.label("With planned foods:").classes(
                         "ph-muted text-xs")
-                    ui.label(f'{grade.score:.1f}').classes(
-                        "ph-num text-sm").style(f"color:{color}")
-                    ui.icon("arrow_forward").classes("text-xs").style(
-                        f"color:{theme.MUTED}")
-                    ui.label(f'{planned_grade.score:.1f}').classes(
-                        "ph-num text-sm font-medium").style(
-                        f"color:{planned_color}")
-                    ui.label(f'({"+" if delta >= 0 else ""}{delta:.1f})'
-                             ).classes("text-xs font-medium").style(
-                        f"color:{dcolor}")
+                    ui_.grade_change(grade, planned_grade, day)
 
 
 def _day_kind_row(db: NutritionDB, day: str) -> None:
