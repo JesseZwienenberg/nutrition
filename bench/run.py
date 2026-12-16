@@ -325,6 +325,28 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
     return "\n".join(out) + "\n"
 
 
+async def _tables() -> str:
+    """TEMPORARY, never merged: where Jumbo's page has its nutrition table."""
+    client = _client()
+    out = ["", "### The table on Jumbo's page", ""]
+    tool = {**chat.WEB_FETCH, "max_content_tokens": 12000}
+    for url in ("https://www.jumbo.com/producten/liga-evergreen-koekjes-krenten-6-x-2-stuks-225g-208912STK",
+                "https://www.jumbo.com/producten/arla-skyr-naturel-yoghurt-0-vet-450g-161154BKR",
+                "https://www.jumbo.com/producten/turks-brood-500g-453486ZK",
+                "https://www.jumbo.com/producten/corona-extra-fles-6-x-330ml-547157PAK",
+                "https://www.jumbo.com/producten/campina-langlekker-halfvolle-melk-1-l-293407STK"):
+        chat.WEB_FETCH = tool
+        text = await chat._page_text(client, url, chat.Tokens())
+        at = text.find("| Energie")
+        start = text.rfind("\n\n", 0, at) if at >= 0 else 0
+        out.append(f"- {url.rsplit('/', 1)[1]}: {len(text)} characters, name at "
+                   f"{text.find(chr(10) + '# ')}, table at {at}, others at "
+                   f"{text.find('Andere soorten')}")
+        out.append("```\n" + (text[max(0, start - 200):at + 900] if at >= 0 else
+                              text[text.find("Voedingswaarden"):][:400]) + "\n```")
+    return "\n".join(out) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--model", default="fast", choices=sorted(chat.MODELS))
@@ -348,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     started = time.monotonic()
     results = asyncio.run(run_all(chosen, max(1, args.repeat), args.max_cost))
-    text = report(results, name, time.monotonic() - started)
+    text = report(results, name, time.monotonic() - started) + asyncio.run(_tables())
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"report-{args.model}.md").write_text(text, encoding="utf-8")
