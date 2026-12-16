@@ -388,19 +388,23 @@ once, with *Found in your library, without AI* under it. You add it with
 - **How much.** Without an amount it is one portion, as your library has it. A
   count is that many portions when one of them is a portion ("3 pannenkoeken").
   "2 sneetjes brood", "glas melk", "150 g kwark", "een halve banaan" and "2x
-  banaan" work too.
-- **Which food.** By its name in your library. The shop, what is between
+  banaan" work too. When your library doesn't say what a portion of "Biscuits"
+  is, the answer says what it took: two portions of 38 g.
+- **Which food.** By its name in your library, written together or apart
+  ("krentenbiscuit", "krenten biscuits"). The shop, what is between
   brackets and a word like "halfvolle" can be left out when only one food fits
   ("glas melk"). Of a product with variations it takes the one you had last, and
   says so.
 - **Which day.** Today, or the day whose page you are on. Or say it: gisteren,
   eergisteren, gisteravond, maandag (the last one before today).
-- What you name while a card is still open joins that card.
+- **While a card is still open**, what you name joins that card. A food that is
+  on it already keeps its amount ("log banaan"), gets the one you say ("2
+  bananen"), or with "nog" comes on top ("nog een banaan").
 
 Anything it does not understand completely goes to Claude, as before: a food
-that isn't in your library, two foods that could both be meant, a question, a
-photo, or an amount your library can't turn into grams ("een brood" when a
-portion is one slice).
+that isn't in your library (or a card still open that has one), two foods that
+could both be meant, a question, a photo, or an amount your library can't turn
+into grams ("een brood" when a portion is one slice).
 
 ### It knows the page you're on
 

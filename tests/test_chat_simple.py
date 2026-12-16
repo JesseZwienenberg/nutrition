@@ -242,6 +242,35 @@ def test_every_food_goes_by_its_own_name_and_by_no_other(shelf):
             assert got is None or set(got[1]) <= set(holds), (part, got)
 
 
+@pytest.mark.parametrize("name, product, words", [
+    ("Liga Evergreen Krenten biscuits", "", "liga evergreen krentenbiscuit"),
+    ("Liga Evergreen Krenten biscuits", "", "liga evergreen krentenbiscuits"),
+    ("Liga Evergreen Krenten biscuits", "", "evergreen krenten biscuits"),     # its brand unsaid
+    ("Optimel Drinkyoghurt framboos", "", "optimel drink yoghurt framboos"),
+    ("Pindakaas", "", "pinda kaas"),
+    ("Appel sap", "", "appelsap"),
+    ("Volkoren", "Brood", "volkorenbrood"),
+])
+def test_a_name_may_be_written_together_or_apart(db, name, product, words):
+    db.db.execute("DELETE FROM foods")
+    food = add(db, name, 38, brand="Liga" if "Liga" in name else "")
+    if product:
+        db.create_product(product, food)
+    assert card(db, words) == (0, {food: 38})
+    assert card(db, f"gisteren 50 g {words}") == (1, {food: 50})
+
+
+def test_a_word_made_of_two_is_not_the_two_the_other_way_round(db):
+    db.db.execute("DELETE FROM foods")
+    add(db, "Broodje kaas")
+    add(db, "Liga Evergreen Krenten biscuits", brand="Liga")
+    assert card(db, "krentenbiscuit") is None                   # only a part of the name
+    assert card(db, "liga evergreen biscuitkrenten") is None
+    assert card(db, "kaasbroodje") is None                      # that is puff pastry
+    db.create_product("Broodje", add(db, "Kaas"))
+    assert card(db, "kaasbroodje") is None
+
+
 def test_the_plain_one_comes_before_the_special_one(db):
     db.db.execute("DELETE FROM foods")
     deli = add(db, "Kipfilet (vleeswaren)", 15, "plak")
@@ -301,6 +330,34 @@ def test_what_he_counts_must_be_what_his_portion_is(db, name, portion, label, wo
     assert card(db, words) == (None if grams is None else (0, {food: grams}))
 
 
+@pytest.mark.parametrize("name, words, grams, said", [
+    ("Krenten biscuits", "2 krenten biscuits", 76,
+     "Van Krenten biscuits nam ik 2 porties van 38 g."),
+    ("Krenten biscuits", "anderhalve krentenbiscuit", 57,
+     "Van Krenten biscuits nam ik 1,5 portie van 38 g."),
+    ("Krenten biscuits", "I had one krenten biscuit", 38,
+     "For Krenten biscuits I took 1 portion of 38 g."),
+    ("Krenten biscuits", "krenten biscuits", 38, ""),             # nothing counted
+    ("Krenten biscuits", "40 g krenten biscuits", 40, ""),
+    ("Krenten biscuits", "2 porties krenten biscuits", 76, ""),
+    ("Heineken", "een heineken", 38, ""),                         # one is one
+    ("Krentenbol", "2 krentenbollen", 76, ""),
+])
+def test_a_count_of_portions_without_a_name_says_how_big_they_are(
+        db, name, words, grams, said):
+    """38 g is two of these biscuits, but his library does not say so."""
+    db.db.execute("DELETE FROM foods")
+    food = add(db, name, 38)
+    reply = chat_simple.answer(db, words)
+    assert [i["grams"] for i in reply.proposal["items"]] == [grams]
+    assert reply.text.endswith(said or "tik op Add.")
+    if said:                                                     # now it does
+        db.upsert_food({**db.get_food(food), "serving_label": "2 biscuits"}, food)
+        reply = chat_simple.answer(db, words)
+        assert [i["grams"] for i in reply.proposal["items"]] == [grams / 2]
+        assert said not in reply.text
+
+
 # --- in a conversation -----------------------------------------------------------------------
 def said(words: str) -> dict:
     return {"role": "user", "text": words}
@@ -325,8 +382,10 @@ def test_what_he_told_the_chat_to_remember_goes_before_the_name(shelf):
     """"Met brood bedoel ik …" is kept in About you, which only Claude reads."""
     db, ids = shelf
     settings.set_about_me(db, "Ik ontbijt met havermout en een banaan.\n"
-                              "Met brood bedoelt hij 2 sneetjes wit brood.")
+                              "Met brood bedoelt hij 2 sneetjes wit brood.\n"
+                              "Met zalm filet bedoel ik 2 stuks.")
     assert card(db, "brood") is None and card(db, "banaan en brood") is None
+    assert card(db, "zalm filet") is None                       # "Zalmfilet"
     assert card(db, "banaan") == (0, {ids["banaan"]: 120})
 
 
@@ -346,6 +405,71 @@ def test_what_he_names_next_joins_the_card_that_is_still_open(shelf):
     for state in ("added", "cancelled", "replaced"):
         done = [said("2 bananen"), answered("Kaart.", proposal=first, proposal_state=state)]
         assert card(db, "nog een banaan", done) == (0, {ids["banaan"]: 120})
+
+
+def test_the_same_food_again_brings_back_the_card_that_is_still_open(db):
+    """His words of 16 December. Claude had made the card, he had put the new
+    food into his library from there and not tapped Add yet. Then "Log liga
+    evergreen krenten biscuits" went to Claude, for the same card again."""
+    db.db.execute("DELETE FROM foods")
+    liga = add(db, "Liga Evergreen Krenten biscuits", 38, brand="Liga")
+    proposal = chat_actions.check(db, {"items": [{"food_id": liga, "grams": 38}]})["proposal"]
+    waiting = [said("voeg toe Liga Evergreen krentenbiscuit van de Jumbo"),
+               answered("Ik heb 38 g genomen, dus twee biscuits.", proposal=proposal)]
+    words = "Log liga evergreen krenten biscuits"
+    assert card(db, words, waiting) == (0, {liga: 38})
+    assert "Nog niet gelogd" in chat_simple.answer(db, words, waiting).text
+    proposal["items"][0]["grams"] = 19                           # he had changed the amount
+    assert card(db, words, waiting) == (0, {liga: 19})
+    # 38 g is two of them, which only Claude knows: it said so
+    assert card(db, "2 liga evergreen krenten biscuits", waiting) is None
+
+
+@pytest.mark.parametrize("words, on_card, grams", [
+    ("banaan", 120, 120),
+    ("voeg een banaan toe", 120, 120),
+    ("nog banaan", 120, 240),                    # on top of it
+    ("nog een banaan", 200, 320),
+    ("en een banaan", 120, 240),
+    ("ook 2 bananen", 120, 360),
+    ("2 bananen", 120, 240),                     # so it is two
+    ("een halve banaan", 120, 60),
+    ("150 g banaan", 120, 150),
+    ("een banaan", 240, None),                   # one more, or one instead of two?
+    ("log nogmaals een banaan", 120, None),      # one more, or that one once more?
+    ("een stroopwafel en nog een banaan", 120, None),
+])
+def test_the_amount_of_a_food_that_is_on_the_card(shelf, words, on_card, grams):
+    db, ids = shelf
+    proposal = chat_actions.check(db, {"items": [
+        {"food_id": ids["banaan"], "grams": on_card},
+        {"food_id": ids["appel"], "grams": 150}]})["proposal"]
+    waiting = [answered("Kaart.", proposal=proposal)]
+    both = {ids["banaan"]: grams, ids["appel"]: 150}
+    assert card(db, words, waiting) == (None if grams is None else (0, both))
+    if grams and " en " not in words:                            # and something new with it
+        assert card(db, f"{words} en een stroopwafel", waiting) == (
+            0, {**both, ids["stroopwafel"]: 30})
+
+
+def test_another_variation_is_more_only_when_he_says_so(shelf):
+    db, ids = shelf
+    white = chat_actions.check(db, {"items": [
+        {"food_id": ids["brood_wit"], "grams": 35}]})["proposal"]
+    waiting = [answered("Kaart.", proposal=white)]
+    assert card(db, "volkoren brood", waiting) is None           # instead of the white?
+    assert card(db, "nog een sneetje volkoren brood", waiting) == (
+        0, {ids["brood_wit"]: 35, ids["brood_volkoren"]: 35})
+    # "brood" is the one on the card, not the one he had last
+    reply = chat_simple.answer(db, "nog 2 sneetjes brood", waiting)
+    assert [(i["food_id"], i["grams"]) for i in reply.proposal["items"]] == [
+        (ids["brood_wit"], 105)]
+    assert "het laatst" not in reply.text
+    waiting = [answered("Kaart.", proposal=chat_simple.answer(
+        db, "nog een sneetje volkoren brood", waiting).proposal)]
+    assert card(db, "2 sneetjes brood", waiting) is None         # the white or the brown?
+    assert card(db, "2 sneetjes wit brood", waiting) == (
+        0, {ids["brood_wit"]: 70, ids["brood_volkoren"]: 35})
 
 
 def test_a_card_with_more_to_it_is_not_added_to(shelf):
@@ -439,6 +563,34 @@ async def test_the_panel_asks_claude_what_is_not_simple(seeded, user, monkeypatc
     await user.should_see("Dat waren er twee.", retries=20)
     # Claude knows what the card before held
     assert "Banaan 120 g" in str(client.sent[0]["messages"][1])
+
+
+async def test_the_panel_brings_the_card_back_without_asking_claude_again(
+        seeded, user, monkeypatch):
+    """The screenshot of 16 December, from the chat itself."""
+    db, _ = seeded
+    liga = add(db, "Liga Evergreen Krenten biscuits", 38, brand="Liga")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(use("propose_log", {
+        "note": "Ik heb 38 g genomen, dus twee biscuits.",
+        "items": [{"food_id": liga, "grams": 38}]}), stop="tool_use"))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    before = len(db.entries_for_day(ago(0)))
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("wat at ik bij de thee, log dat")
+    user.find(marker="ask-send").click()
+    await user.should_see("dus twee biscuits", retries=20)
+    asked = len(client.sent)
+    user.find(marker="ask-box").type("Log liga evergreen krenten biscuits")
+    user.find(marker="ask-send").click()
+    await user.should_see("Found in your library, without AI")
+    await user.should_see("Replaced by the newer proposal below.")
+    assert len(client.sent) == asked == 1
+    user.find(marker="ask-add").click()
+    await user.should_see("Added 1 line from the chat", retries=20)
+    added = db.entries_for_day(ago(0))[before:]
+    assert [(r["food_id"], r["grams"]) for r in added] == [(liga, 38)]      # once
 
 
 async def test_it_works_without_a_key_and_never_stands_in_the_way(seeded, user, monkeypatch):
