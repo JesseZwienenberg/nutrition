@@ -44,6 +44,9 @@ _BEFORE = frozenset(
 _AFTER = frozenset(
     "gegeten gedronken gehad genomen opgegeten op heb had ik toe toevoegen erbij bij aan in "
     "mijn log dagboek loggen nog ook weer graag aub alsjeblieft please to my".split())
+# On top of what there is: "nog een banaan" while a banana is on the card.
+_MORE = frozenset("nog ook erbij bij another also".split())
+_AGAIN = frozenset("weer nogmaals opnieuw again".split())     # that, or the same once more
 # "Heb ik gisteren een banaan gegeten": a question, also without its mark.
 _VERBS = frozenset("heb had at dronk eet neem nam drink did have".split())
 _PRESENT = frozenset("eet neem drink eat".split())       # with another day: a plan
@@ -160,12 +163,20 @@ def _number(word: str) -> float | None:
 
 
 # --- the sentence: which day, and the words about each food ------------------------------
-def _read(text: str, today: date, hour: float, shown: date | None
-          ) -> tuple[date, list[list[str]]] | None:
-    """``(day, [the words about one food, ...])``, or None when this is no
-    simple message. ``shown``: the day of the page the chat is open on. Said
-    without a day it is for that one (the box on Today is of its day), and
-    for today everywhere else; "gisteren" always counts from today."""
+@dataclass(frozen=True)
+class _Said:
+    """A simple message, read."""
+    day: date
+    foods: list[list[str]]    # the words about each food
+    more: bool | None         # "nog een banaan", "en een banaan"; None when that is
+                              # not clear: "weer een banaan", "een appel en nog een banaan"
+
+
+def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | None:
+    """What it says, or None when this is no simple message. ``shown``: the
+    day of the page the chat is open on. Said without a day it is for that
+    one (the box on Today is of its day), and for today everywhere else;
+    "gisteren" always counts from today."""
     words = _words(text)
     if ("?" in text or len(words) > MAX_WORDS
             or (words[:1] and words[0] in _VERBS and words[1:2] in (["ik"], ["i"]))):
@@ -202,7 +213,7 @@ def _read(text: str, today: date, hour: float, shown: date | None
         days.add(day)
         left.append(_DAY)
     day = min(days, default=shown or today)
-    if len(days) > 1 or day > today or (day != today and _PRESENT.intersection(words)):
+    if len(days) > 1 or day > today:
         return None
 
     groups: list[list[str]] = [[]]
@@ -219,6 +230,8 @@ def _read(text: str, today: date, hour: float, shown: date | None
             first += 1
         while last > first and (group[last - 1] in _AFTER or group[last - 1] == _DAY):
             last -= 1
+        if day != today and _PRESENT.intersection(group[:first]):
+            return None
         if _DAY in group[:first]:
             day_after.append(len(foods))
         if first < last:
@@ -227,7 +240,9 @@ def _read(text: str, today: date, hour: float, shown: date | None
             day_after.append(len(foods))
     if any(0 < n < len(foods) for n in day_after):
         return None                  # "een banaan en gisteren een appel": a day for one of them
-    return (day, foods) if foods else None
+    more = (True if words[:1] == ["en"] or _MORE.intersection(groups[0]) else
+            None if (_MORE | _AGAIN).intersection(left) else False)
+    return _Said(day, foods, more) if foods else None
 
 
 # --- the library: what he can name a food by ----------------------------------------------
@@ -265,6 +280,33 @@ class _Known:
     def has(self, word: str) -> bool:
         return not self._all_forms.isdisjoint(_forms(word))
 
+    @cached_property
+    def _pairs(self) -> list[tuple[str, str]]:
+        """Two words of its name that may be written as one: "krenten
+        biscuits", and of a variation also "volkoren brood" (the product is
+        Brood). Not of a Broodje: a kaasbroodje is puff pastry."""
+        words = self.product + self.own
+        return [*zip(words, words[1:]),
+                *(zip(self.own[-1:], self.product[:1]) if "broodje" not in words else ())]
+
+    def in_its_words(self, said: list[str]) -> list[str] | None:
+        """``said`` with its words together or apart as in its name:
+        "krentenbiscuit" is krenten, biscuit and "pinda kaas" pindakaas.
+        None when it does not have all of them."""
+        words, left = [], list(said)
+        while left:
+            word = left.pop(0)
+            if self.has(word):
+                words.append(word)
+            elif first := next((a for a, b in self._pairs if word.startswith(a)
+                                and _same(word[len(a):], b)), None):
+                words += [first, word[len(first):]]
+            elif left and self.has(word + left[0]):
+                words.append(word + left.pop(0))
+            else:
+                return None
+        return words
+
     def named_by(self, said: list[str], unsaid: frozenset[str] = frozenset()) -> bool:
         """Whether ``said`` (words it has, all of them) is its whole name,
         ``unsaid`` the words it may lack. The shop may always be left out, and
@@ -294,34 +336,43 @@ def _covers(said: list[str], needed: list[str]) -> bool:
 
 
 def _find(said: list[str], library: list[_Known], last_had: Callable[[int], int | None]
-          ) -> tuple[_Known, bool] | None:
-    """The one food that goes by these words, and whether its variation is
-    the likeliest one rather than the one he named. None when there is none,
-    or more than one."""
+          ) -> tuple[_Known, list[str], bool] | None:
+    """The one food that goes by these words, the words as its name spells
+    them, and whether its variation is the likeliest one rather than the one
+    he named. None when there is none, or more than one. As he spelled them
+    first: "kipfilet" is his Kipfilet, also when there is a "Kip filet"."""
     said = [w for w in said if w not in _SMALL]
     if not said:
         return None
-    fits = [k for k in library if all(k.has(w) for w in said)]
-    named = [k for k in fits if k.named_by(said)]
+    return (_the_one([(k, said) for k in library if all(k.has(w) for w in said)], last_had)
+            or _the_one([(k, words) for k in library
+                         if (words := k.in_its_words(said))], last_had))
+
+
+def _the_one(fits: list[tuple[_Known, list[str]]], last_had: Callable[[int], int | None]
+             ) -> tuple[_Known, list[str], bool] | None:
+    """The food that is meant, of those that have all the words."""
+    named = [(k, said) for k, said in fits if k.named_by(said)]
     if len(named) > 1:             # "Kipfilet" before "Kipfilet (vleeswaren)"
-        named = [k for k in named if _covers(said, k.name)]
-        return (named[0], False) if len(named) == 1 else None
+        named = [(k, said) for k, said in named if _covers(said, k.name)]
+        return (*named[0], False) if len(named) == 1 else None
     if named:
-        return named[0], False
+        return *named[0], False
     # a product: "kwark", or "magere kwark" for its one variation with that word;
     # "bier heineken" is not the 0.0, unless he says so
-    kinds = [k for k in fits if k.product
+    kinds = [(k, said) for k, said in fits if k.product
              and _covers(said, [w for w in k.product if w not in _SMALL])
              and _covers(said, [w for w in k.own if w[0].isdigit()])]
     if not kinds:                  # "melk" for the one "Halfvolle melk"
-        kinds = [k for k in fits if not k.product and k.named_by(said, _KINDS)]
-        return (kinds[0], False) if len(kinds) == 1 else None
-    if len({k.food["group_id"] for k in kinds}) > 1:
+        kinds = [(k, said) for k, said in fits
+                 if not k.product and k.named_by(said, _KINDS)]
+        return (*kinds[0], False) if len(kinds) == 1 else None
+    if len({k.food["group_id"] for k, _ in kinds}) > 1:
         return None
     if len(kinds) == 1:
-        return kinds[0], False
-    last = last_had(kinds[0].food["group_id"])
-    return next(((k, True) for k in kinds if k.food["id"] == last), None)
+        return *kinds[0], False
+    last = last_had(kinds[0][0].food["group_id"])
+    return next(((k, said, True) for k, said in kinds if k.food["id"] == last), None)
 
 
 # --- how much ------------------------------------------------------------------------------
@@ -409,24 +460,38 @@ def _grams(known: _Known, said: list[str], number: float | None, unit: str) -> f
 
 @dataclass(frozen=True)
 class _Item:
+    """A food he names, with how much."""
     known: _Known
     said: list[str]           # what he called it
+    number: float | None      # how many he said, if he did
+    unit: str                 # of what: "gram", "glazen", "" for the food itself
     grams: float
     guessed: bool             # the variation he had last, of a product he named
+    unsure: bool              # "2 biscuits" as 2 portions, while his library does not say
+                              # what a portion of "Biscuits" is: it may well be two
+
+    @property
+    def food_id(self) -> int:
+        return self.known.food["id"]
 
 
 def _item(words: list[str], library: list[_Known],
           last_had: Callable[[int], int | None]) -> _Item | None:
     """The food and the amount in the words about one food, or None."""
-    readings = [r for r in _readings(words) if r[2]]
-    readings += [(number, unit, ["".join(name)]) for number, unit, name in readings
-                 if len(name) > 1]                         # "pinda kaas"
-    for number, unit, name in readings:
+    for number, unit, name in _readings(words):
         found = _find(name, library, last_had)
-        if found and not (number is None and not unit and found[0].several(name)):
-            grams = _grams(found[0], name, number, unit)
-            if grams:
-                return _Item(found[0], name, grams, found[1])
+        if not found:
+            continue
+        known, said, guessed = found
+        if number is None and not unit and known.several(said):
+            continue
+        grams = _grams(known, said, number, unit)
+        if grams:
+            # "een aardbei" of his "Aardbeien", not "een heineken" of his "Heineken"
+            counted = [w for w in said if (number or 0) > 1 or w not in known.name]
+            return _Item(known, name, number, unit, grams, guessed, unsure=(
+                number is not None and not unit and not _portion(known.food)[1]
+                and known.in_numbers(counted)))
     return None
 
 
@@ -479,64 +544,103 @@ def _shown_day(path: str, today: date) -> date | None:
         return today
 
 
-def _can_join(card: dict, day: date, items: list[_Item], library: list[_Known]) -> bool:
-    """Whether what he names now goes with the card he has not added yet:
-    an ordinary card of library foods for the same day, with none of these
-    foods on it. The same food, or another variation of it, may be a
-    correction: that is for Claude."""
-    if (card["day"] != day.isoformat() or card["planned"] or card.get("as_one")
-            or card.get("replaces") or not all(i.get("food_id") for i in card["items"])):
-        return False
-
-    def thing(food: dict) -> tuple:
-        return ("product", food["group_id"]) if food.get("group_id") else ("food", food["id"])
-    on_it = {i["food_id"] for i in card["items"]}
-    return {thing(k.food) for k in library if k.food["id"] in on_it}.isdisjoint(
-        thing(i.known.food) for i in items)
+def _with_the_card(card: dict, said: _Said, items: list[_Item],
+                   library: list[_Known]) -> dict[int, float] | None:
+    """What is on the card he has not added yet together with what he names
+    now: ``{food id: grams}``. A food that is on it already keeps its amount
+    ("log banaan") or gets the one he says ("2 bananen"); with "nog" it comes
+    on top. None when it is for Claude: a card for another day, with a food
+    that is not in his library or with more to it, and what may be meant
+    another way ("volkoren brood" while there is white on it)."""
+    if (card["day"] != said.day.isoformat() or card["planned"] or card.get("as_one")
+            or card.get("replaces") or not all(i.get("food_id") for i in card["items"])
+            or len({i.food_id for i in items}) < len(items)):
+        return None
+    lines: dict[int, float] = {}
+    for line in card["items"]:
+        lines[line["food_id"]] = lines.get(line["food_id"], 0) + (line["grams"] or 0)
+    products = [k.food["group_id"] for k in library
+                if k.food["id"] in lines and k.food.get("group_id")]
+    for item in items:
+        there, product = lines.get(item.food_id, 0), item.known.food.get("group_id")
+        if not there and product not in products:
+            lines[item.food_id] = item.grams
+        elif item.guessed and products.count(product) > 1:
+            return None                  # "brood": the white on it, or the brown?
+        elif said.more:
+            lines[item.food_id] = there + item.grams
+        elif said.more is None or not there:
+            return None                  # on top of it, or instead of it?
+        elif item.number is not None or item.unit:
+            if (item.grams != there and item.unit not in _WEIGHTS
+                    and (item.unsure or (item.number or 1) == 1)):
+                return None              # "een banaan": one more, or one instead of two?
+            lines[item.food_id] = item.grams
+    return lines
 
 
 def answer(db: NutritionDB, question: str, messages: Sequence[dict] = (),
            path: str = "") -> chat.Reply | None:
     """The card for a simple message, made without AI (``Reply.without_ai``),
     or None when Claude should answer it. ``messages``: the conversation so
-    far, as the panel holds it; ``path``: the page the chat is open on. Foods
-    named while a card is still open join that card, so there is never more
-    than one to add. Reads only."""
+    far, as the panel holds it; ``path``: the page the chat is open on. While
+    a card is still open the new one holds that too (``_with_the_card``), so
+    there is never more than one to add. Reads only."""
     if path.strip("/").split("/")[0] == "plan":
         return None                                        # planned, or eaten?
     today = clock.today()
-    read = _read(question, today, clock.day_hours(_db._clock()), _shown_day(path, today))
+    said = _read(question, today, clock.day_hours(_db._clock()), _shown_day(path, today))
     waiting = [m["proposal"] for m in messages
                if m.get("proposal") and m.get("proposal_state", "open") == "open"]
-    if read is None or len(waiting) > 1 or _asks_him(messages):
+    if said is None or len(waiting) > 1 or _asks_him(messages):
         return None
-    day, foods = read
+    library = [_Known(f) for f in db.foods(include_variations=True)]
+    on_card = {i.get("food_id") for card in waiting for i in card["items"]}
 
     @cache                                 # one query, and only when it is needed
-    def had_lately() -> dict[int, int]:
-        """``{product: the variation of it he logged last}``."""
-        return {f["group_id"]: f["id"] for f in db.recent_foods(limit=1000) if f["group_id"]}
+    def had() -> dict[int, int]:
+        """``{product: the variation of it he had last}``: the one on the
+        card he is still filling, else the one he logged last."""
+        return {f["group_id"]: f["id"] for f in (
+            *db.recent_foods(limit=1000),
+            *(k.food for k in library if k.food["id"] in on_card)) if f.get("group_id")}
 
-    library = [_Known(f) for f in db.foods(include_variations=True)]
-    items = _items(foods, library, lambda product: had_lately().get(product))
-    if (not items or (waiting and not _can_join(waiting[0], day, items, library))
-            or _means_something_else(settings.about_me(db), items)):
+    items = _items(said.foods, library, lambda product: had().get(product))
+    if not items or _means_something_else(settings.about_me(db), items):
         return None
-    lines = [(i["food_id"], i["grams"] or 0) for card in waiting for i in card["items"]]
-    lines += [(item.known.food["id"], item.grams) for item in items]
-    grams: dict[int, float] = {}                # a food named twice is one line
-    for food_id, amount in lines:
-        grams[food_id] = grams.get(food_id, 0) + amount
-    proposal = chat_actions.check(db, {"day": day.isoformat(), "items": [
-        {"food_id": food_id, "grams": amount} for food_id, amount in grams.items()]}
+    if waiting:
+        lines = _with_the_card(waiting[0], said, items, library)
+    else:
+        lines = {}
+        for item in items:                  # a food named twice is one line
+            lines[item.food_id] = lines.get(item.food_id, 0) + item.grams
+    if lines is None:
+        return None
+    proposal = chat_actions.check(db, {"day": said.day.isoformat(), "items": [
+        {"food_id": food_id, "grams": grams} for food_id, grams in lines.items()]}
         ).get("proposal")
     if not proposal:
         return None
-    text = chat.card_line(question, proposal=proposal)
-    for item in items:
-        if item.guessed:
-            product, kind = item.known.food["group_name"], item.known.food["name"]
-            text += (f" Van {product} nam ik {kind}, die had je het laatst."
-                     if chat.dutch(question) else
-                     f" For {product} I took {kind}, the one you had last.")
-    return chat.Reply(text, proposal=proposal, without_ai=True)
+    text, dutch = [chat.card_line(question, proposal=proposal)], chat.dutch(question)
+    for item in items:                      # what was assumed, for him to check
+        if item.guessed and item.food_id not in on_card:
+            text.append(_which_one(item.known.food, dutch))
+        if item.unsure:
+            text.append(_how_big(item.known.food, item.number or 1, dutch))
+    return chat.Reply(" ".join(text), proposal=proposal, without_ai=True)
+
+
+def _which_one(food: dict, dutch: bool) -> str:
+    """The variation that was taken for a product he named."""
+    product, kind = food["group_name"], food["name"]
+    return (f"Van {product} nam ik {kind}, die had je het laatst." if dutch else
+            f"For {product} I took {kind}, the one you had last.")
+
+
+def _how_big(food: dict, number: float, dutch: bool) -> str:
+    """What one of the things he counted was taken for."""
+    name, size = _db.variation_label(food), f'{food.get("serving_grams") or 100:g} g'
+    if dutch:
+        count = f"{number:g} portie{'s' if number >= 2 else ''} van {size}"
+        return f"Van {name} nam ik {count.replace('.', ',')}."
+    return f"For {name} I took {number:g} portion{'s' if number > 1 else ''} of {size}."

@@ -347,10 +347,12 @@ What the tests are:
   It understands every word or returns None, and then Claude gets the message as it is:
   when in doubt, None. So a new word or rule in there needs a test for what it now
   understands *and* for what it must still leave alone (`tests/test_chat_simple.py`). It
-  also leaves to Claude: what may be a reply (the last answer asked something), what may
-  be a correction (the same food is on a card that is still open) and a word that About
-  you gives a meaning of its own ("met brood bedoel ik …"). Other foods join an open
-  card. No day said: the day of the page when that is a day's page, else today.
+  also leaves to Claude: what may be a reply (the last answer asked something) and a word
+  that About you gives a meaning of its own ("met brood bedoel ik …"). A card that is still
+  open is taken along (`_with_the_card`): other foods join it, a food that is on it keeps
+  its amount, gets the one he says, or with "nog" comes on top; what may be meant another
+  way ("een banaan" when there are two, another variation of a product on it) is Claude's.
+  No day said: the day of the page when that is a day's page, else today.
   **The card right in one go (13 December).** `chat.ask(..., added=)` gets what the
   cards of this conversation put in his log (`ask.added_so_far`), and
   `chat_actions.drop_added` takes those off a new card (unless an item says `again`, or

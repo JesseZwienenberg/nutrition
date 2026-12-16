@@ -46,7 +46,10 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   without a call; one word that is not understood and the whole message goes to
   Claude. It is still a card he adds himself. Why: the few cents kept him from
   logging things from his library by chat, and the answer took a moment.
-  (16 December; `chat_simple.py`)
+  (16 December; `chat_simple.py`) Also for a food on the card that is still
+  open: "Log liga evergreen krenten biscuits" went to Claude for that reason
+  the same evening ("Het lijkt erop dat het tweede bericht ook gewoon met AI
+  ging. Klopt dit? Is er iets mis?"). Now that card comes back, for free.
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)
