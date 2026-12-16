@@ -266,9 +266,10 @@ def from_shop_page():
 
 
 def from_jumbo(brand: str):
-    """A product of Jumbo's on the card: from its own page on jumbo.com, with
-    the brand, price and package size on that page (on the bench the shop
-    refuses, so this is what the model read), and without the shop's name."""
+    """A product of Jumbo's on the card: the values from its own page on
+    jumbo.com, with the brand the model gives and the photo, price and package
+    size the app takes from that page (the real one, on the bench too), and
+    without the shop in its name."""
     def check(r):
         item = next((i for i in _items(r) if not i.get("food_id")), None)
         if item is None:
@@ -278,10 +279,11 @@ def from_jumbo(brand: str):
             return f'bron: {item.get("source") or _source(item)}'
         if "jumbo" in item["name"].lower() or brand not in (new.get("brand") or "").lower():
             return f'{item["name"]}, merk {new.get("brand")!r}'
-        if not (new.get("price") and new.get("price_grams")):
-            return f'prijs {new.get("price")} voor {new.get("price_grams")} g'
+        if not (new.get("price") and new.get("price_grams") and item.get("image")):
+            return (f'prijs {new.get("price")} voor {new.get("price_grams")} g, '
+                    f'foto {item.get("image")}')
         return None
-    return f"van de pagina op jumbo.com: merk {brand}, prijs en gewicht", check
+    return f"van de pagina op jumbo.com: merk {brand}, foto, prijs en gewicht", check
 
 
 def variation_of(product: str):

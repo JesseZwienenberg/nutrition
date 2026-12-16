@@ -183,9 +183,9 @@ async def _ask_pick(db, name, photos, shown, client) -> Pick:
         response = await client.messages.create(
             model=MODEL, max_tokens=MAX_TOKENS, system=SYSTEM, thinking=THINKING,
             tools=[PICK], tool_choice={"type": "tool", "name": PICK["name"]},
-            messages=[{"role": "user", "content": content}],
-            timeout=PICK_SECONDS, max_retries=0)
+            messages=[{"role": "user", "content": content}], timeout=PICK_SECONDS)
     except Exception as exc:  # noqa: BLE001
+        print(f"[nutrition] Claude could not pick a photo: {type(exc).__name__}: {exc}")
         return Pick(error=f"{type(exc).__name__}: {exc}")
     tokens_in = getattr(response.usage, "input_tokens", 0) or 0
     tokens_out = getattr(response.usage, "output_tokens", 0) or 0
@@ -244,8 +244,9 @@ async def search_terms(db: NutritionDB, name: str, client=None) -> list[str]:
             model=MODEL, max_tokens=100, thinking=THINKING, tools=[TERMS],
             tool_choice={"type": "tool", "name": TERMS["name"]},
             messages=[{"role": "user", "content": f"The food: {name}"}],
-            timeout=TERMS_SECONDS, max_retries=0), TERMS_SECONDS)
-    except Exception:  # noqa: BLE001 - a timeout too: search with the name
+            timeout=TERMS_SECONDS), TERMS_SECONDS)
+    except Exception as exc:  # noqa: BLE001 - a timeout too: search with the name
+        print(f"[nutrition] no search terms for {name}: {type(exc).__name__}: {exc}")
         return [name]
     tokens_in = getattr(response.usage, "input_tokens", 0) or 0
     tokens_out = getattr(response.usage, "output_tokens", 0) or 0

@@ -3,12 +3,14 @@ client: no network, no key."""
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import threading
 from datetime import date, timedelta
 from types import SimpleNamespace as NS
 
 import pytest
+from anthropic.resources.messages import AsyncMessages
 
 from nutrition import chat, settings
 from tests.scenario import day
@@ -52,7 +54,9 @@ def unmarked(messages: list[dict]) -> list[dict]:
 
 class Scripted:
     """Stands in for anthropic.AsyncAnthropic: replies from a list, and
-    remembers what it was sent."""
+    remembers what it was sent. An option the real one doesn't take is an error
+    here too: taking anything hid for a week that no photo was ever picked."""
+    OPTIONS = set(inspect.signature(AsyncMessages.create).parameters)
 
     def __init__(self, *replies):
         self.replies = list(replies)
@@ -60,6 +64,8 @@ class Scripted:
         self.messages = self
 
     async def create(self, **kwargs):
+        if unknown := set(kwargs) - self.OPTIONS:
+            raise TypeError(f"create() got an unexpected keyword argument {unknown}")
         self.sent.append({**kwargs, "messages": list(kwargs["messages"])})
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):

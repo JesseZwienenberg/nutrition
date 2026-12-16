@@ -155,7 +155,9 @@ everything else.
   handful of read-only look-ups into your log and cannot change anything.
   You can also tell it what you ate ("log 300 g kwark and a banana"): it
   looks the foods up in your library and shows a list with **Add** and
-  **Cancel**. Nothing is saved until you tap Add. The same goes for what is
+  **Cancel**. Nothing is saved until you tap Add. A simple one, like "nog een
+  banaan", it does without Claude: at once and for free (see below). The same
+  goes for what is
   already logged: "the rice was 200 g, not 300", "move the yoghurt to
   yesterday", "take the cake out", "I ate the planned kwark" show each
   change with **Apply** and **Cancel**, and nothing changes until you tap
@@ -374,6 +376,31 @@ What leaves your computer: your question, and the parts of your log the
 assistant looks up to answer it (totals, entries, notes, goals, prices,
 weigh-ins, experiments; never your food photos). Conversations are not stored
 by the app.
+
+### Simple things, without AI
+
+"Nog een banaan", "log 3 pannenkoeken gisteren", "150 g kwark en een appel": a
+message that is only an amount, foods in your library and a day is read by the
+app itself. No call to Claude, so it costs nothing and the card is there at
+once, with *Found in your library, without AI* under it. You add it with
+**Add**, like any card.
+
+- **How much.** Without an amount it is one portion, as your library has it. A
+  count is that many portions when one of them is a portion ("3 pannenkoeken").
+  "2 sneetjes brood", "glas melk", "150 g kwark", "een halve banaan" and "2x
+  banaan" work too.
+- **Which food.** By its name in your library. The shop, what is between
+  brackets and a word like "halfvolle" can be left out when only one food fits
+  ("glas melk"). Of a product with variations it takes the one you had last, and
+  says so.
+- **Which day.** Today, or the day whose page you are on. Or say it: gisteren,
+  eergisteren, gisteravond, maandag (the last one before today).
+- What you name while a card is still open joins that card.
+
+Anything it does not understand completely goes to Claude, as before: a food
+that isn't in your library, two foods that could both be meant, a question, a
+photo, or an amount your library can't turn into grams ("een brood" when a
+portion is one slice).
 
 ### It knows the page you're on
 
@@ -780,6 +807,7 @@ nutrition/
 │  ├─ planner.py     day grade and Plan-a-day maths
 │  ├─ settings.py, foodsearch.py, levers.py, review.py, body.py
 │  ├─ assistant.py (the look-ups), chat.py (the conversation), chat_actions.py,
+│  │  chat_simple.py (simple messages without AI),
 │  │  chat_history.py (conversations kept for a day)
 │  ├─ cards.py       Pattern of the day: written by Claude at most once a day
 │  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py, clock.py (what "today" is)

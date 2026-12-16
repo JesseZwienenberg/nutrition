@@ -174,6 +174,8 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             "to_card": round(max(shown), 1) if shown else 0.0,
             "turns": [{"question": q, "answer": r.text, "error": r.error,
                        "lookups": [n for n, _ in r.lookups],
+                       "new": [{k: v for k, v in i.items()} for i in
+                               (r.proposal or {}).get("items", [])],
                        "card": _card_text(r)} for q, r in zip(asked_with, replies)]}
 
 
@@ -300,6 +302,8 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
                    f'{sum(r["cost"] for r in runs) / len(runs):.3f} | '
                    f'{statistics.mean(r.get("to_card", 0) for r in runs):.0f} | '
                    f'{statistics.mean(r["seconds"] for r in runs):.0f} |')
+    out += [""] + [f'- {r["id"]}: {t["answer"]!r} {t["lookups"]} {t.get("new")}'
+                  for r in results for t in r["turns"]]       # TEMPORARY
     wrong = [r for r in results if not r["passed"]]
     if wrong:
         out += ["", "### Wat misging", ""]
@@ -318,37 +322,21 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
     return "\n".join(out) + "\n"
 
 
-URL = ("https://www.jumbo.com/producten/"
-       "liga-evergreen-koekjes-krenten-6-x-2-stuks-225g-208912STK")
+async def _photos() -> str:
+    """TEMPORARY, never merged: the photo search's two calls to Claude, with
+    the bench's drawn photos (no photo site is asked)."""
+    import base64
 
-
-def _live() -> str:
-    """TEMPORARY, never merged: does Claude's own web fetch (a tool of the
-    API, like its web search) give the address of the product's photo?"""
-    out = ["", "### Claude's web fetch on a product page", ""]
-    try:
-        import anthropic
-        begin = time.monotonic()
-        reply = anthropic.Anthropic(timeout=30).messages.create(
-            model=chat.MODELS["fast"], max_tokens=200,
-            tools=[{"type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 1,
-                    "max_content_tokens": 3000}],
-            messages=[{"role": "user", "content": f"Fetch {URL} and then answer only: ok"}])
-        out.append(f"- {time.monotonic() - begin:.1f} s, {reply.usage.input_tokens} in, "
-                   f"{reply.usage.output_tokens} out")
-        for block in reply.content:
-            if block.type == "web_fetch_tool_result":
-                got = block.model_dump().get("content") or {}
-                words = (((got.get("content") or {}).get("source") or {}).get("data")
-                         or json.dumps(got))
-                out.append(f"- {len(words)} characters; og:image at {words.find('og:image')}, "
-                           f"Prijs at {words.find('Prijs')}")
-                out.append("```\n" + words[:1500] + "\n```")
-                at = words.find("Prijs")
-                out.append("```\n" + words[max(0, at - 300):at + 200] + "\n```")
-    except Exception as problem:  # noqa: BLE001
-        out.append(f"- {type(problem).__name__}: {str(problem)[:300]}")
-    return "\n".join(out) + "\n"
+    from nutrition import photopick
+    folder = Path(tempfile.mkdtemp(prefix="photo-check-"))
+    db = NutritionDB(f"sqlite:///{folder}/x.db")
+    client = _client()
+    terms = await photopick.search_terms(db, "Liga Evergreen krentenbiscuits", client=client)
+    thumbs = [base64.b64decode(library.photo(kind)["data"]) for kind in ("label", "product")]
+    made = await photopick.pick(db, "Proteïnepudding chocolade",
+                                [{"thumb": "", "full": ""}] * 2, client=client, thumbs=thumbs)
+    return (f"\n### The photo search\n\n- terms: {terms}\n- pick (1 is the product): {made}\n"
+            f"- counted: {chat.usage(db)}\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -372,10 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         print(f"Unknown case(s): {', '.join(sorted(missing))}", file=sys.stderr)
         return 2
-    live = _live()                       # TEMPORARY
     started = time.monotonic()
     results = asyncio.run(run_all(chosen, max(1, args.repeat), args.max_cost))
-    text = report(results, name, time.monotonic() - started) + live
+    text = report(results, name, time.monotonic() - started) + asyncio.run(_photos())
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"report-{args.model}.md").write_text(text, encoding="utf-8")

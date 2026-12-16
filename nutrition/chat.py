@@ -63,6 +63,10 @@ WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3
                                 "timezone": "Europe/Amsterdam"}}
 WEB_SEARCH_PRICE = 0.01   # dollars per search ($10 per 1,000)
 _web = {"off": False}     # set when the API says web search is not enabled
+# Claude's own web fetch (a server tool too): one page as text. No price of its
+# own; the page counts as input, at most this much of it.
+WEB_FETCH = {"type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 1,
+             "max_content_tokens": 5000}
 
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
@@ -453,6 +457,7 @@ class Reply:
     more: list[dict] = field(default_factory=list)   # cards for other days he named
     remember: str | None = None    # a line to remember, waiting for his tap
     picture: dict | None = None    # which photo of his becomes which food's picture
+    without_ai: bool = False       # a simple message, answered by chat_simple.py: no call
     # With ``estimate_later``: a card whose new foods still need their values
     # has ``estimating`` True; ``await reply.finish(card)`` fills them in (in
     # place) and returns ``(what went wrong or None, dollars)``.
@@ -518,30 +523,57 @@ def _from_products(arguments: dict, products: dict) -> str | None:
     return None
 
 
-SHOP_SECONDS = 6       # the most a shop's app API may take before the card shows
+# The most a shop may take before the card shows: its app API, or its page
+# through Claude's web fetch (3 seconds when tried).
+SHOP_SECONDS = {"ah": 6, "jumbo": 10}
 
 
-async def _ask_shop(url: str) -> dict | None:
-    """What the shop itself says about the product on its page ``url``
-    (``importer.shop_page``). None when it is no product page of a shop the
-    app knows, or the shop refuses or takes too long."""
-    if not importer.shop_of(url):
+async def _page_text(client, url: str, used: Tokens) -> str:
+    """The text of a web page with its meta tags (og:image) on top, through
+    Claude's web fetch on Fast; "" when it could not be fetched. The answer
+    itself is of no use: the page comes along as a block of its own."""
+    response = await client.messages.create(
+        model=MODELS["fast"], max_tokens=200, thinking={"type": "disabled"},
+        tools=[WEB_FETCH],
+        messages=[{"role": "user", "content": f"Fetch {url} and then answer only: ok"}])
+    used.add(response)
+    for block in response.content:
+        if getattr(block, "type", "") == "web_fetch_tool_result":
+            source = getattr(getattr(block.content, "content", None), "source", None)
+            return str(getattr(source, "data", "") or "")
+    return ""
+
+
+async def _ask_shop(url: str, client, used: Tokens) -> dict | None:
+    """What the shop itself says about the product on its page ``url``, in the
+    shape of ``importer.shop_page``. None when it is no product page of a shop
+    the app knows, or the shop refuses or takes too long. Tokens it takes are
+    added to ``used``."""
+    shop, _ = importer.shop_of(url) or ("", "")
+
+    async def ask() -> dict:
+        if shop == "jumbo":
+            return importer.jumbo_details(await _page_text(client, url, used), url)
+        return await asyncio.to_thread(importer.shop_page, url)
+    if not shop:
         return None
     try:
-        got = await asyncio.wait_for(asyncio.to_thread(importer.shop_page, url),
-                                     SHOP_SECONDS)
-    except Exception as problem:  # noqa: BLE001 - a timeout, or anything else
-        print(f"chat: no details from the shop's page: {type(problem).__name__}")
+        got = await asyncio.wait_for(ask(), SHOP_SECONDS[shop])
+        problem = got.get("error")
+    except Exception as failed:  # noqa: BLE001 - a timeout, or anything else
+        problem = f"{type(failed).__name__}: {str(failed)[:200]}"
+    if problem:
+        print(f"chat: nothing from the page {url}: {problem}")
         return None
-    return None if got.get("error") else got
+    return got
 
 
-async def _from_shop(food: dict) -> None:
+async def _from_shop(food: dict, client, used: Tokens) -> None:
     """A new food whose values come from a shop's product page: the photo, the
     brand, the label values, the price and the package size from the shop
     itself, in place. They win over those the model read. Without an answer
     of the shop the food stays as it is."""
-    got = await _ask_shop(food["source_url"])
+    got = await _ask_shop(food["source_url"], client, used)
     if not got:
         return
     food["shop"] = got["shop"]
@@ -553,12 +585,12 @@ async def _from_shop(food: dict) -> None:
         food.update(price=got["price"], price_grams=got["price_grams"])
 
 
-async def _card_from_shops(card: dict) -> None:
+async def _card_from_shops(card: dict, client, used: Tokens) -> None:
     """The same for the new foods on a card to log (``chat_actions.from_shop``),
     all asked at once."""
     read = [i for i in card["items"] if i.get("values_from") == "web"]
-    for item, got in zip(read, await asyncio.gather(*(_ask_shop(i["source"])
-                                                      for i in read))):
+    for item, got in zip(read, await asyncio.gather(*(
+            _ask_shop(i["source"], client, used) for i in read))):
         if got:
             chat_actions.from_shop(card, item, got)
 
@@ -758,6 +790,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     remember: str | None = None       # a line he may keep for later conversations
     picture: dict | None = None       # a photo of his for a food on a card
     used = Tokens()
+    pages = Tokens()                  # a shop's page fetched, at Fast's price
     card_note = None                  # the model's line with a card: the answer
     searches = 0                      # web searches, billed per search
     searched = False
@@ -792,7 +825,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                    "wrote. Give a description instead, so "
                                    "the values are estimated."}
         if fresh:
-            await _card_from_shops(fresh)
+            await _card_from_shops(fresh, client, pages)
             # the same thing as once before: the same values, no estimate
             await asyncio.to_thread(chat_actions.reuse_earlier, db, fresh)
         unknown = chat_actions.new_foods(fresh) if fresh else []
@@ -943,7 +976,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                            "in this answer; search for it, or leave it "
                                            "out"}
                     elif page:
-                        await _from_shop(result["proposal"])
+                        await _from_shop(result["proposal"], client, pages)
                     if "proposal" in result and result["proposal"]["is_estimate"]:
                         # an estimate, not a label: from a more capable model
                         guess = result["proposal"]
@@ -1041,17 +1074,19 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             messages.append({"role": "user", "content": results})
     except Exception as problem:     # network, key, limit: say it, don't crash the page
         dollars = (used.cost(name) + cost(estimator, extra_in, extra_out)
-                   + searches * WEB_SEARCH_PRICE)
+                   + pages.cost(MODELS["fast"]) + searches * WEB_SEARCH_PRICE)
         if used.all_input or used.output:
-            _add_usage(db, used.all_input + extra_in, used.output + extra_out, dollars)
+            _add_usage(db, used.all_input + pages.all_input + extra_in,
+                       used.output + pages.output + extra_out, dollars)
         kind = type(problem).__name__
         detail = str(getattr(problem, "message", "") or problem)[:300]
         return Reply(f"The assistant could not answer ({kind}): {detail}",
                      lookups, dollars, error=True)
 
     dollars = (used.cost(name) + cost(estimator, extra_in, extra_out)
-               + searches * WEB_SEARCH_PRICE)
-    _add_usage(db, used.all_input + extra_in, used.output + extra_out, dollars)
+               + pages.cost(MODELS["fast"]) + searches * WEB_SEARCH_PRICE)
+    _add_usage(db, used.all_input + pages.all_input + extra_in,
+               used.output + pages.output + extra_out, dollars)
     if not text and (proposal or new_food or changes or meal or remember or picture):
         text = card_note or card_line(question, proposal=proposal, new_food=new_food,
                                       changes=changes, meal=meal, more=more,

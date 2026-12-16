@@ -1,14 +1,14 @@
 """A product from Jumbo's site on a card (16 December): "voeg toe Liga Evergreen
 krentenbiscuit van de Jumbo" gave a food called "... (Jumbo)", without a
-photo, a price or its brand. Its page has all of them. Scripted client and a
-made-up page in the shape of Jumbo's: no network, no key."""
+photo, a price or its brand. Its page has the photo and the price; the app
+reads them there through Claude's web fetch. Scripted client: no network, no
+key. The page is in the shape the real one had that day, shortened."""
 from __future__ import annotations
 
-import json
+import asyncio
 from types import SimpleNamespace as NS
 
 import pytest
-import requests
 
 from nutrition import chat, chat_actions, importer, photopick
 from nutrition.db import today_iso
@@ -19,65 +19,59 @@ PAGE = ("https://www.jumbo.com/producten/"
 PHOTO = ("https://www.jumbo.com/dam-images/fit-in/360x360/Products/"
          "04032026_1772590310005_208912_STK_07622210410900_H1N1_s03.png")
 NAME = "Liga Evergreen Krenten 6x2 biscuits 225 g"
+PRICE = "Prijs: € 2,89\n\n289\n\n€ 12,84 per kilo\n\n12,84/kilo"
 VALUES = {"energy_kcal": 383, "protein_g": 6.9, "carbs_g": 65, "sugar_g": 27,
           "fat_g": 9.1, "saturated_g": 0.9, "fiber_g": 7.5, "salt_g": 0.26}
-OFFERS = {"@type": "AggregateOffer", "priceCurrency": "EUR", "lowPrice": 2.89,
-          "highPrice": 2.89, "offerCount": 99}
+ASKED = "voeg toe Liga Evergreen krentenbiscuit van de Jumbo"
 
 
-def page(name: str = NAME, offers: dict | None = None, sku: str = "208912STK",
-         **product) -> str:
-    """Jumbo's product page, as far as it matters: what it tells search
-    engines (schema.org) and apps that show a link (og:)."""
-    crumbs = {"@context": "https://schema.org", "@type": "BreadcrumbList",
-              "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Koek"}]}
-    data = {"@context": "https://schema.org", "@type": "Product", "sku": sku, "name": name,
-            "brand": {"@type": "Brand", "name": "Liga"}, "offers": offers or OFFERS,
-            **product}
-    return f"""<!DOCTYPE html><html lang="nl-NL"><head><meta charset="utf-8">
-<title>{name} bestellen? | Jumbo</title>
-<meta name="description" content="{name} online bestellen? Altijd lage prijzen > elders">
-<meta property="og:title" content="{name}"><meta property="og:image" content="{PHOTO}">
-<meta property="og:url" content="https://www.jumbo.com/producten/liga-evergreen-{sku}">
-<script type="application/ld+json">{json.dumps(crumbs)}</script>
-<script type="application/ld+json">{json.dumps(data)}</script></head>
-<body><h1>{name}</h1><div>Prijs: € 2,89</div><h3>Andere soorten</h3>
-<a href="/producten/liga-evergreen-xl-404868DS">XL 337.5 g</a><div>Prijs: € 3,89</div>
-<script>window.__NUXT__ = {{"price": 389}}</script></body></html>"""
+def page(name: str = NAME, price: str = PRICE, sku: str = "208912STK") -> str:
+    """Jumbo's product page as text, its meta tags on top."""
+    return f"""---
+canonical: https://www.jumbo.com/producten/liga-evergreen-{sku}
+meta-description: {name} online bestellen? Je vindt het bij Jumbo.
+meta-og:image: {PHOTO}
+meta-og:image:alt: {name}
+meta-og:title: {name}
+meta-og:url: https://www.jumbo.com/producten/liga-evergreen-krenten-{sku}
+title: {name} bestellen? | Jumbo
+---
+
+[Ga naar zoeken](#siteSearch) [Ga naar hoofdinhoud](#mainContent)
+
+![]({PHOTO})
+
+# {name}
+
+{price}
+
+Toevoegen aan mandje
+
+[Ingrediënten](#ingredients-section)[Voedingswaarden](#nutritional-values-section)
+
+## Andere soorten
+
+### Liga Evergreen Krenten XL 9x2 biscuits 337.5 g
+
+Oude prijs: € 4,19
+
+Prijs: € 3,89
+
+€ 11,53 per kilo
+"""
 
 
-class Answer:
-    def __init__(self, body: str = "", status: int = 200):
-        self.content, self.status_code = body.encode("utf-8"), status
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise requests.HTTPError("no", response=self)
-
-
-@pytest.fixture()
-def jumbo(monkeypatch):
-    """Jumbo's site: ``answer`` is the page it gives, ``asked`` what was asked.
-    It keeps its photos from the server (a phone can still show them)."""
-    site = NS(answer=Answer(page()), asked=[])
-
-    def get(url, **kwargs):
-        if url == PHOTO:
-            return Answer(status=403)
-        site.asked.append(url)
-        if isinstance(site.answer, Exception):
-            raise site.answer
-        return site.answer
-    monkeypatch.setattr(importer.requests, "get", get)
-    return site
-
-
-@pytest.fixture(autouse=True)
-def _setup(monkeypatch):
-    for name in ("ANTHROPIC_API_KEY", "NUTRITION_ASSISTANT_MODEL",
-                 "NUTRITION_ASSISTANT_BUDGET"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setitem(chat._web, "off", False)
+def fetched(body: str | None = None):
+    """The answer with a page Claude fetched; None: it could not."""
+    got = (NS(type="web_fetch_tool_result_error", error_code="url_not_accessible")
+           if body is None else
+           NS(type="web_fetch_result", url=PAGE, content=NS(type="document", source=NS(
+               type="text", media_type="text/plain", data=body))))
+    return NS(content=[NS(type="server_tool_use", id="srv_2", name="web_fetch",
+                          input={"url": PAGE}),
+                       NS(type="web_fetch_tool_result", tool_use_id="srv_2", content=got),
+                       text("ok")],
+              stop_reason="end_turn", usage=NS(input_tokens=6500, output_tokens=100))
 
 
 def found(tool: str = "propose_log", url: str = PAGE, **food):
@@ -98,6 +92,14 @@ def found(tool: str = "propose_log", url: str = PAGE, **food):
                  server_tool_use=NS(web_search_requests=1)))
 
 
+@pytest.fixture(autouse=True)
+def _setup(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "NUTRITION_ASSISTANT_MODEL",
+                 "NUTRITION_ASSISTANT_BUDGET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setitem(chat._web, "off", False)
+
+
 # --- Jumbo's page --------------------------------------------------------------------
 def test_which_pages_of_jumbo_are_a_product():
     assert importer.shop_of(PAGE) == ("jumbo", "208912STK")
@@ -113,54 +115,42 @@ def test_which_pages_of_jumbo_are_a_product():
         assert importer.shop_of(other) is None, other
 
 
-def test_jumbos_page_gives_the_photo_the_price_the_size_and_the_brand(jumbo):
-    got = importer.shop_page(PAGE)
-    assert got == {"shop": "jumbo", "brand": "Liga", "image": PHOTO, "size": "225 g",
-                   "price": 2.89, "price_grams": 225.0, "values": {}, "error": None}
-    assert jumbo.asked == [PAGE]
+def test_jumbos_page_gives_the_photo_the_price_and_the_package():
+    assert importer.jumbo_details(page(), PAGE) == {
+        "shop": "jumbo", "brand": "", "image": PHOTO, "size": "225 g", "price": 2.89,
+        "price_grams": 225.0, "values": {}, "error": None}
 
 
-def test_an_offer_does_not_become_the_usual_price(jumbo):
-    jumbo.answer = Answer(page(offers={**OFFERS, "lowPrice": 1.99}))
-    assert importer.shop_page(PAGE)["price"] == 2.89
-    jumbo.answer = Answer(page(offers={"@type": "Offer", "price": "2,89"}))
-    assert importer.shop_page(PAGE)["price"] == 2.89
+@pytest.mark.parametrize("name, price, euros, grams", [
+    # an offer: the usual price, and the package from the offer's price per kilo
+    ("Turks brood 500g", "Oude prijs: € 1,29\n\n1,29\n\nNieuwe prijs: € 0,96\n\n096\n\n"
+                         "€ 1,92 per kilo\n\n1,92/kilo\n\n25% korting", 1.29, 500),
+    ("Corona - Extra - Fles - 6 x 330ML", "Prijs: € 9,99\n\n999\n\n€ 5,05 per liter\n\n"
+                                          "Vanaf € 10,00", 9.99, 1980),
+    ("Liga Evergreen Krenten XL 9x2 biscuits 337.5 g",
+     "Prijs: € 3,89\n\n€ 11,53 per kilo", 3.89, 337.5),
+    ("Energiedrank 250 ml 4-pack", "Prijs: € 5,49\n\n€ 5,49 per liter", 5.49, 1000),
+    ("Verse quiche", "Prijs: € 5,61\n\n€ 14,03 per kilo", 5.61, 400),
+    ("Kwark 25 g eiwit 450 g", "Prijs: € 2,25", 2.25, 450),     # not the 25 g protein
+    ("Scharreleieren 10 stuks", "Prijs: € 3,19\n\n€ 0,32 per stuk", 0, 0),
+    ("Krentenbollen 6 stuks", "Niet leverbaar", 0, 0)])
+def test_the_usual_price_and_the_weight_it_is_for(name, price, euros, grams):
+    got = importer.jumbo_details(page(name, price), PAGE)
+    assert (got["price"], got["price_grams"]) == (euros, grams)
 
 
-@pytest.mark.parametrize("name, size, grams", [
-    ("Liga Evergreen Krenten XL 9x2 biscuits 337.5 g", "337.5 g", 337.5),
-    ("Melkunie Protein Kwark 25 g eiwit 450 g", "450 g", 450),       # not the protein
-    ("Coca-Cola Zero Sugar 6 x 330 ml", "6 x 330 ml", 1980),
-    ("Calvé Pindakaas 100% Pinda's 650 g", "650 g", 650),
-    ("Jumbo Scharreleieren 10 Stuks", "", 0)])
-def test_the_package_size_is_at_the_end_of_the_name(jumbo, name, size, grams):
-    jumbo.answer = Answer(page(name))
-    got = importer.shop_page(PAGE)
-    assert (got["size"], got["price_grams"]) == (size, grams)
-    assert got["price"] == (2.89 if grams else 0)                    # a price for what?
-
-
-def test_another_page_than_the_products_gives_nothing(jumbo):
+def test_another_page_than_the_products_gives_nothing():
     """A product that is gone, or a check for robots, answers with a page too."""
-    for body in (page(sku="404868DS"), "<html><title>Even geduld</title></html>"):
-        jumbo.answer = Answer(body)
-        got = importer.shop_page(PAGE)
-        assert (got["image"], got["price"], got["brand"]) == ("", 0.0, "") and got["error"]
-
-
-def test_jumbo_refusing_says_why(jumbo):
-    jumbo.answer = Answer(status=403)
-    assert "HTTP 403" in importer.shop_page(PAGE)["error"]
-    jumbo.answer = requests.Timeout()
-    assert importer.shop_page(PAGE)["error"] == "the store timed out"
+    for body in (page(sku="404868DS"), "---\ntitle: Even geduld\n---\n\n# Even geduld", ""):
+        got = importer.jumbo_details(body, PAGE)
+        assert (got["image"], got["price"]) == ("", 0.0) and got["error"]
 
 
 # --- on a card to log ------------------------------------------------------------------
-async def test_a_product_from_jumbo_comes_with_its_photo_price_and_brand(seeded, jumbo):
+async def test_a_product_from_jumbo_comes_with_its_photo_price_and_brand(seeded):
     db, _ = seeded
-    client = Scripted(found())
-    reply = await chat.ask(db, [], "voeg toe Liga Evergreen krentenbiscuit van de Jumbo",
-                           client=client)
+    client = Scripted(found(brand="Liga"), fetched(page()))
+    reply = await chat.ask(db, [], ASKED, client=client)
     item, = reply.proposal["items"]
     assert item["name"] == item["new"]["name"] == "Liga Evergreen krentenbiscuits"
     assert (item["image"], item["new"]["brand"]) == (PHOTO, "Liga")
@@ -169,55 +159,68 @@ async def test_a_product_from_jumbo_comes_with_its_photo_price_and_brand(seeded,
     assert item["new"]["is_estimate"] == 0
     assert chat_actions.source_text(item) == (
         "values from jumbo.com (read by Claude) · € 2.89 for 225 g")
-    assert len(client.sent) == 1                                     # no round more
+    asked = client.sent[1]                          # the page, and no round more
+    assert asked["tools"] == [chat.WEB_FETCH] and PAGE in asked["messages"][0]["content"]
+    assert len(client.sent) == 2
+    spent = chat.cost(chat.MODELS["fast"], 2000 + 6500, 200) + chat.WEB_SEARCH_PRICE
+    assert reply.cost == pytest.approx(spent)
+    assert chat.usage(db)["input_tokens"] == 8500
 
 
-async def test_when_jumbo_refuses_the_card_has_what_the_chat_read_there(seeded, jumbo):
+@pytest.mark.parametrize("trouble", [fetched(None), fetched("# Even geduld"),
+                                     RuntimeError("web_fetch is not enabled")])
+async def test_without_the_page_the_card_has_what_the_chat_read(seeded, trouble):
     db, _ = seeded
-    jumbo.answer = Answer(status=403)
     read = {"brand": "Liga", "price": 2.89, "price_grams": 225}
-    reply = await chat.ask(db, [], "voeg toe Liga Evergreen krentenbiscuit van de Jumbo",
-                           client=Scripted(found(**read)))
+    reply = await chat.ask(db, [], ASKED, client=Scripted(found(**read), trouble))
     item, = reply.proposal["items"]
     assert "image" not in item and item["name"] == "Liga Evergreen krentenbiscuits"
     assert {k: item["new"][k] for k in read} == read
-    # a price without the weight it is for says nothing
-    reply = await chat.ask(db, [], "en nog een keer",
-                           client=Scripted(found(price=2.89)))
+
+
+async def test_a_price_without_its_weight_is_left_out(seeded):
+    db, _ = seeded
+    reply = await chat.ask(db, [], ASKED, client=Scripted(found(price=2.89), fetched(None)))
     assert "price" not in reply.proposal["items"][0]["new"]
 
 
-async def test_jumbos_price_and_brand_win_over_the_ones_the_chat_read(seeded, jumbo):
+async def test_jumbos_price_wins_over_the_one_the_chat_read(seeded):
     """The page shows the prices of other products too."""
     db, _ = seeded
-    reply = await chat.ask(db, [], "krentenbiscuits van de Jumbo", client=Scripted(
-        found(brand="LiGA Evergreen", price=3.89, price_grams=337.5)))
+    reply = await chat.ask(db, [], ASKED, client=Scripted(
+        found(price=3.89, price_grams=337.5), fetched(page())))
     new = reply.proposal["items"][0]["new"]
-    assert (new["brand"], new["price"], new["price_grams"]) == ("Liga", 2.89, 225)
+    assert (new["price"], new["price_grams"]) == (2.89, 225)
 
 
-async def test_a_slow_jumbo_does_not_hold_the_card_back(seeded, monkeypatch):
-    import time
+async def test_a_slow_page_does_not_hold_the_card_back(seeded, monkeypatch):
     db, _ = seeded
-    monkeypatch.setattr(chat, "SHOP_SECONDS", 0.2)
-    monkeypatch.setattr(importer, "shop_page", lambda url: time.sleep(1) or {})
-    reply = await chat.ask(db, [], "krentenbiscuits van de Jumbo",
-                           client=Scripted(found(brand="Liga")))
-    assert reply.proposal["items"][0]["new"]["brand"] == "Liga"
+    monkeypatch.setitem(chat.SHOP_SECONDS, "jumbo", 0.1)
 
-
-async def test_a_page_of_no_shop_is_not_asked(seeded, jumbo):
-    db, _ = seeded
-    reply = await chat.ask(db, [], "krentenbiscuits", client=Scripted(
-        found(url="https://www.voedingswaardetabel.nl/liga", brand="Liga")))
+    class Slow(Scripted):
+        async def create(self, **kwargs):
+            if kwargs["tools"] == [chat.WEB_FETCH]:
+                await asyncio.sleep(5)
+            return await super().create(**kwargs)
+    reply = await asyncio.wait_for(chat.ask(db, [], ASKED, client=Slow(
+        found(brand="Liga"))), 3)
     item, = reply.proposal["items"]
-    assert jumbo.asked == [] and "image" not in item and item["new"]["brand"] == "Liga"
+    assert "image" not in item and item["new"]["brand"] == "Liga"
 
 
-async def test_a_new_food_for_the_library_gets_them_too(seeded, jumbo):
+async def test_a_page_of_no_shop_is_not_fetched(seeded):
+    db, _ = seeded
+    client = Scripted(found(url="https://www.voedingswaardetabel.nl/liga", brand="Liga"))
+    reply = await chat.ask(db, [], "krentenbiscuits", client=client)
+    item, = reply.proposal["items"]
+    assert len(client.sent) == 1 and "image" not in item and item["new"]["brand"] == "Liga"
+
+
+async def test_a_new_food_for_the_library_gets_them_too(seeded):
     db, _ = seeded
     reply = await chat.ask(db, [], "Zet Liga Evergreen krenten van de Jumbo in mijn "
-                                   "bibliotheek", client=Scripted(found("propose_food")))
+                                   "bibliotheek", client=Scripted(
+        found("propose_food", brand="Liga"), fetched(page())))
     food = reply.new_food
     assert (food["name"], food["brand"]) == ("Liga Evergreen krentenbiscuits", "Liga")
     assert (food["image"], food["price"], food["price_grams"]) == (PHOTO, 2.89, 225)
@@ -301,7 +304,7 @@ def test_the_photo_search_names_the_brand_once():
 
 # --- in the panel -------------------------------------------------------------------------
 async def test_into_my_library_keeps_the_name_brand_price_and_photo(
-        seeded, user, monkeypatch, jumbo):
+        seeded, user, monkeypatch):
     db, _ = seeded
     looked = []
 
@@ -309,10 +312,11 @@ async def test_into_my_library_keeps_the_name_brand_price_and_photo(
         looked.append(args)
     monkeypatch.setattr(photopick, "find", find)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    monkeypatch.setattr(chat, "_client", lambda: Scripted(found()))
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(found(brand="Liga"),
+                                                          fetched(page())))
     await user.open("/library")
     user.find(marker="ask-open").click()
-    user.find(marker="ask-box").type("voeg toe Liga Evergreen krentenbiscuit van de Jumbo")
+    user.find(marker="ask-box").type(ASKED)
     user.find(marker="ask-send").click()
     await user.should_see("€ 2.89 for 225 g", retries=20)
     await user.should_see(marker="ask-photo-0")                # Jumbo's own photo

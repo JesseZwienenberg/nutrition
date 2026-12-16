@@ -130,7 +130,7 @@ async def test_a_page_web_search_did_not_find_is_refused(seeded, shop):
 async def test_a_slow_shop_does_not_hold_the_card_back(seeded, monkeypatch):
     import time
     db, _ = seeded
-    monkeypatch.setattr(chat, "SHOP_SECONDS", 0.2)
+    monkeypatch.setitem(chat.SHOP_SECONDS, "ah", 0.2)
     monkeypatch.setattr(importer, "shop_page", lambda url: time.sleep(1) or {})
     reply = await chat.ask(db, [], "Voeg katja biggetjes toe",
                            client=Scripted(_found(price=1.79, price_grams=255)))
