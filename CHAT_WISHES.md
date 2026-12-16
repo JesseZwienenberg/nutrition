@@ -182,6 +182,17 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   package size, all from AH and none from the model. A log card with "Into
   my library" is fine for this; the library gets all of it. Open Food Facts
   still comes after, for what AH doesn't have. (15 December)
+- **Jumbo too, and on every card.** "voeg toe Liga Evergreen krentenbiscuit
+  van de Jumbo" gave a card, and behind Into my library a form, without a
+  photo and a price, with "(Jumbo)" behind the name ("wat helemaal niet nodig
+  is") and an empty brand ("Bij brand staat geen liga, terwijl dat er wel zou
+  moeten staan"). Now naming Jumbo makes the chat look for the product's page
+  on jumbo.com first, also when Open Food Facts has the product. The app takes
+  the photo, the usual price and the package size from that page, for a card to
+  log as well as for a new food. The shop never goes into a name, and the brand
+  has its own place on the card, whatever the values come from. When the page
+  can't be had, the price and brand the chat read stay, and a photo is found
+  online. (16 December)
 - **A product from the shop's own site comes with its photo and price.** He
   added Katja Biggetjes with the values from ah.nl, and got no picture and no
   price, "terwijl de prijs en het totaalgewicht duidelijk vermeld staan op de

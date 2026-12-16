@@ -63,10 +63,12 @@ WEB_SEARCH = {"type": "web_search_20250305", "name": "web_search", "max_uses": 3
                                 "timezone": "Europe/Amsterdam"}}
 WEB_SEARCH_PRICE = 0.01   # dollars per search ($10 per 1,000)
 _web = {"off": False}     # set when the API says web search is not enabled
-# Claude's own web fetch (a server tool too): one page as text. No price of its
-# own; the page counts as input, at most this much of it.
-WEB_FETCH = {"type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 1,
-             "max_content_tokens": 5000}
+# Claude's own web fetch (a server tool too): one page as text, as it is now (a
+# kept copy can have an old price). No price of its own; the page counts as
+# input, at most this much of it. "direct": without code to filter the page.
+WEB_FETCH = {"type": "web_fetch_20260309", "name": "web_fetch", "max_uses": 1,
+             "max_content_tokens": 5000, "use_cache": False,
+             "allowed_callers": ["direct"]}
 
 MAX_RESULT_CHARS = 12000  # a tool result longer than this is cut
 
@@ -310,9 +312,9 @@ him to save it first. Its values, in this order: (1) the values he gave \
 himself (typed, or on a label): per_100g, values_from "him", exactly as \
 given; (1b) search_foods shows it under eaten_before (he logged the same \
 thing just once before): same_as with its once_id, so it gets the same \
-values again; (2) he names Jumbo: web_search for the product's own page on \
-jumbo.com, used as in (4), because the app takes its photo and price from \
-that page; (3) any other packaged product (a brand or shop is named), or one \
+values again; (2) he names Jumbo: after search_foods one web_search, for the \
+product's own page on jumbo.com, used as in (4), because the app takes its \
+photo and price from that page; (3) any other packaged product (a brand or shop is named), or one \
 that is not on jumbo.com: search_products \
 (Albert Heijn's own range when he names AH, and Open Food Facts) and, if it \
 is there, its barcode; (4) not there: \
@@ -524,7 +526,7 @@ def _from_products(arguments: dict, products: dict) -> str | None:
 
 
 # The most a shop may take before the card shows: its app API, or its page
-# through Claude's web fetch (3 seconds when tried).
+# through Claude's web fetch (2 to 3 seconds when tried).
 SHOP_SECONDS = {"ah": 6, "jumbo": 10}
 
 

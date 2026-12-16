@@ -107,7 +107,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page: photo, price and package; the brand; names without the shop), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -311,12 +311,19 @@ What the tests are:
   values without the estimator (`chat_actions.reuse_earlier`).
   A `propose_food` may carry `source_url` (a page web search found in that answer, like
   a `propose_log` item; refused otherwise). For a shop's product page
-  (`importer.shop_of`: ah.nl `/producten/product/wi…`) `chat._from_shop` asks the shop's
-  app API (`importer.shop_page`, `SHOP_SECONDS`) for the largest photo
-  (`new_food["image"]`, the form's `image_path`, kept through the usual web-photo
-  machinery), its label values (`importer._ah_nutrition`) and the usual price with the
-  package size (`package_grams`), which win over the model's; a refusal or a timeout
-  leaves the food as the model gave it. When he names AH (`importer.names_ah`, in his
+  (`importer.shop_of`: ah.nl `/producten/product/wi…`, jumbo.com `/producten/…-123STK`)
+  `chat._ask_shop` asks the shop itself, before the card shows (`SHOP_SECONDS`): AH's app
+  API (`importer.shop_page`), or Jumbo's page as text through Claude's web fetch
+  (`chat._page_text`, `WEB_FETCH`, on Fast; `importer.jumbo_details` reads the og: tags
+  on top and the price lines under the product's name). That gives the photo
+  (`image`, the form's `image_path`, kept through the usual web-photo machinery), the
+  usual price with the package size, and from AH its brand and label values
+  (`importer._ah_nutrition`). They win over the model's (`_from_shop` for a new food,
+  `chat_actions.from_shop` for a line to log, which then has `shop`); a refusal or a
+  timeout leaves the food as the model gave it. The model gives every new food's `brand`,
+  and with values from a page its `price` and `price_grams`. Names lose a shop in
+  brackets behind them (`chat_actions.without_shop`), also where they are compared. When
+  he names Jumbo the instructions put its page before Open Food Facts. When he names AH (`importer.names_ah`, in his
   question or the query) `search_products` gets `shop` "ah" (`chat.ask` sets it) and
   asks AH's range first (`importer.ah_products`: AH's search, then the details of the
   first `AH_DETAILS` hits in parallel, `assistant.AH_SECONDS`), next to Open Food Facts.
@@ -537,6 +544,13 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   and kcal, `FAT`, `FASAT`, `CHOAVL`, `SUGAR-`, `FIBTG`, `PRO-`, `SALTEQ`), with numbers
   and widths often as strings; `importer._ah_nutrition` reads them (the old label walk
   found nothing there, so imports came without values).
+  Jumbo's app API hangs or is gone. Its product pages can be read by Claude's web fetch
+  (16 December); whether jumbo.com lets Cloud Run in is not known.
+- **The Claude SDK refuses an option it doesn't know** (a `TypeError`, before anything is
+  sent). `messages.create(max_retries=0)` is one: that belongs on the client. From 8 to 16
+  December it made every photo pick and its search terms fail, unseen, because those
+  errors are caught and the tests' stand-in took any option. `tests/test_chat.Scripted`
+  now refuses them too: use it, not a stand-in of your own.
 - **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
 - **The clock is pinned in tests** (`conftest.fixed_clock`: `db._clock` returns "12:00"),
   because entries logged "today" store the time and the snapshot would otherwise change

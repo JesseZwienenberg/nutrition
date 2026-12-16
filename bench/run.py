@@ -174,7 +174,10 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             "to_card": round(max(shown), 1) if shown else 0.0,
             "turns": [{"question": q, "answer": r.text, "error": r.error,
                        "lookups": [n for n, _ in r.lookups],
-                       "new": [{k: v for k, v in i.items()} for i in
+                       "new": [(i["name"], i["grams"], i.get("values_from"),
+                                {k: (i.get("new") or {}).get(k) for k in
+                                 ("brand", "price", "price_grams", "energy_kcal")},
+                                bool(i.get("image"))) for i in
                                (r.proposal or {}).get("items", [])],
                        "card": _card_text(r)} for q, r in zip(asked_with, replies)]}
 
@@ -303,7 +306,7 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
                    f'{statistics.mean(r.get("to_card", 0) for r in runs):.0f} | '
                    f'{statistics.mean(r["seconds"] for r in runs):.0f} |')
     out += [""] + [f'- {r["id"]}: {t["answer"]!r} {t["lookups"]} {t.get("new")}'
-                  for r in results for t in r["turns"]]       # TEMPORARY
+                  for r in results for t in r["turns"]]       # TEMPORARY, never merged
     wrong = [r for r in results if not r["passed"]]
     if wrong:
         out += ["", "### Wat misging", ""]
@@ -319,31 +322,6 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
             if t["card"]:
                 out.append(f'- Kaart: {t["card"]}')
         out.append("")
-    return "\n".join(out) + "\n"
-
-
-async def _photos() -> str:
-    """TEMPORARY, never merged: Claude's web fetch with and without its cache."""
-    client = _client()
-    out = ["", "### Web fetch, cached and fresh", ""]
-    fresh = {"type": "web_fetch_20260309", "name": "web_fetch", "max_uses": 1,
-             "max_content_tokens": 5000, "use_cache": False, "allowed_callers": ["direct"]}
-    old = dict(chat.WEB_FETCH)
-    for url in ("https://www.jumbo.com/producten/arla-skyr-naturel-yoghurt-0-vet-450g-161154BKR",
-                "https://www.jumbo.com/producten/liga-evergreen-koekjes-krenten-6-x-2-stuks-225g-208912STK",
-                "https://www.jumbo.com/producten/turks-brood-500g-453486ZK"):
-        for kind, tool in (("cached", old), ("fresh", fresh), ("fresh again", fresh)):
-            chat.WEB_FETCH = tool
-            used, begin = chat.Tokens(), time.monotonic()
-            try:
-                text = await chat._page_text(client, url, used)
-                got = importer.jumbo_details(text, url)
-                out.append(f"- {kind}: {time.monotonic() - begin:.1f} s, {used.all_input} in, "
-                           f"{len(text)} characters, {got}")
-            except Exception as problem:  # noqa: BLE001
-                out.append(f"- {kind}: {time.monotonic() - begin:.1f} s, "
-                           f"{type(problem).__name__}: {str(problem)[:300]}")
-    chat.WEB_FETCH = old
     return "\n".join(out) + "\n"
 
 
@@ -370,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     started = time.monotonic()
     results = asyncio.run(run_all(chosen, max(1, args.repeat), args.max_cost))
-    text = report(results, name, time.monotonic() - started) + asyncio.run(_photos())
+    text = report(results, name, time.monotonic() - started)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"report-{args.model}.md").write_text(text, encoding="utf-8")

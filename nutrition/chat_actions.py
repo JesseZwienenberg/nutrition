@@ -64,6 +64,8 @@ PHOTO_NUMBER = {"type": "integer",
                                "they show only its label (nutrition values, "
                                "ingredients) or something else."}
 
+OWN_NAME = ("Without the shop or the package size: 'Liga Evergreen krentenbiscuits', "
+            "never '… (Jumbo)' or '… 225 g'.")
 BRAND = {"type": "string",
          "description": "The brand on its package, if it has one (Liga, Calvé). The "
                         "shop's name only when it is the shop's own brand."}
@@ -161,9 +163,7 @@ PROPOSE_LOG = {
                                                          "or description needed."},
                               "name": {"type": "string",
                                        "description": "Only for a food that is not "
-                                                      "in his library. Without the "
-                                                      "shop: never '(Jumbo)' behind "
-                                                      "it."},
+                                                      "in his library. " + OWN_NAME},
                               "brand": {**BRAND, "description": "Only with name. "
                                                  + BRAND["description"]},
                               "description": {
@@ -456,10 +456,10 @@ def drop_added(arguments: dict, added: list[dict]) -> list[str]:
     ("o ja, ook nog een stroopwafel"). Kept as they are: an item marked
     ``again``, and a call that holds nothing new at all (he asks for the same
     once more)."""
-    day = arguments.get("day")
     def plain(name) -> str:
         return _nocase(without_shop(str(name or "")))
 
+    day = arguments.get("day")
     had_ids = {a["food_id"] for a in added if a["day"] == day and a.get("food_id")}
     had_names = {plain(a["name"]): a["name"] for a in added if a["day"] == day}
     by_id = {a["food_id"]: a["name"] for a in added if a.get("food_id")}
@@ -769,7 +769,7 @@ PROPOSE_FOOD = {
         "properties": {
             "name": {"type": "string", "description": "As it should be in the "
                      "library, in the language he uses for it (mostly Dutch). "
-                     "Without the shop: never '(Jumbo)' behind it."},
+                     + OWN_NAME},
             "brand": BRAND,
             "description": {"type": "string",
                             "description": "With estimate true: what it is, what is "
