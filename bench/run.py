@@ -174,11 +174,9 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             "to_card": round(max(shown), 1) if shown else 0.0,
             "turns": [{"question": q, "answer": r.text, "error": r.error,
                        "lookups": [n for n, _ in r.lookups],
-                       "new": [(i["name"], i["grams"], i.get("values_from"),
-                                {k: (i.get("new") or {}).get(k) for k in
-                                 ("brand", "price", "price_grams", "energy_kcal")},
-                                bool(i.get("image"))) for i in
-                               (r.proposal or {}).get("items", [])],
+                       "new": [(i["name"], i["grams"], i.get("values_from"), bool(i.get("image")),
+                                {k: v for k, v in (i.get("new") or {}).items() if v})
+                               for i in (r.proposal or {}).get("items", [])],
                        "card": _card_text(r)} for q, r in zip(asked_with, replies)]}
 
 
@@ -305,7 +303,7 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
                    f'{sum(r["cost"] for r in runs) / len(runs):.3f} | '
                    f'{statistics.mean(r.get("to_card", 0) for r in runs):.0f} | '
                    f'{statistics.mean(r["seconds"] for r in runs):.0f} |')
-    out += [""] + [f'- {r["id"]}: {t["answer"]!r} {t["lookups"]} {t.get("new")}'
+    out += [""] + [f'- {r["id"]} ({r["cost"]:.3f}): {t["answer"]!r} {t["lookups"]} {t.get("new")}'
                   for r in results for t in r["turns"]]       # TEMPORARY, never merged
     wrong = [r for r in results if not r["passed"]]
     if wrong:
@@ -326,24 +324,16 @@ def report(results: list[dict], model_name: str, wall: float) -> str:
 
 
 async def _tables() -> str:
-    """TEMPORARY, never merged: where Jumbo's page has its nutrition table."""
-    client = _client()
-    out = ["", "### The table on Jumbo's page", ""]
-    tool = {**chat.WEB_FETCH, "max_content_tokens": 12000}
+    """TEMPORARY, never merged: what the app reads on Jumbo's real pages."""
+    client, out = _client(), ["", "### What the app reads on Jumbo's pages", ""]
     for url in ("https://www.jumbo.com/producten/liga-evergreen-koekjes-krenten-6-x-2-stuks-225g-208912STK",
-                "https://www.jumbo.com/producten/arla-skyr-naturel-yoghurt-0-vet-450g-161154BKR",
                 "https://www.jumbo.com/producten/turks-brood-500g-453486ZK",
                 "https://www.jumbo.com/producten/corona-extra-fles-6-x-330ml-547157PAK",
                 "https://www.jumbo.com/producten/campina-langlekker-halfvolle-melk-1-l-293407STK"):
-        chat.WEB_FETCH = tool
-        text = await chat._page_text(client, url, chat.Tokens())
-        at = text.find("| Energie")
-        start = text.rfind("\n\n", 0, at) if at >= 0 else 0
-        out.append(f"- {url.rsplit('/', 1)[1]}: {len(text)} characters, name at "
-                   f"{text.find(chr(10) + '# ')}, table at {at}, others at "
-                   f"{text.find('Andere soorten')}")
-        out.append("```\n" + (text[max(0, start - 200):at + 900] if at >= 0 else
-                              text[text.find("Voedingswaarden"):][:400]) + "\n```")
+        used, started = chat.Tokens(), time.monotonic()
+        got = await chat._ask_shop(url, client, used)
+        out.append(f"- {url.rsplit('/', 1)[1]}: {time.monotonic() - started:.1f} s, "
+                   f"{used.all_input} tokens, {got}")
     return "\n".join(out) + "\n"
 
 

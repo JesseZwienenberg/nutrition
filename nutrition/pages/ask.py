@@ -299,16 +299,10 @@ async def _image_for(item: dict) -> str:
     return item.get("image") or item.get("image_path") or ""
 
 
-# The shops whose product pages the app can read (importer.shop_of), as he calls them
-SHOPS = {"ah": "Albert Heijn", "jumbo": "Jumbo"}
-
-
 def _shop_photo(item: dict) -> str:
-    """The shop's own photo of a new food on a card, from Albert Heijn's range
-    or from a shop's product page (``shop``): its picture, so no photo is
-    looked up for it."""
-    return (item.get("image", "") if item.get("shop") or item.get("values_from") == "ah"
-            else "")
+    """The shop's own photo of a new food on a card, from its range or its
+    product page (``shop``): its picture, so no photo is looked up for it."""
+    return item.get("image", "") if item.get("shop") else ""
 
 # One tap on a card for a smaller or a larger portion than the chat took.
 SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
@@ -1357,7 +1351,7 @@ def install(db: NutritionDB) -> None:
                 ui.label(food["name"] + (f' · {food["brand"]}' if food["brand"] else "")
                          ).classes("text-sm").style("overflow-wrap:anywhere")
             if food.get("price") and food.get("price_grams"):
-                shop = SHOPS.get(food.get("shop", ""), "")
+                shop = chat_actions.SHOPS.get(food.get("shop", ""), "")
                 ui.label(f'€ {food["price"]:.2f} for {fmt(food["price_grams"], "g")} g'
                          + (f" at {shop}" if shop else "")).classes(
                     "ph-num text-xs ph-muted").mark("ask-food-price")

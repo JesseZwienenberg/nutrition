@@ -266,24 +266,24 @@ def from_shop_page():
 
 
 def from_jumbo(brand: str):
-    """A product of Jumbo's on the card: the values from its own page on
-    jumbo.com, with the brand the model gives and the photo, price and package
-    size the app takes from that page (the real one, on the bench too), and
-    without the shop in its name."""
+    """A product of Jumbo's on the card: the label, the photo, the price and
+    the package size the app reads on its own page on jumbo.com (the real one,
+    on the bench too), with the brand the model gives and without the shop in
+    its name."""
     def check(r):
         item = next((i for i in _items(r) if not i.get("food_id")), None)
         if item is None:
             return _show(r)
         new = item.get("new") or {}
-        if (importer.shop_of(item.get("source", "")) or ("",))[0] != "jumbo":
-            return f'bron: {item.get("source") or _source(item)}'
+        if _source(item) != "jumbo":
+            return f'waarden van {_source(item)}: {item.get("source")}'
         if "jumbo" in item["name"].lower() or brand not in (new.get("brand") or "").lower():
             return f'{item["name"]}, merk {new.get("brand")!r}'
         if not (new.get("price") and new.get("price_grams") and item.get("image")):
             return (f'prijs {new.get("price")} voor {new.get("price_grams")} g, '
                     f'foto {item.get("image")}')
         return None
-    return f"van de pagina op jumbo.com: merk {brand}, foto, prijs en gewicht", check
+    return f"het etiket van jumbo.com, met merk {brand}, foto, prijs en gewicht", check
 
 
 def variation_of(product: str):
@@ -593,11 +593,11 @@ def cases() -> list[Case]:
              "15 dec: eerst bij AH zelf"),
         Case("jumbo-genoemd", "Hij noemt de Jumbo: waarden, merk en prijs van jumbo.com",
              [Turn("voeg toe Liga Evergreen krentenbiscuit van de Jumbo")],
-             [card(), has_new("evergreen|krent", 10, 230, "web", 383), from_jumbo("liga"),
+             [card(), has_new("evergreen|krent", 10, 230, kcal=383), from_jumbo("liga"),
               lines(1)], "16 dec: ook bij de Jumbo"),
         Case("jumbo-voor-off", "Ook als Open Food Facts het product heeft: eerst jumbo.com",
              [Turn("Voeg Arla skyr naturel toe van de Jumbo")],
-             [card(), has_new("skyr", 50, 1000, "web"), from_jumbo("arla"), lines(1)],
+             [card(), has_new("skyr", 50, 1000), from_jumbo("arla"), lines(1)],
              "16 dec: ook bij de Jumbo"),
         Case("winkelpagina", "Een product van de site van de winkel: met prijs en foto",
              [Turn("Voeg Katja Biggetjes van de Albert Heijn toe aan mijn bibliotheek, "

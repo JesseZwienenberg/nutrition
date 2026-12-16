@@ -49,9 +49,12 @@ PER_100G = {"type": "object",
                            "pure alcohol (ABV% x 0.789).",
             "properties": {k: {"type": "number"} for k in FOOD_VALUES}}
 
-# "off" and "ah": filled in by the app from a barcode (Open Food Facts, Albert
-# Heijn's own range); "earlier": from a food he logged just once before (same_as)
-VALUES_FROM = ("him", "web", "off", "ah")
+# The shops whose own label values, photo and price the app can get, as he calls them
+SHOPS = {"ah": "Albert Heijn", "jumbo": "Jumbo"}
+# "off": filled in by the app from a barcode (Open Food Facts); a shop: from that
+# shop itself (Albert Heijn's range, or a product page of either); "earlier": from
+# a food he logged just once before (same_as)
+VALUES_FROM = ("him", "web", "off", *SHOPS)
 # Which of the photos he sent may become a new food's picture: a photo of just
 # its label may not (the panel finds one online instead).
 PHOTO_NUMBER = {"type": "integer",
@@ -90,8 +93,10 @@ PROPOSE_LOG = {
         "instead of a food_id, and its values come from one of: a barcode from "
         "search_products (the app takes its label values); per_100g with "
         "values_from 'him' when he gave them himself (typed, or on a label); "
+        "source_url alone for a product's own page on jumbo.com or ah.nl, found "
+        "with web_search (the app reads its label, photo and price there); "
         "per_100g with values_from 'web' and source_url when you read them on "
-        "a page found with web_search; same_as when search_foods shows he "
+        "another page you found; same_as when search_foods shows he "
         "logged the same thing just once before; otherwise a description, and "
         "the app has its values per 100 g estimated by a more capable model. Either "
         "way he then chooses on the card whether it goes into his library or is "
@@ -187,7 +192,13 @@ PROPOSE_LOG = {
                                               "description": "With per_100g: 'him' "
                                                              "(default) or 'web'."},
                               "source_url": {"type": "string",
-                                             "description": "With values_from 'web': "
+                                             "description": "The page web_search found. "
+                                                            "A product's own page on "
+                                                            "jumbo.com or ah.nl is "
+                                                            "enough by itself: no "
+                                                            "per_100g, price or "
+                                                            "description. Any other: "
+                                                            "with values_from 'web', "
                                                             "the page they are on."},
                               "price": {"type": "number",
                                         "description": "With values_from 'web': the "
@@ -297,14 +308,16 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                         "source": str(item.get("source_url") or item.get("barcode")
                                       or "")[:300],
                         "brand": brand,
+                        # put there by the app (chat._from_products, _from_pages)
                         "image": str(item.get("image") or ""),
+                        "shop": str(item.get("shop") or ""),
                         "shop_id": str(item.get("shop_id") or ""),
-                        # Albert Heijn's, put there by the app (chat._from_products),
-                        # or the one on the page the values are on: never a price
-                        # with his own values
+                        # the shop's, or the one on the page the values are on:
+                        # never a price with his own values
                         **({"price": _amount(item.get("price")),
                             "price_grams": _amount(item.get("price_grams"))}
-                           if given and item.get("values_from") in ("ah", "web") else {}),
+                           if item.get("shop") or given and item.get("values_from") == "web"
+                           else {}),
                         "photo_number": photo_number(item.get("photo_number")),
                         "pieces": _pieces(item.get("pieces"))},
                        grams))
@@ -330,12 +343,15 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             if food.get("pieces"):            # 2 cupcakes: one cupcake is the portion
                 out[-1].update(pieces=food["pieces"],
                                portion_g=round(grams / food["pieces"], 1))
-            if food["brand"]:                 # for an estimate, which comes later
-                out[-1]["brand"] = food["brand"]
+            if food.get("price") and food.get("price_grams"):
+                out[-1].update(price=round(food["price"], 2),
+                               price_grams=round(food["price_grams"], 1))
+            # the shop's photo is its picture
+            out[-1].update({k: food[k] for k in ("brand", "shop", "image") if food.get(k)})
             if given:                  # values from him, a label or a page: as they are
                 out[-1].update(new={**given, "name": label,
                                     "is_estimate": int(food.get("is_estimate", 0)),
-                                    **food.get("kept", {})},
+                                    **_besides_values(out[-1]), **food.get("kept", {})},
                                values_from=food["values_from"],
                                kcal_per_100=given["energy_kcal"],
                                energy_kcal=round(given["energy_kcal"] * grams / 100))
@@ -343,16 +359,9 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                     out[-1]["source"] = food["source"]
                 if food.get("image_path"):          # the picture it had last time
                     out[-1]["image_path"] = food["image_path"]
-                if food["brand"]:
-                    out[-1]["new"]["brand"] = food["brand"]
-                if food.get("price") and food.get("price_grams"):
-                    out[-1]["new"].update(price=round(food["price"], 2),
-                                          price_grams=round(food["price_grams"], 1))
-                if food["values_from"] in ("off", "ah"):
+                if food["values_from"] in ("off", *SHOPS):
                     out[-1]["new"].update(source=food["values_from"],
-                                          product_id=food["shop_id"] or food["source"])
-                    if food["image"]:                 # the shop's photo is its picture
-                        out[-1]["image"] = food["image"]
+                                          product_id=food["shop_id"])
             continue
         per_100 = food.get("energy_kcal") or 0
         out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
@@ -380,6 +389,12 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                          "energy_kcal": sum(i["energy_kcal"] for i in out),
                          "together_name": together or together_default(out),
                          "as_one": bool(arguments.get("as_one")) and len(out) > 1}}
+
+
+def _besides_values(item: dict) -> dict:
+    """What a new food on a card has next to its values per 100 g, whatever
+    those come from: its brand, and the shop's price with the package size."""
+    return {k: item[k] for k in ("brand", "price", "price_grams") if item.get(k)}
 
 
 def photo_unsaid(items) -> str | None:
@@ -506,7 +521,8 @@ def reuse_earlier(db: NutritionDB, proposal: dict) -> None:
             continue
         again = earlier_food(food)
         item.update(new={**again["given"], "name": item["name"],
-                         "is_estimate": again["is_estimate"], **again["kept"]},
+                         "is_estimate": again["is_estimate"], **again["kept"],
+                         **_besides_values(item)},
                     values_from="earlier", source=again["source"],
                     kcal_per_100=again["given"]["energy_kcal"],
                     energy_kcal=round(again["given"]["energy_kcal"] * item["grams"] / 100))
@@ -554,33 +570,12 @@ def new_foods(proposal: dict) -> list[dict]:
     return [i for i in proposal["items"] if not i.get("food_id") and i["new"] is None]
 
 
-def from_shop(proposal: dict, item: dict, got: dict) -> None:
-    """Put what the shop says about a new food (``importer.shop_page``) on its
-    line: the photo, the brand, the price with its package size, and the
-    label values when it gives those. They win over what the model read on
-    the page, which shows the prices of other products too."""
-    new = item["new"]
-    item["shop"] = got["shop"]
-    if got["image"]:
-        item["image"] = got["image"]
-    if got["brand"]:
-        new["brand"] = got["brand"]
-    if got["price"] and got["price_grams"]:
-        new.update(price=got["price"], price_grams=got["price_grams"])
-    if got["values"]:
-        new.update(got["values"])
-        item.update(values_from=got["shop"], kcal_per_100=new["energy_kcal"],
-                    energy_kcal=round(new["energy_kcal"] * item["grams"] / 100))
-        proposal["energy_kcal"] = sum(i["energy_kcal"] for i in proposal["items"])
-
-
 def fill_estimates(proposal: dict, values: list[dict], estimated_by: str) -> None:
     """Put the estimated values (``check_food`` proposals, in the order of
     ``new_foods``) into the proposal's new foods, and count their energy."""
     for item, food in zip(new_foods(proposal), values, strict=True):
-        item["new"] = {**food, "name": item["name"], "is_estimate": 1}
-        if item.get("brand"):
-            item["new"]["brand"] = item["brand"]
+        item["new"] = {**food, "name": item["name"], "is_estimate": 1,
+                       **_besides_values(item)}
         item["kcal_per_100"] = food["energy_kcal"]
         item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
         item["estimated_by"] = estimated_by
@@ -610,8 +605,8 @@ def source_text(item: dict) -> str:
         return "your values"
     if origin == "off":
         return "label values from Open Food Facts"
-    if origin == "ah":
-        return "label values from Albert Heijn" + (f" ({price})" if price else "")
+    if origin in SHOPS:
+        return f"label values from {SHOPS[origin]}" + (f" ({price})" if price else "")
     if origin == "web":
         site = urlparse(item.get("source") or "").netloc.removeprefix("www.")
         return (f"values from {site or 'a web page'} (read by Claude)"
@@ -793,9 +788,10 @@ PROPOSE_FOOD = {
             "source_url": {"type": "string",
                            "description": "When the values come from a page that "
                                           "web_search found in this answer (a "
-                                          "shop's product page): that page. The "
-                                          "app then also takes the product's photo "
-                                          "and price from the shop."},
+                                          "shop's product page): that page. Of a "
+                                          "product's own page on jumbo.com or "
+                                          "ah.nl the app reads the label, the "
+                                          "photo and the price itself."},
             "photo_number": PHOTO_NUMBER,
             "note": NOTE,
         },
@@ -804,9 +800,10 @@ PROPOSE_FOOD = {
 }
 
 
-_SHOPS = ("jumbo|albert heijn|ah|lidl|aldi|plus|dirk|coop|spar|hoogvliet|vomar|picnic|"
-          "ekoplaza|kruidvat|etos|hema")
-_SHOP_BEHIND = re.compile(rf"\s*[(\[]\s*(?:van\s+)?(?:de\s+)?(?:{_SHOPS})\s*[)\]]\s*$", re.I)
+_SHOP_NAMES = ("jumbo|albert heijn|ah|lidl|aldi|plus|dirk|coop|spar|hoogvliet|vomar|"
+               "picnic|ekoplaza|kruidvat|etos|hema")
+_SHOP_BEHIND = re.compile(
+    rf"\s*[(\[]\s*(?:van\s+)?(?:de\s+)?(?:{_SHOP_NAMES})\s*[)\]]\s*$", re.I)
 
 
 def without_shop(name: str) -> str:
