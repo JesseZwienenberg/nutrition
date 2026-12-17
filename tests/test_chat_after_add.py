@@ -1,14 +1,19 @@
 """The card and what happens after Add (13 December): the card before its
 estimate, a range with an estimate, portion sizes, the chat out of the way
-with the new lines lit up and an Undo, and a photo for a food added quickly.
-Scripted client: no network, no key."""
+with the new lines in sight (17 December), lit up and with an Undo, and a photo
+for a food added quickly. Scripted client: no network, no key."""
 from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
 
 import pytest
 
 from nutrition import chat, chat_actions, estimates, photopick
-from nutrition.pages import ask
-from tests.test_chat import SOON, Scripted, response, use
+from nutrition.pages import ask, today
+from tests.test_chat import SOON, Scripted, _until, response, use
 from tests.test_plate import ESTIMATE, KAPSALON
 
 
@@ -118,6 +123,10 @@ async def test_after_add_the_chat_goes_away_and_the_day_shows_what_was_added(
     items = [{"food_id": ids["chicken"], "grams": 123}, {"food_id": ids["banana"], "grams": 90}]
     monkeypatch.setattr(chat, "_client", lambda: Scripted(response(
         use("propose_log", {"day": SOON, "items": items}), stop="tool_use")))
+    scrolled = []          # the page the script ran on, and what was lit by then
+    user.javascript_rules[re.compile(re.escape(today._TO_WHAT_WAS_ADDED))] = (
+        lambda _: scrolled.append((user.back_history[-1],
+                                   len(user.find(marker="just-added").elements))))
     await user.open("/library")
     user.find(marker="ask-open").click()
     user.find(marker="ask-box").type("Log kip en banaan")
@@ -129,9 +138,57 @@ async def test_after_add_the_chat_goes_away_and_the_day_shows_what_was_added(
     await user.should_see(marker="just-added")
     await user.should_not_see(marker="ask-box")
     assert [r["grams"] for r in db.entries_for_day(SOON)] == [123, 90]
+    await _until(lambda: scrolled, "the page scrolled to them")
+    assert scrolled == [(f"/today/{SOON}", 2)]
     user.find(marker="undo").click()
     await user.should_not_see(marker="just-added")
     assert db.entries_for_day(SOON) == []
+    await user.open(f"/today/{SOON}")                        # once: not on a next visit
+    await user.should_see("Nothing logged yet")
+    assert len(scrolled) == 1
+
+
+NODE = shutil.which("node")
+
+
+def _scroll(*lit: tuple[int, int], undo: int | None = 644, still: bool = False) -> dict | None:
+    """How far the day's page scrolls for lit lines at (top, bottom) on a phone's
+    screen 780 px high; None when it stays where it is."""
+    script = f"""
+const box = ([top, bottom]) => ({{getBoundingClientRect: () => ({{top, bottom}})}});
+const lit = {json.dumps(lit)}, undo = {json.dumps(undo)};
+let moved = null;
+globalThis.document = {{
+  querySelectorAll: (what) => (what === '.ph-just-added' ? lit.map(box) : []),
+  querySelector: (what) => (what === '.ph-undo' && undo !== null ? box([undo, undo + 60]) : null)}};
+globalThis.matchMedia = () => ({{matches: {json.dumps(still)}}});
+globalThis.window = {{innerHeight: 780, scrollBy: (by) => {{ moved = by; }}}};
+{today._TO_WHAT_WAS_ADDED};
+console.log(JSON.stringify(moved));
+"""
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_the_day_scrolls_to_what_was_added():
+    """Jesse: "Dat je het product daadwerkelijk in je beeldscherm ziet." """
+    # one line, far down: in the middle of what shows above the Undo bar (0 to 644)
+    assert _scroll((1501, 1731)) == {"top": 1501 - 207, "behavior": "smooth"}
+    # two rows together in the middle; more than fit: from the first one on
+    assert _scroll((1500, 1730), (1748, 1978))["top"] == 1500 - 83
+    assert _scroll((1500, 1730), (1748, 1978), (1996, 2226))["top"] == 1500 - 12
+    # half under the Undo bar is not in sight
+    assert _scroll((500, 730))["top"] == 500 - 207
+    assert _scroll((1501, 1731), undo=None)["top"] == 1501 - 275
+    # without moving pictures for who asked his phone for that
+    assert _scroll((1501, 1731), still=True)["behavior"] == "auto"
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_the_day_stays_put_when_it_is_in_sight_already():
+    assert _scroll((300, 530)) is None
+    assert _scroll() is None
 
 
 def test_a_food_added_before_its_photo_was_found_gets_one_afterwards(seeded, monkeypatch):

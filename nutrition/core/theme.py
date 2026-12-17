@@ -277,8 +277,9 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
   border:none; background:var(--ph-ink); color:var(--ph-surface); font:inherit;
   font-weight:600; cursor:pointer; }}
 
-/* a line a chat card just added to the day (pages/today.py): lit for a moment */
-.ph-just-added {{ animation:ph-lit 2.6s ease-out 1; }}
+/* a line a chat card just added to the day (pages/today.py): lit for a moment,
+   and until the page has scrolled to it (the delay) */
+.ph-just-added {{ animation:ph-lit 2.6s ease-out .7s 1 backwards; }}
 @keyframes ph-lit {{
   0%, 35% {{ box-shadow:0 0 0 3px var(--ph-primary); }}
   100% {{ box-shadow:0 0 0 3px transparent; }} }}
