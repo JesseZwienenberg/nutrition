@@ -547,6 +547,20 @@ def variation_picker(variations: list[dict], default_id: int | None, on_pick) ->
                         f"color:{theme.PRIMARY}")
 
 
+def popup_scripts() -> None:
+    """On every page (the page wrapper in main.py): a dialog that never opens,
+    with an empty photo in it, so that the scripts of both come with the page.
+
+    NiceGUI fetches an element's script when the first of its kind appears,
+    and a page has no dialog until something is tapped. When the script didn't
+    arrive at that moment (a connection that drops, a Google sign-in that has
+    run out), the add sheet was drawn without it: at the bottom of the page
+    instead of over it (17 December). And at every next tap again, because
+    NiceGUI asks for a script only once per page."""
+    with ui.dialog():
+        ui.image()
+
+
 def food_picker_dialog(db, foods: list[dict], on_pick, *,
                        title: str = "Add food") -> None:
     """A search box + image grid of ``foods`` to pick from — the same visual

@@ -629,6 +629,12 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   To recolour Quasar, set its colours with `ui.colors(...)` (see `theme.apply_theme`).
 - **`theme.card(...)` is a context manager, not an element**: it has no `.mark()` or
   `.style()`. Mark something inside it.
+- **An element's script is fetched when the first of its kind appears.** For one that
+  appears after a tap that is a request at the tap, NiceGUI asks only once per page, and
+  when it fails the element stays without its script until a reload: a dialog then sits
+  at the bottom of the page instead of over it (17 December, Add food on the phone). So
+  every page has a closed dialog with a photo in it (`ui.popup_scripts`, from the page
+  wrapper). Something else that must work at a tap goes in there too.
 - **NiceGUI versions.** Tested on 4.0; `pyproject.toml` allows 3.15+.
 - **Startup downloads.** `_localize_remote_images` retries foods whose photo is still a URL at
   every start; with no network each attempt waits for its timeout.

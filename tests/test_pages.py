@@ -5,6 +5,8 @@ tests/scenario.py, without raising or logging an error.
 """
 from __future__ import annotations
 
+import re
+
 import pytest
 from nicegui.testing import User
 
@@ -155,3 +157,31 @@ async def test_add_sheet_keeps_its_height_for_a_few_search_results(seeded, user:
     user.find(marker=f'sheettile-{ids["estimate"]}').click()   # the amount step fits its content
     await user.should_not_see(marker="sheet-search")
     assert sheet.style["height"] == "auto"
+
+
+async def _scripts_with(user: User, url: str) -> set[str]:
+    """The kinds of NiceGUI element whose script comes with a page."""
+    html = (await user.http_client.get(url)).text
+    return set(re.findall(r'/components/\w+/(\w+)\.js"', html))
+
+
+@pytest.mark.parametrize("url", PAGES)
+async def test_every_page_comes_with_the_script_of_a_pop_up(db, user: User, url):
+    # It was fetched at the first tap that opened one. When it didn't arrive
+    # then, Add food opened at the bottom of the page instead of over it.
+    assert "dialog" in await _scripts_with(user, url)
+
+
+async def test_add_food_fetches_no_script_at_the_tap(seeded, user: User):
+    # On a day without food too: nothing on that page shows a photo yet.
+    db, ids = seeded
+    db.db.execute("UPDATE foods SET image_path = 'chicken.jpg' WHERE id = ?",
+                  (ids["chicken"],))
+    url = f"/today/{day(-2)}"
+    with_the_page = await _scripts_with(user, url)
+    await user.open(url)
+    user.find(marker="add-food").click()
+    await user.should_see(marker=f'sheettile-{ids["chicken"]}')
+    needed = {e.component.name for e in user.client.elements.values() if e.component}
+    assert {"dialog", "image"} <= needed
+    assert needed <= with_the_page
