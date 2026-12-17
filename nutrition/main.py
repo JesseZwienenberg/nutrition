@@ -205,6 +205,7 @@ def page(path: str):
                     result = func(*args, **kwargs)
                     ask_page.install(db)   # the assistant's button, on every page
                     app_ui.keep_web_photos(db)   # photos still on the web: keep a copy
+                    app_ui.popup_scripts()   # a pop-up's script: with the page, not at the tap
                 return result
         return ui.page(path)(build)
     return decorate
