@@ -12,6 +12,7 @@ forced tool call, gives two things:
   mostly gets it copied unchanged (learned in the unforget app), and a free
   rewrite could change what he asked. So code applies the swaps, and only
   when they are few, spelled alike and not a capitalised word (a name).
+  "Log" is never one of them: "log banaan" looks odd, but is what he says.
 - ``sentence``: the question with punctuation and capitals. Accepted only
   when it holds exactly the same words in the same order as the question
   after the swaps; otherwise the swapped words are sent as they are.
@@ -87,6 +88,7 @@ class Tidied:
 
 
 _WORD = re.compile(r"[^\W_]+(?:['-][^\W_]+)*")
+_HIS_WORDS = ("log",)      # never misheard; "nog" for "log" is put right in pages/ask.py
 
 
 def _core(token: str) -> str:
@@ -123,7 +125,8 @@ def apply_misheard(text: str, misheard) -> str:
     pairs = [(_core(str(p.get("heard", ""))), str(p.get("meant", "")).strip())
              for p in (misheard if isinstance(misheard, list) else [])
              if isinstance(p, dict)]
-    pairs = [(h, m) for h, m in pairs if h and m and h != m.lower()]
+    pairs = [(h, m) for h, m in pairs
+             if h and m and h != m.lower() and h not in _HIS_WORDS]
     if not pairs:
         return text
     tokens = list(re.finditer(r"\S+", text))

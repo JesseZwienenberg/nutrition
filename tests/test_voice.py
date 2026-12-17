@@ -52,6 +52,15 @@ def test_too_many_swaps_is_a_rewrite_and_ignored():
     assert voice.apply_misheard(heard, swaps[:1]) == "ik heb een appel gegeten"
 
 
+def test_log_is_his_word_and_never_misheard():
+    """"Log banaan" is how he logs something; a model may find it odd. It also
+    does not count as one of the few swaps."""
+    to_nog = {"heard": "log", "meant": "nog"}
+    assert voice.apply_misheard("log banaan", [to_nog]) == "log banaan"
+    assert voice.apply_misheard("log kwart", [
+        to_nog, {"heard": "kwart", "meant": "kwark"}]) == "log kwark"
+
+
 def test_a_word_that_is_not_there_or_several_words_change_nothing():
     heard = "hoeveel eiwit vandaag"
     assert voice.apply_misheard(heard, [{"heard": "kwart", "meant": "kwark"}]) == heard
@@ -90,6 +99,14 @@ def test_tidy_puts_words_right_and_makes_a_sentence(seeded):
     assert "hoeveel eiwit zit er in kwart" in sent["messages"][0]["content"]
     assert chat.usage(db)["voice"] == 1
     assert chat.usage(db)["cost"] == pytest.approx(out.cost) and out.cost > 0
+
+
+def test_log_stays_whatever_the_model_makes_of_it(seeded):
+    client = Scripted(tidy_reply("Nog banaan.", [{"heard": "log", "meant": "nog"}]),
+                      tidy_reply("Nog banaan."), tidy_reply("Log banaan."))
+    heard = [asyncio.run(voice.tidy(seeded[0], "log banaan", client=client)).text
+             for _ in range(3)]
+    assert heard == ["Log banaan", "Log banaan", "Log banaan."]
 
 
 def test_his_foods_go_along(seeded):

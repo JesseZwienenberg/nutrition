@@ -87,6 +87,15 @@ def _here(client) -> dict:
 VOICE_LANGS = {"nl-NL": "NL", "en-US": "EN"}
 VOICE_QUIET_SECONDS = 4
 VOICE_FIRST_WORD_SECONDS = 8      # before the first word it waits longer
+# "Log banaan" is often heard as "nog banaan": the two sound nearly the same, and
+# "nog" is the commoner word. In front of a number or one of these words "nog" is
+# an ordinary start of a sentence ("nog een banaan", "nog wat kwark") and stays;
+# in front of anything else he said "log". ("Kwart" is not here: it is kwark.)
+AFTER_NOG = (
+    "een één n eentje eens twee drie vier vijf zes zeven acht negen tien elf twaalf "
+    "anderhalf anderhalve wat iets meer minder veel heel genoeg zo zoveel ander andere "
+    "niet niets niks geen steeds altijd nooit net maar even eerst "
+    "honger trek zin plek ruimte tips ideeën suggesties calorieën").split()
 _VOICE_JS = """
 (() => {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -146,6 +155,16 @@ _VOICE_JS = """
     return join(said, current);
   };
   const heard = () => join(done, now);
+  // What he said: that, but with "log" for a misheard "nog" (AFTER_NOG) where a
+  // sentence starts: with nothing in front of it, or a finished sentence.
+  const NOG = new Set(%(after_nog)s);
+  const spoken = () => {
+    const text = heard().trim();
+    const next = /^nog\\s+([\\p{L}\\p{N}]+)/iu.exec(text);
+    const starts = /(^|[.!?\\n])\\s*$/.test(before || '');
+    if (!next || !starts || /^\\d/.test(next[1]) || NOG.has(next[1].toLowerCase())) return text;
+    return (text[0] === 'N' ? 'L' : 'l') + text.slice(1);
+  };
   // His words in the box while he speaks, after what was there (as ask._after),
   // with an input event, as typing gives: so the app has them too, and Send sends
   // what he sees. The box grows with them up to a point; then it keeps the newest
@@ -155,7 +174,7 @@ _VOICE_JS = """
     const f = field();
     if (!f) return;
     if (before === null) before = f.value;
-    shown = after(before, heard());
+    shown = after(before, spoken());
     if (f.value === shown) return;
     f.value = shown;
     f.dispatchEvent(new Event('input', {bubbles: true}));
@@ -186,7 +205,7 @@ _VOICE_JS = """
   const wait = (ms) => { clearTimeout(quiet); quiet = setTimeout(stop, ms); };
   const finish = () => {
     rec = null; clearTimeout(quiet); listening(false);
-    const text = heard().trim(); done = ''; now = '';
+    const text = spoken(); done = ''; now = '';
     if (text) emitEvent('ph_voice_text', {text, before});
   };
   // The box is no longer for what he is saying (he types in it, or sends it):
@@ -414,8 +433,10 @@ def change_text(row: dict, day: str) -> str:
 
 
 def take_just_added() -> dict | None:
-    """What a chat card just added (``{"day", "ids"}``), once: the day page
-    shows those lines lit up, with an Undo. None when there is nothing."""
+    """What a chat card just added, changed or gave a photo (``{"day",
+    "ids"}``), once: the day page goes to those lines, lit up. ``was`` is only
+    there after Add (what the new lines came instead of, if anything), and
+    then the page shows an Undo too. None when there is nothing."""
     try:
         return _store().pop("just_added", None)
     except Exception:                 # no tab store yet (not connected)
@@ -1189,12 +1210,7 @@ def install(db: NutritionDB) -> None:
                 if panel.is_deleted:
                     return
                 with panel:        # this button may have been redrawn meanwhile
-                    # Show it: the chat goes away and the day's page opens, with
-                    # the new lines lit up and an Undo (pages/today.py).
-                    store = _store()
-                    store["open"] = False
-                    store["just_added"] = {"day": day, "ids": new_ids, "was": was}
-                    ui.navigate.to(f"/today/{day}")
+                    to_the_day(day, new_ids, was=was)
 
             def cancel() -> None:
                 message["proposal_state"] = "cancelled"
@@ -1289,9 +1305,10 @@ def install(db: NutritionDB) -> None:
                     return
                 message["changes_state"] = "applied"
                 ui.notify("Changed", type="positive")
-                first = changes[0]
-                _store()["open"] = False          # show the day, not the chat on top
-                ui.navigate.to(f'/today/{first.get("day_after") or first["day"]}')
+                now_on = {c["entry_id"]: c.get("day_after") or c["day"] for c in changes}
+                day = now_on[changes[0]["entry_id"]]
+                to_the_day(day, [c["entry_id"] for c in changes if c["action"] != "remove"
+                                 and now_on[c["entry_id"]] == day])
 
             def cancel() -> None:
                 message["changes_state"] = "cancelled"
@@ -1493,9 +1510,8 @@ def install(db: NutritionDB) -> None:
                     return
                 db.set_food_photo(food_id, labels.as_upload(photo))
                 message["picture_state"] = "saved"
-                if picture.get("day"):        # show it there, without the chat on top
-                    _store()["open"] = False
-                    ui.navigate.to(f'/today/{picture["day"]}')
+                if picture.get("day"):
+                    to_the_day(picture["day"], [entry_id])
                 else:
                     draw()
 
@@ -1517,6 +1533,14 @@ def install(db: NutritionDB) -> None:
                          else "Not used.").classes("text-xs").style(
                     f"color:{theme.GOOD if state == 'saved' else theme.MUTED};"
                     "margin-top:4px")
+
+    def to_the_day(day: str, ids: list[int], **added) -> None:
+        """Show what a card did: the chat goes away and that day's page opens
+        at these lines (``take_just_added``, pages/today.py)."""
+        store = _store()
+        store["open"] = False
+        store["just_added"] = {"day": day, "ids": ids, **added}
+        ui.navigate.to(f"/today/{day}")
 
     def show() -> None:
         state = _store()
@@ -1780,6 +1804,7 @@ def install(db: NutritionDB) -> None:
         ui.run_javascript(_PICK_PHOTO_JS % {"camera": camera.id, "gallery": picker.id})
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
                                        "box": box.id,
+                                       "after_nog": json.dumps(AFTER_NOG),
                                        "quiet_ms": VOICE_QUIET_SECONDS * 1000,
                                        "first_ms": VOICE_FIRST_WORD_SECONDS * 1000})
         if timing.enabled():

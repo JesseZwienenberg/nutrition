@@ -10,8 +10,8 @@ import subprocess
 
 import pytest
 
-from nutrition.pages.ask import (VOICE_FIRST_WORD_SECONDS, VOICE_QUIET_SECONDS, _VOICE_JS,
-                                 _after)
+from nutrition.pages.ask import (AFTER_NOG, VOICE_FIRST_WORD_SECONDS, VOICE_QUIET_SECONDS,
+                                 _VOICE_JS, _after)
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
@@ -69,6 +69,7 @@ const last = () => sessions[sessions.length - 1];
 def _run(steps: str) -> dict:
     script = (_HARNESS
               + _VOICE_JS % {"mic": 1, "lang": 2, "box": 3,
+                             "after_nog": json.dumps(AFTER_NOG),
                              "quiet_ms": VOICE_QUIET_SECONDS * 1000,
                              "first_ms": VOICE_FIRST_WORD_SECONDS * 1000}
               + steps
@@ -279,6 +280,61 @@ tick(4000);
 """)
     assert result["seen"] == ["een banaan en", "een banaan en een", "een banaan en een appel"]
     assert result["sent"] == _said("een banaan en een appel")
+
+
+# --- "log banaan", heard as "nog banaan" --------------------------------------------------
+@pytest.mark.parametrize("heard, meant", [
+    ("nog banaan", "log banaan"),                     # Jesse, 17 December
+    ("Nog kwark", "Log kwark"),
+    ("nog kwart", "log kwart"),                       # kwark: voice.py puts that right
+    ("nog gisteren 2 boterhammen", "log gisteren 2 boterhammen"),
+    ("nog liga evergreen en een appel", "log liga evergreen en een appel"),
+    ("log banaan", "log banaan"),
+    # what he may well say himself stays
+    *[(words, words) for words in (
+        "nog een banaan", "nog één banaan", "Nog 2 bananen", "nog 150 gram kwark",
+        "nog twee bananen", "nog 'n banaan", "nog wat kwark", "nog zo'n reep",
+        "nog geen banaan gegeten", "nog trek, wat past er nog", "nog ideeën voor vanavond",
+        "nog", "noga", "ik heb nog banaan gegeten", "banaan en nog kwark")],
+])
+def test_nog_is_log_where_a_sentence_starts(heard, meant):
+    result = _run(f"""
+window.phVoice();
+last().say({json.dumps(heard)});
+tick(4000);
+""")
+    assert result["box"] == result["app"] == meant
+    assert result["sent"] == _said(meant)
+
+
+def test_he_reads_log_while_he_speaks():
+    """He may tap Send at any moment, so not only once it has stopped."""
+    result = _run("""
+window.phVoice();
+globalThis.seen = [];
+for (const words of ['nog', 'nog banaan', 'nog banaan en nog', 'nog banaan en nog een appel']) {
+  last().say(words); seen.push(box.value);
+}
+last().end();                    // the browser stopped by itself: a new session
+last().say('nog kwark'); seen.push(app);
+""")
+    assert result["seen"] == ["nog", "log banaan", "log banaan en nog",
+                              "log banaan en nog een appel",
+                              "log banaan en nog een appel nog kwark"]
+
+
+@pytest.mark.parametrize("before, word", [
+    ("Log een appel.", "log"), ("Wat at ik gisteren? ", "log"), ("Lunch\n", "log"),
+    ("Gisteren een appel en", "nog"), ("Wijzig Banaan (120 g, entry_id 7): ", "nog")])
+def test_after_what_is_in_the_box_only_where_that_is_a_whole_sentence(before, word):
+    result = _run(f"""
+box.value = {json.dumps(before)};
+window.phVoice();
+last().say('nog banaan');
+tick(4000);
+""")
+    assert result["box"] == _after(before, f"{word} banaan")
+    assert result["sent"] == _said(f"{word} banaan", before)
 
 
 # --- the box stays his -------------------------------------------------------------------

@@ -130,7 +130,9 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 - **And the page scrolls to them.** A new line comes last, on a phone several
   screens below the top of the page: "Dat je dan niet alleen de chat closed en
   naar de goede dag gaat, maar ook scrolt naar de goede plek. Dus dat je het
-  product daadwerkelijk in je beeldscherm ziet." (17 December)
+  product daadwerkelijk in je beeldscherm ziet." (17 December) The same after
+  Apply, to the lines that changed, and after Use this photo, to the line with
+  the new photo; without an Undo there. (a suggestion he agreed to the same day)
 - **The card shows at once.** A food that isn't in his library no longer
   holds the card back while its values are estimated: the card comes first
   ("estimating its values…"), the kcal follow. Add waits for them if he is
@@ -265,6 +267,13 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   stops and the box stays as he has it. (17 December) An empty box was meant to
   show the words before, but the script looked for the box in the wrong place,
   so nothing showed.
+- **"Log banaan" stays log.** "Als ik de tekst inspreek, log banaan, dan komt
+  dat heel vaak in het tekstvak te staan als nog banaan." Where a sentence
+  starts, a "nog" that he can't have meant becomes "log" while he speaks; in
+  front of a number or a word like "een" or "wat" it stays, because "nog een
+  banaan" he may well say. The tidying never changes "log". (17 December; his
+  own example "nog banaan" of 16 December may have been a misheard "log
+  banaan" too.)
 - **It never sends by itself.** What it heard goes into the text box, after
   anything already there, so he can read it back (and change it) and tap Send
   himself: "Als ik de microfoon gebruik in de chat, wil ik niet automatisch

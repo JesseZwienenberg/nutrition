@@ -151,16 +151,20 @@ async def test_after_add_the_chat_goes_away_and_the_day_shows_what_was_added(
 NODE = shutil.which("node")
 
 
-def _scroll(*lit: tuple[int, int], undo: int | None = 644, still: bool = False) -> dict | None:
+def _scroll(*lit: tuple[int, int], undo: bool = True, wide: bool = False,
+            still: bool = False) -> dict | None:
     """How far the day's page scrolls for lit lines at (top, bottom) on a phone's
-    screen 780 px high; None when it stays where it is."""
+    screen 780 px high, with the Undo bar at 644 and the tab bar at 716 (on a
+    wide screen that one is not shown); None when it stays where it is."""
+    bars = {".ph-undo": [644, 704] if undo else None, ".ph-tabbar": [0, 0] if wide else [716, 780]}
     script = f"""
-const box = ([top, bottom]) => ({{getBoundingClientRect: () => ({{top, bottom}})}});
-const lit = {json.dumps(lit)}, undo = {json.dumps(undo)};
+const box = (at) => at && ({{getBoundingClientRect: () => ({{top: at[0], bottom: at[1],
+                                                          height: at[1] - at[0]}})}});
+const lit = {json.dumps(lit)}, bars = {json.dumps(bars)};
 let moved = null;
 globalThis.document = {{
   querySelectorAll: (what) => (what === '.ph-just-added' ? lit.map(box) : []),
-  querySelector: (what) => (what === '.ph-undo' && undo !== null ? box([undo, undo + 60]) : null)}};
+  querySelector: (what) => box(bars[what])}};
 globalThis.matchMedia = () => ({{matches: {json.dumps(still)}}});
 globalThis.window = {{innerHeight: 780, scrollBy: (by) => {{ moved = by; }}}};
 {today._TO_WHAT_WAS_ADDED};
@@ -180,7 +184,10 @@ def test_the_day_scrolls_to_what_was_added():
     assert _scroll((1500, 1730), (1748, 1978), (1996, 2226))["top"] == 1500 - 12
     # half under the Undo bar is not in sight
     assert _scroll((500, 730))["top"] == 500 - 207
-    assert _scroll((1501, 1731), undo=None)["top"] == 1501 - 275
+    # no Undo (changed, or a new photo): above the phone's tab bar
+    assert _scroll((1501, 1731), undo=False)["top"] == 1501 - 243
+    assert _scroll((500, 730), undo=False)["top"] == 500 - 243
+    assert _scroll((1501, 1731), undo=False, wide=True)["top"] == 1501 - 275
     # without moving pictures for who asked his phone for that
     assert _scroll((1501, 1731), still=True)["behavior"] == "auto"
 
@@ -188,6 +195,7 @@ def test_the_day_scrolls_to_what_was_added():
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 def test_the_day_stays_put_when_it_is_in_sight_already():
     assert _scroll((300, 530)) is None
+    assert _scroll((500, 730), undo=False, wide=True) is None
     assert _scroll() is None
 
 

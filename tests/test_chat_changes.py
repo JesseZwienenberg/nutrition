@@ -4,13 +4,15 @@ panel. Nothing changes until Apply. Scripted client: no network, no key."""
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from nicegui.testing import User
 
 from nutrition import assistant, chat, chat_actions
+from nutrition.pages import today
 from tests.scenario import day
-from tests.test_chat import Scripted, instructions, response, text, use
+from tests.test_chat import Scripted, _until, instructions, response, text, use
 
 
 @pytest.fixture(autouse=True)
@@ -167,6 +169,52 @@ async def test_the_panel_applies_only_on_apply(seeded, user: User, monkeypatch):
     user.find(marker="ask-changes-apply").click()
     await user.should_see("Changed")
     assert not db.entries_by_id([cake])
+
+
+def _lit(user: User) -> set[str]:
+    """The lines of the day that are lit up."""
+    return {mark for e in user.find(marker="just-added").elements for mark in e._markers
+            if mark.startswith("entry-")}
+
+
+async def test_after_apply_the_day_goes_to_the_changed_lines(seeded, user: User, monkeypatch):
+    """The page of the first change, at what changed there: not at what is out,
+    or on another day. No Undo: that is for what Add put in."""
+    db, ids = seeded
+    e = ids["entries"]
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(response(
+        use("propose_changes", {"changes": [
+            {"entry_id": e["d1_milk"], "action": "move", "day": "today"},
+            {"entry_id": e["d0_oats"], "action": "amount", "grams": 80},
+            {"entry_id": e["d0_planned_meal"], "action": "remove"},
+            {"entry_id": e["d2_banana_a"], "action": "amount", "grams": 60}]}),
+        stop="tool_use")))
+    scrolled = []
+    user.javascript_rules[re.compile(re.escape(today._TO_WHAT_WAS_ADDED))] = (
+        lambda _: scrolled.append(user.back_history[-1]))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("De melk was vandaag, en het was 80 g havermout")
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-changes")
+    user.find(marker="ask-changes-apply").click()
+    await user.should_see(marker="just-added")
+    assert _lit(user) == {f'entry-{e["d1_milk"]}', f'entry-{e["d0_oats"]}'}
+    await user.should_not_see(marker="ask-box")
+    await user.should_not_see(marker="undo-bar")
+    await _until(lambda: scrolled, "the page scrolled to them")
+    assert scrolled == [f"/today/{day(0)}"]
+
+
+async def test_after_taking_something_out_there_is_nothing_to_go_to(
+        seeded, user: User, monkeypatch):
+    db, ids = seeded
+    await _ask_for_a_change(user, monkeypatch, ids)
+    user.find(marker="ask-changes-apply").click()
+    await user.should_see("Changed")
+    await _until(lambda: user.back_history[-1] == f"/today/{day(3)}", "that day's page")
+    await user.should_not_see(marker="just-added")
 
 
 async def test_cancel_changes_nothing(seeded, user: User, monkeypatch):
