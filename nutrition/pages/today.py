@@ -261,18 +261,20 @@ _NOTE_TO_TOP = """(e) => {
 }"""
 
 
-# What a chat card just added, in sight: new lines come last, so on a phone
-# they are screens below the top where the page opens. They go to the middle of
-# what shows above the Undo bar (from the first one on when they don't all fit);
-# nothing moves when they are in sight already.
+# What a chat card just added or changed, in sight: a line can be screens below
+# the top where the page opens, on a phone above all, and new ones come last.
+# They go to the middle of what shows above the Undo bar, or else the phone's tab
+# bar (from the first one on when they don't all fit); nothing moves when they
+# are in sight already.
 _TO_WHAT_WAS_ADDED = """(() => {
   const lit = Array.from(document.querySelectorAll('.ph-just-added'),
                          (e) => e.getBoundingClientRect());
   if (!lit.length) return;
   const top = Math.min(...lit.map((r) => r.top));
   const bottom = Math.max(...lit.map((r) => r.bottom));
-  const undo = document.querySelector('.ph-undo');
-  const floor = undo ? undo.getBoundingClientRect().top : window.innerHeight;
+  const bar = document.querySelector('.ph-undo') || document.querySelector('.ph-tabbar');
+  const over = bar && bar.getBoundingClientRect();
+  const floor = over && over.height ? over.top : window.innerHeight;
   if (top >= 0 && bottom <= floor) return;
   const spare = floor - (bottom - top);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -487,7 +489,7 @@ def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
 
 
 def render(db: NutritionDB, day: str | None = None) -> None:
-    state = {"day": _valid_day(day), "lit": set()}   # lit: just added by the chat
+    state = {"day": _valid_day(day), "lit": set()}   # lit: what the chat just did
 
     with theme.page_shell("", active="today", show_title=False):
         _day_header(db, state)
@@ -657,10 +659,10 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 eaten()
 
                 def from_the_chat() -> None:
-                    """What a chat card just added to this day: the page
-                    scrolls to its lines, lit up for a moment, and an Undo
-                    takes them out again. (After Add the chat goes away and
-                    this page opens.)"""
+                    """What a chat card just did on this day (then the chat
+                    goes away and this page opens): the page scrolls to its
+                    lines, lit up for a moment. Lines it added get an Undo
+                    that takes them out again."""
                     from .ask import take_just_added
                     got = take_just_added()
                     if not got or got.get("day") != state["day"] or not got.get("ids"):
@@ -676,9 +678,10 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                             db.restore_entry(snapshot)
                         state["lit"] = set()
                         refresh_all()
-                    n = len(ids)
-                    undo_bar(f"Added {n} {'line' if n == 1 else 'lines'} from the chat",
-                             undo, seconds=12)
+                    if "was" in got:                # added, not changed or given a photo
+                        n = len(ids)
+                        undo_bar(f"Added {n} {'line' if n == 1 else 'lines'} from the chat",
+                                 undo, seconds=12)
                     ui.run_javascript(_TO_WHAT_WAS_ADDED)
                 ui.timer(0, from_the_chat, once=True)
 

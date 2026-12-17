@@ -162,8 +162,8 @@ everything else.
   already logged: "the rice was 200 g, not 300", "move the yoghurt to
   yesterday", "take the cake out", "I ate the planned kwark" show each
   change with **Apply** and **Cancel**, and nothing changes until you tap
-  Apply. A new amount for an entry with its own ingredient amounts keeps
-  them in proportion.
+  Apply; the day then opens at the lines that changed. A new amount for an
+  entry with its own ingredient amounts keeps them in proportion.
   Under each answer you see what it looked up and what it cost. Needs an API
   key, see below.
 - **Experiments** — name a change ("no cookies on weekdays"), pick how many
@@ -443,6 +443,13 @@ That costs a fraction of a cent per question and counts toward the monthly
 budget; without a key, with the budget used up or when it takes longer than
 8 seconds, your words stay as heard.
 
+"Log banaan" is often heard as "nog banaan": the two sound nearly the same.
+Where a sentence starts, the app makes "log" of it again. "Nog een banaan",
+"nog 2 bananen" and "nog wat kwark" stay as they are, because you may well
+say that. For the card it makes no difference, unless there is one with a
+banana that you haven't added yet: then "nog" puts more on it. Just "banaan"
+or "2 bananen" is enough too.
+
 **NL / EN** above the microphone switches the language it listens for; your
 phone remembers the choice. It uses the browser's own speech recognition
 (Chrome, on the phone and the PC), which sends the sound to Google to write
@@ -656,7 +663,8 @@ They don't have to come together:
 - **The product later.** The photo goes onto the card that is still open;
   its amounts, values and your choice stay as they are. Did you add it to
   your log or save it in your library already? Then the chat asks, and **Use
-  this photo** makes it the picture.
+  this photo** makes it the picture. Is it in your log, then the day opens at
+  that line.
 - **The label later.** You get a new card with the values from the label,
   and the photo of the product stays its picture.
 

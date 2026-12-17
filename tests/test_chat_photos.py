@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 
 import pytest
 from nicegui.elements.upload_files import SmallFileUpload
@@ -13,8 +14,8 @@ from PIL import Image
 
 from nutrition import chat, chat_actions, chat_history, chat_photos, labels, photopick, storage
 from nutrition.db import today_iso
-from nutrition.pages import ask
-from tests.test_chat import LABEL, Scripted, instructions, response, unmarked, use
+from nutrition.pages import ask, today
+from tests.test_chat import LABEL, Scripted, _until, instructions, response, unmarked, use
 from tests.test_plate import ESTIMATE, KAPSALON, estimated
 
 SMALL = {"mime": "image/webp", "data": "AAAA"}
@@ -398,8 +399,14 @@ async def test_after_add_a_photo_becomes_its_picture_with_a_tap(seeded, user, cl
     sent = clients[1].sent[0]["messages"][-1]["content"]
     assert sum(b["type"] == "image" for b in sent) == 1
     assert _picture_of(db, entry["food_id"]) is None             # only with his tap
+    scrolled = []
+    user.javascript_rules[re.compile(re.escape(today._TO_WHAT_WAS_ADDED))] = scrolled.append
     user.find(marker="ask-picture-use").click()
     await user.should_not_see(marker="ask-box")                  # the day, without the chat
+    await _until(lambda: scrolled, "the page scrolled to the line with the photo")
+    lit, = user.find(marker="just-added").elements
+    assert f'entry-{entry["entry_id"]}' in lit._markers
+    await user.should_not_see(marker="undo-bar")                 # that was for Add
     assert _picture_of(db, entry["food_id"]) == "product"
     assert len(db.entries_for_day(today_iso())) == logged         # nothing logged twice
 
