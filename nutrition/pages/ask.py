@@ -15,6 +15,7 @@ history button in the panel's header opens one of those again.
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import date, datetime, timezone
 
 from nicegui import app, background_tasks, run, ui
@@ -73,14 +74,16 @@ def _here(client) -> dict:
 # the phone and on the PC; it sends the sound to Google to be written out).
 # One question at a time: it keeps listening until nothing new has been heard
 # for VOICE_QUIET_SECONDS (VOICE_FIRST_WORD_SECONDS before the first word), or
-# the microphone is tapped again, and then what it heard goes into the
-# question box ("ph_voice_text"), after anything already there, and is tidied
-# there (voice.py: misheard words, punctuation). It is never sent by itself:
-# he reads it back first and taps Send. The browser ends a session
-# by itself after a short pause (on phones especially); then a new one starts
-# straight away and its words are added to what was heard before. Dutch or
-# English, a switch beside the microphone, remembered per device. Where the
-# browser has no speech recognition, both buttons stay hidden.
+# the microphone is tapped again. What it hears goes into the question box
+# while he speaks, after anything already there; when it stops ("ph_voice_text")
+# the words are tidied there (voice.py: misheard words, punctuation). It is
+# never sent by itself: he reads it back first and taps Send. Typing in the
+# box or sending it while the microphone still listens stops it (phVoiceOff),
+# and the box stays as he has it. The browser ends a session by itself after a
+# short pause (on phones especially); then a new one starts straight away and
+# its words are added to what was heard before. Dutch or English, a switch
+# beside the microphone, remembered per device. Where the browser has no
+# speech recognition, both buttons stay hidden.
 VOICE_LANGS = {"nl-NL": "NL", "en-US": "EN"}
 VOICE_QUIET_SECONDS = 4
 VOICE_FIRST_WORD_SECONDS = 8      # before the first word it waits longer
@@ -88,7 +91,6 @@ _VOICE_JS = """
 (() => {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const mic = getHtmlElement(%(mic)d), lang = getHtmlElement(%(lang)d);
-  const box = getHtmlElement(%(box)d);
   if (!mic || !lang) return;
   if (!Rec) return;
   // Shows both buttons (theme: .ph-voice). On <html>, because a redraw of the
@@ -104,17 +106,25 @@ _VOICE_JS = """
                              ? 'Speaking Dutch: switch to English'
                              : 'Speaking English: switch to Dutch'); };
   showLang();
-  const field = () => box && box.querySelector('textarea');
+  // The question box. Its id is on the textarea itself (NiceGUI), not on
+  // something around it.
+  const field = () => { const e = getHtmlElement(%(box)d);
+                        return e && (e.tagName === 'TEXTAREA' ? e : e.querySelector('textarea')); };
   // rec: the running session. done: what earlier sessions of this question
   // heard; now: what the running one has heard so far. stopping: the tap or
   // the silence said stop, so an ending session is not followed by a new one.
   let rec = null, done = '', now = '', stopping = false, failed = false, quiet = null;
+  // before: what the box held when his first word came in (null until then);
+  // shown: what the box holds as far as this script knows.
+  let before = null, shown = null;
   const join = (a, b) => (a && b) ? a + ' ' + b : (a || b);
   // Everything one session heard, in order (as in the unforget app). Chrome on
   // Android repeats the whole utterance so far in every result ("ik", "ik heb",
   // "ik heb een appel"), sometimes with earlier words corrected: a result that
   // holds at least half of the previous one's words replaces it. Other results
-  // follow each other and are joined.
+  // follow each other and are joined. A browser that says which result may still
+  // change (isFinal false: Chrome on a computer) changes that one in place and
+  // repeats nothing, so there "en een appel" never replaces "een banaan".
   const words = (s) => s.toLowerCase().replace(/[^\\p{L}\\p{N}\\s]/gu, '')
                         .split(/\\s+/).filter(Boolean);
   const revises = (part, next) => {
@@ -123,17 +133,35 @@ _VOICE_JS = """
                                      if (i < 0) return false; left.splice(i, 1); return true; });
     return shared.length * 2 >= a.length;
   };
+  let repeats = true;         // until a result says that it may still change
   const sessionText = (results) => {
     let said = '', current = '';
+    if (Array.from(results).some((r) => r && !r.isFinal)) repeats = false;
     for (let i = 0; i < results.length; i++) {
       const part = ((results[i] && results[i][0] && results[i][0].transcript) || '').trim();
       if (!part) continue;
-      if (current && !revises(current, part)) said = join(said, current);
+      if (current && !(repeats && revises(current, part))) said = join(said, current);
       current = part;
     }
     return join(said, current);
   };
   const heard = () => join(done, now);
+  // His words in the box while he speaks, after what was there (as ask._after),
+  // with an input event, as typing gives: so the app has them too, and Send sends
+  // what he sees. The box grows with them up to a point; then it keeps the newest
+  // words in sight (two frames on: it gets its new height in the first).
+  const after = (a, b) => !b ? a : !a.trim() ? b : a + (/\\s$/.test(a) ? '' : ' ') + b;
+  const show = () => {
+    const f = field();
+    if (!f) return;
+    if (before === null) before = f.value;
+    shown = after(before, heard());
+    if (f.value === shown) return;
+    f.value = shown;
+    f.dispatchEvent(new Event('input', {bubbles: true}));
+    const view = f.closest('.q-field') || f;
+    requestAnimationFrame(() => requestAnimationFrame(() => { view.scrollTop = view.scrollHeight; }));
+  };
   const listening = (on) => {
     mic.classList.toggle('ph-listening', on);      // red, pulsing (theme)
     mic.setAttribute('aria-label', on ? 'Stop listening' : 'Ask by voice');
@@ -159,8 +187,22 @@ _VOICE_JS = """
   const finish = () => {
     rec = null; clearTimeout(quiet); listening(false);
     const text = heard().trim(); done = ''; now = '';
-    if (text) emitEvent('ph_voice_text', {text});
+    if (text) emitEvent('ph_voice_text', {text, before});
   };
+  // The box is no longer for what he is saying (he types in it, or sends it):
+  // stop at once and leave it as it is.
+  const off = () => {
+    if (!rec) return;
+    const r = rec;
+    rec = null; clearTimeout(quiet); listening(false);
+    try { r.abort(); } catch (e) {}
+  };
+  window.phVoiceOff = off;
+  // (Its own words give an input event too, but then the box holds ``shown``.)
+  const typed = () => { const f = field(); if (f && f.value !== shown) off(); };
+  // What he said before is tidied in the box by now, while he is speaking again
+  // already: his new words go on after the tidied ones.
+  window.phVoiceTidied = (was, is) => { if (rec && before === was) { before = is; show(); } };
   const begin = () => {
     const r = new Rec();
     r.lang = chosen(); r.interimResults = true; r.continuous = true;
@@ -168,7 +210,7 @@ _VOICE_JS = """
     r.onresult = (ev) => {
       if (r !== rec) return;
       now = sessionText(ev.results);
-      const f = field(), text = heard(); if (f && text) f.placeholder = text;
+      show();
       wait(QUIET_MS);
     };
     r.onerror = (ev) => {
@@ -193,7 +235,10 @@ _VOICE_JS = """
   };
   window.phVoice = () => {
     if (rec) { stop(); return; }
+    const f = field();
     done = ''; now = ''; stopping = false; failed = false;
+    before = null; shown = f && f.value;
+    if (f) f.addEventListener('input', typed);      // the same one: added once
     listening(true);
     if (begin()) wait(FIRST_MS); else listening(false);
   };
@@ -208,8 +253,12 @@ _VOICE_JS = """
 _ENTER_SENDS = """(e) => {
   if (e.isComposing || matchMedia('(pointer: coarse)').matches) return;
   e.preventDefault();
+  if (window.phVoiceOff) window.phVoiceOff();
   emit();
 }"""
+# Sending stops the microphone, in the browser and before the app hears of the
+# tap: what it hears after that must not come back into the emptied box.
+_TAP_SENDS = "() => { if (window.phVoiceOff) window.phVoiceOff(); emit(); }"
 
 # The panel stays above the phone's keyboard. The keyboard only shrinks the
 # visible part of the page (the visual viewport), not the page itself, so the
@@ -1645,22 +1694,30 @@ def install(db: NutritionDB) -> None:
                 draw()
 
     async def heard(e) -> None:
-        """What the speech recognition wrote out goes into the question box,
-        after anything already there, for him to read back (and change)
-        before he taps Send. It is never sent by itself."""
-        text = str((e.args or {}).get("text") or "").strip()
+        """He has stopped speaking. His words are in the question box already,
+        after what it held before them (``before``): _VOICE_JS put them there
+        while he spoke. He reads them back (and changes them) before he taps
+        Send; they are never sent by themselves."""
+        said = e.args or {}
+        text = str(said.get("text") or "").strip()
         if not text:
             return
-        before = box.value or ""
+        before = said.get("before")
+        if before is None:                 # the script found no box to put them in
+            before = box.value or ""
         shown = _after(before, text)
-        # In the box at once; then the Fast model puts misheard words right
-        # and makes it a sentence (voice.py), and on any trouble it stays as
-        # heard. Only the spoken words are tidied, never what was there.
         box.value = shown
-        tidied = await voice.tidy(db, text)
-        if box.is_deleted or box.value != shown:   # typed in, sent or cleared meanwhile
+        # Then the Fast model puts misheard words right and makes it a sentence
+        # (voice.py), and on any trouble it stays as heard. Only the spoken
+        # words are tidied, never what was there.
+        tidied = _after(before, (await voice.tidy(db, text)).text)
+        if box.is_deleted or tidied == shown:
             return
-        box.value = _after(before, tidied.text)
+        if box.value == shown:             # not typed in, sent or cleared meanwhile
+            box.value = tidied
+        # Speaking again already? Then his new words go on after the tidied ones.
+        ui.run_javascript("if (window.phVoiceTidied) window.phVoiceTidied("
+                          f"{json.dumps(shown)}, {json.dumps(tidied)})")
 
     def voice_problem(e) -> None:
         error = str((e.args or {}).get("error") or "")
@@ -1681,7 +1738,7 @@ def install(db: NutritionDB) -> None:
         source.on("finish", js_handler=f"() => runMethod({source.id}, 'reset', [])")
     launcher.on_click(show)
     new_button.on_click(start_over)
-    send_button.on_click(lambda: send())
+    send_button.on("click", lambda: send(), js_handler=_TAP_SENDS)
     # Enter sends on a computer (Shift+Enter is a new line). On a phone the
     # keyboard's return key is the only way to start a new line, and the
     # send button is right there, so there Enter is just a new line.
@@ -1692,6 +1749,8 @@ def install(db: NutritionDB) -> None:
         """A page hands the chat something: opened, with ``text`` sent, or put
         in the box (the cursor after it) for him to finish; ``new`` in a new
         conversation. See ``open_with``."""
+        # the box is for this now, not for what he may still be saying
+        ui.run_javascript("if (window.phVoiceOff) window.phVoiceOff()")
         show()
         if new and _store()["busy"]:
             # an answer is still coming: keep that conversation, and his words

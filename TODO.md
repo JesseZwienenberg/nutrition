@@ -143,7 +143,8 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
   Claude's pick the nicest, does the crop sit around the bar?
 - The microphone in the chat, in Dutch and in English: does it keep listening
   through short pauses and only stop after 4 quiet seconds (or a tap), do
-  the words then wait in the box until you tap Send, and does it hear food names right? (Only the
+  the words come into the box while you speak and wait there until you tap
+  Send, and does it hear food names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)
 
 ## Done

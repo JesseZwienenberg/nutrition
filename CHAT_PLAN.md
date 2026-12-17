@@ -161,8 +161,8 @@ the shortcuts (long press on the app icon; the app may need reinstalling).
   adding them (his hand is on one).
 - A menu or a receipt: a photo, then tap what he had.
 - A gap in the day: no lunch by 14:00, a card on Today.
-- The microphone to the end, with the words visible while adding. Needs
-  testing on his Samsung.
+- The microphone to the end. Needs testing on his Samsung. (The words are
+  visible while he speaks since 17 December, also while adding.)
 - Share to the app from the gallery. First check that Samsung Internet can.
 
 ## Left out for now (they are about logging from the library)

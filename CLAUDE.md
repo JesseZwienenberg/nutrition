@@ -109,7 +109,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  words in the box while he speaks, 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -209,9 +209,14 @@ What the tests are:
   have moved on while waiting. The chat is told the page it is opened on
   (`chat.where_text` from the address); a page adds what it shows with
   `pages.ask.where(...)` (the food page its food, Trends its range, again on change).
-  The microphone never sends: its words go into the question box after what is
-  there (`ask._after`), then `voice.tidy`'s version of the spoken part replaces
-  them unless the box changed meanwhile; he reads it and taps Send. `voice.tidy`
+  The microphone never sends: its words go into the question box while he
+  speaks, after what is there (`ask._after`). `_VOICE_JS` puts them there with an
+  input event, as typing gives, so `box.value` has them too; typing, Send and
+  Enter stop it (`window.phVoiceOff`) and leave the box as it is. When it has
+  stopped ("ph_voice_text", with what was there `before`), `voice.tidy`'s version
+  of the spoken part replaces them unless the box changed meanwhile (is he
+  speaking again already, then the script gets it: `phVoiceTidied`); he reads it
+  and taps Send. `voice.tidy`
   is Fast, thinking off, a forced
   `tidy_question` call: the model only lists misheard words and a sentence; code
   applies the swaps (few, alike, no capitalised word) and takes the sentence only when
@@ -373,7 +378,8 @@ What the tests are:
   `ask.SIZES` are the Small / Normal / Large buttons on a new food's line (from
   `base_grams`). After Add the panel closes, leaves `just_added` (day and entry ids) in
   the tab store and opens the day: `pages/today.py` takes it once
-  (`ask.take_just_added`), lights those tiles (`.ph-just-added`) and shows an Undo that
+  (`ask.take_just_added`), lights those tiles (`.ph-just-added`), scrolls to them
+  (`_TO_WHAT_WAS_ADDED`) and shows an Undo that
   deletes them. A food logged once before its photo was found gets one afterwards
   (`ask._photos_after_add` -> `photopick.auto_photo(..., once=True)`).
   **Getting it in (13 December).** A page can hand the chat something:
@@ -575,6 +581,12 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   because entries logged "today" store the time and the snapshot would otherwise change
   with the hour the tests run.
 - **User-fixture tests run no JavaScript**: assert on labels, not on chart contents.
+- **A text box's id is on the `<input>` or `<textarea>` itself** (NiceGUI gives it to
+  Quasar as `for`), not on something around it: `getHtmlElement(box.id)` *is* the
+  textarea. The microphone's script looked for one inside it, so until 17 December no
+  word ever showed while he spoke, and its test had the same mistake in its fake page.
+  To change the text from a script, set `value` and dispatch an `input` event; a value
+  set without it is gone at the next redraw, and the app never hears of it.
 - **Portions are never worked out with `round(grams / serving, 2)`.** Grams are stored
   to 0.1 g and a serving can be 8.33 g, so that gives 4.99 or 2.01 for what was 5 or 2.
   Use `portions.portions_of(grams, serving)`, and step with `portions.step` (the + and −

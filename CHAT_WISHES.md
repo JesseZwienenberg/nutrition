@@ -127,6 +127,10 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   takes them out again. Apply on a changes card puts the chat away too.
   (12 December; the lit lines and the Undo were suggestions he agreed to on
   13 December)
+- **And the page scrolls to them.** A new line comes last, on a phone several
+  screens below the top of the page: "Dat je dan niet alleen de chat closed en
+  naar de goede dag gaat, maar ook scrolt naar de goede plek. Dus dat je het
+  product daadwerkelijk in je beeldscherm ziet." (17 December)
 - **The card shows at once.** A food that isn't in his library no longer
   holds the card back while its values are estimated: the card comes first
   ("estimating its values…"), the kcal follow. Add waits for them if he is
@@ -255,6 +259,12 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 ## Voice
 
 - **A microphone with an NL/EN switch.** (#42)
+- **He reads along while he speaks.** "Dat terwijl je aan het praten bent, de
+  woorden al in het tekstvak komen": in the box itself, after what was there.
+  When he types in the box or taps Send while it still listens, the microphone
+  stops and the box stays as he has it. (17 December) An empty box was meant to
+  show the words before, but the script looked for the box in the wrong place,
+  so nothing showed.
 - **It never sends by itself.** What it heard goes into the text box, after
   anything already there, so he can read it back (and change it) and tap Send
   himself: "Als ik de microfoon gebruik in de chat, wil ik niet automatisch
@@ -410,6 +420,9 @@ nergens op. Registreert het überhaupt heel weinig en is het echt compleet
 niet nuttig." The first sentences of a fresh message usually come through
 well.
 
+- **Built since (17 December):** the words show in the box while he speaks,
+  also when he adds to text that is there. So he can see now where it goes
+  wrong: ask him what he saw before guessing further.
 - **Possible causes** (the microphone script in `pages/ask.py`; not checked
   on his phone, which runs the app in Samsung Internet):
   - The 4 quiet seconds count from the last *result* the browser gives, not
@@ -417,15 +430,15 @@ well.
     speaks, or a restarted session is slow with its first, a long sentence
     looks like silence: the app stops listening, and words that arrive later
     can be lost (a session that doesn't end within 3 seconds is aborted).
-  - While listening, the words so far are shown only as the box's
-    placeholder ("Listening…", then the words). A placeholder is hidden as
-    soon as the box holds text, so when he adds to text already there, he
-    sees nothing until it's done.
+  - A result with half the words of the one before counts as a correction and
+    replaces it (`revises`), because Android repeats the whole utterance in
+    every result. When the phone gives a next sentence as a result of its own,
+    "en een appel" would replace "een banaan". On a computer it did; fixed
+    there on 17 December (a computer says which result may still change).
   - Why it hears much worse the second time is not clear from the code.
     Check it on his phone.
 - **Wish:** a longer spoken message comes through to the end, and adding to
-  what's in the box works as well as the first time, with the words visible
-  while he speaks.
+  what's in the box works as well as the first time.
 
 ## Still to check with the real model
 

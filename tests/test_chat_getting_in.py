@@ -3,6 +3,8 @@ the home screen, and "Change with the chat" on a logged line, which swaps the
 entry for what it really was. Scripted client: no network, no key."""
 from __future__ import annotations
 
+import re
+
 from nutrition import chat, chat_actions
 from nutrition.pages import ask
 from tests.test_chat import SOON, Scripted, instructions, response, text, use
@@ -103,11 +105,14 @@ async def test_change_with_the_chat_opens_it_with_the_entry_in_the_box(
     old = _logged(db, ids)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     await user.open(f"/today/{SOON}")
+    off = []
+    user.javascript_rules[re.compile(r".*window\.phVoiceOff\(\)")] = off.append
     user.find(marker=f"entry-{old}").click()
     user.find(marker="entry-with-chat").click()
     await user.should_see(marker="ask-box")
     box = next(iter(user.find(marker="ask-box").elements))
     assert box.value == f"Wijzig Chicken breast (150 g, {SOON}, entry_id {old}): "
+    assert len(off) == 1         # the microphone, if it still listened, leaves it alone
 
 
 # --- from the home screen ----------------------------------------------------------------

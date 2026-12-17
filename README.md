@@ -155,9 +155,10 @@ everything else.
   handful of read-only look-ups into your log and cannot change anything.
   You can also tell it what you ate ("log 300 g kwark and a banana"): it
   looks the foods up in your library and shows a list with **Add** and
-  **Cancel**. Nothing is saved until you tap Add. A simple one, like "nog een
-  banaan", it does without Claude: at once and for free (see below). The same
-  goes for what is
+  **Cancel**. Nothing is saved until you tap Add. The chat then makes way for
+  that day's page, which scrolls to what was added, lit up for a moment, with
+  an **Undo**. A simple one, like "nog een banaan", it does without Claude: at
+  once and for free (see below). The same goes for what is
   already logged: "the rice was 200 g, not 300", "move the yoghurt to
   yesterday", "take the cake out", "I ate the planned kwark" show each
   change with **Apply** and **Cancel**, and nothing changes until you tap
@@ -424,19 +425,25 @@ log and the planner.
 
 ### Talking to it
 
-The microphone next to the chat's text box listens for one question: tap it,
-speak, and once you have said nothing for 4 seconds what it heard goes into
-the text box. It is never sent by itself: read it back, change it if you
-like, and tap Send. An empty box shows what it hears meanwhile; tap the
-microphone again to stop at once. Speak again and the new words come after
-what is already in the box. Shorter pauses to think don't
-stop it, and before your first word it waits 8 seconds. Right after the words land in the box, Claude's Fast model tidies them up: a word the
+The microphone next to the chat's text box listens for one question: tap it
+and speak. The words come into the text box while you talk, after anything
+that is already there, so you can read along. Once you have said nothing for
+4 seconds it stops; tap the microphone again to stop at once. Shorter pauses
+to think don't stop it, and before your first word it waits 8 seconds.
+Nothing is sent by itself: read it back, change it if you like, and tap Send.
+If you type in the box or tap Send while it still listens, it stops too, and
+your text stays as you have it.
+
+When it has stopped, Claude's Fast model tidies up what you said: a word the
 speech recognition misheard ("kwart" for "kwark") is put right, and it gets
 capitals and punctuation. It may only swap a few words for ones that sound
 alike (never a name) and may not add, drop or reorder anything; otherwise
-your words stay as heard, and if you start typing first, your typing wins. That costs a fraction of a cent per question and
-counts toward the monthly budget; without a key, with the budget used up or
-when it takes longer than 8 seconds, your words stay as heard. **NL / EN** above it switches the language it listens for; your
+your words stay as heard, and if you start typing first, your typing wins.
+That costs a fraction of a cent per question and counts toward the monthly
+budget; without a key, with the budget used up or when it takes longer than
+8 seconds, your words stay as heard.
+
+**NL / EN** above the microphone switches the language it listens for; your
 phone remembers the choice. It uses the browser's own speech recognition
 (Chrome, on the phone and the PC), which sends the sound to Google to write
 it out; the first time, Chrome asks whether the site may use the microphone.
