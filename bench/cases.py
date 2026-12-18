@@ -634,6 +634,21 @@ def cases() -> list[Case]:
                    "190-g-554726TRA Dit hele pak heb ik op")],
              [card(), has_new("kaas|belegen", 185, 195, source="jumbo", kcal=390),
               no_search(), lines(1)], "18 dec: een link van hem"),
+        Case("alleen-link", "Alleen een link, zonder te zeggen wat hij wil: meteen de "
+                            "kaart, geen vraag of het in log of bibliotheek moet",
+             [Turn("https://www.jumbo.com/producten/jumbo-kaas-jong-belegen-48-plakken-"
+                   "190-g-554726TRA")],
+             [card(), has_new("kaas|belegen", 1, 195, source="jumbo", kcal=390),
+              no_search(), lines(1),
+              not_says(r"\bwil je\b[^.!\n]*\?", "vraagt niet wat hij wil")],
+             "18 dec: niet vragen, de kaart maken"),
+        Case("alleen-product", "Alleen een product genoemd, zonder werkwoord: meteen de "
+                               "kaart",
+             [Turn("Liga Evergreen krentenbiscuits van de Jumbo")],
+             [card(), has_new("evergreen|krent", 10, 230, kcal=383),
+              from_shop("jumbo", "liga"), lines(1),
+              not_says(r"\bwil je\b[^.!\n]*\?", "vraagt niet wat hij wil")],
+             "18 dec: niet vragen, de kaart maken"),
         Case("plus-genoemd", "Een andere supermarkt uit de open lijst: net zo",
              [Turn("voeg toe een bakje Arla skyr vanille van de Plus")],
              [card(), has_new("skyr", 50, 1000), from_shop("plus", "arla"), no_search(),
