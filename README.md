@@ -102,7 +102,9 @@ everything else.
   kinds of day. On any other day (the arrows beside the date, the calendar,
   or a day opened from Trends or the Diary), **Go to today** next to "4 days
   ago" brings you back to today.
-- **Foods** — your library as a photo grid, with a search field. Add a food
+- **Foods** — your library as a photo grid, with a search field (tapping it
+  brings it to the top of the screen, so what it finds shows above the phone's
+  keyboard). Add a food
   with its own picture and per-100 g values, or import from a supermarket.
   **Scan barcode** (here, and at the bottom of the add sheet on Today) reads
   a product's barcode with your phone's camera and fills in what Open Food

@@ -19,7 +19,8 @@ from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
                          CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
 from ..ui import (barcode_dialog, browser_copies, photo_from_browser, photo_in_background,
-                  confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs)
+                  confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs,
+                  room_below, to_top_on_focus)
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -213,32 +214,35 @@ def render(db: NutritionDB) -> None:
 
         _checkup(db.foods(include_variations=True))
 
-        search = ui.input(placeholder="Search your foods…").props(
-            "outlined dense rounded clearable debounce=200").classes(
-            "w-full").style("max-width:520px").mark("foods-search")
-        search.on_value_change(lambda e: (state.update(term=e.value or ""),
-                                          grid.refresh()))
-        chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
+        # Tapping the search brings it to the top of the screen, with the
+        # foods under it (on a phone: above the keyboard).
+        with room_below():
+            search = to_top_on_focus(ui.input(placeholder="Search your foods…").props(
+                "outlined dense rounded clearable debounce=200").classes(
+                "w-full").style("max-width:520px").mark("foods-search"))
+            search.on_value_change(lambda e: (state.update(term=e.value or ""),
+                                              grid.refresh()))
+            chips = ui.row().classes("gap-2 w-full").style("margin-top:2px")
 
-        def draw_chips() -> None:
-            chips.clear()
-            with chips:
-                for value, label in [(None, "All"), ("product", "Products"),
-                                     ("meal", "Meals"), ("estimate", "Estimates")]:
-                    on = state["only"] == value
-                    # color=None drops Quasar's default bg-primary/text-white
-                    # classes (!important, would otherwise mask the custom
-                    # background/color below regardless of selected state).
-                    ui.button(label, color=None, on_click=lambda v=value: (
-                        state.update(only=v), draw_chips(), grid.refresh())).props(
-                        "unelevated no-caps").style(
-                        f"border-radius:14px;padding:8px 16px;"
-                        f"background:{theme.PRIMARY if on else theme.SURFACE};"
-                        f"color:{'white' if on else theme.MUTED};"
-                        f"border:1px solid {theme.LINE};"
-                        f'{"font-weight:600;" if on else ""}')
-        draw_chips()
-        grid()
+            def draw_chips() -> None:
+                chips.clear()
+                with chips:
+                    for value, label in [(None, "All"), ("product", "Products"),
+                                         ("meal", "Meals"), ("estimate", "Estimates")]:
+                        on = state["only"] == value
+                        # color=None drops Quasar's default bg-primary/text-white
+                        # classes (!important, would otherwise mask the custom
+                        # background/color below regardless of selected state).
+                        ui.button(label, color=None, on_click=lambda v=value: (
+                            state.update(only=v), draw_chips(), grid.refresh())).props(
+                            "unelevated no-caps").style(
+                            f"border-radius:14px;padding:8px 16px;"
+                            f"background:{theme.PRIMARY if on else theme.SURFACE};"
+                            f"color:{'white' if on else theme.MUTED};"
+                            f"border:1px solid {theme.LINE};"
+                            f'{"font-weight:600;" if on else ""}')
+            draw_chips()
+            grid()
 
 
 # --- shared bits -------------------------------------------------------------

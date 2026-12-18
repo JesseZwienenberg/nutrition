@@ -1103,6 +1103,46 @@ def undo_bar(text: str, on_undo, seconds: float = 7.0) -> None:
         ui.timer(seconds, gone, once=True)
 
 
+# A box that comes to the top of the screen when it gets the focus (tapped,
+# clicked or tabbed to), so what it filters shows under it: on a phone above
+# the keyboard, on a computer as much of it as fits. Again while a phone's
+# keyboard comes up, which changes what is visible and makes the browser scroll
+# by itself (for at most 1.5 s, as the day note on Today does). It can only get
+# there when the page goes on far enough below it: see ``room_below``.
+_TO_TOP_ON_FOCUS = """(e) => {
+  const box = e && e.target && e.target.closest && e.target.closest('.ph-to-top');
+  if (!box) return;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const up = () => box.scrollIntoView({block: 'start', behavior: still ? 'auto' : 'smooth'});
+  up();
+  const vv = window.visualViewport;
+  if (!vv) return;
+  let wait = null;
+  const again = () => { clearTimeout(wait); wait = setTimeout(up, 100); };
+  vv.addEventListener('resize', again);
+  setTimeout(() => vv.removeEventListener('resize', again), 1500);
+}"""
+
+TO_TOP_GAP = 8      # px between the top of the screen and a box brought there
+
+
+def to_top_on_focus(box):
+    """``box`` (a ``ui.input`` or ``ui.textarea``) scrolls to the top of the
+    screen when it gets the focus (``_TO_TOP_ON_FOCUS``). Put it and what it
+    filters in ``room_below()``."""
+    box.classes("ph-to-top").style(f"scroll-margin-top:{TO_TOP_GAP}px")
+    box.on("focus", js_handler=_TO_TOP_ON_FOCUS)
+    return box
+
+
+def room_below():
+    """A column at least a screen high, for a ``to_top_on_focus`` box and what
+    it filters. Without it a search with a few results left ends the page too
+    soon for the box to stay at the top: the browser scrolls back up as the
+    page gets shorter. (The same gap as ``theme.page_shell``'s column.)"""
+    return ui.column().classes("w-full gap-5").style("min-height:100vh")
+
+
 def macro_line(row: dict) -> str:
     return (f'{fmt(row["energy_kcal"], "kcal")} kcal · '
             f'P {fmt(row["protein_g"], "g")} · C {fmt(row["carbs_g"], "g")} · '

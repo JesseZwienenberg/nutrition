@@ -159,6 +159,25 @@ async def test_add_sheet_keeps_its_height_for_a_few_search_results(seeded, user:
     assert sheet.style["height"] == "auto"
 
 
+async def test_the_foods_search_goes_to_the_top_of_the_screen(seeded, user: User):
+    # Tapped on a phone, the keyboard covered the foods it found. (The test user
+    # runs no JavaScript: this checks that the box carries the script, and that
+    # the page goes on far enough below it with just one food found.)
+    await user.open("/library")
+    box = next(iter(user.find(marker="foods-search").elements))
+    assert "ph-to-top" in box.classes
+    assert box.style["scroll-margin-top"] == "8px"
+    assert any(listener.type == "focus" and "scrollIntoView" in (listener.js_handler or "")
+               for listener in box._event_listeners.values())
+    room = box.parent_slot.parent
+    assert room.style["min-height"] == "100vh"
+    _, ids = seeded
+    user.find(marker="foods-search").type("chicken")
+    await user.should_see("Chicken breast")
+    tile = next(iter(user.find(marker=f'foodtile-{ids["chicken"]}').elements))
+    assert room in tile.ancestors()                # what it found is in there too
+
+
 async def _scripts_with(user: User, url: str) -> set[str]:
     """The kinds of NiceGUI element whose script comes with a page."""
     html = (await user.http_client.get(url)).text
