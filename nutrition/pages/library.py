@@ -143,10 +143,11 @@ def render(db: NutritionDB) -> None:
                         ui.label(display_name(f).replace("/", "/\u200b")).classes(
                             "text-sm font-medium").style(
                             "margin-top:6px;overflow-wrap:anywhere")
-                        # No-break spaces: a narrow tile splits these only after
-                        # the "/" ("177 kcal /" "100 g"), never "100" from "g".
-                        ui.label(f'{fmt(f["energy_kcal"], "kcal")}\u00a0kcal\u00a0/'
-                                 ' 100\u00a0g').classes("ph-muted text-xs ph-num")
+                        # "177 kcal/100 g" fits a phone's tile on one line. Should
+                        # it not, it splits only after the "/" ("177 kcal/"
+                        # "100 g"), never "100" from "g"; the price line likewise.
+                        ui.label(f'{fmt(f["energy_kcal"], "kcal")}\u00a0kcal/\u200b'
+                                 '100\u00a0g').classes("ph-muted text-xs ph-num")
                         p100 = price_per_100g(f)
                         if p100 is not None:
                             ui.label(f'{fmt_price(p100)}\u00a0/ 100\u00a0g').classes(
