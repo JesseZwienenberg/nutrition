@@ -988,6 +988,9 @@ def install(db: NutritionDB) -> None:
                     if proposal["as_one"]:
                         background_tasks.create(find_whole_photo(proposal),
                                                 name="photo for the whole")
+                    else:                     # its parts are lines of their own now
+                        background_tasks.create(find_photos(proposal),
+                                                name="photos for the parts")
                 ui.switch("As one product", value=as_one, on_change=set_as_one).props(
                     "dense color=primary").classes("text-sm").mark("ask-as-one")
             if as_one:
@@ -1059,7 +1062,7 @@ def install(db: NutritionDB) -> None:
                         shown = (_small(item["photo"]) if item.get("photo") else
                                  item["web_photo"]["thumb"] if item.get("web_photo")
                                  else _shop_photo(item))
-                        if new and item.get("finding_photo") and is_open:
+                        if new and item.get("finding_photo") and is_open and not as_one:
                             ui.spinner(size="sm", color="primary").style(
                                 "flex:0 0 auto").props(
                                 'aria-label="Finding a photo"').mark(
@@ -1789,10 +1792,17 @@ def install(db: NutritionDB) -> None:
         """A photo for each new food on the card that has none (not the chat's
         own photo, which it has only when that photo shows it): found online,
         Claude's pick, cropped as Claude suggests when it is used. The cross
-        on the card leaves it off."""
-        wanted = [i for i in proposal["items"] if not i.get("food_id")
-                  and not i.get("photo") and not _shop_photo(i)   # the shop's own
-                  and not i.get("image_path")][:CARD_PHOTOS]   # it has last time's
+        on the card leaves it off. Not while the card is as one product: then
+        only the whole gets a photo (find_whole_photo), and the parts get
+        theirs when he switches that off (18 December)."""
+        if proposal.get("as_one"):
+            return
+        wanted = [i for i in [i for i in proposal["items"] if not i.get("food_id")
+                              and not i.get("photo") and not _shop_photo(i)  # the shop's
+                              and not i.get("image_path")][:CARD_PHOTOS]   # last time's
+                  # switched off a second time: not again what has one or is coming
+                  if not (i.get("web_photo") or i.get("finding_photo")
+                          or i.get("no_photo"))]
         if not wanted or not chat.available():
             return
         for item in wanted:

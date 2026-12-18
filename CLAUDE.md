@@ -316,7 +316,9 @@ What the tests are:
   answer it came with; a new proposal marks one still open as "replaced". A new
   food on a card without his photo gets one looked up after the answer
   (`ask.find_photos` -> `photopick.find`, into the *stored* proposal: the tab
-  store keeps its own copy), `item["web_photo"]` + `web_box`, prepared on Add
+  store keeps its own copy; not while the card is as one product: then only the
+  whole, and the parts when he switches that off, 18 December),
+  `item["web_photo"]` + `web_box`, prepared on Add
   or Into my library (`ask._image_for`). When its values were read on a web
   page that is not a shop's (`values_from` "web", `ask._values_page`), `find`
   gets that page as `food["page"]` and `photopick.page_photo` reads its
