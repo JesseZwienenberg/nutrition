@@ -19,8 +19,9 @@ from nicegui import ui
 # Two palettes, light and dark. The neutral colours below (ink, paper, surface,
 # lines, the primary green) are CSS variables, so the same inline style works
 # in both: write ``f"color:{theme.INK}"`` and never a literal ``#1c2321`` or
-# ``white`` for a neutral. The signal colours (ACCENT, GOOD, WARN, ...) are the
-# same in both palettes and stay plain hex.
+# ``white`` for a neutral. The signal colours (ACCENT, GOOD, WARN, ...) and the
+# nutrients' colours are variables too: the same meaning in both palettes, but
+# lighter on dark, so text on them is ON_SIGNAL (never ``white``).
 #
 # A chart is drawn on a canvas and can't read CSS variables. ``Chart`` (which
 # replaces ``ui.echart``, see the end of this file) swaps every variable in a
@@ -32,7 +33,14 @@ LIGHT = {
     "muted": "#5f6b65", "line": "#e1e6e2", "track": "#d8dfda",
     "back-1": "#f4f6f4", "back-2": "#f4f6f4",   # the page behind the cards (flat)
     "note": "#8a5a00", "note-soft": "#fff3e0",
-    "calories": "#2f4858",      # the Calories series colour (nutrients.py)
+    # signal colours: the same meaning in both palettes, deeper on white
+    "accent": "#e08a3c", "blue": "#2d7dd2", "purple": "#7768ae", "berry": "#c65b7c",
+    "good": "#2f8f5b", "good-light": "#7fb96b", "warn": "#c9603f", "caution": "#c9b427",
+    "on-signal": "#ffffff",     # text on a button or badge in a signal colour
+    # a colour per nutrient (nutrients.py)
+    "calories": "#2f4858", "protein": "#2d7dd2", "carbs": "#e0a458", "sugar": "#d64550",
+    "fat": "#7768ae", "saturated": "#9a86c4", "fiber": "#4c9f70", "sodium": "#5a7d7c",
+    "salt": "#8a9b9a", "alcohol": "#8c3a5c",
 }
 # Graphite (the redesign of December 2026; see the design brief in the Claude
 # project): near-black, hairlines, mint. Mint is light, so what sits on a mint
@@ -44,7 +52,14 @@ DARK = {
     "muted": "#8e9893", "line": "#232a26", "track": "#1f2622",
     "back-1": "#0b0d0c", "back-2": "#0b0d0c",
     "note": "#f5be6b", "note-soft": "#2a2214",
-    "calories": "#9db9cc",      # dark navy would vanish on a dark card
+    # lighter here, so they can be read as text on a dark card; what sits on
+    # them is dark (ON_SIGNAL)
+    "accent": "#f0a35a", "blue": "#74a9ff", "purple": "#b9a2ff", "berry": "#f08fb0",
+    "good": "#5be3a4", "good-light": "#3fae7c", "warn": "#e8735a", "caution": "#d9c04a",
+    "on-signal": "#0b0d0c",
+    "calories": "#9db9cc", "protein": "#74a9ff", "carbs": "#f5be6b", "sugar": "#f0707a",
+    "fat": "#b9a2ff", "saturated": "#8f7ad6", "fiber": "#5bbf8a", "sodium": "#7fa8a6",
+    "salt": "#a9b8b7", "alcohol": "#d07a9f",
 }
 PALETTES = {"light": LIGHT, "dark": DARK}
 INK = "var(--ph-ink)"
@@ -59,14 +74,15 @@ LINE = "var(--ph-line)"
 TRACK = "var(--ph-track)"   # the empty part of a progress bar
 NOTE = "var(--ph-note)"     # amber text of a gentle warning
 NOTE_SOFT = "var(--ph-note-soft)"   # ...and the background behind one
-ACCENT = "#e08a3c"
-BLUE = "#2d7dd2"
-PURPLE = "#7768ae"
-BERRY = "#c65b7c"
-GOOD = "#2f8f5b"
-GOOD_LIGHT = "#7fb96b"
-WARN = "#c9603f"
-CAUTION = "#c9b427"
+ACCENT = "var(--ph-accent)"
+BLUE = "var(--ph-blue)"
+PURPLE = "var(--ph-purple)"
+BERRY = "var(--ph-berry)"
+GOOD = "var(--ph-good)"
+GOOD_LIGHT = "var(--ph-good-light)"
+WARN = "var(--ph-warn)"
+CAUTION = "var(--ph-caution)"
+ON_SIGNAL = "var(--ph-on-signal)"   # on ACCENT, BLUE, PURPLE, GOOD, WARN, a nutrient's colour
 ON_CAUTION = "#1c2321"   # text on a CAUTION background (white is unreadable on yellow)
 
 _VAR = re.compile(r"var\(--ph-([a-z0-9-]+)\)")
@@ -143,7 +159,6 @@ _FONTS = (
 )
 
 _CSS = f"""
-:root {{ --ph-accent:{ACCENT}; }}
 html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   font-family:'Geist','Inter',system-ui,sans-serif; }}
 /* Quasar paints its dark-mode menus and cards with its "dark" colour, which
@@ -196,7 +211,7 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
    a redraw of the panel puts an element's style back as the server has it. */
 html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
 /* the microphone while it listens */
-.ph-listening {{ background:{WARN} !important; color:white !important;
+.ph-listening {{ background:{WARN} !important; color:{ON_SIGNAL} !important;
   animation:ph-listen 1.2s ease-in-out infinite; }}
 @keyframes ph-listen {{ 0%, 100% {{ box-shadow:0 0 0 0 rgba(201,96,63,.55); }}
   50% {{ box-shadow:0 0 0 9px rgba(201,96,63,0); }} }}
@@ -289,6 +304,19 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 @media (prefers-reduced-motion: reduce) {{
   .ph-just-added {{ animation:none; box-shadow:0 0 0 2px var(--ph-primary); }} }}
 
+/* Today's week strip (pages/today.py, _week_strip): seven days, a dot each */
+.ph-week {{ display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; }}
+.ph-week-day {{ display:flex; flex-direction:column; align-items:center; gap:4px;
+  min-height:60px; padding:8px 0; border-radius:12px; cursor:pointer;
+  -webkit-tap-highlight-color:transparent; }}
+.ph-week-day.on {{ background:var(--ph-primary); color:var(--ph-on-primary); cursor:default; }}
+.ph-week-name {{ font-size:11px; color:var(--ph-muted); }}
+.ph-week-day.on .ph-week-name {{ color:inherit; font-weight:500; }}
+.ph-week-num {{ font-size:15px; line-height:1.2; }}
+.ph-week-dot {{ width:6px; height:6px; border-radius:50%;
+  box-shadow:0 0 0 1px var(--ph-line); }}
+.ph-week-day.on .ph-week-dot {{ box-shadow:none; }}
+
 /* Today's logged foods as a list (pages/today.py, entry_row), and the List /
    Cards switch above them */
 .ph-entry-list {{ padding:6px 0; }}
@@ -352,7 +380,9 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 /* Quasar writes white on its primary colour. On mint that can't be read, so
    what sits on primary takes the palette's on-primary. Quasar's own rule is
    !important in the last layer; only an earlier layer beats that. */
-@layer theme {{ .bg-primary.text-white {{ color:var(--ph-on-primary) !important; }} }}
+@layer theme {{ .bg-primary.text-white {{ color:var(--ph-on-primary) !important; }}
+  .bg-accent.text-white, .bg-positive.text-white, .bg-negative.text-white {{
+    color:var(--ph-on-signal) !important; }} }}
 .q-checkbox__inner--truthy .q-checkbox__svg, .q-checkbox__inner--indet .q-checkbox__svg {{
   color:var(--ph-on-primary); }}
 
@@ -742,8 +772,9 @@ def apply_theme(choice: str = "auto") -> str:
     # Quasar's own colours need real values. Its "dark" is used for text all
     # over the app (``color=dark`` buttons), so it is the ink of the palette:
     # nearly black on light, nearly white on dark.
-    ui.colors(primary=palette["primary"], secondary=palette["ink"], accent=ACCENT,
-              positive=GOOD, negative=WARN, dark=palette["ink"])
+    ui.colors(primary=palette["primary"], secondary=palette["ink"],
+              accent=palette["accent"], positive=palette["good"],
+              negative=palette["warn"], dark=palette["ink"])
     ui.dark_mode(name == "dark")
     return name
 

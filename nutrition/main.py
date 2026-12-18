@@ -114,7 +114,7 @@ def _quick_palettes() -> str:
     (the page sets data-theme from the Appearance setting)."""
     def block(palette: dict) -> str:
         return "".join(f"--ph-{k}:{v};" for k, v in palette.items())
-    return (f":root{{{block(theme.LIGHT)}--ph-accent:{theme.ACCENT};--ph-warn:{theme.WARN};}}"
+    return (f":root{{{block(theme.LIGHT)}}}"
             f"@media (prefers-color-scheme: dark){{:root[data-theme=auto]{{{block(theme.DARK)}}}}}"
             f":root[data-theme=dark]{{{block(theme.DARK)}}}")
 

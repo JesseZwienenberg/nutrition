@@ -42,28 +42,28 @@ NUTRIENTS: list[Nutrient] = [
     # (see core/theme.py; charts get the real colour through theme.Chart).
     Nutrient("energy_kcal", "Calories", "kcal", "var(--ph-calories)", "target",
              (1400, 1700, 2000, 2300, 2600), low_weight=1.0, high_weight=1.0),
-    Nutrient("protein_g", "Protein", "g", "#2d7dd2", "min",
+    Nutrient("protein_g", "Protein", "g", "var(--ph-protein)", "min",
              (40, 80, 120, 180, 250), low_weight=0.6, high_weight=0.2),
-    Nutrient("carbs_g", "Carbs", "g", "#e0a458", "target",
+    Nutrient("carbs_g", "Carbs", "g", "var(--ph-carbs)", "target",
              (100, 180, 250, 320, 400), low_weight=0.6, high_weight=0.6),
-    Nutrient("sugar_g", "Sugar", "g", "#d64550", "max",
+    Nutrient("sugar_g", "Sugar", "g", "var(--ph-sugar)", "max",
              (0, 0, 25, 50, 75), low_weight=0.0, high_weight=1.5),
-    Nutrient("fat_g", "Fat", "g", "#7768ae", "target",
+    Nutrient("fat_g", "Fat", "g", "var(--ph-fat)", "target",
              (30, 50, 70, 90, 110), low_weight=0.6, high_weight=0.6),
-    Nutrient("saturated_g", "Saturated fat", "g", "#9a86c4", "max",
+    Nutrient("saturated_g", "Saturated fat", "g", "var(--ph-saturated)", "max",
              (0, 0, 15, 20, 30), low_weight=0.0, high_weight=2.0),
-    Nutrient("fiber_g", "Fiber", "g", "#4c9f70", "min",
+    Nutrient("fiber_g", "Fiber", "g", "var(--ph-fiber)", "min",
              (10, 20, 30, 40, 60), low_weight=0.4, high_weight=0.1),
-    Nutrient("sodium_mg", "Sodium", "mg", "#5a7d7c", "max",
+    Nutrient("sodium_mg", "Sodium", "mg", "var(--ph-sodium)", "max",
              (0, 0, 1500, 2300, 3000), low_weight=0.0, high_weight=1.3),
-    Nutrient("salt_g", "Salt", "g", "#8a9b9a", "max",
+    Nutrient("salt_g", "Salt", "g", "var(--ph-salt)", "max",
              (0, 0, 4, 6, 8), low_weight=0.0, high_weight=1.3),
     # No default_thresholds: alcohol gets no goal/threshold UI at all, and
     # is excluded from DISPLAY_NUTRIENTS below — it's tracked and totalled
     # like any other nutrient, but only ever shown on its own dedicated
     # Alcohol page, not in Goals, Insights, Patterns, Trends, Leaderboards,
     # or Compare.
-    Nutrient("alcohol_g", "Alcohol", "g", "#8c3a5c", "max"),
+    Nutrient("alcohol_g", "Alcohol", "g", "var(--ph-alcohol)", "max"),
 ]
 
 NUTRIENT_KEYS = [n.key for n in NUTRIENTS]

@@ -76,7 +76,10 @@ everything else.
   tap its heading or **Show … more** to see every day with a note.
 - **Today** — what you ate, as a list (time, photo, name, amount and kcal on a
   line) or as photo cards: the **List / Cards** switch above them chooses, and
-  your choice is kept. Both do the same on a tap. **Add food** (or the round **+**
+  your choice is kept. Both do the same on a tap. On a phone, the seven days
+  up to today sit under the date, each with a dot in the colour of its grade
+  (none for a day without a log or one marked not fully logged); tap one to
+  open that day. **Add food** (or the round **+**
   on a phone) opens a sheet with the foods you logged most recently, each with
   the amount you used last time; type to search your whole library, or pick
   **Again from yesterday** to tick several of yesterday's foods at once. Tap a

@@ -157,14 +157,21 @@ What the tests are:
   constants (`theme.INK`, `SURFACE`, `MUTED`, `LINE`, `TRACK`, `PRIMARY`, `PRIMARY_SOFT`,
   `NOTE`, …) are CSS variables, so a page that uses them works in both. Never write a
   literal neutral (`#fff`, `white` as a background, `#1c2321`, `grey`): use the constant.
-  `white` is fine as text on a button in a signal colour (`ACCENT`, `WARN`, …), but
-  never on `PRIMARY`: the dark palette's primary is a light mint, so what sits on it is
-  `theme.ON_PRIMARY` (dark there, white on light). Quasar's own white-on-primary
-  (`bg-primary text-white`: a default `ui.button`, a chip) is turned by one rule in
-  `@layer theme`; `tests/test_theme.py` checks the contrast of both palettes. For a see-through colour use
+  The signal colours (`ACCENT`, `BLUE`, `PURPLE`, `BERRY`, `GOOD`, `GOOD_LIGHT`, `WARN`,
+  `CAUTION`) and each nutrient's colour (`nutrients.py`) are variables as well: deeper
+  on white, lighter on dark so they can be read as text on a card. So never do hex
+  arithmetic on one (`theme.rgba` is fine) and never write `white` on one: text on
+  `PRIMARY` is `theme.ON_PRIMARY`, on a signal or nutrient colour `theme.ON_SIGNAL`
+  (dark in the dark palette, white in the light one), on `CAUTION` `ON_CAUTION`.
+  Quasar's own white on primary, accent, positive and negative (`bg-primary text-white`:
+  a default `ui.button`, a chip) is turned by rules in `@layer theme`;
+  `tests/test_theme.py` checks the contrast of both palettes. For a see-through colour use
   `theme.rgba(theme.LINE, .5)`. Charts are `ui.echart(...)`, which is `theme.Chart`: it
   swaps the variables for real colours, because a canvas cannot read them. Check a new
   page in both (`/settings` → Appearance).
+- **Today's week strip** (`today._week_strip`, phones) costs one query
+  (`daily_totals_range`) and shares `db.goals()` with the summary under it;
+  `today.week_days` says which seven days. Days not fully logged get no dot.
 - **Today shows the logged foods as a list or as cards** (`today_view` setting, the
   switch on the page; list is the default). `entry_row` and `entry_tile` in
   `pages/today.py` must stay each other's equal: same taps, same marks (`entry-<id>`,

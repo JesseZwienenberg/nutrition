@@ -73,7 +73,7 @@ def render(db: NutritionDB) -> None:
                         if is_meal:
                             with ui.element("div").style(
                                     "position:absolute;top:8px;left:8px;"
-                                    f"background:{theme.PURPLE};color:white;"
+                                    f"background:{theme.PURPLE};color:{theme.ON_SIGNAL};"
                                     "border-radius:10px;padding:2px 8px;font-size:11px;"
                                     "font-weight:600"):
                                 ui.label("MEAL")
@@ -1247,7 +1247,7 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
             write()
 
         theme.big_button("Save meal", "check", save,
-                         bg=theme.PURPLE, fg="white", icon_color="white").mark("meal-save")
+                         bg=theme.PURPLE, fg=theme.ON_SIGNAL, icon_color=theme.ON_SIGNAL).mark("meal-save")
         if meal_id:
             def do_delete() -> None:
                 db.archive_variation(meal_id)
@@ -1677,5 +1677,5 @@ def _prompt_generator_dialog() -> None:
                       "import the CSV it gives you back.", type="positive")
 
         theme.big_button("Copy prompt to clipboard", "content_copy", generate,
-                         bg=theme.ACCENT, fg="white", icon_color="white")
+                         bg=theme.ACCENT, fg=theme.ON_SIGNAL, icon_color=theme.ON_SIGNAL)
     dialog.open()

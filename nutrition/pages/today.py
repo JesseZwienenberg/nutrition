@@ -365,7 +365,45 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
     draw()
 
 
-def _day_strip(db: NutritionDB, day: str) -> None:
+def week_days(day: str, today: str) -> list[str]:
+    """The seven days the week strip shows for ``day``: up to and including
+    today when ``day`` is today or one of the six days before, so today is
+    always the last one there. For an older day it sits in the middle, three
+    days on either side, and a day ahead is the last of its seven."""
+    d, t = date.fromisoformat(day), date.fromisoformat(today)
+    last = d if d >= t else min(t, d + timedelta(days=3))
+    return [(last - timedelta(days=n)).isoformat() for n in range(6, -1, -1)]
+
+
+def _week_strip(db: NutritionDB, day: str, all_goals: dict) -> None:
+    """Seven days side by side under the date, each with a dot in the colour
+    of its grade; a tap opens that day. A day with nothing logged, or marked
+    not fully logged, has an empty dot. One query, whatever is logged."""
+    days = week_days(day, today_iso())
+    totals = {r["day"]: r for r in db.daily_totals_range(days[0], days[-1])}
+    with ui.element("nav").classes("ph-week w-full").props('aria-label="This week"'):
+        for d in days:
+            on = d == day
+            t = totals.get(d)
+            dot = "transparent"
+            if t and t["energy_kcal"] > 0:
+                grade = planner.day_grade(t, planner.day_goals(all_goals, t))
+                _, dot = ui_.grade_look(grade, ui_.day_is_early(d))
+            when = date.fromisoformat(d)
+            cell = ui.element("div").classes("ph-week-day" + (" on" if on else "")).props(
+                f'role="link" tabindex="0" aria-label="{when:%A} {when.day} {when:%B}"'
+                + (' aria-current="date"' if on else "")).mark(f"week-{d}")
+            if not on:
+                cell.on("click", lambda dd=d: ui.navigate.to(f"/today/{dd}"))
+            with cell:
+                ui.label(f"{when:%a}").classes("ph-week-name")
+                ui.label(str(when.day)).classes("ph-num ph-week-num")
+                ui.element("div").classes("ph-week-dot").style(
+                    f"background:{theme.ON_PRIMARY if on and dot != 'transparent' else dot}"
+                    + (";opacity:.45" if on and dot != "transparent" else ""))
+
+
+def _day_strip(db: NutritionDB, day: str, all_goals: dict | None = None) -> None:
     """The numbers you log for, right under the date: calories left (or over),
     protein, and the grade so far (with nothing logged yet, the grade of the
     planned foods). On a phone the full summary sits below the whole list of
@@ -374,7 +412,8 @@ def _day_strip(db: NutritionDB, day: str) -> None:
     totals = db.totals_for_day(day)
     rows = db.entries_for_day(day, include_planned=True)
     only_planned = bool(rows) and all(r["planned"] for r in rows)
-    goals = planner.day_goals(db.goals(), totals)     # relative goals: this day's kcal
+    goals = planner.day_goals(all_goals if all_goals is not None else db.goals(),
+                              totals)                 # relative goals: this day's kcal
     kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
     has_goal = bool(goal and goal["enabled"] and goal["ideal"])
     with theme.link_card(f"/today/{day}/insights" + ("/planned" if only_planned else ""),
@@ -495,7 +534,10 @@ def render(db: NutritionDB, day: str | None = None) -> None:
         with ui.element("div").classes("w-full lt-md"):
             @ui.refreshable
             def strip() -> None:
-                _day_strip(db, state["day"])
+                all_goals = db.goals()
+                with ui.column().classes("w-full gap-3"):
+                    _week_strip(db, state["day"], all_goals)
+                    _day_strip(db, state["day"], all_goals)
             strip()
 
         def refresh_all():
@@ -566,7 +608,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         if r["customized"]:
                             with ui.element("div").style(
                                     "position:absolute;top:16px;left:16px;"
-                                    f"background:{theme.ACCENT};color:white;"
+                                    f"background:{theme.ACCENT};color:{theme.ON_SIGNAL};"
                                     "border-radius:9px;padding:1px 7px;"
                                     "font-size:10px;font-weight:600").tooltip(
                                     "Ingredients tweaked for this entry"):
@@ -626,14 +668,15 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 "overflow:hidden;text-overflow:ellipsis;"
                                 "white-space:nowrap")
                             count = r["grams"] / (r["serving_grams"] or 100)
-                            with ui.row().classes("items-center gap-2 no-wrap"):
+                            with ui.row().classes("items-center").style(
+                                    "gap:2px 8px"):
                                 ui.label(f'{fmt(r["grams"], "g")} g · '
                                          f'{fmt(count, "x")}x').classes(
                                     "ph-muted ph-num").style(
                                     "font-size:11px;white-space:nowrap")
                                 if r["customized"]:
                                     ui.label("TWEAKED").classes("ph-num").style(
-                                        f"background:{theme.ACCENT};color:white;"
+                                        f"background:{theme.ACCENT};color:{theme.ON_SIGNAL};"
                                         "border-radius:6px;padding:0 6px;"
                                         "font-size:10px;font-weight:600;"
                                         "flex:0 0 auto").tooltip(

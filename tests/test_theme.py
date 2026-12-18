@@ -46,11 +46,37 @@ def test_text_can_be_read_in_both_palettes(name):
         assert _contrast(p[text], p[back]) >= 4.5, (name, text, back)
 
 
+SIGNALS = ("accent", "blue", "purple", "berry", "good", "good-light", "warn", "caution")
+NUTRIENT_COLOURS = ("calories", "protein", "carbs", "sugar", "fat", "saturated", "fiber",
+                    "sodium", "salt", "alcohol")
+
+
+def test_signal_and_nutrient_colours_can_be_read_on_a_dark_card():
+    """In the dark palette a grade, a macro or a warning is often text or a
+    thin line on a card: 4.5:1 there, and dark text on a badge in that colour.
+    (The light palette keeps the colours it always had.)"""
+    p = theme.DARK
+    for key in SIGNALS + NUTRIENT_COLOURS:
+        assert _contrast(p[key], p["surface"]) >= 4.5, key
+    for key in SIGNALS:
+        assert _contrast(p["on-signal"], p[key]) >= 4.5, key
+
+
+def test_every_nutrient_has_a_colour_in_both_palettes():
+    from nutrition.nutrients import NUTRIENTS
+    for n in NUTRIENTS:
+        key = re.fullmatch(r"var\(--ph-([a-z-]+)\)", n.color)
+        assert key and key.group(1) in theme.LIGHT and key.group(1) in theme.DARK, n.key
+
+
 def test_what_quasar_writes_on_primary_follows_the_palette():
     """Quasar puts white text on its primary colour with !important, in the
     last cascade layer; only a rule in an earlier layer wins from that."""
-    assert ("@layer theme { .bg-primary.text-white "
-            "{ color:var(--ph-on-primary) !important; } }") in theme._CSS
+    layer = re.search(r"@layer theme \{(.*?\}) \}", theme._CSS, re.S).group(1)
+    assert ".bg-primary.text-white { color:var(--ph-on-primary) !important; }" in layer
+    assert re.search(r"\.bg-accent\.text-white, \.bg-positive\.text-white, "
+                     r"\.bg-negative\.text-white \{\s*"
+                     r"color:var\(--ph-on-signal\) !important; \}", layer)
 
 
 def test_rgba_of_a_hex_and_of_a_palette_colour():

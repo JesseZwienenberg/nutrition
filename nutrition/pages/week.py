@@ -96,7 +96,7 @@ def _days(r: review.Review) -> None:
                             "align-items:center;justify-content:center"):
                         ui.label(f"{score:.1f}" if score is not None else "–").classes(
                             "ph-num text-sm font-semibold").style(
-                            f"color:{'white' if score is not None else theme.MUTED}")
+                            f"color:{theme.ON_SIGNAL if score is not None else theme.MUTED}")
         if r.best_day and r.worst_day and r.best_day != r.worst_day:
             ui.label(
                 f"Best: {_day_name(r.best_day)} ({r.grades[r.best_day]:.1f}). "

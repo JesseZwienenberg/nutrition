@@ -655,7 +655,7 @@ def _picker_list(foods, state, body, dialog, title, on_pick, variations) -> None
                         if f["is_meal"]:
                             with ui.element("div").style(
                                     "position:absolute;top:6px;left:6px;"
-                                    f"background:{theme.PURPLE};color:white;"
+                                    f"background:{theme.PURPLE};color:{theme.ON_SIGNAL};"
                                     "border-radius:9px;padding:1px 7px;font-size:10px;"
                                     "font-weight:600"):
                                 ui.label("MEAL")
