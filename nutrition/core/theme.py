@@ -1,6 +1,6 @@
 """Visual identity + layout for the nutrition app.
 
-Nutrition uses ``page_shell`` — a rich but calm green backdrop, no menu rail;
+Nutrition uses ``page_shell`` — a flat, calm backdrop, no menu rail;
 you navigate by clicking the visuals (see ``link_card``), with a small cluster
 of scattered icons as backup (``nav_cluster``).
 
@@ -26,22 +26,24 @@ from nicegui import ui
 # replaces ``ui.echart``, see the end of this file) swaps every variable in a
 # chart's options for the real colour of the page's palette.
 LIGHT = {
-    "ink": "#1c2321", "paper": "#f2f6f0", "surface": "#ffffff",
-    "primary": "#1f6f5c", "primary-deep": "#175544", "primary-soft": "#e3efe9",
-    "muted": "#6b7671", "line": "#e2e8de", "track": "#d9e0d2",
-    # the page backdrop: three soft glows over a vertical gradient
-    "glow-1": "#e6f2ea", "glow-2": "#fceede", "glow-3": "#e7f1e6",
-    "back-1": "#f3f7f1", "back-2": "#eef3ec",
+    "ink": "#101412", "paper": "#f4f6f4", "surface": "#ffffff",
+    "primary": "#117a55", "primary-deep": "#0c5f42", "primary-soft": "#dff3e9",
+    "on-primary": "#ffffff",    # text and icons on a primary-coloured button
+    "muted": "#5f6b65", "line": "#e1e6e2", "track": "#d8dfda",
+    "back-1": "#f4f6f4", "back-2": "#f4f6f4",   # the page behind the cards (flat)
     "note": "#8a5a00", "note-soft": "#fff3e0",
     "calories": "#2f4858",      # the Calories series colour (nutrients.py)
 }
+# Graphite (the redesign of December 2026; see the design brief in the Claude
+# project): near-black, hairlines, mint. Mint is light, so what sits on a mint
+# button is dark: use ON_PRIMARY there, never white.
 DARK = {
-    "ink": "#e6ece8", "paper": "#101513", "surface": "#19201d",
-    "primary": "#2f9a7f", "primary-deep": "#267f68", "primary-soft": "#21342d",
-    "muted": "#9aa8a1", "line": "#2a3430", "track": "#323d38",
-    "glow-1": "#16241e", "glow-2": "#241c14", "glow-3": "#15211c",
-    "back-1": "#111715", "back-2": "#0e1311",
-    "note": "#e3b45c", "note-soft": "#33291a",
+    "ink": "#edf1ee", "paper": "#0b0d0c", "surface": "#121614",
+    "primary": "#5be3a4", "primary-deep": "#3fc98b", "primary-soft": "#16261e",
+    "on-primary": "#06120c",
+    "muted": "#8e9893", "line": "#232a26", "track": "#1f2622",
+    "back-1": "#0b0d0c", "back-2": "#0b0d0c",
+    "note": "#f5be6b", "note-soft": "#2a2214",
     "calories": "#9db9cc",      # dark navy would vanish on a dark card
 }
 PALETTES = {"light": LIGHT, "dark": DARK}
@@ -51,6 +53,7 @@ SURFACE = "var(--ph-surface)"
 PRIMARY = "var(--ph-primary)"
 PRIMARY_DEEP = "var(--ph-primary-deep)"
 PRIMARY_SOFT = "var(--ph-primary-soft)"
+ON_PRIMARY = "var(--ph-on-primary)"   # on a PRIMARY background
 MUTED = "var(--ph-muted)"
 LINE = "var(--ph-line)"
 TRACK = "var(--ph-track)"   # the empty part of a progress bar
@@ -135,15 +138,14 @@ def resolve(value, palette_name: str | None = None):
 
 _FONTS = (
     "https://fonts.googleapis.com/css2?"
-    "family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&"
-    "family=Inter:wght@400;500;600;700&"
-    "family=IBM+Plex+Mono:wght@500;600&display=swap"
+    "family=Geist:wght@400;500;600;700&"
+    "family=Geist+Mono:wght@400;500;600&display=swap"
 )
 
 _CSS = f"""
 :root {{ --ph-accent:{ACCENT}; }}
 html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
-  font-family:'Inter',system-ui,sans-serif; }}
+  font-family:'Geist','Inter',system-ui,sans-serif; }}
 /* Quasar paints its dark-mode menus and cards with its "dark" colour, which
    here is the ink (see apply_theme): give them the card colour instead. */
 .q-menu, .q-menu--dark, .q-card--dark, .q-list--dark, .q-dark {{
@@ -151,8 +153,10 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
 .q-field--outlined .q-field__control:before {{ border-color:var(--ph-line); }}
 .nicegui-content {{ padding:0 !important; gap:0 !important; max-width:none !important; }}
 .q-page {{ background:transparent; }}
-.ph-display {{ font-family:'Fraunces',Georgia,serif; letter-spacing:-.02em; }}
-.ph-num {{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums; }}
+.ph-display {{ font-family:'Geist','Inter',system-ui,sans-serif; font-weight:600;
+  letter-spacing:-.03em; }}
+.ph-num {{ font-family:'Geist Mono',ui-monospace,Menlo,Consolas,monospace;
+  font-variant-numeric:tabular-nums; }}
 .ph-muted {{ color:var(--ph-muted); }}
 /* a donut's legend as a list under it, phones only (ui.pie_legend_list) */
 .ph-pie-legend {{ display:none !important; }}
@@ -168,7 +172,7 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
 /* the assistant: a round button on every page, and the panel it opens */
 .ph-chat-fab {{ position:fixed !important; z-index:1900; left:16px;
   bottom:calc(72px + env(safe-area-inset-bottom)); width:52px; height:52px;
-  background:var(--ph-primary) !important; color:#fff !important;
+  background:var(--ph-primary) !important; color:var(--ph-on-primary) !important;
   box-shadow:0 6px 18px rgba(0,0,0,.22) !important; }}
 /* --ph-kb: how much of the screen's bottom the phone's keyboard covers, and
    --ph-vvh: the height still visible (pages/ask.py, _KEYBOARD_JS). A fixed
@@ -213,14 +217,8 @@ html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
 .ph-clamp2 {{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
   overflow:hidden; overflow-wrap:anywhere; }}
 
-/* rich, calm nutrition backdrop */
-.ph-page {{ min-height:100vh; width:100%; overflow-x:clip;
-  background:
-    radial-gradient(1000px 560px at 10% -10%, var(--ph-glow-1) 0%, transparent 55%),
-    radial-gradient(860px 520px at 104% -4%, var(--ph-glow-2) 0%, transparent 52%),
-    radial-gradient(760px 760px at 88% 116%, var(--ph-glow-3) 0%, transparent 55%),
-    linear-gradient(180deg, var(--ph-back-1) 0%, var(--ph-back-2) 100%);
-}}
+/* the page: flat, no washes */
+.ph-page {{ min-height:100vh; width:100%; overflow-x:clip; background:var(--ph-back-1); }}
 .ph-top {{ display:flex; align-items:center; justify-content:space-between;
   padding:22px 34px 6px; }}
 .ph-content {{ padding:10px 34px 54px; max-width:min(1800px,96vw); margin:0 auto; }}
@@ -233,19 +231,18 @@ html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
   align-items:center; gap:12px; min-width:0; }}
 .ph-logo {{ display:flex; flex-direction:row; flex-wrap:nowrap;
   align-items:center; gap:10px; cursor:pointer; }}
-.ph-logo-badge {{ width:36px; height:36px; border-radius:12px; flex:0 0 auto;
-  display:flex; align-items:center; justify-content:center; color:#fff;
-  background:linear-gradient(135deg,#f0a35a 0%,{ACCENT} 100%);
-  box-shadow:0 3px 10px rgba(224,138,60,.35); }}
+.ph-logo-badge {{ width:34px; height:34px; border-radius:10px; flex:0 0 auto;
+  display:flex; align-items:center; justify-content:center;
+  color:var(--ph-on-primary); background:var(--ph-primary); }}
 .ph-logo-name {{ font-size:1.4rem; line-height:1; white-space:nowrap; }}
 .ph-nav {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }}
 
 /* cards + tiles */
 .ph-card {{ background:var(--ph-surface); border:1px solid var(--ph-line);
-  border-radius:24px; box-shadow:0 4px 18px rgba(28,45,38,.05); }}
-.ph-lift {{ transition:transform .18s ease, box-shadow .18s ease; }}
-.ph-lift:hover {{ transform:translateY(-4px);
-  box-shadow:0 16px 34px rgba(28,45,38,.13); }}
+  border-radius:18px; }}
+.ph-lift {{ transition:transform .18s ease, border-color .18s ease; }}
+.ph-lift:hover {{ transform:translateY(-2px);
+  border-color:color-mix(in srgb, var(--ph-primary) 45%, var(--ph-line)); }}
 
 /* diegetic link cards — the visual IS the button */
 .ph-link {{ position:relative; cursor:pointer; }}
@@ -286,6 +283,23 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 @media (prefers-reduced-motion: reduce) {{
   .ph-just-added {{ animation:none; box-shadow:0 0 0 2px var(--ph-primary); }} }}
 
+/* Today's logged foods as a list (pages/today.py, entry_row), and the List /
+   Cards switch above them */
+.ph-entry-list {{ padding:6px 0; }}
+.ph-entry-row {{ display:flex; align-items:center; gap:12px; min-height:56px;
+  padding:6px 14px; cursor:pointer; -webkit-tap-highlight-color:transparent; }}
+.ph-entry-row + .ph-entry-row {{ border-top:1px solid var(--ph-track); }}
+.ph-entry-row:hover {{ background:color-mix(in srgb, var(--ph-primary) 6%, transparent); }}
+.ph-entry-time {{ flex:0 0 auto; width:38px; font-size:11px; }}
+.ph-entry-planned {{ border:1px dashed var(--ph-line); border-radius:18px; padding:2px 0; }}
+.ph-seg {{ display:flex; gap:2px; padding:2px; border-radius:12px; flex:0 0 auto;
+  background:var(--ph-surface); border:1px solid var(--ph-line); }}
+.ph-seg-btn {{ min-height:40px; padding:0 12px !important; border-radius:10px !important;
+  color:var(--ph-muted); border:1px solid transparent; font-size:13px; }}
+.ph-seg-btn.on {{ color:var(--ph-ink); background:var(--ph-primary-soft);
+  border-color:var(--ph-primary); }}
+.ph-seg-btn .q-icon {{ font-size:18px; }}
+
 /* a box brought to the top of the screen when it gets the focus (ui.to_top_on_focus) */
 .ph-to-top {{ scroll-margin-top:8px; }}
 
@@ -307,7 +321,7 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
   .ph-tabbar {{ display:flex; position:fixed; left:0; right:0; bottom:0; z-index:2000;
     background:var(--ph-surface); border-top:1px solid var(--ph-line);
     padding:4px 6px calc(4px + env(safe-area-inset-bottom));
-    box-shadow:0 -4px 18px rgba(28,45,38,.06); }}
+    }}
   .ph-tab {{ flex:1 1 0; min-width:0; min-height:52px; display:flex;
     flex-direction:column; align-items:center; justify-content:center; gap:1px;
     border-radius:14px; cursor:pointer; color:var(--ph-muted); font-size:11px;
@@ -322,15 +336,19 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 }}
 @media (min-width:600px) {{ .ph-fab {{ display:none !important; }} }}
 
-.ph-big {{ border-radius:18px !important; padding:15px 20px !important;
+.ph-big {{ border-radius:16px !important; padding:15px 20px !important;
   box-shadow:none !important; }}
-.ph-tile {{ border-radius:24px !important; padding:22px !important;
-  box-shadow:0 6px 20px rgba(28,45,38,.08) !important;
-  transition:transform .16s ease, box-shadow .16s ease; }}
-.ph-tile:hover {{ transform:translateY(-4px);
-  box-shadow:0 16px 32px rgba(28,45,38,.16) !important; }}
+.ph-tile {{ border-radius:18px !important; padding:22px !important;
+  box-shadow:none !important; transition:transform .16s ease; }}
+.ph-tile:hover {{ transform:translateY(-2px); }}
 .ph-big .q-btn__content, .ph-tile .q-btn__content {{ width:100%; }}
 .q-btn {{ text-transform:none; }}
+/* Quasar writes white on its primary colour. On mint that can't be read, so
+   what sits on primary takes the palette's on-primary. Quasar's own rule is
+   !important in the last layer; only an earlier layer beats that. */
+@layer theme {{ .bg-primary.text-white {{ color:var(--ph-on-primary) !important; }} }}
+.q-checkbox__inner--truthy .q-checkbox__svg, .q-checkbox__inner--indet .q-checkbox__svg {{
+  color:var(--ph-on-primary); }}
 
 .ph-grid {{ display:grid; gap:18px;
   grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); }}
@@ -908,7 +926,7 @@ def click_card(on_click, *, pad: int = 20, cls: str = "", accent: str = PRIMARY,
 
 
 def tile(title: str, icon: str, on_click, *, sub: str = "",
-         bg: str = PRIMARY, fg: str = "white"):
+         bg: str = PRIMARY, fg: str = ON_PRIMARY):
     b = ui.button(on_click=on_click).props("unelevated no-caps").classes(
         "ph-tile").style(f"background:{bg};color:{fg};min-height:150px")
     with b:

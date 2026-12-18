@@ -43,7 +43,7 @@ def _chip(label: str, on: bool, color: str, on_click) -> None:
         "unelevated no-caps").style(
         f"border-radius:14px;padding:8px 14px;"
         f"background:{color if on else theme.SURFACE};"
-        f"color:{'white' if on else theme.MUTED};"
+        f"color:{(theme.ON_PRIMARY if color == theme.PRIMARY else 'white') if on else theme.MUTED};"
         f"border:1px solid {theme.LINE if not on else color};"
         f'{"font-weight:600;box-shadow:0 2px 6px rgba(28,45,38,.18);" if on else ""}')
 

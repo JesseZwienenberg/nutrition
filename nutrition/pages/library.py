@@ -171,8 +171,8 @@ def render(db: NutritionDB) -> None:
         with ui.row().classes("w-full gap-3 items-stretch no-wrap lt-sm"):
             theme.big_button("Add product", "add",
                              lambda: _edit_dialog(db, None, grid.refresh),
-                             sub="A single food", bg=theme.PRIMARY, fg="white",
-                             icon_color="white").style("flex:1 1 auto")
+                             sub="A single food", bg=theme.PRIMARY, fg=theme.ON_PRIMARY,
+                             icon_color=theme.ON_PRIMARY).style("flex:1 1 auto")
             with ui.button(icon="more_horiz", color=None).props(
                     'unelevated aria-label="More actions"').classes("ph-big").style(
                     f"background:{theme.SURFACE};color:{theme.PRIMARY};"
@@ -249,7 +249,7 @@ def render(db: NutritionDB) -> None:
                             "unelevated no-caps").style(
                             f"border-radius:14px;padding:8px 16px;"
                             f"background:{theme.PRIMARY if on else theme.SURFACE};"
-                            f"color:{'white' if on else theme.MUTED};"
+                            f"color:{theme.ON_PRIMARY if on else theme.MUTED};"
                             f"border:1px solid {theme.LINE};"
                             f'{"font-weight:600;" if on else ""}')
             draw_chips()
@@ -383,7 +383,7 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
                             ui.label("Claude's pick").classes(
                                 "text-xs font-semibold").style(
                                 f"position:absolute;left:6px;top:6px;background:{theme.PRIMARY};"
-                                "color:white;border-radius:8px;padding:1px 7px").mark(
+                                f"color:{theme.ON_PRIMARY};border-radius:8px;padding:1px 7px").mark(
                                 "chooser-claude")
                         if photo.get("title"):
                             ui.label(photo["title"]).classes("text-xs").style(
@@ -857,7 +857,7 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
             write()
 
         theme.big_button("Save", "check", save,
-                         bg=theme.PRIMARY, fg="white", icon_color="white").mark("food-save")
+                         bg=theme.PRIMARY, fg=theme.ON_PRIMARY, icon_color=theme.ON_PRIMARY).mark("food-save")
         if food_id:
             def do_delete() -> None:
                 db.archive_variation(food_id)
@@ -1574,8 +1574,8 @@ def _csv_import_dialog(db, on_saved) -> None:
                 if rows:
                     plural = "s" if len(rows) != 1 else ""
                     theme.big_button(f"Import {len(rows)} product{plural}", "check",
-                                     do_import, bg=theme.PRIMARY, fg="white",
-                                     icon_color="white")
+                                     do_import, bg=theme.PRIMARY, fg=theme.ON_PRIMARY,
+                                     icon_color=theme.ON_PRIMARY)
 
         ui.upload(auto_upload=True, max_files=1, on_upload=handle_upload).props(
             'accept=".csv" flat label="Choose CSV file"').classes(

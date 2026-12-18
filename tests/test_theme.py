@@ -25,6 +25,34 @@ def test_every_variable_in_the_module_exists_in_the_palettes():
     assert used <= set(theme.LIGHT)
 
 
+def _contrast(a: str, b: str) -> float:
+    def lum(h: str) -> float:
+        v = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        v = [c / 12.92 if c <= .03928 else ((c + .055) / 1.055) ** 2.4 for c in v]
+        return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + .05) / (lo + .05)
+
+
+@pytest.mark.parametrize("name", ["light", "dark"])
+def test_text_can_be_read_in_both_palettes(name):
+    """4.5:1 for text: ink and muted on the page and on a card, the primary
+    colour as text on a card, and what sits on a primary-coloured button
+    (dark on Graphite's mint, white on the light palette's green)."""
+    p = theme.PALETTES[name]
+    for text, back in (("ink", "surface"), ("ink", "back-1"), ("muted", "surface"),
+                       ("muted", "back-1"), ("primary", "surface"),
+                       ("on-primary", "primary"), ("note", "note-soft")):
+        assert _contrast(p[text], p[back]) >= 4.5, (name, text, back)
+
+
+def test_what_quasar_writes_on_primary_follows_the_palette():
+    """Quasar puts white text on its primary colour with !important, in the
+    last cascade layer; only a rule in an earlier layer wins from that."""
+    assert ("@layer theme { .bg-primary.text-white "
+            "{ color:var(--ph-on-primary) !important; } }") in theme._CSS
+
+
 def test_rgba_of_a_hex_and_of_a_palette_colour():
     assert theme.rgba("#1f6f5c", .5) == "rgba(31,111,92,0.5)"
     assert theme.rgba(theme.LINE, .55) == "color-mix(in srgb, var(--ph-line) 55%, transparent)"
@@ -36,12 +64,12 @@ def test_resolve_gives_a_chart_real_colours():
                                          "color": theme.rgba(theme.LINE, .5)}}],
                "formatter": f"p => '<b style=\"color:{theme.MUTED}\">' + p.name"}
     light = theme.resolve({"x": [copy.deepcopy(options)]}, "light")["x"][0]
-    assert light["color"] == ["#1c2321", "#e08a3c"]
+    assert light["color"] == ["#101412", "#e08a3c"]
     dark = theme.resolve(options, "dark")
-    assert dark["color"] == ["#e6ece8", "#e08a3c"]
-    assert dark["series"][0]["itemStyle"] == {"borderColor": "#19201d",
-                                              "color": "rgba(42,52,48,0.5)"}
-    assert "#9aa8a1" in dark["formatter"] and "--ph-" not in str(dark)
+    assert dark["color"] == ["#edf1ee", "#e08a3c"]
+    assert dark["series"][0]["itemStyle"] == {"borderColor": "#121614",
+                                              "color": "rgba(35,42,38,0.5)"}
+    assert "#8e9893" in dark["formatter"] and "--ph-" not in str(dark)
 
 
 @pytest.mark.parametrize("choice", ["dark", "light", "auto"])

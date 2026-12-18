@@ -8,7 +8,7 @@ from nicegui import ui
 from nutrition.core import theme
 
 from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, newfood,
-               planner, portions)
+               planner, portions, settings)
 from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
@@ -92,7 +92,7 @@ def _day_kind_row(db: NutritionDB, day: str) -> None:
                     ).style(
                     "border-radius:999px;padding:2px 12px;min-height:30px;"
                     f"font-size:12px;background:{theme.PRIMARY if on else theme.SURFACE};"
-                    f"color:{'white' if on else theme.MUTED};"
+                    f"color:{theme.ON_PRIMARY if on else theme.MUTED};"
                     f"border:1px solid {theme.PRIMARY if on else theme.LINE}").mark(
                     f"kind-{name}")
     row()
@@ -228,7 +228,7 @@ def _chat_box(state: dict) -> None:
                                      ).mark("today-ask-gallery")
         ui.button(icon="send", on_click=send, color=None).props(
             'unelevated round dense aria-label="Send to the chat"').style(
-            f"background:{theme.PRIMARY};color:white;flex:0 0 auto").mark("today-ask-send")
+            f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};flex:0 0 auto").mark("today-ask-send")
 
 
 def _valid_day(day: str | None) -> str:
@@ -510,8 +510,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     theme.big_button("Add food", "add",
                                      lambda: _open_add_sheet(db, state, refresh_all),
                                      sub="Pick from your foods",
-                                     bg=theme.ACCENT, fg="white",
-                                     icon_color="white").mark("add-food").style(
+                                     bg=theme.PRIMARY, fg=theme.ON_PRIMARY,
+                                     icon_color=theme.ON_PRIMARY).mark("add-food").style(
                         "flex:1 1 auto")
                     # Planning is a few times a week, adding is nine times a
                     # day: one small button with both plan options behind it.
@@ -595,11 +595,88 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                     and not planned else "")
                                  ).classes("text-xs ph-num")
 
+                def entry_row(r: dict, *, planned: bool = False) -> None:
+                    """The same entry as ``entry_tile``, as one line of a list:
+                    time, photo, name and amount, kcal. Same taps, same marks."""
+                    def eat(rr: dict) -> None:
+                        db.mark_entry_actual(rr["entry_id"])
+                        refresh_all()
+                        undo_bar(f"{variation_label(rr)} marked as eaten",
+                                 lambda: (db.mark_entry_planned(rr["entry_id"]),
+                                          refresh_all()))
+
+                    on_click = ((lambda rr=r: eat(rr)) if planned else
+                               (lambda rr=r: _open_detail(
+                                   db, rr, refresh_all, state["day"])))
+                    lit = r["entry_id"] in state["lit"]
+                    with ui.element("div").classes(
+                            "ph-entry-row" + (" ph-just-added" if lit else "")
+                            ).on("click", on_click).mark(
+                            f'entry-{r["entry_id"]}' + (" just-added" if lit else "")):
+                        ui.label("" if planned else (r.get("eaten_at") or "")).classes(
+                            "ph-num ph-muted ph-entry-time")
+                        with ui.element("div").style(
+                                "flex:0 0 auto" + (";opacity:0.55" if planned else "")):
+                            food_thumb(r, size=40, radius=10)
+                        with ui.column().classes("gap-0").style(
+                                "flex:1 1 0;min-width:0"
+                                + (";opacity:0.7" if planned else "")):
+                            ui.label(variation_label(r)).classes(
+                                "text-sm font-medium w-full").style(
+                                "overflow:hidden;text-overflow:ellipsis;"
+                                "white-space:nowrap")
+                            count = r["grams"] / (r["serving_grams"] or 100)
+                            with ui.row().classes("items-center gap-2 no-wrap"):
+                                ui.label(f'{fmt(r["grams"], "g")} g · '
+                                         f'{fmt(count, "x")}x').classes(
+                                    "ph-muted ph-num").style(
+                                    "font-size:11px;white-space:nowrap")
+                                if r["customized"]:
+                                    ui.label("TWEAKED").classes("ph-num").style(
+                                        f"background:{theme.ACCENT};color:white;"
+                                        "border-radius:6px;padding:0 6px;"
+                                        "font-size:10px;font-weight:600;"
+                                        "flex:0 0 auto").tooltip(
+                                        "Ingredients tweaked for this entry")
+                        ui.label(f'{fmt(r["energy_kcal"] or 0, "kcal")} kcal').classes(
+                            "ph-num text-sm").style(
+                            "flex:0 0 auto" + (f";color:{theme.MUTED}" if planned else ""))
+                        if planned:
+                            ui.button(icon="close", color=None).props(
+                                'flat round dense aria-label="Remove from plan"').style(
+                                f"color:{theme.MUTED};flex:0 0 auto").on(
+                                "click.stop",
+                                lambda rr=r: _remove_entry(db, rr, refresh_all))
+
+                def set_view(view: str) -> None:
+                    settings.set_value(db, "today_view", view)
+                    eaten.refresh()
+
+                def view_switch(view: str, count: int) -> None:
+                    """List or Cards for the logged foods; the choice is kept
+                    (the ``today_view`` setting)."""
+                    with ui.row().classes("w-full items-center justify-between no-wrap"):
+                        ui.label(f'{count} {"food" if count == 1 else "foods"}').classes(
+                            "ph-muted text-sm ph-num")
+                        with ui.element("div").classes("ph-seg").props(
+                                'role="group" aria-label="Show as"'):
+                            for key, icon, label in (("list", "view_list", "List"),
+                                                     ("cards", "grid_view", "Cards")):
+                                ui.button(label, icon=icon, color=None,
+                                          on_click=lambda k=key: set_view(k)).props(
+                                    "flat no-caps dense "
+                                    f'aria-pressed={"true" if key == view else "false"}'
+                                    ).classes("ph-seg-btn" + (" on" if key == view else "")
+                                              ).mark(f"view-{key}")
+
                 @ui.refreshable
                 def eaten() -> None:
                     rows = db.entries_for_day(state["day"], include_planned=True)
                     actual = [r for r in rows if not r["planned"]]
                     planned = [r for r in rows if r["planned"]]
+                    as_list = settings.get(db, "today_view") == "list"
+                    if actual or planned:
+                        view_switch("list" if as_list else "cards", len(actual))
                     grid_style = ("grid-template-columns:"
                                  "repeat(auto-fit,minmax(150px,1fr))")
                     # Fixed (not minmax) so planned cards stay the size they
@@ -616,9 +693,14 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 ui.label("Nothing logged yet").classes("ph-muted")
                                 ui.label("Tap “Add food” to start your day."
                                          ).classes("ph-muted text-xs")
-                    if actual:
+                    if actual and as_list:
+                        with ui.element("div").classes(
+                                "ph-card ph-entry-list w-full").mark("entries-list"):
+                            for r in actual:
+                                entry_row(r)
+                    elif actual:
                         with ui.element("div").classes("ph-grid w-full").style(
-                                grid_style):
+                                grid_style).mark("entries-cards"):
                             for r in actual:
                                 entry_tile(r, solo=len(actual) == 1)
                     # Always shown (even with nothing planned yet) so there's
@@ -634,11 +716,25 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                         ui.element("div").style(
                             f"flex:1;height:2px;background:{theme.BLUE};"
                             "border-radius:1px")
-                    with ui.element("div").classes("ph-grid w-full").style(
-                            planned_grid_style):
-                        for r in planned:
-                            entry_tile(r, planned=True)
-                        _add_planned_tile(db, state, refresh_all)
+                    if as_list:
+                        with ui.element("div").classes(
+                                "ph-entry-list ph-entry-planned w-full"):
+                            for r in planned:
+                                entry_row(r, planned=True)
+                            with ui.element("div").classes("ph-entry-row").style(
+                                    f"justify-content:center;color:{theme.MUTED}").on(
+                                    "click", lambda: _open_add_sheet(
+                                        db, state, refresh_all, planned=True)
+                                    ).mark("add-planned"):
+                                ui.icon("add").style("font-size:20px")
+                                ui.label("Add planned food").classes(
+                                    "text-sm font-medium")
+                    else:
+                        with ui.element("div").classes("ph-grid w-full").style(
+                                planned_grid_style):
+                            for r in planned:
+                                entry_tile(r, planned=True)
+                            _add_planned_tile(db, state, refresh_all)
                 eaten()
 
                 def from_the_chat() -> None:
@@ -729,7 +825,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
         ui.button(icon="add", color=None,
                   on_click=lambda: _open_add_sheet(db, state, refresh_all)).props(
             'fab aria-label="Add food"').classes("ph-fab").style(
-            f"background:{theme.ACCENT};color:white").mark("add-food-fab")
+            f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY}").mark("add-food-fab")
 
         # No note yet: the "Add note" card sits at the very bottom of the page.
         note_bottom = ui.column().classes("w-full gap-0")
@@ -1117,7 +1213,7 @@ def _sheet_fill(db, sheet_state, body) -> None:
         body.refresh()
 
     button = theme.big_button("Fill it in", "auto_awesome", go, bg=theme.PRIMARY,
-                              fg="white", icon_color="white").mark(
+                              fg=theme.ON_PRIMARY, icon_color=theme.ON_PRIMARY).mark(
         "fill-go").style("margin-top:14px")
 
 
@@ -1192,8 +1288,8 @@ def _sheet_filled(db, state, sheet_state, body, dialog, refresh_all) -> None:
         d.open()
 
     theme.big_button("Add, and keep it in my foods", "bookmark_add",
-                     lambda: add(True), bg=theme.PRIMARY, fg="white",
-                     icon_color="white").mark("filled-keep").style("margin-top:14px")
+                     lambda: add(True), bg=theme.PRIMARY, fg=theme.ON_PRIMARY,
+                     icon_color=theme.ON_PRIMARY).mark("filled-keep").style("margin-top:14px")
     ui.button("Add just this once", icon="check", on_click=lambda: add(False)).props(
         "flat no-caps color=primary").classes("w-full").mark("filled-once")
     ui.button("Check the values first", icon="edit", on_click=check_first).props(
@@ -1263,8 +1359,8 @@ def _sheet_day_before(db, state, sheet_state, body, dialog, refresh_all) -> None
         n = len(picked)
         label = (f"Add {n} food{'s' if n != 1 else ''}" if n else "Add")
         theme.big_button(label + (" as planned" if planned_add and n else ""),
-                         "check", add, bg=theme.PRIMARY, fg="white",
-                         icon_color="white").mark("confirm-again").style(
+                         "check", add, bg=theme.PRIMARY, fg=theme.ON_PRIMARY,
+                         icon_color=theme.ON_PRIMARY).mark("confirm-again").style(
             "margin-top:10px" + ("" if n else ";opacity:.5"))
 
     with ui.column().classes("w-full gap-1").style("margin-top:6px"):
@@ -1360,7 +1456,7 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
     add_label = ("Add as planned" if planned_add else
                 "Add to today" if is_today else "Add")
     theme.big_button(add_label, "check", add,
-                     bg=theme.PRIMARY, fg="white", icon_color="white").mark(
+                     bg=theme.PRIMARY, fg=theme.ON_PRIMARY, icon_color=theme.ON_PRIMARY).mark(
         "confirm-add-custom").style("margin-top:16px")
 
 
@@ -1706,7 +1802,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     add_label = ("Add as planned" if planned_add else
                 "Add to today" if is_today else "Add")
     theme.big_button(add_label, "check", add,
-                     bg=theme.PRIMARY, fg="white", icon_color="white").mark(
+                     bg=theme.PRIMARY, fg=theme.ON_PRIMARY, icon_color=theme.ON_PRIMARY).mark(
         "confirm-add")
 
 

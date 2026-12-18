@@ -109,7 +109,7 @@ def render(db: NutritionDB) -> None:
                         "unelevated no-caps").style(
                         f"border-radius:14px;min-width:76px;padding:8px 4px;"
                         f"background:{theme.PRIMARY if on else theme.SURFACE};"
-                        f"color:{'white' if on else theme.MUTED};"
+                        f"color:{theme.ON_PRIMARY if on else theme.MUTED};"
                         f"border:1px solid {theme.LINE};"
                         f'{"font-weight:600;" if on else ""}')
 

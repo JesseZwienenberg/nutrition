@@ -308,7 +308,7 @@ def render(db: NutritionDB) -> None:
                 ui.button("Download backup", icon="download",
                           on_click=lambda: ui.download("/backup/download"),
                           color=None).props("unelevated no-caps").style(
-                    f"background:{theme.PRIMARY};color:white;border-radius:14px;"
+                    f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:14px;"
                     "padding:8px 18px").mark("download-backup")
                 ui.label("The file is a complete nutrition database. Putting "
                          "one back is described in README.md under Backups."

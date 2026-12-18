@@ -246,7 +246,7 @@ def _new(db: NutritionDB, foods: dict[int, dict], refresh,
 
         ui.button("Start", icon="science", on_click=create, color=None).props(
             "unelevated no-caps").style(
-            f"background:{theme.PRIMARY};color:white;border-radius:14px;"
+            f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:14px;"
             "padding:8px 18px;margin-top:10px").mark("exp-create")
 
 
