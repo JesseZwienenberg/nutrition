@@ -286,6 +286,9 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 @media (prefers-reduced-motion: reduce) {{
   .ph-just-added {{ animation:none; box-shadow:0 0 0 2px var(--ph-primary); }} }}
 
+/* a box brought to the top of the screen when it gets the focus (ui.to_top_on_focus) */
+.ph-to-top {{ scroll-margin-top:8px; }}
+
 /* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar */
 .ph-undo {{ position:fixed; left:50%; transform:translateX(-50%); bottom:24px;
   z-index:7000; display:flex; align-items:center; gap:14px; max-width:min(92vw,460px);

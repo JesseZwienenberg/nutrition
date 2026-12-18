@@ -69,6 +69,11 @@ body {
   border: 1px solid var(--ph-line); border-radius: 22px; outline: none;
 }
 .q-search:focus { border-color: var(--ph-primary); }
+/* Tapped, the search comes to the top of the screen (toTop in quick.js), below
+   the status bar; .q-find is a screen high, so a short result doesn't pull it
+   back down. */
+.q-search { scroll-margin-top: calc(8px + env(safe-area-inset-top)); }
+.q-find { min-height: 100vh; }
 .q-search::-webkit-search-cancel-button { filter: grayscale(1); opacity: .6; }
 .q-hint { margin: 8px 4px 0; }
 .q-hint:empty { display: none; }
