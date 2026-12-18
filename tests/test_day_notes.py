@@ -220,3 +220,44 @@ def test_days_with_notes_are_listed_newest_first_until_emptied(db):
     assert day_notes.days_with_notes(db, limit=1)[0]["note"] == "Borrel, add later"
     day_notes.set_note(db, day(1), "")
     assert [r["day"] for r in day_notes.days_with_notes(db)] == [day(3)]
+
+
+async def test_home_lists_a_few_notes_and_opens_to_all_of_them(db, user: User):
+    for n in range(1, 41):     # more than days_with_notes gives by default (30)
+        day_notes.set_note(db, day(n), f"Note number {n}")
+    await user.open("/")
+    await user.should_see("40 days with a note still to enter")
+    await user.should_see("Note number 4")
+    await user.should_not_see("Note number 5")
+    await user.should_see("Show 36 more")
+
+    user.find(marker="notes-reminder-more").click()
+    await user.should_see("Note number 5")
+    await user.should_see("Note number 40")
+    await user.should_see("Show fewer")
+
+    user.find(marker="notes-reminder-fold").click()
+    await user.should_not_see("Note number 5")
+    await user.should_see("Note number 4")
+    await user.should_see("Show 36 more")
+
+
+async def test_a_few_notes_have_nothing_to_open(db, user: User):
+    for n in range(1, 4):
+        day_notes.set_note(db, day(n), f"Note number {n}")
+    await user.open("/")
+    await user.should_see("3 days with a note still to enter")
+    await user.should_see("Note number 3")
+    await user.should_not_see(marker="notes-reminder-more")
+    await user.should_not_see(marker="notes-reminder-fold")
+
+
+async def test_tapping_the_heading_opens_the_notes(db, user: User):
+    for n in range(1, 8):
+        day_notes.set_note(db, day(n), f"Note number {n}")
+    await user.open("/")
+    await user.should_not_see("Note number 7")
+    user.find(marker="notes-reminder-heading").click()
+    await user.should_see("Note number 7")
+    user.find(marker="notes-reminder-heading").click()
+    await user.should_not_see("Note number 7")
