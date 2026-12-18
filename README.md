@@ -69,7 +69,9 @@ a tooltip) and the logo at the top left, which goes Home. On a phone there is a
 bar at the bottom instead: **Today, Foods, Patterns, Trends** and **More** for
 everything else.
 
-- **Home** — live, clickable panels: the **calorie ring** opens today's log,
+- **Home** — live, clickable panels: the **calorie ring** opens today's log
+  (beside it today's **day grade** as ten segments, grey "so far" until 20:00
+  like on Today, and the calories left; under it protein, carbs and fat),
   the **trends card** opens Trends, the **food-photo mosaic** opens your
   library, and so on. At the top: a row to the **weekly review**, and a
   reminder when a day still has a note to enter. It lists the newest four;

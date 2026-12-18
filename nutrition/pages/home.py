@@ -16,7 +16,8 @@ from ..trends.data import TrendData, iso_days, shift_days
 from ..trends.explorer import BAND_COLOR, ROLLING_DAYS
 from ..trends.headlines import TONE_COLOR, headlines
 from ..trends.relations import _grade_color
-from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_day_picker
+from ..ui import (day_is_early, fmt, fmt_price, food_square, grade_band, grade_look,
+                  mini_intake_bar, open_day_picker)
 
 
 NOTES_SHOWN = 4      # days with a note listed before the card is opened
@@ -232,13 +233,22 @@ def render(db: NutritionDB) -> None:
         # (``ph-home-today``) moves above everything, so the ring shows without
         # scrolling (CSS in core/theme.py).
         with ui.element("div").classes("ph-masonry"):
-            with theme.link_card("/today", pad=26, accent=theme.ACCENT,
+            with theme.link_card("/today", pad=20, accent=theme.PRIMARY,
                                  cls="ph-home-today", mark="link-today"):
-                ui.label("Today").classes("ph-display text-2xl")
-                ui.label("your log · tap to open").classes("ph-muted text-xs")
-                _streak_line(db.logging_streak())
-                _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
-                with ui.row().classes("justify-around w-full").style("margin-top:6px"):
+                with ui.row().classes("items-baseline justify-between w-full no-wrap"
+                                      ).style("padding-right:22px"):
+                    with ui.column().classes("gap-0"):
+                        ui.label("Today").classes("ph-display text-2xl")
+                        ui.label("your log · tap to open").classes("ph-muted text-xs")
+                    _streak_line(db.logging_streak())
+                with ui.row().classes("items-center w-full no-wrap").style(
+                        "gap:18px;margin-top:14px"):
+                    _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
+                    _today_grade(day, totals, goals)
+                with ui.element("div").classes("w-full").style(
+                        "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));"
+                        f"gap:16px;margin-top:18px;padding-top:16px;"
+                        f"border-top:1px solid {theme.TRACK}"):
                     for k in ("protein_g", "carbs_g", "fat_g"):
                         _macro_pill(k, totals[k], goals.get(k))
             with theme.link_card("/diary", pad=20, accent=theme.BLUE, mark="link-diary"):
@@ -306,10 +316,10 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
         # Outer ring: progress toward the goal, capped at a full circle once
         # reached — turns red once you're over.
         series.append({
-            "type": "pie", "radius": ["72%", "90%"], "silent": True,
+            "type": "pie", "radius": ["80%", "92%"], "silent": True,
             "label": {"show": False}, "startAngle": 90,
             "data": [{"value": min(total, target),
-                     "itemStyle": {"color": theme.WARN if over else theme.ACCENT}},
+                     "itemStyle": {"color": theme.WARN if over else theme.PRIMARY}},
                     {"value": remaining, "itemStyle": {"color": theme.TRACK}}],
         })
         if over:
@@ -319,7 +329,7 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
             # to tell +1 kcal over from +1000.
             over_ratio = min(over / target, 1.0)
             series.append({
-                "type": "pie", "radius": ["56%", "68%"], "silent": True,
+                "type": "pie", "radius": ["64%", "74%"], "silent": True,
                 "label": {"show": False}, "startAngle": 90,
                 "data": [{"value": over_ratio, "itemStyle": {"color": theme.WARN}},
                         {"value": 1 - over_ratio,
@@ -328,23 +338,57 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
     else:
         subtext = "kcal today"
         series.append({
-            "type": "pie", "radius": ["72%", "90%"], "silent": True,
+            "type": "pie", "radius": ["80%", "92%"], "silent": True,
             "label": {"show": False}, "startAngle": 90,
-            "data": [{"value": max(total, 1), "itemStyle": {"color": theme.ACCENT}}],
+            "data": [{"value": max(total, 1), "itemStyle": {"color": theme.PRIMARY}}],
         })
     # The number and its caption are HTML on top of the chart, not ECharts title
     # text. Canvas content isn't touched by a phone browser's dark mode, which
     # does darken the white card behind it: the dark ink ended up on a dark
     # card. HTML text is adjusted together with the card, so it reads either way.
-    with ui.element("div").classes("w-full").style(
-            "position:relative;height:250px"):
-        ui.echart({"series": series}).classes("w-full ph-echart").style(
-            "height:250px")
+    with ui.element("div").style(
+            "position:relative;width:140px;height:140px;flex:0 0 auto"):
+        ui.echart({"series": series}).classes("ph-echart").style(
+            "width:140px;height:140px")
         with ui.column().classes("items-center gap-0").style(
-                "position:absolute;left:0;right:0;top:38%;pointer-events:none"):
-            ui.label(f"{total:.0f}").classes("ph-num").style(
-                f"font-size:42px;line-height:1.15;color:{theme.INK}")
-            ui.label(subtext).style(f"font-size:13px;color:{theme.MUTED}")
+                "position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);"
+                "pointer-events:none"):
+            ui.label(fmt(total, "kcal")).classes("ph-num").style(
+                f"font-size:26px;line-height:1.15;color:{theme.INK}").mark("ring-kcal")
+            ui.label(subtext).style(f"font-size:11px;color:{theme.MUTED}")
+
+
+def _today_grade(day: str, totals: dict, goals: dict) -> None:
+    """Beside the ring: today's grade with its look of the moment (a grey
+    "so far" early in the day, see ``ui.grade_look``), ten segments for the
+    ten points, and the calories still to go. Nothing logged: no grade."""
+    kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
+    with ui.column().classes("gap-1").style("flex:1 1 0;min-width:0"):
+        if kcal > 0:
+            grade = planner.day_grade(totals, goals)
+            early = day_is_early(day)
+            word, color = grade_look(grade, early)
+            ui.label("Day grade" + (" · so far" if early else "")).classes(
+                "ph-muted text-xs")
+            with ui.row().classes("items-baseline gap-1 no-wrap"):
+                ui.label(f"{grade.score:.1f}").classes(
+                    "ph-display leading-none").style(
+                    f"font-size:40px;color:{theme.INK if early and color == theme.MUTED else color}"
+                    ).mark("home-grade")
+                ui.label("/10").classes("ph-num ph-muted text-sm")
+            with ui.element("div").classes("w-full").style(
+                    "display:flex;gap:3px;margin-top:4px").props('aria-hidden="true"'):
+                for i in range(10):
+                    ui.element("div").style(
+                        "flex:1;height:4px;border-radius:2px;background:"
+                        f"{(theme.PRIMARY if color in (theme.MUTED, theme.GOOD) else color) if i < round(grade.score) else theme.TRACK}")
+        else:
+            ui.label("Day grade").classes("ph-muted text-xs")
+            ui.label("Nothing logged yet").classes("text-sm")
+        if goal and goal["enabled"] and goal["target"]:
+            left = goal["target"] - kcal
+            ui.label(f'{fmt(abs(left), "kcal")} kcal {"left" if left >= 0 else "over"}'
+                     ).classes("ph-num text-sm").style("margin-top:6px")
 
 
 _COLD_FLAME = "#6ab9e8"  # streak intact but today not logged yet — flame "gone cold"
@@ -357,21 +401,29 @@ def _streak_line(streak: dict) -> None:
     text = f'{streak["current"]}-day streak'
     if not streak["logged_today"]:
         text += " · log today to keep it"
-    with ui.row().classes("items-center gap-1").style("margin-top:4px"):
+    with ui.row().classes("items-center gap-1 no-wrap").style(
+            f"flex:0 1 auto;padding:3px 10px;border-radius:999px;"
+            f"border:1px solid {theme.LINE}"):
         ui.icon("local_fire_department").classes("text-sm").style(f"color:{color}")
-        ui.label(text).classes("text-xs font-medium").style(f"color:{color}")
+        ui.label(text).classes("text-xs font-medium ph-num").style(f"color:{color}")
 
 
 def _macro_pill(key: str, total: float, goal: dict | None) -> None:
     n = BY_KEY[key]
-    with ui.column().classes("items-center gap-0"):
-        with ui.row().classes("items-center gap-1"):
+    has_goal = bool(goal and goal["enabled"] and goal["target"])
+    with ui.column().classes("gap-1").style("min-width:0"):
+        ui.label(n.label).classes("text-xs ph-muted")
+        with ui.row().classes("items-baseline gap-0 no-wrap"):
+            ui.label(fmt(total, n.unit)).classes("ph-num text-sm")
+            if has_goal:
+                ui.label(f'/{fmt(goal["target"], n.unit)}{n.unit}').classes(
+                    "ph-num ph-muted text-sm")
+        with ui.element("div").classes("w-full").style(
+                f"height:2px;border-radius:1px;background:{theme.TRACK}"):
+            share = min(total / goal["target"], 1.0) if has_goal else 0
             ui.element("div").style(
-                f"width:9px;height:9px;border-radius:50%;background:{n.color}")
-            ui.label(n.label).classes("text-xs ph-muted")
-        gt = f'/{fmt(goal["target"], n.unit)}' if goal and goal["enabled"] else ""
-        ui.label(f'{fmt(total, n.unit)}{gt}').classes("ph-num text-lg").style(
-            f"color:{n.color}")
+                f"height:2px;border-radius:1px;width:{share * 100:.0f}%;"
+                f"background:{n.color}")
 
 
 TREND_DAYS = 14
