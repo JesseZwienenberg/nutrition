@@ -483,7 +483,13 @@ What the tests are:
   the box back down). The quick page has its own copy (`quick.js`, `.q-find`).
 - **The add sheet and the pickers show a few foods, not all.** They ask
   `foodsearch.rank` for the best matches (`SHEET_RESULTS`, `PICKER_RESULTS`); do not go
-  back to building a tile per food.
+  back to building a tile per food. With `variations=` (every row of
+  `foods(include_variations=True)`; `foodsearch.listed` takes the usual list from the
+  same rows, by their `listed` flag) a product whose name lacks a word is also looked for
+  by its variations' names; such a hit is that variation, marked `variation_hit`:
+  `display_name` shows "Product - Variation" and picking it asks no "which one" (18
+  December). The Foods page, the add sheet and `ui.food_picker_dialog` (not with
+  `whole_products`) do this; the quick page already lists every variation.
 - Jesse's house style: package folder, `pyproject.toml` + `pip install -e .`, `run.bat`,
   `python -m nutrition.main`, data in git-ignored `data/`, README written for Windows/PyCharm.
 - Work on a branch and open a PR to `main`. Once the tests pass on the PR, merge it

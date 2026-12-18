@@ -713,3 +713,18 @@ def test_the_last_amount_of_a_food_is_per_variation_and_ignores_planned(seeded):
     db.add_entry("2031-08-01", ids["wit"], 300)
     assert db.last_grams(ids["pils"]) == 500
     assert db.last_grams(ids["wit"]) == 300               # the other variation keeps its own
+
+
+@pytest.mark.parametrize("only", [None, "product", "meal", "estimate"])
+def test_the_list_without_variations_is_in_the_rows_with_them(seeded, only):
+    # One query gives both: the Foods page and the add sheet search
+    # variations by their own name and still show each product once.
+    from nutrition.foodsearch import listed
+
+    db, ids = seeded
+    db.archive_variation(ids["zero"])
+    rows = db.foods(only=only, include_variations=True)
+    assert [f["id"] for f in listed(rows)] == [f["id"] for f in db.foods(only=only)]
+    if only in (None, "product"):
+        beer = {f["id"]: f["listed"] for f in rows if f["group_id"] == ids["beer"]}
+        assert beer == {ids["pils"]: 1, ids["wit"]: 0}

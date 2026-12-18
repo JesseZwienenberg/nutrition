@@ -95,7 +95,11 @@ def display_name(food: dict) -> str:
     result, a library card), so the variation-specific name would be
     misleading here. Once a specific variation is what's being shown (a
     logged entry, a meal ingredient, a picked plan item), use
-    ``variation_label`` instead."""
+    ``variation_label`` instead. A variation that a search found by its own
+    name (``variation_hit``, see ``foodsearch.rank``) is that specific one,
+    so it shows as ``variation_label``."""
+    if food.get("variation_hit"):
+        return variation_label(food)
     return food.get("group_name") or food["name"]
 
 
@@ -422,7 +426,10 @@ class NutritionDB:
         only shows once. Pass ``include_variations=True`` to get every
         variation back as its own row instead (used by Leaderboards'
         "all variations" toggle) — ``group_name``/``variant_count`` are
-        still filled in for each one. ``only`` can be 'product' (a real,
+        still filled in for each one. Every row also has ``listed``: 1 for
+        the rows the list without variations has (a standalone food, a
+        product's default variation), so one query gives both lists
+        (``foodsearch.listed``). ``only`` can be 'product' (a real,
         precisely tracked ingredient — excludes estimates), 'meal', or
         'estimate'."""
         clauses = [] if include_archived else ["f.archived = 0"]
@@ -440,7 +447,9 @@ class NutritionDB:
         rows = self.db.query(
             f"""SELECT f.*, p.name AS group_name,
                        (SELECT COUNT(*) FROM foods v WHERE v.group_id = f.group_id
-                        AND v.archived = 0) AS variant_count
+                        AND v.archived = 0) AS variant_count,
+                       CASE WHEN f.group_id IS NULL OR f.id = p.default_food_id
+                            THEN 1 ELSE 0 END AS listed
                 FROM foods f
                 LEFT JOIN products p ON p.id = f.group_id AND p.archived = 0
                 {where}

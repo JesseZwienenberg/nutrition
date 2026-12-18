@@ -193,6 +193,44 @@ async def test_about_you_goes_to_the_top_of_the_screen(db, user: User):
     assert _goes_to_the_top(next(iter(user.find(marker="about-me").elements)))
 
 
+async def test_add_sheet_finds_a_variation_by_its_own_name(seeded, user: User):
+    # "Inedit" is a variation of Bier: it shows as itself and needs no "Which Bier?".
+    _, ids = seeded
+    await user.open(f"/today/{day(0)}")
+    user.find(marker="add-food").click()
+    user.find(marker="sheet-search").type("inedit")
+    await user.should_see(marker=f'sheettile-{ids["wit"]}')
+    await user.should_see("Bier - Inedit (Wit)")
+    await user.should_not_see(marker=f'sheettile-{ids["pils"]}')
+    user.find(marker=f'sheettile-{ids["wit"]}').click()
+    await user.should_see("How much?")
+    await user.should_not_see("Which Bier?")
+
+
+async def test_add_sheet_shows_a_product_found_by_its_name_once(seeded, user: User):
+    _, ids = seeded
+    await user.open(f"/today/{day(0)}")
+    user.find(marker="add-food").click()
+    user.find(marker="sheet-search").type("bier")
+    await user.should_see(marker=f'sheettile-{ids["pils"]}')
+    await user.should_not_see(marker=f'sheettile-{ids["wit"]}')
+    user.find(marker=f'sheettile-{ids["pils"]}').click()
+    await user.should_see("Which Bier?")
+
+
+async def test_foods_page_finds_a_variation_by_its_own_name(seeded, user: User):
+    _, ids = seeded
+    await user.open("/library")
+    user.find(marker="foods-search").type("inedit")
+    await user.should_see(marker=f'foodtile-{ids["wit"]}')
+    await user.should_see("Bier - Inedit (Wit)")
+    await user.should_not_see(marker=f'foodtile-{ids["pils"]}')
+    user.find(marker="foods-search").clear()
+    user.find(marker="foods-search").type("bier")
+    await user.should_see(marker=f'foodtile-{ids["pils"]}')
+    await user.should_not_see(marker=f'foodtile-{ids["wit"]}')
+
+
 async def _scripts_with(user: User, url: str) -> set[str]:
     """The kinds of NiceGUI element whose script comes with a page."""
     html = (await user.http_client.get(url)).text
@@ -219,3 +257,15 @@ async def test_add_food_fetches_no_script_at_the_tap(seeded, user: User):
     needed = {e.component.name for e in user.client.elements.values() if e.component}
     assert {"dialog", "image"} <= needed
     assert needed <= with_the_page
+
+
+async def test_a_food_picker_finds_a_variation_by_its_own_name(seeded, user: User):
+    _, ids = seeded
+    await user.open("/compare")
+    user.find("Add a food to compare").click()
+    user.find(marker="picker-search").type("inedit")
+    await user.should_see(marker=f'pickertile-{ids["wit"]}')
+    await user.should_not_see(marker=f'pickertile-{ids["pils"]}')
+    user.find(marker=f'pickertile-{ids["wit"]}').click()
+    await user.should_not_see("Which Bier?")
+    await user.should_see("Bier - Inedit (Wit)")

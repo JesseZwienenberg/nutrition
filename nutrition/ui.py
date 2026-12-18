@@ -571,8 +571,18 @@ def food_picker_dialog(db, foods: list[dict], on_pick, *,
     row (never a bare id), once a specific food is resolved — the dialog is
     already closed by then. ``whole_products``: a product is picked as a
     whole (its row, with ``group_id``), without asking which variation; its
-    tile says how many it has."""
-    state: dict = {"mode": "list", "food": None, "whole": whole_products}
+    tile says how many it has. Otherwise a search also finds a variation by
+    its own name (``foodsearch.rank``), and tapping that one picks it."""
+    state: dict = {"mode": "list", "food": None, "whole": whole_products,
+                   "variations": None}
+
+    def variations() -> list[dict] | None:
+        """Every variation, fetched at the first search (one query) and kept."""
+        if state["whole"]:
+            return None
+        if state["variations"] is None:
+            state["variations"] = db.foods(include_variations=True)
+        return state["variations"]
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -588,7 +598,7 @@ def food_picker_dialog(db, foods: list[dict], on_pick, *,
             card.style("height:88vh" if state["mode"] == "list" and foods
                        else "height:auto")
             if state["mode"] == "list":
-                _picker_list(foods, state, body, dialog, title, on_pick)
+                _picker_list(foods, state, body, dialog, title, on_pick, variations)
             else:
                 _picker_variant(db, state, body, dialog, on_pick)
         body()
@@ -598,7 +608,7 @@ def food_picker_dialog(db, foods: list[dict], on_pick, *,
 PICKER_RESULTS = 36     # tiles drawn at once in a food picker
 
 
-def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
+def _picker_list(foods, state, body, dialog, title, on_pick, variations) -> None:
     with ui.row().classes("items-center justify-between w-full"):
         ui.label(title).classes("ph-display text-2xl")
         ui.button(icon="close", on_click=dialog.close).props(
@@ -618,7 +628,9 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
         # A tile for every food made the dialog slow to open in a big library:
         # draw the best PICKER_RESULTS and let typing (or "Show all") do the rest.
         limit = None if state.get("show_all") else PICKER_RESULTS
-        shown, total = foodsearch.rank(foods, term, limit)
+        shown, total = foodsearch.rank(
+            foods, term, limit,
+            variations=variations() if (term or "").strip() else None)
         with grid_holder:
             if not shown:
                 ui.label("Nothing by that name.").classes(
@@ -629,7 +641,7 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
                 for f in shown:
                     def pick(food=f):
                         if (food["group_id"] and (food.get("variant_count") or 0) > 1
-                                and not state["whole"]):
+                                and not state["whole"] and not food.get("variation_hit")):
                             state["food"] = food
                             state["mode"] = "variant"
                             body.refresh()
