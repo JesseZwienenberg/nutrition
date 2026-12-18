@@ -392,7 +392,8 @@ What the tests are:
   name its own `day`: `chat_actions.by_day` splits the call, `Reply.more` holds the
   cards for the other days, and the panel shows each as a message of its own
   (`ask._history` joins them into one turn). `pieces` on a new food makes one piece its
-  portion (`chat_actions.portion_of`). `propose_remember` (`check_remember`,
+  portion (`chat_actions.portion_of`): above 1 a count (2 cupcakes), below 1 a share of
+  one whole thing (0.6 of a letter of 200 g: the letter is the portion, 18 December). `propose_remember` (`check_remember`,
   `Reply.remember`) shows a line to remember; only his tap adds it to About you
   (`settings.remember`).
   **The card and after Add (13 December).** The panel asks with `estimate_later=True`:

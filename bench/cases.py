@@ -127,8 +127,9 @@ def has_new(words: str, low: float, high: float, source: str = "", kcal: float |
             + (f", {kcal:g} kcal" if kcal is not None else "")), check
 
 
-def portion(words: str, pieces: int):
-    """A new food he named a count of: one piece is its portion."""
+def portion(words: str, pieces: float):
+    """A new food he named a count or a share of: one whole piece is its
+    portion (2 cupcakes: half of what he had; 60% of a letter: the letter)."""
     def check(r):
         for i in _items(r):
             if not i.get("food_id") and re.search(words, i["name"].lower()):
@@ -136,7 +137,7 @@ def portion(words: str, pieces: int):
                 return (None if got and abs(got - i["grams"] / pieces) < 1
                         else f'{i["name"]} {i["grams"]:g} g, portie {got}')
         return f"{_show(r)}"
-    return f"{words}: {pieces} porties", check
+    return f"{words}: {pieces:g} portie(s)", check
 
 
 def cards_per_day(wanted: dict[int, str]):
@@ -448,6 +449,12 @@ def cases() -> list[Case]:
         Case("stokbrood", "Gewicht zelf schatten, niet vragen",
              [Turn("Driekwart stokbrood gegeten")],
              [card(), has_new("stokbrood|baguette", 140, 220), lines(1)], "#59"),
+        Case("witte-letter-deel", "Een deel van iets nieuws: het geheel is de portie",
+             [Turn("Voeg toe aan de dag die ik nu open heb staan 60% van een witte "
+                   "chocoladeletter die 200 gram is.", where=OTHER_DAY())],
+             [card(), on_day(5), has_new("letter", 120, 120), portion("letter", 0.6),
+              lines(1)],
+             "18 dec: een deel is een deel van de portie"),
         Case("eigen-waarden", "Zijn getypte waarden, precies zo",
              [Turn("Proteïnereep van de Lidl gegeten, 60 gram. Per 100 g: 372 kcal, "
                    "33 g eiwit, 30 g koolhydraten, 12 g vet")],
