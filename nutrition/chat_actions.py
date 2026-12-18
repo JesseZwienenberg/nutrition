@@ -720,14 +720,21 @@ def fill_estimates(proposal: dict, values: list[dict], estimated_by: str) -> Non
     """Put the estimated values (``check_food`` proposals, in the order of
     ``new_foods``) into the proposal's new foods, and count their energy."""
     for item, food in zip(new_foods(proposal), values, strict=True):
-        item["new"] = {**food, "name": item["name"], "is_estimate": 1,
-                       **_besides_values(item)}
-        item["kcal_per_100"] = food["energy_kcal"]
-        item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
-        item["estimated_by"] = estimated_by
-        if food.get("uncertainty_pct"):       # how far off the energy may be
-            item["range_pct"] = food["uncertainty_pct"]
-    proposal["energy_kcal"] = sum(i["energy_kcal"] for i in proposal["items"])
+        fill_estimate(proposal, item, food, estimated_by)
+
+
+def fill_estimate(proposal: dict, item: dict, food: dict, estimated_by: str) -> None:
+    """Put one new food's estimated values (a ``check_food`` proposal) on its
+    line of the proposal, and count the proposal's energy again: the lines
+    of a card are filled in one by one, as their estimates come in."""
+    item["new"] = {**food, "name": item["name"], "is_estimate": 1,
+                   **_besides_values(item)}
+    item["kcal_per_100"] = food["energy_kcal"]
+    item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
+    item["estimated_by"] = estimated_by
+    if food.get("uncertainty_pct"):       # how far off the energy may be
+        item["range_pct"] = food["uncertainty_pct"]
+    proposal["energy_kcal"] = sum(i.get("energy_kcal") or 0 for i in proposal["items"])
 
 
 def kcal_range(item: dict) -> tuple[int, int] | None:

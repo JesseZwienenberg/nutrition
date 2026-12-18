@@ -139,3 +139,60 @@ async def test_no_spinner_once_a_failed_answer_is_in(seeded, user, monkeypatch):
     client.release()
     await user.should_see(marker="ask-unread")             # an error is an answer too
     await user.should_not_see(marker="ask-busy")
+
+
+class EstimateHeld(Held):
+    """The answer at once; the estimate of the card's new food only once
+    ``release()`` is called."""
+
+    async def create(self, **kwargs):
+        if kwargs.get("tools") and kwargs["tools"][0]["name"] == "estimates":
+            await self.gate.wait()
+        return await Scripted.create(self, **kwargs)
+
+
+async def test_the_dot_waits_for_the_values_on_the_card(seeded, user, monkeypatch):
+    """The answer is there, but its card's values are still being estimated:
+    the button keeps its spinner, and the dot comes when the values are in,
+    also when he looked at the answer meanwhile (18 December)."""
+    from tests.test_chat import use
+    from tests.test_chat_after_add import _estimate
+    from tests.test_plate import KAPSALON
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = EstimateHeld(response(use("propose_log", {"items": [KAPSALON]}),
+                                   stop="tool_use"), _estimate())
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Kapsalon gegeten")
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-estimating-0", retries=20)   # the card, no values
+    user.find(marker="ask-close").click()
+    await user.should_see(marker="ask-busy")                       # still on its way
+    await user.should_not_see(marker="ask-unread")
+    assert _label(user) == ask.BUSY_LABEL
+    client.release()
+    await user.should_see(marker="ask-unread", retries=30)         # the values are in
+    await user.should_not_see(marker="ask-busy")
+    user.find(marker="ask-open").click()
+    await user.should_not_see(marker="ask-estimating-0")
+
+
+async def test_no_dot_when_he_watches_the_values_come(seeded, user, monkeypatch):
+    from tests.test_chat import use
+    from tests.test_chat_after_add import _estimate
+    from tests.test_plate import KAPSALON
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = EstimateHeld(response(use("propose_log", {"items": [KAPSALON]}),
+                                   stop="tool_use"), _estimate())
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Kapsalon gegeten")
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-estimating-0", retries=20)
+    client.release()
+    await user.should_not_see(marker="ask-estimating-0", retries=30)
+    user.find(marker="ask-close").click()
+    await user.should_not_see(marker="ask-unread")
+    await user.should_not_see(marker="ask-busy")

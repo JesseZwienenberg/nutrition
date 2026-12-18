@@ -56,6 +56,9 @@ TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
+ESTIMATE_REQUESTS = 4     # a card's new foods are estimated in at most this many
+                          # requests side by side: quicker than one, and the photo
+                          # is not sent again for every one of nine parts
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
 # Claude's own web search (a server tool: Anthropic runs it). A few searches per
 # question; results from the Netherlands. Billed per search on top of tokens.
@@ -94,6 +97,20 @@ def model_for(db: NutritionDB | None, photos) -> str:
             "NUTRITION_ASSISTANT_MODEL"):
         return MODELS["balanced"]
     return name
+
+
+def estimate_groups(foods: list) -> list[list]:
+    """``foods`` in order, split into at most ``ESTIMATE_REQUESTS`` groups as
+    even as can be (nine: 3, 2, 2, 2), one food each when there are no more
+    than that: each group is a request of its own."""
+    count = min(ESTIMATE_REQUESTS, len(foods))
+    size, extra = divmod(len(foods), count) if count else (0, 0)
+    out, start = [], 0
+    for n in range(count):
+        end = start + size + (1 if n < extra else 0)
+        out.append(foods[start:end])
+        start = end
+    return out
 
 
 def estimate_model(chat_model: str) -> str:
@@ -1158,31 +1175,55 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                         MODEL_LABELS.get(estimator, ""))
         return fresh, result
 
-    async def finish(card: dict) -> tuple[str | None, float]:
+    async def finish(card: dict, progress=None) -> tuple[str | None, float]:
         """Estimate the new foods of a card that was shown without waiting
         for them (``estimating``): their values are filled in, in place.
-        Returns what went wrong (the card then keeps ``estimate_failed``) or
-        None, and what it cost. Never raises."""
+        They are split over at most ``ESTIMATE_REQUESTS`` requests side by
+        side (one food each when there are no more than that), and the
+        lines of a request are filled in as soon as it is in (then
+        ``progress()`` is called): nine parts of a salad no longer wait for
+        one answer that thinks about and writes out all nine (18 December),
+        and one that goes wrong is asked again with only its own group.
+        Returns what went wrong (the card then keeps ``estimate_failed``,
+        and those lines have no values) or None, and what it cost. Never
+        raises."""
         unknown = chat_actions.new_foods(card)
         if not unknown:
             card.pop("estimating", None)
             return None, 0.0
-        made = await estimates.refine(
-            db, [{"name": i["name"], "description": i["description"],
-                  "grams": i["grams"]} for i in unknown],
-            model=estimator, client=client, question=question, photos=photos)
-        dollars = cost(estimator, made.tokens_in, made.tokens_out)
-        if made.tokens_in or made.tokens_out:
-            _add_usage(db, made.tokens_in, made.tokens_out, dollars, "")
+        label = MODEL_LABELS.get(estimator, "")
+
+        async def group(items: list[dict]) -> estimates.Estimate:
+            made = await estimates.refine(
+                db, [{"name": i["name"], "description": i["description"],
+                      "grams": i["grams"]} for i in items],
+                model=estimator, client=client, question=question, photos=photos)
+            if made.values is not None:
+                for item, values in zip(items, made.values):
+                    # he may have taken the line off the card meanwhile
+                    if any(i is item for i in card["items"]):
+                        chat_actions.fill_estimate(card, item, values, label)
+                if progress is not None:
+                    try:
+                        progress()
+                    except Exception:  # noqa: BLE001 - the screen, never the values
+                        pass
+            return made
+
+        groups = estimate_groups(unknown)
+        made = await asyncio.gather(*(group(g) for g in groups))
+        tokens_in = sum(m.tokens_in for m in made)
+        tokens_out = sum(m.tokens_out for m in made)
+        dollars = cost(estimator, tokens_in, tokens_out)
+        if tokens_in or tokens_out:
+            _add_usage(db, tokens_in, tokens_out, dollars, "")
         card.pop("estimating", None)
-        if made.values is None:
-            card["estimate_failed"] = made.error or "no estimate came back"
-            return card["estimate_failed"], dollars
-        # he may have taken a line off the card while it was being estimated
-        left = {id(i) for i in chat_actions.new_foods(card)}
-        values = [v for i, v in zip(unknown, made.values) if id(i) in left]
-        chat_actions.fill_estimates(card, values, MODEL_LABELS.get(estimator, ""))
-        return None, dollars
+        wrong = next((", ".join(i["name"] for i in g) + ": "
+                      + (m.error or "no estimate came back")
+                      for g, m in zip(groups, made) if m.values is None), None)
+        if wrong:
+            card["estimate_failed"] = wrong
+        return wrong, dollars
 
     def tools_now(no_tools: bool) -> dict:
         """The tools of a request. On the last rounds none may run, but
