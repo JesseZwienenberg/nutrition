@@ -7,8 +7,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, newfood,
-               planner, portions, settings)
+from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, mealtimes,
+               newfood, planner, portions, settings)
 from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
@@ -715,7 +715,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 @ui.refreshable
                 def eaten() -> None:
                     rows = db.entries_for_day(state["day"], include_planned=True)
-                    actual = [r for r in rows if not r["planned"]]
+                    actual = mealtimes.in_order([r for r in rows if not r["planned"]])
                     planned = [r for r in rows if r["planned"]]
                     as_list = settings.get(db, "today_view") == "list"
                     if actual or planned:
