@@ -396,6 +396,10 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
                     ui.label("Claude is picking the best one…").classes("ph-muted text-xs")
             elif made is not None and made.why:
                 ui.label(f"Claude: {made.why}").classes("ph-muted text-xs")
+            elif state["pick"] is not None and state["pick"].error == photopick.NONE_FITS:
+                ui.label("None of these looks like this food to Claude; choose one "
+                         "yourself, take one, or leave it: the tile then shows its emoji."
+                         ).classes("ph-muted text-xs").mark("chooser-none-fits")
             elif state["pick"] is not None and state["pick"].index is None and \
                     state["pick"].error not in ("no key", ""):
                 ui.label("Claude couldn't pick one this time; choose one yourself."

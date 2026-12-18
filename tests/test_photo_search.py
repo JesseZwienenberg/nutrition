@@ -128,7 +128,7 @@ CORNDOG = {"name": "Corndog", "grams": 100, "values_from": "him",
            "per_100g": {"energy_kcal": 289, "protein_g": 9, "carbs_g": 30, "fat_g": 15}}
 
 
-def _chat(monkeypatch, item=CORNDOG):
+def _chat(monkeypatch, item=CORNDOG, pick=None):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     monkeypatch.setattr(chat, "_client", lambda: Scripted(
         response(use("propose_log", {"items": [item]}), stop="tool_use"),
@@ -140,7 +140,7 @@ def _chat(monkeypatch, item=CORNDOG):
     async def fake_find(db, food, client=None, pick_it=True):
         asked.append(food["name"])
         await asyncio.sleep(0.05)
-        return photopick.Found([photo], photopick.Pick(index=0, box=(.1, .1, .9, .9)))
+        return photopick.Found([photo], pick or photopick.Pick(index=0, box=(.1, .1, .9, .9)))
     monkeypatch.setattr(photopick, "find", fake_find)
     used = {}
 
@@ -171,6 +171,27 @@ async def test_a_new_food_on_a_card_gets_a_photo(seeded, user: User, monkeypatch
     food = db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])
     assert used == {"key": "w1", "box": (.1, .1, .9, .9)}            # Claude's crop
     assert food["image_path"] and food["is_custom"] == 1
+
+
+async def test_no_photo_on_the_card_when_none_shows_the_food(seeded, user: User,
+                                                             monkeypatch):
+    """Rather no photo than a house (18 December)."""
+    db, _ = seeded
+    asked, used = _chat(monkeypatch, pick=photopick.Pick(error=photopick.NONE_FITS))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Ik had een corndog van 100 g, 289 kcal per 100 g")
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-once-0", retries=40)
+    await _until(lambda: asked == ["Corndog"])
+    await asyncio.sleep(0.2)
+    await user.should_not_see(marker="ask-photo-0")
+    user.find(marker="ask-once-0").click()
+    await user.should_see(marker="ask-once-0")
+    user.find(marker="ask-add").click()
+    await _until(lambda: db.entries_for_day(today_iso())[-1]["name"] == "Corndog")
+    assert used == {}
+    assert not db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])["image_path"]
 
 
 async def test_the_found_photo_can_be_left_off(seeded, user: User, monkeypatch):
@@ -304,12 +325,12 @@ async def test_search_terms_are_remembered_and_limited(db, monkeypatch):
 
 # --- a photo for a new food, in the background --------------------------------------------
 
-def _auto(monkeypatch, photo_key="w1"):
+def _auto(monkeypatch, photo_key="w1", pick=None):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     photo = {"key": photo_key, "thumb": "https://web/1t.jpg", "full": "https://web/1.jpg"}
 
     async def fake_find(db, food, client=None, pick_it=True):
-        return photopick.Found([photo], photopick.Pick(index=0, box=(.1, .1, .9, .9)))
+        return photopick.Found([photo], pick or photopick.Pick(index=0, box=(.1, .1, .9, .9)))
     monkeypatch.setattr(photopick, "find", fake_find)
     used = {}
 
@@ -328,6 +349,13 @@ async def test_a_new_food_gets_a_photo_by_itself(db, monkeypatch, data_dir):
     food = db.upsert_food({"name": "Corndog", "energy_kcal": 289})
     assert await photopick.auto_photo(db, food) == "auto.jpg"
     assert db.get_food(food)["image_path"] and used["box"] == (.1, .1, .9, .9)
+
+
+async def test_no_photo_by_itself_when_none_shows_the_food(db, monkeypatch, data_dir):
+    used = _auto(monkeypatch, pick=photopick.Pick(error=photopick.NONE_FITS))
+    food = db.upsert_food({"name": "Corndog", "energy_kcal": 289})
+    assert await photopick.auto_photo(db, food) is None
+    assert not db.get_food(food)["image_path"] and used == {}
 
 
 async def test_a_photo_chosen_meanwhile_is_kept(db, monkeypatch, data_dir):

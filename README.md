@@ -292,7 +292,10 @@ so Fast first turns the name into a search term or two ("Stokbrood" →
 makes the best tile, chosen for you, with a switch to **Crop to the
 product**. Under the chosen photo it says where it's from and who made it
 (for example "Photo: Jan · CC BY 2.0 · Openverse"). You can pick any other
-one, and nothing changes until **Use this photo**. Without the Claude key
+one, and nothing changes until **Use this photo**. When none of them shows
+the food (a photo site can answer a food's name with a town or a house),
+Claude picks none and says so; a card or a new food then gets no photo rather
+than a wrong one, and its tile shows its emoji. Without the Claude key
 you still get the photos (searched by the name as it is), just no pick. A
 photo can still be cropped by hand afterwards (tap it on the food's page);
 **Rotate** there turns it a quarter to the right with each tap.
@@ -465,11 +468,10 @@ budget; without a key, with the budget used up or when it takes longer than
 8 seconds, your words stay as heard.
 
 "Log banaan" is often heard as "nog banaan": the two sound nearly the same.
-Where a sentence starts, the app makes "log" of it again. "Nog een banaan",
-"nog 2 bananen" and "nog wat kwark" stay as they are, because you may well
-say that. For the card it makes no difference, unless there is one with a
-banana that you haven't added yet: then "nog" puts more on it. Just "banaan"
-or "2 bananen" is enough too.
+So when "nog" is the first word you say, the app always makes it "log", also
+in "nog een banaan" or "nog 2 bananen". Further on in a sentence ("2
+bananen en nog een appel") it stays. Just "banaan" or "2 bananen" is enough
+too.
 
 **NL / EN** above the microphone switches the language it listens for; your
 phone remembers the choice. It uses the browser's own speech recognition

@@ -88,14 +88,8 @@ VOICE_LANGS = {"nl-NL": "NL", "en-US": "EN"}
 VOICE_QUIET_SECONDS = 4
 VOICE_FIRST_WORD_SECONDS = 8      # before the first word it waits longer
 # "Log banaan" is often heard as "nog banaan": the two sound nearly the same, and
-# "nog" is the commoner word. In front of a number or one of these words "nog" is
-# an ordinary start of a sentence ("nog een banaan", "nog wat kwark") and stays;
-# in front of anything else he said "log". ("Kwart" is not here: it is kwark.)
-AFTER_NOG = (
-    "een één n eentje eens twee drie vier vijf zes zeven acht negen tien elf twaalf "
-    "anderhalf anderhalve wat iets meer minder veel heel genoeg zo zoveel ander andere "
-    "niet niets niks geen steeds altijd nooit net maar even eerst "
-    "honger trek zin plek ruimte tips ideeën suggesties calorieën").split()
+# "nog" is the commoner word. As his first word "nog" is always "log" (Jesse, 18
+# December: also "nog een banaan" and "nog 2 bananen").
 _VOICE_JS = """
 (() => {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -155,14 +149,12 @@ _VOICE_JS = """
     return join(said, current);
   };
   const heard = () => join(done, now);
-  // What he said: that, but with "log" for a misheard "nog" (AFTER_NOG) where a
+  // What he said: that, but with "log" for a "nog" as his first word, where a
   // sentence starts: with nothing in front of it, or a finished sentence.
-  const NOG = new Set(%(after_nog)s);
   const spoken = () => {
     const text = heard().trim();
-    const next = /^nog\\s+([\\p{L}\\p{N}]+)/iu.exec(text);
     const starts = /(^|[.!?\\n])\\s*$/.test(before || '');
-    if (!next || !starts || /^\\d/.test(next[1]) || NOG.has(next[1].toLowerCase())) return text;
+    if (!starts || !/^nog(?![\\p{L}\\p{N}])/iu.test(text)) return text;
     return (text[0] === 'N' ? 'L' : 'l') + text.slice(1);
   };
   // His words in the box while he speaks, after what was there (as ask._after),
@@ -1850,7 +1842,6 @@ def install(db: NutritionDB) -> None:
         ui.run_javascript(_PICK_PHOTO_JS % {"camera": camera.id, "gallery": picker.id})
         ui.run_javascript(_VOICE_JS % {"mic": mic.id, "lang": voice_lang.id,
                                        "box": box.id,
-                                       "after_nog": json.dumps(AFTER_NOG),
                                        "quiet_ms": VOICE_QUIET_SECONDS * 1000,
                                        "first_ms": VOICE_FIRST_WORD_SECONDS * 1000})
         if timing.enabled():

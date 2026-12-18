@@ -15,10 +15,12 @@ of a product (``importer.off_photos``: its front photos and other uploads,
 not the label shots), or for a food without a barcode the front photos of
 products with its name (``importer.off_photo_search``). Claude looks at them
 once, on Fast, and says which would make the best small tile, with a box
-around the product to crop to (``pick``). Nothing is saved here except by
-``prepare``, which fetches the photo he chose (cropped if he kept the
-crop) into the photo folder, like an upload, and returns its name for the
-usual machinery (``upsert_food`` / ``set_food_photo``) to keep.
+around the product to crop to (``pick``), or that none shows the food
+(``NONE_FITS``): then nothing is picked, and a card or a new food gets no
+photo rather than one of something else (a house, 18 December). Nothing is
+saved here except by ``prepare``, which fetches the photo he chose (cropped
+if he kept the crop) into the photo folder, like an upload, and returns its
+name for the usual machinery (``upsert_food`` / ``set_food_photo``) to keep.
 
 The pick is a suggestion: he can choose any photo, and the crop is a
 switch he can turn off. The call counts toward the assistant's monthly
@@ -50,6 +52,7 @@ MAX_TOKENS = 400
 THINKING = {"type": "disabled"}
 MAX_SHOWN = 9                      # photos shown and looked at (a 3 x 3 grid)
 MIN_SIDE = 0.15                    # a crop narrower than this is not believed
+NONE_FITS = "none of the photos shows this food"   # Claude's pick was 0
 _FETCH_TIMEOUT = (3, 4)            # connect, read: a slow photo is skipped
 # Time limits, so the chooser never hangs: the SDK's own default is ten
 # minutes with two retries, and once a pick took longer than five minutes.
@@ -68,7 +71,10 @@ For a branded product prefer a photo of that product; for a dish or a plain \
 food, the clearest appetising photo of it. A photo marked as from the page \
 the food's values come from is the maker's or seller's own: take it when it \
 shows the product itself, but not when it is a logo, a banner, people or \
-something else. Call pick_photo once."""
+something else. Go by what a photo shows, not by its title: a photo site can \
+answer with a town or a building that shares a word with the food's name. When \
+none of the photos shows this food, pick 0: no photo is better than a photo \
+of something else. Call pick_photo once."""
 
 TERMS = {
     "name": "search_terms",
@@ -88,7 +94,8 @@ PICK = {
         "type": "object",
         "properties": {
             "number": {"type": "integer",
-                       "description": "The photo's number, as labelled."},
+                       "description": "The photo's number, as labelled; 0 when "
+                                      "none of them shows this food."},
             "crop": {"type": "object",
                      "description": "A box around the product, as fractions of "
                                     "the photo's width and height (0 to 1), with "
@@ -209,6 +216,8 @@ async def _ask_pick(db, name, photos, shown, client) -> Pick:
         number = int(answer.get("number"))
     except (TypeError, ValueError):
         return Pick(error="no photo number in the answer", cost=dollars)
+    if number == 0:
+        return Pick(error=NONE_FITS, cost=dollars)
     if not 1 <= number <= len(shown):
         return Pick(error=f"photo {number} does not exist", cost=dollars)
     return Pick(index=shown[number - 1][0], box=_box(answer.get("crop")),
