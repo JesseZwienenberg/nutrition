@@ -18,7 +18,7 @@ import asyncio
 import json
 from datetime import date, datetime, timezone
 
-from nicegui import app, background_tasks, run, ui
+from nicegui import Client, app, background_tasks, run, ui
 
 from nutrition.core import theme, timing
 
@@ -526,9 +526,14 @@ def _when(utc: str) -> str:
             else "yesterday " + at.strftime("%H:%M"))
 
 
+LAUNCHER_LABEL = "Ask the assistant"
+UNREAD_LABEL = "Ask the assistant: a new answer is ready"
+
+
 def _store() -> dict:
     """This tab's conversation: ``{"open": bool, "busy": bool, "messages":
-    [{"role", "text", "lookups", "cost", "error"}]}``."""
+    [{"role", "text", "lookups", "cost", "error"}]}``, and ``"unread"`` while
+    an answer that came with the chat put away is still unseen."""
     return app.storage.tab.setdefault("ask", {"open": False, "busy": False,
                                               "messages": []})
 
@@ -572,8 +577,14 @@ def install(db: NutritionDB) -> None:
     here["path"] = client.request.url.path if client.request is not None else ""
 
     launcher = ui.button(icon="forum", color=None).props(
-        'round unelevated aria-label="Ask the assistant"').classes(
+        f'round unelevated aria-label="{LAUNCHER_LABEL}"').classes(
         "ph-chat-fab").mark("ask-open")
+    with launcher:
+        # An answer came while the chat was put away: a dot until he opens it
+        # (18 December: he puts the chat away while it answers).
+        unread_dot = ui.element("span").classes("ph-chat-dot").props(
+            'aria-hidden="true"').mark("ask-unread")
+    unread_dot.set_visibility(False)
     panel = ui.element("div").classes("ph-chat").props(
         'role="dialog" aria-label="Assistant"')
     panel.set_visibility(False)
@@ -1578,9 +1589,32 @@ def install(db: NutritionDB) -> None:
         store["just_added"] = {"day": day, "ids": ids, **added}
         ui.navigate.to(f"/today/{day}")
 
+    def show_unread(state: dict) -> None:
+        """The dot on the chat button, while an answer is unseen. Takes the
+        state, so it also works while the socket is away for a moment: the
+        change goes out when it is back."""
+        unread = bool(state.get("unread"))
+        unread_dot.set_visibility(unread)
+        launcher.props(f'aria-label="{UNREAD_LABEL if unread else LAUNCHER_LABEL}"')
+
+    def answered() -> None:
+        """An answer came to a question asked on another page of this tab (he
+        moved on while it was coming): in the panel when that is open here,
+        else as the dot on the button."""
+        if panel.is_deleted or not client.has_socket_connection:
+            return
+        with panel:
+            state = _store()
+            if state["open"]:
+                draw()
+            show_unread(state)
+    client.ph_ask_answered = answered
+
     def show() -> None:
         state = _store()
         state["open"] = True
+        state.pop("unread", None)
+        show_unread(state)
         with timing.timed(f"chat opened on the server ({len(state['messages'])} "
                           "messages)"):
             panel.set_visibility(True)
@@ -1612,6 +1646,7 @@ def install(db: NutritionDB) -> None:
 
     async def send(text: str | None = None) -> None:
         state = _store()
+        tab = client.tab_id           # gone from the client once he leaves this page
         if coming["n"] > 0 and not state["busy"] and not await all_here():
             return
         question = (text if text is not None else box.value or "").strip()
@@ -1673,6 +1708,15 @@ def install(db: NutritionDB) -> None:
             chat_photos.give(state["messages"], answered, reply.picture["name"],
                              chat_photos.numbered(photos, reply.picture["photo_number"]))
         state["busy"] = False
+        if not state["open"]:
+            state["unread"] = True      # put away while it answered: a dot on the button
+        if not panel.is_deleted:
+            show_unread(state)
+        if tab is not None:             # he may be on another page of the app by now
+            for other in list(Client.instances.values()):
+                if other is not client and other.tab_id == tab:
+                    if tell := getattr(other, "ph_ask_answered", None):
+                        tell()
         if not client.has_socket_connection or panel.is_deleted:
             return
         with panel:
@@ -1860,6 +1904,7 @@ def install(db: NutritionDB) -> None:
             wanted = client.request.query_params.get("ask", "")
         except Exception:
             pass
+        show_unread(_store())       # an answer that came while he moved between pages
         if _store()["open"] or wanted:
             with panel:
                 show()
