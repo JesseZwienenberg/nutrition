@@ -318,7 +318,8 @@ What the tests are:
   (`ask.find_photos` -> `photopick.find`, into the *stored* proposal: the tab
   store keeps its own copy), `item["web_photo"]` + `web_box`, prepared on Add
   or Into my library (`ask._image_for`). When its values were read on a web
-  page that is not a shop's (`values_from` "web", `ask._values_page`), `find`
+  page by Claude (`values_from` "web", `ask._values_page`; a shop's page too,
+  when the app could not read it and so no shop's photo is on the card), `find`
   gets that page as `food["page"]` and `photopick.page_photo` reads its
   og:image through `chat._page_text` (Fast, counted as `photos`,
   `PAGE_SECONDS`), alongside the search terms and photo sites: it is the
@@ -456,7 +457,10 @@ What the tests are:
   cards for the other days, and the panel shows each as a message of its own
   (`ask._history` joins them into one turn). `pieces` on a new food makes one piece its
   portion (`chat_actions.portion_of`): above 1 a count (2 cupcakes), below 1 a share of
-  one whole thing (0.6 of a letter of 200 g: the letter is the portion, 18 December). `propose_remember` (`check_remember`,
+  one whole thing (0.6 of a letter of 200 g: the letter is the portion, 18 December).
+  With `piece_g` (one piece as the page or label of its values weighs it; `pieces` 1
+  counts here) the app sets the grams to pieces × piece_g and that piece is the portion
+  (`chat_actions._by_the_piece`: five zoute stengels of 7.5 g, 18 December). `propose_remember` (`check_remember`,
   `Reply.remember`) shows a line to remember; only his tap adds it to About you
   (`settings.remember`).
   **The card and after Add (13 December).** The panel asks with `estimate_later=True`:

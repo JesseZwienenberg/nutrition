@@ -291,6 +291,46 @@ async def test_a_product_to_log_from_an_ah_page_gets_them_too(seeded, ah):
         "label values from Albert Heijn (€ 2.29 for 200 g)")
 
 
+STENGELS = "https://www.ah.nl/producten/product/wi165099/ah-zoute-stengels-naturel"
+
+
+async def test_his_ah_link_that_ahs_app_does_not_answer_read_by_the_chat(seeded, ah):
+    """"Voeg vijf zoute stengels toe", then the link of AH's page "gebruik dit
+    als referentie" (18 December). AH's app did not answer, so the chat read
+    the page itself: its values, and its portion of 7.5 g as the weight of one
+    stengel, not the chat's own 2 g from the card before. The photo is then
+    looked for on that page first (``photopick.page_photo``)."""
+    from nutrition.pages import ask
+    db, _ = seeded
+    history = [{"role": "user", "content": "Voeg vijf zoute stengels toe aan de dag die "
+                                           "nu open staat."},
+               {"role": "assistant", "content": "Ik ben uitgegaan van ongeveer 2 g per "
+                                                "stengel, dus 10 g voor vijf."}]
+    read = NS(content=[
+        NS(type="server_tool_use", id="srv_1", name="web_fetch", input={"url": STENGELS}),
+        NS(type="web_fetch_tool_result", tool_use_id="srv_1", content=NS(
+            type="web_fetch_result", url=STENGELS, content=NS(
+                type="document", source=NS(type="text", media_type="text/plain",
+                                           data="Portiegrootte: 7,5 gram")))),
+        use("propose_log", {"items": [{
+            "name": "Zoute stengels naturel", "brand": "AH", "grams": 10, "pieces": 5,
+            "piece_g": 7.5, "values_from": "web", "source_url": STENGELS,
+            "price": 1.19, "price_grams": 150,
+            "per_100g": {"energy_kcal": 494, "protein_g": 11, "carbs_g": 63,
+                         "fat_g": 21, "saturated_g": 13, "sugar_g": 1.4,
+                         "fiber_g": 4.4, "salt_g": 2.13}}]})],
+        stop_reason="tool_use", usage=NS(input_tokens=5000, output_tokens=100))
+    reply = await chat.ask(db, history, f"{STENGELS} gebruik dit als referentie",
+                           client=Scripted(read))
+    assert ah.asked == ["165099"]                            # AH's app was asked first
+    item, = reply.proposal["items"]
+    assert chat_actions.source_text(item) == (
+        "values from ah.nl (read by Claude) · € 1.19 for 150 g")
+    assert (item["grams"], item["portion_g"], item["energy_kcal"]) == (37.5, 7.5, 185)
+    assert chat_actions.portion_of(item) == 7.5
+    assert "shop" not in item and ask._values_page(item) == STENGELS
+
+
 # --- on the card ---------------------------------------------------------------------
 async def test_the_card_shows_ahs_photo_and_into_my_library_keeps_it_all(
         seeded, user, monkeypatch, ah, no_off):
