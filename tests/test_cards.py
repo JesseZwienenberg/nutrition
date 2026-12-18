@@ -608,6 +608,19 @@ def test_notes_facts_offer_only_matching_library_foods(seeded):
     json.dumps(found)
 
 
+
+def test_a_note_finds_a_variation_by_its_own_name(seeded):
+    # "Inedit" is a variation of Bier: that one is offered, not the others.
+    db, ids = seeded
+    _note(db, "Inedit at the party")
+    offered = {f["id"]: f["name"] for f in
+               cards.notes_facts(db, TODAY)["library_foods_that_may_match"]}
+    assert offered == {ids["wit"]: "Bier - Inedit (Wit)"}
+    _note(db, "Bier at the party")                  # the product's name: every one
+    offered = {f["id"] for f in
+               cards.notes_facts(db, TODAY)["library_foods_that_may_match"]}
+    assert offered == {ids["pils"], ids["wit"], ids["zero"]}
+
 async def test_a_note_becomes_checked_entries(seeded):
     db, ids = seeded
     _note(db, "200 g chicken and oats")

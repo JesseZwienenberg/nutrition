@@ -678,7 +678,8 @@ _STOP = {"and", "with", "the", "een", "met", "van", "en", "of", "a", "an", "half
 def notes_facts(db: NutritionDB, today: date) -> dict:
     """Yesterday's note, what yesterday already has logged, and the library
     foods whose names match a word of the note (``foodsearch.rank``): the
-    only foods Claude may pick from."""
+    only foods Claude may pick from. A product's name offers all its
+    variations; a variation's own name ("snickers") offers that one."""
     from . import day_notes, foodsearch
 
     day = (today - timedelta(days=1)).isoformat()
@@ -690,7 +691,8 @@ def notes_facts(db: NutritionDB, today: date) -> dict:
     for word in re.findall(r"[^\W\d_]{3,}", note.lower()):
         if word in _STOP:
             continue
-        for food in foodsearch.rank(foods, word, limit=NOTE_PER_WORD)[0]:
+        for food in foodsearch.rank(foods, word, limit=NOTE_PER_WORD,
+                                    variations=foods)[0]:
             seen.setdefault(food["id"], food)
         if len(seen) >= NOTE_CANDIDATES:
             break
