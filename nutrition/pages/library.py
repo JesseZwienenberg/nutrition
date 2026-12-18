@@ -33,9 +33,13 @@ def render(db: NutritionDB) -> None:
 
         @ui.refreshable
         def grid() -> None:
-            foods = db.foods(only=state["only"])
-            if foods and state["term"].strip():
-                foods, _ = foodsearch.rank(foods, state["term"])
+            searching = bool(state["term"].strip())
+            # searching: every variation too (still one query), so one is
+            # found by its own name and shown as its own tile
+            rows = db.foods(only=state["only"], include_variations=searching)
+            foods = foodsearch.listed(rows) if searching else rows
+            if foods and searching:
+                foods, _ = foodsearch.rank(foods, state["term"], variations=rows)
                 if not foods:
                     ui.label(f'Nothing called “{state["term"].strip()}” here.'
                              ).classes("ph-muted text-sm").style("padding:12px 2px")

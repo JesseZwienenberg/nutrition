@@ -117,7 +117,11 @@ everything else.
   several of a product (brands, flavours, sizes), and **Make it a variation
   of…** puts a food that is on its own into a product you already have, or
   makes one new product of it and another food. Its name, values, photo and
-  everything you logged of it stay as they were.
+  everything you logged of it stay as they were. Searching finds a variation
+  by its own name too, here, in the add sheet and in every food picker:
+  "snickers" shows *Candy bar - Snickers* as a tile of its own, and tapping it
+  in the add sheet goes straight to the amount. Typing the product's name
+  ("candy bar") still shows the product once, and you pick the kind after.
 - **Worth a look** (on Foods, folded away, only when there is something):
   foods whose values don't add up. The calories don't go with the protein,
   carbs, fat and fibre (often kJ typed as kcal, or a per-portion number), or

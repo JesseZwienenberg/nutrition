@@ -787,7 +787,9 @@ def _day_header(db, state: dict) -> None:
 
 # --- add sheet (bottom-sheet food picker) ------------------------------------
 def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
-    foods = db.foods()
+    # every variation too, so a search finds one by its own name
+    variations = db.foods(include_variations=True)
+    foods = foodsearch.listed(variations)
     sheet_state = {"mode": "list", "food": None, "grams": 100.0, "planned": planned,
                    "recents": db.recent_foods(), "show_all": False,
                    "day_before": _day_before(state["day"]), "term": "", "fill": None}
@@ -807,7 +809,7 @@ def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
             card.style("height:88vh" if sheet_state["mode"] == "list" and foods
                        else "height:auto")
             if sheet_state["mode"] == "list":
-                _sheet_list(db, foods, sheet_state, body, dialog)
+                _sheet_list(db, foods, sheet_state, body, dialog, variations)
             elif sheet_state["mode"] == "variant":
                 _sheet_variant(db, sheet_state, body, dialog)
             elif sheet_state["mode"] == "custom":
@@ -875,10 +877,11 @@ def _sheet_tile(food: dict, title: str, sub: str, on_click) -> None:
         ui.label(sub).classes("ph-muted text-xs")
 
 
-def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
+def _sheet_list(db, foods, sheet_state, body, dialog, variations) -> None:
     """The first step of adding: the foods you logged lately (one tap picks the
     exact variation, at the amount you had last time), and a search over the
-    whole library. The library itself is only drawn on request: a tile for
+    whole library, which finds a variation by its own name too (``variations``,
+    see ``foodsearch.rank``). The library itself is only drawn on request: a tile for
     every food made the sheet slow to open and fourteen screens long."""
     with ui.row().classes("items-center justify-between w-full"):
         ui.label("Add planned food" if sheet_state["planned"] else "Add food").classes(
@@ -921,7 +924,9 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
 
     def pick(food: dict, grams: float | None = None) -> None:
         sheet_state["food"] = food
+        # a variation found by its own name (``variation_hit``) is chosen already
         sheet_state["mode"] = ("variant" if grams is None and food["group_id"]
+                               and not food.get("variation_hit")
                                and (food.get("variant_count") or 0) > 1 else "amount")
         if sheet_state["mode"] == "amount":
             # start from what you had of it the last time
@@ -942,7 +947,8 @@ def _sheet_list(db, foods, sheet_state, body, dialog) -> None:
         sheet_state["term"] = term
         with holder:
             if term:
-                shown, total = foodsearch.rank(foods, term, SHEET_RESULTS, boost)
+                shown, total = foodsearch.rank(foods, term, SHEET_RESULTS, boost,
+                                               variations=variations)
                 if not shown:
                     ui.label(f"Nothing called “{term}” in your foods.").classes(
                         "ph-muted text-sm").style("padding:18px 4px 6px")
@@ -1477,7 +1483,8 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     # (a plain row, no variant_count) — fall back to counting when absent
     # so "back" reliably returns to the variant step it came from.
     back_mode = "list"
-    if food["group_id"]:
+    # a variation found by its own name came straight from the search
+    if food["group_id"] and not food.get("variation_hit"):
         variant_count = food.get("variant_count")
         if variant_count is None:
             variant_count = len(db.product_variations(food["group_id"]))
