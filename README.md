@@ -506,7 +506,12 @@ barcode and the product photo. Not on Open Food Facts: it **searches the
 web** (Claude's own web search, at most three searches per question, from
 the Netherlands), for instance the shop's product page. Values it reads on a
 page show as "values from plus.nl (read by Claude)", and the app only
-accepts them from a page that search really found. Only when neither has
+accepts them from a page that search really found. That page's own photo of
+the product (the one a link to it shows, og:image) is then the first photo
+Claude looks at for the card's picture: Fast fetches the page (well under a
+cent, an estimate, in the budget under photos), and the photo is taken when
+it shows the product itself, not when it is a logo or a banner; then the
+usual photo search gives the picture. Only when neither has
 the product are the values estimated (Balanced or Best, see below). Your own
 values always come first.
 

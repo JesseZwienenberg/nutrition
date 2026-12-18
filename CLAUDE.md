@@ -43,7 +43,7 @@ nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no wr
 nutrition/chat_history.py  the chat's conversations kept for a day: as JSON without photos  pure
 nutrition/chat_photos.py   the photos in a conversation: which go along, numbered, which food gets which  pure
 nutrition/voice.py       a spoken question tidied (misheard words, punctuation) by Fast; never raises  uses db, no UI
-nutrition/photopick.py   a food's photo online (find: Open Food Facts + Openverse/Commons, search_terms), Claude's pick + crop, prepare, auto_photo; time limits TERMS/SEARCH/PICK_SECONDS  uses db, no UI
+nutrition/photopick.py   a food's photo online (find: the page its values come from (page_photo) + Open Food Facts + Openverse/Commons, search_terms), Claude's pick + crop, prepare, auto_photo; time limits TERMS/SEARCH/PICK/PAGE_SECONDS  uses db, no UI
 nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one call per card per day  uses db, no UI
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
@@ -110,7 +110,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -291,7 +291,15 @@ What the tests are:
   food on a card without his photo gets one looked up after the answer
   (`ask.find_photos` -> `photopick.find`, into the *stored* proposal: the tab
   store keeps its own copy), `item["web_photo"]` + `web_box`, prepared on Add
-  or Into my library (`ask._image_for`). Tests: `conftest.no_photo_search` stubs
+  or Into my library (`ask._image_for`). When its values were read on a web
+  page that is not a shop's (`values_from` "web", `ask._values_page`), `find`
+  gets that page as `food["page"]` and `photopick.page_photo` reads its
+  og:image through `chat._page_text` (Fast, counted as `photos`,
+  `PAGE_SECONDS`), alongside the search terms and photo sites: it is the
+  first candidate, marked as the page's, and the pick takes it only when it
+  shows the product (not a logo or a banner; an svg or an error page is never
+  a candidate: the API would refuse every photo). `_photos_after_add` passes
+  the page to `auto_photo` too (18 December). Tests: `conftest.no_photo_search` stubs
   `photopick.search_terms` and `importer.web_photos` (they would use a test's
   scripted client); mark a test `photo_search` to get the real ones. A
   `propose_log` may carry `together_name` and `as_one`: the card's "As one
