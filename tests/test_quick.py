@@ -3,6 +3,7 @@ The page's own code is tested in test_quick_js.py."""
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from nicegui.testing import User
@@ -157,6 +158,23 @@ async def test_the_page_and_its_worker_are_served(db, user: User):
     for name in main.QUICK_FILES:
         if name not in ("index.html", "sw.js"):
             assert (await user.http_client.get(f"/static/quick/{name}")).status_code == 200
+
+
+def test_the_search_goes_to_the_top_of_the_screen():
+    # Tapped on a phone, the keyboard covered the foods it found. The search sits
+    # in .q-find, a screen high, so a short result doesn't pull it back down, and
+    # it stops below the status bar (the page draws under it: viewport-fit=cover).
+    quick = Path(__file__).parents[1] / "nutrition" / "static" / "quick"
+    html = (quick / "index.html").read_text(encoding="utf-8")
+    start = html.index('<div class="q-find">')
+    block = html[start:html.index("\n  </div>", start)]
+    assert 'id="q-search"' in block and 'id="q-tiles"' in block
+    css = (quick / "quick.css").read_text(encoding="utf-8")
+    assert ".q-find { min-height: 100vh; }" in css
+    assert ".q-search { scroll-margin-top: calc(8px + env(safe-area-inset-top)); }" in css
+    js = (quick / "quick.js").read_text(encoding="utf-8")
+    focus = js.index("$('q-search').addEventListener('focus'")
+    assert "scrollIntoView({block: 'start'" in js[focus:focus + 600]
 
 
 async def test_log_food_on_the_app_icon_opens_the_quick_page(db, user: User):

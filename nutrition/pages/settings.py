@@ -8,6 +8,7 @@ from nicegui import ui
 from nutrition.core import theme, timing
 
 from .. import backlog, cards, chat, clock, daytypes, planner, settings
+from .. import ui as ui_
 from ..db import NutritionDB
 
 _FORMULA_TEXT = {
@@ -214,6 +215,9 @@ def render(db: NutritionDB) -> None:
                                 "to lose about 0.25 kg a week without losing muscle."
                 ).props(f'outlined dense autogrow maxlength={settings.ABOUT_ME_MAX} '
                         'aria-label="About you"').classes("w-full").mark("about-me")
+                # to the top when tapped: on a phone the keyboard covered what
+                # was being written, and Save under it
+                ui_.to_top_on_focus(about)
 
                 def save_about() -> None:
                     about.value = settings.set_about_me(db, about.value or "")

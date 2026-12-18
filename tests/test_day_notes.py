@@ -182,7 +182,7 @@ def _scrolls_to_the_top_on_a_phone(box) -> bool:
                and "scrollIntoView" in (listener.js_handler or "")
                and "pointer: coarse" in listener.js_handler
                for listener in box._event_listeners.values()) and (
-        "ph-note-box" in box.parent_slot.parent.classes)    # the card it brings up
+        {"ph-note-box", "ph-to-top"} <= set(box.parent_slot.parent.classes))  # the card it brings up
 
 
 async def test_on_a_phone_focusing_the_box_brings_the_note_to_the_top(db, user: User):

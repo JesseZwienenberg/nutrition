@@ -474,11 +474,12 @@ What the tests are:
   `foodsearch.rank` and `ui.fmt`; `tests/test_quick_js.py` runs them with node
   against the Python. Change one side, change both. Colours come from
   `theme.LIGHT`/`DARK` as CSS variables; no web fonts (it must open offline).
-- **A box that comes to the top of the screen when tapped** (the Foods search, so the
-  foods it finds show above the phone's keyboard): `ui.to_top_on_focus(box)`, with the
-  box and what it filters inside `ui.room_below()` (a screen high, or a short result
-  pulls the box back down). The day note on Today has its own phone-only version
-  (`today._NOTE_TO_TOP`).
+- **A box that comes to the top of the screen when tapped**, so what it finds or what
+  is typed shows above the phone's keyboard: `ui.to_top_on_focus(box)`, 8 px from the
+  top (`.ph-to-top`). The Foods search and About you in Settings; the day note on Today
+  brings its card (`around=True`) and on a phone only (`phone_only=True`). A search goes
+  inside `ui.room_below()` with what it filters (a screen high, or a short result pulls
+  the box back down). The quick page has its own copy (`quick.js`, `.q-find`).
 - **The add sheet and the pickers show a few foods, not all.** They ask
   `foodsearch.rank` for the best matches (`SHEET_RESULTS`, `PICKER_RESULTS`); do not go
   back to building a tile per food.

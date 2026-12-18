@@ -240,27 +240,6 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
-# On a phone the keyboard comes up over the lower half of the screen, and it
-# covered the note being written (the box is focused without scrolling to it).
-# So focusing the box scrolls the note to the top of the screen, and again once
-# the keyboard is up, which changes what is visible. As far as the page allows:
-# "Add note" at the very bottom ends just above the keyboard.
-_NOTE_TO_TOP = """(e) => {
-  if (!matchMedia('(hover: none) and (pointer: coarse)').matches) return;
-  const note = e && e.target && e.target.closest && e.target.closest('.ph-note-box');
-  if (!note) return;
-  note.style.scrollMarginTop = '12px';
-  const up = () => note.scrollIntoView({block: 'start', behavior: 'smooth'});
-  up();
-  const vv = window.visualViewport;
-  if (!vv) return;
-  let wait = null;
-  const again = () => { clearTimeout(wait); wait = setTimeout(up, 100); };
-  vv.addEventListener('resize', again);
-  setTimeout(() => vv.removeEventListener('resize', again), 1500);
-}"""
-
-
 # What a chat card just added or changed, in sight: a line can be screens below
 # the top where the page opens, on a phone above all, and new ones come last.
 # They go to the middle of what shows above the Undo bar, or else the phone's tab
@@ -298,7 +277,7 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
     the box without a change does the same. "Delete note" in the box removes
     the note at once, with Undo for a few seconds, rather than having to empty
     the box and save. On a phone, focusing the box scrolls the note to the top
-    of the screen, clear of the keyboard (``_NOTE_TO_TOP``)."""
+    of the screen, clear of the keyboard (``ui.to_top_on_focus``)."""
     note = {"text": day_notes.get_note(db, state["day"])}
 
     def restore(text: str) -> None:
@@ -332,13 +311,17 @@ def _day_note(db: NutritionDB, state: dict, top, bottom) -> None:
                         "margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere"
                     ).mark("day-note-text")
                 return
-            with theme.card(pad=18, cls="w-full ph-note-box"):
+            # On a phone the keyboard came up over the note being written (the
+            # box is focused without scrolling to it): focusing it brings the
+            # card to the top of the screen, clear of the keyboard. As far as the
+            # page allows: "Add note" at the very bottom ends just above it.
+            with theme.card(pad=18, cls="w-full ph-note-box ph-to-top"):
                 header("Note for this day" if has_note else "Add note")
                 area = ui.textarea(value=note["text"]).props(
                     f"outlined autogrow maxlength={day_notes.MAX_LENGTH}"
                     + (" autofocus" if editing else "")).classes(
                     "w-full").style("margin-top:6px").mark("day-note-input")
-                area.on("focus", js_handler=_NOTE_TO_TOP)
+                ui_.to_top_on_focus(area, around=True, phone_only=True)
 
                 def changed() -> bool:
                     # set_note strips the text, so trailing spaces are no change

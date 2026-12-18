@@ -159,16 +159,25 @@ async def test_add_sheet_keeps_its_height_for_a_few_search_results(seeded, user:
     assert sheet.style["height"] == "auto"
 
 
+def _goes_to_the_top(box) -> bool:
+    """``box`` brings itself to the top of the screen when it gets the focus, on
+    a computer too, 8 px from the edge."""
+    from nutrition.core import theme
+    return ("ph-to-top" in box.classes
+            and ".ph-to-top { scroll-margin-top:8px; }" in theme._CSS
+            and any(listener.type == "focus"
+                    and "scrollIntoView" in (listener.js_handler or "")
+                    and "pointer: coarse" not in listener.js_handler
+                    for listener in box._event_listeners.values()))
+
+
 async def test_the_foods_search_goes_to_the_top_of_the_screen(seeded, user: User):
     # Tapped on a phone, the keyboard covered the foods it found. (The test user
     # runs no JavaScript: this checks that the box carries the script, and that
     # the page goes on far enough below it with just one food found.)
     await user.open("/library")
     box = next(iter(user.find(marker="foods-search").elements))
-    assert "ph-to-top" in box.classes
-    assert box.style["scroll-margin-top"] == "8px"
-    assert any(listener.type == "focus" and "scrollIntoView" in (listener.js_handler or "")
-               for listener in box._event_listeners.values())
+    assert _goes_to_the_top(box)
     room = box.parent_slot.parent
     assert room.style["min-height"] == "100vh"
     _, ids = seeded
@@ -176,6 +185,12 @@ async def test_the_foods_search_goes_to_the_top_of_the_screen(seeded, user: User
     await user.should_see("Chicken breast")
     tile = next(iter(user.find(marker=f'foodtile-{ids["chicken"]}').elements))
     assert room in tile.ancestors()                # what it found is in there too
+
+
+async def test_about_you_goes_to_the_top_of_the_screen(db, user: User):
+    # On a phone the keyboard covered what was being written, and Save under it.
+    await user.open("/settings")
+    assert _goes_to_the_top(next(iter(user.find(marker="about-me").elements)))
 
 
 async def _scripts_with(user: User, url: str) -> set[str]:

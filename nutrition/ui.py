@@ -1104,11 +1104,14 @@ def undo_bar(text: str, on_undo, seconds: float = 7.0) -> None:
 
 
 # A box that comes to the top of the screen when it gets the focus (tapped,
-# clicked or tabbed to), so what it filters shows under it: on a phone above
-# the keyboard, on a computer as much of it as fits. Again while a phone's
-# keyboard comes up, which changes what is visible and makes the browser scroll
-# by itself (for at most 1.5 s, as the day note on Today does). It can only get
-# there when the page goes on far enough below it: see ``room_below``.
+# clicked or tabbed to), so what it filters or what is typed shows under it: on
+# a phone above the keyboard, on a computer as much of it as fits. What comes
+# up is the nearest element with the class ph-to-top: the box itself, or
+# something around it (the day note's card, with its title). 8 px from the top
+# (.ph-to-top in core/theme.py). Again while a phone's keyboard comes up, which
+# changes what is visible and makes the browser scroll by itself (for at most
+# 1.5 s). It can only get there when the page goes on far enough below it: see
+# ``room_below``. The quick page has its own copy (static/quick/quick.js, toTop).
 _TO_TOP_ON_FOCUS = """(e) => {
   const box = e && e.target && e.target.closest && e.target.closest('.ph-to-top');
   if (!box) return;
@@ -1123,15 +1126,21 @@ _TO_TOP_ON_FOCUS = """(e) => {
   setTimeout(() => vv.removeEventListener('resize', again), 1500);
 }"""
 
-TO_TOP_GAP = 8      # px between the top of the screen and a box brought there
+# The same on a touch screen only. (pointer: coarse) alone: Samsung Internet
+# reports hover on a touch screen too.
+_TO_TOP_ON_A_PHONE = _TO_TOP_ON_FOCUS.replace(
+    "(e) => {", "(e) => {\n  if (!matchMedia('(pointer: coarse)').matches) return;", 1)
 
 
-def to_top_on_focus(box):
+def to_top_on_focus(box, *, around: bool = False, phone_only: bool = False):
     """``box`` (a ``ui.input`` or ``ui.textarea``) scrolls to the top of the
-    screen when it gets the focus (``_TO_TOP_ON_FOCUS``). Put it and what it
+    screen when it gets the focus (``_TO_TOP_ON_FOCUS``). ``around``: not the
+    box comes up but the element around it that has the class ``ph-to-top``.
+    ``phone_only``: on a touch screen only. A search: put it and what it
     filters in ``room_below()``."""
-    box.classes("ph-to-top").style(f"scroll-margin-top:{TO_TOP_GAP}px")
-    box.on("focus", js_handler=_TO_TOP_ON_FOCUS)
+    if not around:
+        box.classes("ph-to-top")
+    box.on("focus", js_handler=_TO_TOP_ON_A_PHONE if phone_only else _TO_TOP_ON_FOCUS)
     return box
 
 

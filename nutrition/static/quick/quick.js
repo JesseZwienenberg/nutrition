@@ -592,6 +592,22 @@
     state.term = e.target.value || '';
     drawTiles();
   });
+  // Tapped, the search comes to the top of the screen, with the foods under it
+  // (above the keyboard); again while the keyboard comes up, which makes the
+  // browser scroll by itself. The app's own pages do the same
+  // (ui._TO_TOP_ON_FOCUS).
+  $('q-search').addEventListener('focus', function toTop(e) {
+    var box = e.target;
+    var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var up = function () { box.scrollIntoView({block: 'start', behavior: still ? 'auto' : 'smooth'}); };
+    up();
+    var vv = window.visualViewport;
+    if (!vv) return;
+    var wait = null;
+    var again = function () { clearTimeout(wait); wait = setTimeout(up, 100); };
+    vv.addEventListener('resize', again);
+    setTimeout(function () { vv.removeEventListener('resize', again); }, 1500);
+  });
   window.addEventListener('online', function () { sync(true); });
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
