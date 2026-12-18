@@ -171,10 +171,15 @@ PROPOSE_LOG = {
                               "pieces": {"type": "number",
                                          "description": "For a food that is not in "
                                                         "his library, when he names a "
-                                                        "count (2 cupcakes: 2): how "
-                                                        "many. grams stays the total; "
-                                                        "one piece becomes its "
-                                                        "portion."},
+                                                        "count or a share of one "
+                                                        "whole thing: how many of it "
+                                                        "he had (2 cupcakes: 2; 60% "
+                                                        "of a chocolate letter: 0.6; "
+                                                        "half a pizza: 0.5; three "
+                                                        "quarters of a baguette: "
+                                                        "0.75). grams stays what he "
+                                                        "had; one whole piece becomes "
+                                                        "its portion."},
                               "day": {"type": "string",
                                       "description": "Only when this item belongs to "
                                                      "another day than the call's day "
@@ -302,6 +307,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                  "description instead"}
             wanted.append(({**earlier_food(earlier),       # a new photo of it counts too
                             "photo_number": photo_number(item.get("photo_number")),
+                            "pieces": _pieces(item.get("pieces")),
                             "variation_of": item.get("variation_of")}, grams))
             continue
         name = without_shop(str(item.get("name") or "").strip())
@@ -375,7 +381,9 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                         "kcal_per_100": 0, "energy_kcal": 0})
             if food["photo_number"]:          # this photo of his is its picture
                 out[-1]["photo_number"] = food["photo_number"]
-            if food.get("pieces"):            # 2 cupcakes: one cupcake is the portion
+            if food.get("pieces") and grams / food["pieces"] <= MAX_GRAMS:
+                # 2 cupcakes: one cupcake is the portion; 60% of a letter of
+                # 200 g: the whole letter is
                 out[-1].update(pieces=food["pieces"],
                                portion_g=round(grams / food["pieces"], 1))
             if food.get("price") and food.get("price_grams"):
@@ -504,13 +512,18 @@ def photo_number(value) -> int | None:
     return number if number > 0 else None
 
 
+MIN_SHARE = 0.05       # a share of one whole thing below this is not believed
+
+
 def _pieces(value) -> float | None:
-    """How many pieces he had, when that is a believable count above one."""
+    """How many pieces he had, when that is a believable count above one or
+    a share of one whole piece (0.6 of a chocolate letter). Exactly one says
+    nothing: all he had is then the portion anyway."""
     try:
         pieces = float(value)
     except (TypeError, ValueError):
         return None
-    return pieces if 1 < pieces <= 100 else None
+    return pieces if 1 < pieces <= 100 or MIN_SHARE <= pieces < 1 else None
 
 
 def by_day(arguments: dict) -> list[dict] | str:
@@ -772,9 +785,14 @@ def energy_mismatch(values: dict, tolerance: float = 0.15) -> str | None:
 
 def portion_of(item: dict) -> float:
     """One portion of a new food on a card: one piece when he named a count
-    (and still has at least that much on the card), else all he had."""
+    (and still has at least that much on the card), the whole piece when he
+    named a share of it (60% of a chocolate letter of 200 g: 200 g, whatever
+    the grams on the card), else all he had."""
     piece = item.get("portion_g")
-    return piece if piece and piece <= item["grams"] else item["grams"]
+    if not piece:
+        return item["grams"]
+    share = 0 < (item.get("pieces") or 0) < 1
+    return piece if share or piece <= item["grams"] else item["grams"]
 
 
 def once(food: dict) -> dict:

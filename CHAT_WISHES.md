@@ -119,6 +119,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 - **A count is portions.** Two cupcakes that aren't in his library are one
   line of both together, and one cupcake is the food's portion: 2 portions,
   not 1. (12 December; `pieces` on the card, `chat_actions.portion_of`)
+- **A share is part of a portion.** 60% of a white chocolate letter of 200 g
+  that isn't in his library is 120 g, and the whole letter is the food's
+  portion: 0.6 portion, not 1 portion of 120 g. When there is no clear
+  portion, the entire thing is one portion. In his words: "when there is no
+  clear portion, just use the entire thing as one portion. So, one portion
+  should be 200 grams, meaning that if I add 120 grams, that the portion is
+  0.6." (18 December; `pieces` below 1 on the card, `chat_actions.portion_of`;
+  also for the same thing as once before, `same_as`)
 - **Je, not u.** And Dutch when he writes Dutch. (12 December: "uw
   Today-pagina"; in the instructions, and the app's own line is in his
   language)

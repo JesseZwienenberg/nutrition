@@ -365,7 +365,12 @@ for now, never those items again (to change them: propose_changes).
 een banaan"), still call propose_log once: give each item of another day \
 its own day, and he gets a card per day.
 - When he names a count of something that is not in his library (2 \
-cupcakes), it is one item with pieces 2 and the grams of both together.
+cupcakes), it is one item with pieces 2 and the grams of both together. \
+When he names a share of one whole thing that is not in his library (60% of \
+a chocolate letter of 200 g, half a pizza, three quarters of a baguette), \
+give that share as pieces (0.6, 0.5, 0.75) and as grams what he had (120): \
+the whole thing then becomes the food's portion. Without a count or a \
+share, leave pieces out.
 - When he corrects how you understood him in a way that will come back, or \
 tells you something lasting about how he eats, also call propose_remember \
 with one short line, in the same turn as the card.

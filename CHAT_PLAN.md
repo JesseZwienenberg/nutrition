@@ -84,6 +84,7 @@ after another.
 - [x] What was already added does not come back on the next card (in code).
 - [x] "Vandaag" is always today (in code).
 - [x] Two cupcakes are 2 portions, not 1.
+- [x] 60% of a chocolate letter of 200 g is 0.6 portion, not 1 (18 December).
 - [x] Corrections are remembered ("met bolletje bedoel ik…"): a card, and
   his tap adds the line to About you, where he can see and change it.
 - [x] Several days in one message: a card per day.

@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from nutrition import chat, chat_actions, settings
+from nutrition import chat, chat_actions, portions, settings
 from nutrition.db import today_iso
 from nutrition.pages import ask
 from tests.scenario import day
@@ -130,10 +130,55 @@ def test_two_cupcakes_are_two_portions(seeded):
     # he had only one after all: the portion is never more than what he had
     assert chat_actions.portion_of({"grams": 50, "portion_g": 60}) == 50
     assert chat_actions.portion_of({"grams": 180}) == 180
-    for odd in (1, 0, "x", None, 500):
+    for odd in (1, 0, "x", None, 500, 0.01, -0.5):
         plain = chat_actions.check(db, {"items": [{**CUPCAKES, "name": "Muffin",
                                                    "pieces": odd}]})["proposal"]
         assert "portion_g" not in plain["items"][0]
+
+
+LETTER = {"name": "Witte chocoladeletter", "grams": 120, "pieces": 0.6,
+          "description": "60% van een witte chocoladeletter van 200 g",
+          "per_100g": {"energy_kcal": 560, "protein_g": 6, "carbs_g": 58, "fat_g": 34}}
+
+
+def test_a_share_of_a_whole_thing_makes_the_whole_its_portion(seeded):
+    """60% of a chocolate letter of 200 g: 120 g, and one portion is the whole
+    letter, so 0.6 portion; not 1 portion of 120 g (18 December)."""
+    db, _ = seeded
+    card = chat_actions.check(db, {"items": [LETTER]})["proposal"]
+    item, = card["items"]
+    assert (item["grams"], item["pieces"], item["portion_g"]) == (120, 0.6, 200)
+    # Small / Normal / Large or a typed amount change what he had, not the letter
+    item["grams"] = 84
+    assert chat_actions.portion_of(item) == 200
+    item["grams"], item["choice"] = 120, "once"
+    chat_actions.apply(db, card)
+    entry = db.entries_for_day(today_iso())[-1]
+    food = db.get_food(entry["food_id"])
+    assert entry["grams"] == 120 and food["serving_grams"] == 200
+    assert portions.portions_of(entry["grams"], food["serving_grams"]) == 0.6
+    # a whole that weighs more than anything he could have is not believed
+    huge = chat_actions.check(db, {"items": [{**LETTER, "name": "Taart", "grams": 900,
+                                               "pieces": 0.05}]})["proposal"]
+    assert "portion_g" not in huge["items"][0]
+    assert chat_actions.portion_of(huge["items"][0]) == 900
+
+
+def test_a_share_of_something_logged_once_before_counts_too(seeded):
+    """The same thing as once before (same_as): its values come along, and a
+    count or a share he names still sets its portion."""
+    db, _ = seeded
+    card = chat_actions.check(db, {"items": [{**LETTER, "pieces": None}]})["proposal"]
+    card["items"][0]["choice"] = "once"
+    chat_actions.apply(db, card)
+    once_id = db.once_foods()[0]["id"]
+    again = chat_actions.check(db, {"items": [{"same_as": once_id, "grams": 80,
+                                               "pieces": 0.4}]})["proposal"]
+    item, = again["items"]
+    assert (item["values_from"], item["portion_g"]) == ("earlier", 200)
+    plain = chat_actions.check(db, {"items": [{"same_as": once_id, "grams": 80}]}
+                               )["proposal"]
+    assert chat_actions.portion_of(plain["items"][0]) == 80
 
 
 # --- something to remember ---------------------------------------------------------------------
