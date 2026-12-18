@@ -576,10 +576,17 @@ def food_picker_dialog(db, foods: list[dict], on_pick, *,
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
-            "width:92vw;max-width:560px;max-height:88vh;overflow-y:auto;padding:18px"):
+            "width:92vw;max-width:560px;max-height:88vh;overflow-y:auto;padding:18px"
+            ).mark("food-picker") as card:
 
         @ui.refreshable
         def body() -> None:
+            # The food list keeps the picker at full height, as Today's add
+            # sheet does: the dialog is centred, so a picker that shrank around
+            # one or two search results slid down the screen, under a phone's
+            # keyboard. The "which variation?" step fits its content.
+            card.style("height:88vh" if state["mode"] == "list" and foods
+                       else "height:auto")
             if state["mode"] == "list":
                 _picker_list(foods, state, body, dialog, title, on_pick)
             else:
@@ -602,7 +609,8 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
         return
 
     search = ui.input(placeholder=f"Search {len(foods)} foods…").props(
-        "outlined dense rounded clearable debounce=200").classes("w-full")
+        "outlined dense rounded clearable debounce=200").classes("w-full").mark(
+        "picker-search")
     grid_holder = ui.element("div").classes("w-full")
 
     def draw(term: str = "") -> None:
