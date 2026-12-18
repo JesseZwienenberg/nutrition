@@ -107,13 +107,18 @@ _SMALL = ("van", "de", "het", "the", "mijn", "my")
 _STORES = ("ah", "albert", "heijn", "jumbo", "lidl", "aldi")
 _JUST_AS_GOOD = {"biertje": "bier", "wijntje": "wijn", "eitje": "ei"}
 # Which kind it is, not another thing: "melk" is his "Halfvolle melk" when that
-# is the only one. Not "gedroogde", "gerookte", "zero": those are another thing.
+# is the only one, "kiwi" his "Kiwi Green" (shops name things in English too).
+# Not "gedroogde", "gerookte", "zero", "dried", "smoked", "light": another thing.
 _KINDS = frozenset(
     "halfvolle halfvol volle vol magere mager griekse turkse franse hollandse jong jonge "
     "belegen oud oude extra zwart zwarte wit witte rood rode groen groene geel gele blauw "
-    "blauwe bruin bruine volkoren meergranen naturel puur pure biologisch biologische bio "
-    "vers verse groot grote klein kleine gekookt gekookte rauw rauwe ongekookt ongekookte "
-    "gezouten ongezouten".split())
+    "blauwe bruin bruine goud gouden volkoren meergranen naturel puur pure biologisch "
+    "biologische bio vers verse groot grote klein kleine gekookt gekookte rauw rauwe "
+    "ongekookt ongekookte gezouten ongezouten "
+    "semi skimmed lean greek turkish french dutch young mature matured aged old black "
+    "white red green yellow gold blue brown wholemeal wholegrain wholewheat multigrain "
+    "plain natural dark organic fresh large big small cooked boiled raw uncooked salted "
+    "unsalted".split())
 # In a name, but mostly unsaid: "(rauw)", "180 g", "10%", "48+", "6 stuks".
 _WEIGHT = r"\([^)]*\)|\d+(?:[.,]\d+)?\s*(?:g|gr|gram|kg|ml|cl|dl|l|liter)\b"
 _ASIDE = re.compile(_WEIGHT + r"|\d+(?:[.,]\d+)?\s*(?:%|\+|(?:st|stuks?)\b)", re.I)
