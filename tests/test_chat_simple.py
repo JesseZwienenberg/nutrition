@@ -333,6 +333,28 @@ def test_one_word_of_a_name_is_not_enough_for_another_thing(db):
     assert card(db, "aardbeien") == (0, {berries: 150})
 
 
+def test_a_word_for_its_kind_may_be_left_out_in_english_too(db):
+    """18 December: "plan twee kiwi's" went to Claude for his "Kiwi Green"."""
+    db.db.execute("DELETE FROM foods")
+    kiwi = add(db, "Kiwi Green", 75, brand="Zespri")
+    milk = add(db, "Semi skimmed milk", 250, "glas")
+    yoghurt = add(db, "Greek yoghurt", 150)
+    reply = chat_simple.answer(db, "plan twee kiwi's")
+    assert reply.proposal["planned"] and [(i["food_id"], i["grams"]) for i in
+                                          reply.proposal["items"]] == [(kiwi, 150)]
+    assert card(db, "nog een kiwi") == (0, {kiwi: 75})
+    assert card(db, "glas milk en yoghurt") == (0, {milk: 250, yoghurt: 150})
+    # another thing, not another kind
+    for name, words in (("Dried apricots", "apricots"), ("Smoked salmon", "salmon"),
+                        ("Cola light", "cola"), ("Kiwi smoothie", "smoothie")):
+        add(db, name)
+        assert card(db, words) is None, words
+    # two kinds of it: which one?
+    add(db, "Kiwi Gold", 85, brand="Zespri")
+    assert card(db, "kiwi") is None
+    assert card(db, "kiwi green") == (0, {kiwi: 75})
+
+
 def test_every_food_goes_by_its_own_name_and_by_no_other(shelf):
     """Whatever he types of a name: that food, or Claude. Never another one."""
     db, _ = shelf

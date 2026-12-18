@@ -398,8 +398,8 @@ without AI* under it. You add it with **Add**, like any card.
   is, the answer says what it took: two portions of 38 g.
 - **Which food.** By its name in your library, written together or apart
   ("krentenbiscuit", "krenten biscuits"). The shop, what is between
-  brackets and a word like "halfvolle" can be left out when only one food fits
-  ("glas melk"). Of a product with variations it takes the one you had last, and
+  brackets and a word like "halfvolle" or "green" can be left out when only one
+  food fits ("glas melk", "twee kiwi's" for Kiwi Green). Of a product with variations it takes the one you had last, and
   says so.
 - **Which day.** Today, or the day whose page you are on. Or say it: gisteren,
   eergisteren, gisteravond, maandag (the last one before today).

@@ -54,6 +54,8 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   have had at once ("Dit zou ook wel zonder AI moeten kunnen.", 18 December).
   Now "plan" makes a card of planned foods without AI. Asked whether "morgen",
   "overmorgen" and weekdays ("plan zaterdag een pizza") should work too: "Ja".
+  Later that day "plan twee kiwi's" went to Claude for his "Kiwi Green" ("Dit
+  kon zonder AI."): a word for the kind may be left out in English too.
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)
