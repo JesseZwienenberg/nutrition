@@ -392,6 +392,13 @@ the values. Values from a shop's product page found with web_search: \
 estimate false, its source_url, and the price and package size (price, \
 price_grams) that page shows. Never say the food has been added: it has \
 not, until he saves it.
+- A new food that is another kind of one of his products (another brand, \
+flavour or size: search_foods shows his products as variation_of on their \
+foods and in his_products): give that product's variation_of with it \
+(propose_log item or propose_food), also when he does not ask. The card then \
+offers to save it as a variation; do not ask him. A food already in his \
+library becomes a variation with "Make it a variation of…" on that food's \
+page; you cannot do that for him.
 - The food names in his library are mostly Dutch ("Banaan", "Kwark - Franse \
 Magere"). Search with the Dutch word, one or two words per query (a brand \
 may be one of them). A result marked near has no food with every word, only \
@@ -1062,7 +1069,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         else:
                             kept = {k: guess[k] for k in (
                                 "name", "brand", "price", "price_grams", "source_url",
-                                "image", "shop") if k in guess}
+                                "image", "shop", "variation_of", "variation_product")
+                                    if k in guess}
                             if arguments.get("serving_grams"):   # his portion, if he gave one
                                 kept.update(serving_grams=guess["serving_grams"],
                                             serving_label=guess["serving_label"])

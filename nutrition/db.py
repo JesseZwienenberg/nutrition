@@ -827,6 +827,43 @@ class NutritionDB:
         """Adds a new food as another variation of an existing product."""
         return self.upsert_food({**data, "group_id": group_id})
 
+    @_atomic
+    def join_product(self, food_id: int, other_id: int, product_name: str = "") -> int:
+        """Makes ``food_id``, a food of its own, a variation of the product
+        ``other_id`` belongs to. When ``other_id`` is a food of its own too, a
+        new product named ``product_name`` holds both, ``other_id`` as its
+        default. Only the grouping changes: each food keeps its name, values,
+        photo and log entries, and its earlier versions (``version_of``) join
+        too, so an earlier day shows the same product name. Both must be in
+        the library, and both foods or both meals. Returns the product's id;
+        ``ValueError`` (with a sentence for him) when it can't be done."""
+        if food_id == other_id:
+            raise ValueError("A food can't be a variation of itself.")
+        found = self.get_foods([food_id, other_id])
+        food, other = found.get(food_id), found.get(other_id)
+        if not food or not other or food["archived"] or other["archived"]:
+            raise ValueError("Both must be in your library.")
+        if food["group_id"]:
+            raise ValueError(f'{variation_label(food)} is a variation of a product '
+                             "already.")
+        if bool(food["is_meal"]) != bool(other["is_meal"]):
+            raise ValueError("A meal and a food can't be variations of one product.")
+        group_id = other["group_id"]
+        if group_id and (self.get_product(group_id) or {}).get("archived", 1):
+            raise ValueError("That product is no longer in your library.")
+        joining = [food_id]
+        if not group_id:
+            name = (product_name or "").strip()
+            if not name:
+                raise ValueError("Give the new product a name.")
+            group_id = self.create_product(name, other_id)
+            joining.append(other_id)
+        marks = ",".join("?" * len(joining))
+        self.db.execute(
+            f"UPDATE foods SET group_id = ? WHERE id IN ({marks}) OR version_of IN ({marks})",
+            (group_id, *joining, *joining))
+        return group_id
+
     def get_product(self, group_id: int) -> dict | None:
         return self.db.query_one("SELECT * FROM products WHERE id = ?", (group_id,))
 

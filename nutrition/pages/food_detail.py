@@ -13,7 +13,7 @@ from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered, variation_label)
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
 from ..photo_crop import open_crop_dialog
-from ..ui import (confirm_dialog, fmt, fmt_price, food_square, food_thumb,
+from ..ui import (confirm_dialog, fmt, fmt_price, food_picker_dialog, food_square, food_thumb,
                   nutrient_breakdown, nutrient_pie_chart, rank_color,
                   portion_inputs, serving_text, nutrient_menu)
 from .ask import where as ask_where
@@ -369,6 +369,55 @@ def _start_product(db, food_id: int, food_name: str, is_meal: bool) -> None:
     dialog.open()
 
 
+def _join_product(db, food: dict) -> None:
+    """"Make it a variation of…": pick the product (or another food of its
+    own) in the library that this food, one of its own, belongs with. Only
+    foods with foods, meals with meals."""
+    others = [f for f in db.foods() if f["id"] != food["id"]
+              and bool(f["is_meal"]) == bool(food["is_meal"])]
+    food_picker_dialog(db, others, lambda other: _join_dialog(db, food, other),
+                       title="A variation of…", whole_products=True)
+
+
+def _join_dialog(db, food: dict, other: dict) -> None:
+    """Confirm, and for two foods of their own name the product that will
+    hold both (left blank on purpose, see ``_start_product``). Only the
+    grouping changes: its name, values, photo and log stay as they are."""
+    grouped = bool(other["group_id"])
+    product = other["group_name"] if grouped else ""
+    with ui.dialog() as dialog, ui.card().style(
+            "padding:20px;min-width:320px;max-width:90vw"):
+        ui.label(f"A variation of {product}" if grouped else "One product for both"
+                 ).classes("ph-display text-xl")
+        ui.label(f'"{food["name"]}" becomes a variation of {product}.' if grouped else
+                 f'"{food["name"]}" and "{other["name"]}" become variations of one '
+                 "new product.").classes("text-sm").style("margin-top:4px")
+        ui.label("Names, values, photos and what you logged stay as they are."
+                 ).classes("ph-muted text-xs").style("margin-top:2px")
+        name_input = None
+        if not grouped:
+            name_input = ui.input(
+                "Product name", placeholder='General, e.g. "Eiwitreep" — not one '
+                "of the two").props("outlined dense autofocus").classes(
+                "w-full").style("margin-top:10px").mark("join-product-name")
+
+        def confirm() -> None:
+            try:
+                db.join_product(food["id"], other["id"],
+                                name_input.value if name_input else "")
+            except ValueError as problem:
+                ui.notify(str(problem), type="warning")
+                return
+            dialog.close()
+            ui.navigate.reload()
+        with ui.row().classes("w-full justify-end gap-2").style("margin-top:14px"):
+            ui.button("Cancel", on_click=dialog.close).props(
+                "flat no-caps color=grey-7")
+            ui.button("Make it a variation", icon="call_merge", on_click=confirm).props(
+                "unelevated no-caps color=primary").mark("join-product-confirm")
+    dialog.open()
+
+
 def _rename_product_dialog(db, group_id: int, current_name: str,
                            on_saved) -> None:
     with ui.dialog() as dialog, ui.card().style(
@@ -409,10 +458,15 @@ def _variations_section(db, food: dict, food_id: int,
              "own recipe).").classes("ph-muted text-xs")
     with theme.card(pad=16, cls="w-full"):
         if not food["group_id"]:
-            ui.button("Add a variation", icon="add", on_click=lambda: (
-                _start_product(db, food_id, food["name"],
-                               bool(food["is_meal"])))).props(
-                "unelevated no-caps color=primary")
+            with ui.row().classes("gap-2 w-full"):
+                ui.button("Add a variation", icon="add", on_click=lambda: (
+                    _start_product(db, food_id, food["name"],
+                                   bool(food["is_meal"])))).props(
+                    "unelevated no-caps color=primary")
+                # it belongs with a product (or a food) already in the library
+                ui.button("Make it a variation of…", icon="call_merge",
+                          on_click=lambda: _join_product(db, food)).props(
+                    "outline no-caps color=primary").mark("join-product")
             return
 
         def toggle_included(fid: int, checked: bool) -> None:

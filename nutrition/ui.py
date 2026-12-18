@@ -562,15 +562,17 @@ def popup_scripts() -> None:
 
 
 def food_picker_dialog(db, foods: list[dict], on_pick, *,
-                       title: str = "Add food") -> None:
+                       title: str = "Add food", whole_products: bool = False) -> None:
     """A search box + image grid of ``foods`` to pick from — the same visual
     picker Today's add-food sheet uses, reused wherever else a food needs
     picking (Plan a day, Compare) instead of a plain text dropdown. Tapping a
     food belonging to a multi-variation product asks which variation first;
     either way ``on_pick(food)`` fires exactly once, with the concrete food
     row (never a bare id), once a specific food is resolved — the dialog is
-    already closed by then."""
-    state: dict = {"mode": "list", "food": None}
+    already closed by then. ``whole_products``: a product is picked as a
+    whole (its row, with ``group_id``), without asking which variation; its
+    tile says how many it has."""
+    state: dict = {"mode": "list", "food": None, "whole": whole_products}
 
     with ui.dialog().props("persistent") as dialog, ui.element("div").classes(
             "ph-card").style(
@@ -618,7 +620,8 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
                     "padding-top:10px"):
                 for f in shown:
                     def pick(food=f):
-                        if food["group_id"] and (food.get("variant_count") or 0) > 1:
+                        if (food["group_id"] and (food.get("variant_count") or 0) > 1
+                                and not state["whole"]):
                             state["food"] = food
                             state["mode"] = "variant"
                             body.refresh()
@@ -645,7 +648,10 @@ def _picker_list(foods, state, body, dialog, title, on_pick) -> None:
                                 ui.label("ESTIMATE")
                         ui.label(display_name(f)).classes(
                             "text-sm font-medium").style("margin-top:6px")
-                        ui.label(f'per {fmt(f["serving_grams"], "g")} g').classes(
+                        count = f.get("variant_count") or 0
+                        ui.label(f"{count} variation{'' if count == 1 else 's'}"
+                                 if state["whole"] and f["group_id"] else
+                                 f'per {fmt(f["serving_grams"], "g")} g').classes(
                             "ph-muted text-xs")
             if total > len(shown):
                 with ui.row().classes("items-center justify-between w-full").style(

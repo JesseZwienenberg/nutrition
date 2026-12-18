@@ -217,6 +217,65 @@ def test_archiving_variations_keeps_the_product_consistent(db):
     assert db.get_food(plain)["archived"] == 1
 
 
+def test_a_food_of_its_own_joins_a_product_with_its_log(db):
+    pils = db.upsert_food({"name": "Pils", **nutrients(energy_kcal=43)})
+    gid = db.create_product("Bier", pils)
+    wit = db.add_variation(gid, {"name": "Wit"})
+    weizen = db.upsert_food({"name": "Grolsch Weizen", "image_path": "w.jpg",
+                             **nutrients(energy_kcal=46)})
+    entry = db.add_entry(day(3), weizen, 300)
+    # the day before a change keeps a version of it, which joins too
+    db.upsert_food({**db.get_food(weizen), "energy_kcal": 48}, weizen, from_day=day(1))
+    version = db.entries_for_day(day(3))[0]["food_id"]
+    assert version != weizen
+
+    assert db.join_product(weizen, wit) == gid             # any variation names the product
+    food = db.get_food(weizen)
+    assert (food["group_id"], food["group_name"], food["name"], food["image_path"],
+            food["energy_kcal"]) == (gid, "Bier", "Grolsch Weizen", "w.jpg", 48)
+    assert db.get_product(gid)["default_food_id"] == pils          # the default stays
+    assert names(db.product_variations(gid)) == ["Pils", "Grolsch Weizen", "Wit"]
+    row = db.entries_for_day(day(3))[0]
+    assert (row["entry_id"], row["grams"], dbmod.variation_label(row)) == (
+        entry, 300, "Bier - Grolsch Weizen")
+    assert db.get_food(version)["group_id"] == gid
+    assert "Grolsch Weizen" not in names(db.foods())          # one tile: the product's
+
+
+def test_two_foods_of_their_own_become_one_product(db):
+    caramel = db.upsert_food({"name": "Barebells Caramel"})
+    peanut = db.upsert_food({"name": "Barebells Salty Peanut"})
+    db.add_entry(day(0), peanut, 55)
+    with pytest.raises(ValueError, match="name"):
+        db.join_product(peanut, caramel)                   # a new product needs a name
+    assert db.get_food(caramel)["group_id"] is None        # and nothing changed
+
+    gid = db.join_product(peanut, caramel, "  Eiwitreep ")
+    assert db.get_product(gid)["name"] == "Eiwitreep"
+    assert db.get_product(gid)["default_food_id"] == caramel       # the one picked
+    assert names(db.product_variations(gid)) == ["Barebells Caramel",
+                                                  "Barebells Salty Peanut"]
+    assert dbmod.variation_label(db.entries_for_day(day(0))[0]) == (
+        "Eiwitreep - Barebells Salty Peanut")
+
+
+def test_what_cannot_join_a_product(db, pantry):
+    a, b, c = pantry
+    gid = db.create_product("AB", a)
+    meal = db.save_meal("Mix", "", [{"food_id": c, "grams": 100}])
+    gone = db.upsert_food({"name": "Gone"})
+    db.archive_food(gone)
+    for food_id, other_id, why in ((b, b, "itself"), (a, b, "already"),
+                                   (meal, a, "meal"), (b, meal, "meal"),
+                                   (gone, a, "library"), (b, gone, "library")):
+        with pytest.raises(ValueError, match=why):
+            db.join_product(food_id, other_id, "X")
+    db.archive_variation(a)                               # its product goes with it
+    with pytest.raises(ValueError):
+        db.join_product(b, a)
+    assert db.get_food(b)["group_id"] is None and db.get_product(gid)["archived"] == 1
+
+
 def test_meal_variation_keeps_its_group_when_edited(db, pantry):
     a, _, _ = pantry
     first = db.save_meal("Pizza salami", "", [{"food_id": a, "grams": 100}])

@@ -424,6 +424,25 @@ chocoladereep willen hebben. Kun je dit voor mij veranderen?"
 - **For building:** linking the existing food to the product keeps its log
   entries with it; a copy as a new variation would leave the old food and its
   entries behind. And as always: through a card he confirms.
+- **18 December, again:** he added a protein bar through the chat, and it
+  became a food of its own next to his product of protein bars. "I want to be
+  able to add this new food item as a variant of protein bar. Maybe if the
+  chat recognizes that it is a variant of an already existing product it can
+  immediately suggest adding it as a variant instead of a separate product."
+- **Built (18 December):**
+  - A new food the chat proposes (a line of a card to log, or Check and save)
+    carries `variation_of` when it is another kind of one of his products.
+    `search_foods` shows his products: `variation_of` on a variation's hit, and
+    `his_products` (all of them, foods only) when a query found nothing. The
+    card has a switch "As a variation of …", on; saving opens the food form
+    as a new variation of that product. The model is told to give it also
+    when he doesn't ask. A wrong id is dropped, not sent back.
+  - An existing food joins a product on its own page: "Make it a variation
+    of…" (`db.join_product`). It keeps its entries, values and photo; with
+    another food of its own, a new product holds both. Not through the chat:
+    the chat tells him where to do it.
+  - Bench: `variant` (he asks) is no longer a gap; `variant-vanzelf` (he
+    doesn't ask) is new. Both right on Fast (18 December, $0.006).
 
 ### 13 December: the microphone drops the end, and adding to the box works badly
 

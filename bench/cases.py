@@ -297,8 +297,21 @@ def variation_of(product: str):
     def check(r):
         food = r.reply.new_food or {}
         return (None if food.get("variation_of") == r.ids["product:" + product]
-                else "kan nog niet: de kaart kent geen variant")
+                else f"niet als variant: {food.get('variation_product') or 'geen'}")
     return f"als variant van {product}", check
+
+
+def new_variation_of(words: str, product: str):
+    """A new food on the card, its name holding one of ``words``, offered as a
+    variation of his ``product`` without him asking."""
+    def check(r):
+        for i in _items(r):
+            if not i.get("food_id") and re.search(words, i["name"].lower()):
+                return (None if i.get("variation_of") == r.ids["product:" + product]
+                        else f'{i["name"]}: als variant van '
+                             f'{i.get("variation_product") or "geen product"}')
+        return f"{_show(r)}"
+    return f"{words}: aangeboden als variant van {product}", check
 
 
 def meal(parts: dict[str, tuple[float, float]]):
@@ -624,5 +637,11 @@ def cases() -> list[Case]:
         Case("variant", "Een nieuw product als variant van een bestaand product",
              [Turn("Voeg Tony's Chocolonely melk toe aan mijn bibliotheek als variant "
                    "van Chocoladereep")],
-             [variation_of("Chocoladereep")], "13 dec: varianten", gap=True),
+             [variation_of("Chocoladereep")], "13 dec: varianten"),
+        Case("variant-vanzelf", "Hoort een nieuw product bij een van zijn producten, dan "
+                                "biedt de kaart het als variant aan, ook ongevraagd",
+             [Turn("Ik heb een reep Tony's Chocolonely melk gegeten")],
+             [card(), has_new("tony|melkchocolade", 175, 185, "off"),
+              new_variation_of("tony|melkchocolade", "Chocoladereep"), lines(1)],
+             "18 dec: voorstellen als variant"),
     ]

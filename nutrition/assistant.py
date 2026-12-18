@@ -130,10 +130,18 @@ def get_goals(db: NutritionDB) -> dict:
 
 MAX_QUERIES = 8          # things to look up in one search_foods call
 NEAR_HITS = 4            # foods offered when no name holds every word
+MAX_PRODUCTS = 60        # his products listed when something is not in his library
+
+
+def _product_of(f: dict) -> int | None:
+    """The product (of foods, not meals) that ``f`` is a variation of."""
+    return f["group_id"] if f.get("group_id") and f.get("group_name") and not f[
+        "is_meal"] else None
 
 
 def _hit(f: dict) -> dict:
     return {"food_id": f["id"], "name": variation_label(f),
+            **({"variation_of": _product_of(f)} if _product_of(f) else {}),
             "kind": "meal" if f["is_meal"] else "food",
             # The column is serving_grams: one portion, what the + button adds.
             "portion_g": (_round(f["serving_grams"]) if f.get("serving_grams")
@@ -170,6 +178,19 @@ def _find(foods: list[dict], query: str, limit: int) -> tuple[list[dict], int, b
     return near, 0, bool(near)
 
 
+def his_products(foods: list[dict]) -> list[dict]:
+    """His products of foods (not meals), A-Z: a general food that holds
+    variations, ``{"variation_of": its id, "product": name, "variations": n}``."""
+    found: dict[int, dict] = {}
+    for f in foods:
+        gid = _product_of(f)
+        if gid:
+            found.setdefault(gid, {"variation_of": gid, "product": f["group_name"],
+                                   "variations": 0})["variations"] += 1
+    return sorted(found.values(),
+                  key=lambda p: foodsearch.normalize(p["product"]))[:MAX_PRODUCTS]
+
+
 def search_foods(db: NutritionDB, query: str = "", limit=None, queries=None) -> dict:
     """Foods in his library, by name, product or brand. Look up everything
     you need in ONE call: ``queries`` is a list, one entry per thing he named
@@ -178,7 +199,11 @@ def search_foods(db: NutritionDB, query: str = "", limit=None, queries=None) -> 
     its foods are only similar, so use one only when it is the same thing he
     means. ``eaten_before`` lists things he logged just once before (not in
     his library): to log one again with the same values, give its ``once_id``
-    as ``same_as`` in propose_log."""
+    as ``same_as`` in propose_log. A food that is a variation of one of his
+    products has ``variation_of``, and when something is not in his library
+    ``his_products`` lists all of them (a general food with brands, flavours
+    or sizes as variations): a new food that is another kind of one of them
+    gets its ``variation_of`` in propose_log or propose_food."""
     foods = db.foods(include_variations=True)
     asked = [str(q).strip() for q in queries] if isinstance(queries, list) else None
     if asked is not None:
@@ -204,10 +229,14 @@ def search_foods(db: NutritionDB, query: str = "", limit=None, queries=None) -> 
                                  "kcal_per_100g": _round(o["energy_kcal"]),
                                  "an_estimate": bool(o["is_estimate"])}
                                 for o in before]} if before else {})})
-        return {"results": results}
+        products = (his_products(foods) if any(not r["matches_in_total"] for r in results)
+                    else [])
+        return {"results": results, **({"his_products": products} if products else {})}
     found, total, near = _find(foods, query, _limit(limit, 10))
+    products = his_products(foods) if not total else []
     return {"matches_in_total": total, **({"near": True} if near else {}),
-            "foods": [_hit(f) for f in found]}
+            "foods": [_hit(f) for f in found],
+            **({"his_products": products} if products else {})}
 
 
 RANGE_SECONDS = 10   # the most the chat waits for a shop's range (or the list of it)

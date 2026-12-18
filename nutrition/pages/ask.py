@@ -24,7 +24,7 @@ from nutrition.core import theme, timing
 
 from .. import (chat, chat_actions, chat_history, chat_photos, chat_simple, clock, labels,
                 photopick, settings, voice)
-from ..db import NutritionDB, today_iso
+from ..db import NutritionDB, today_iso, variation_label
 from ..shops import SHOPS
 from ..ui import fmt, food_thumb
 from .library import _food_form, _meal_dialog
@@ -372,6 +372,28 @@ def _shop_photo(item: dict) -> str:
     """The shop's own photo of a new food on a card, from its range or its
     product page (``shop``): its picture, so no photo is looked up for it."""
     return item.get("image", "") if item.get("shop") else ""
+
+
+def _variation_switch(food: dict, marker: str) -> None:
+    """The chat saw that a new food on a card is another kind of one of his
+    products: saved into his library, it becomes a variation of it, unless
+    he switches that off."""
+    ui.switch(f'As a variation of {food.get("variation_product", "")}',
+              value=food.get("as_variation", True),
+              on_change=lambda e: food.update(as_variation=bool(e.value))).props(
+        "dense color=primary").classes("text-xs").mark(marker)
+
+
+def _as_variation(db: NutritionDB, food: dict) -> tuple[int | None, str]:
+    """``(product id, title)`` for the food form that saves a new food from
+    a card: the product it was offered as a variation of, unless he switched
+    that off or the product is gone meanwhile; else ``(None, ...)``."""
+    group_id = food.get("variation_of")
+    if group_id and food.get("as_variation", True):
+        product = db.get_product(group_id)
+        if product and not product["archived"]:
+            return group_id, f'New variation of {product["name"]}'
+    return None, "Check the new food"
 
 # One tap on a card for a smaller or a larger portion than the chat took.
 SIZES = (("Small", 0.7), ("Normal", 1.0), ("Large", 1.4))
@@ -1112,6 +1134,9 @@ def install(db: NutritionDB) -> None:
                                     f"ask-size-{text.lower()}-{index}")
                     if new and is_open and not as_one:
                         choice = item.get("choice")
+                        if item.get("variation_of"):
+                            # the chat saw it is another kind of one of his products
+                            _variation_switch(item, f"ask-variation-{index}")
                         with ui.row().classes("gap-2 no-wrap").style("margin-top:4px"):
                             for value, text, marker in (
                                     ("once", "Just this once", "ask-once"),
@@ -1148,15 +1173,16 @@ def install(db: NutritionDB) -> None:
                 def saved(food_id: int) -> None:
                     saved_food = db.get_food(food_id) or {}
                     item.update(food_id=food_id, choice="library",
-                                name=saved_food.get("name", item["name"]),
+                                name=variation_label(saved_food) if saved_food
+                                else item["name"],
                                 kcal_per_100=saved_food.get("energy_kcal",
                                                             item["kcal_per_100"]))
                     draw()
+                group_id, title = _as_variation(db, item)
                 with panel, ui.dialog().props("persistent") as form:
-                    _food_form(db, form, None, food, lambda: None,
-                               "Check the new food",
+                    _food_form(db, form, None, food, lambda: None, title,
                                kind="estimate" if food.get("is_estimate", 1)
-                               else "product", on_id=saved)
+                               else "product", group_id=group_id, on_id=saved)
                 form.open()
 
             async def add() -> None:
@@ -1441,6 +1467,9 @@ def install(db: NutritionDB) -> None:
             def saved(food_id: int) -> None:
                 message["new_food_state"] = "saved"
                 message["new_food_id"] = food_id
+                group = (db.get_food(food_id) or {}).get("group_name")
+                if group:
+                    message["new_food_product"] = group
                 draw()
 
             def check() -> None:
@@ -1449,17 +1478,19 @@ def install(db: NutritionDB) -> None:
                 prefill = {"source": "manual", **food,
                            "image_path": labels.as_upload(message["photo"])
                            if message.get("photo") else food.get("image", "")}
+                group_id, title = _as_variation(db, food)
                 with panel, ui.dialog().props("persistent") as form:
-                    _food_form(db, form, None, prefill, lambda: None,
-                               "Check the new food",
+                    _food_form(db, form, None, prefill, lambda: None, title,
                                kind="estimate" if estimate else "product",
-                               on_id=saved)
+                               group_id=group_id, on_id=saved)
                 form.open()
 
             def cancel() -> None:
                 message["new_food_state"] = "cancelled"
                 draw()
 
+            if state == "open" and food.get("variation_of"):
+                _variation_switch(food, "ask-food-variation")
             if state == "open":
                 with ui.row().classes("w-full justify-end gap-2").style(
                         "margin-top:6px"):
@@ -1472,8 +1503,10 @@ def install(db: NutritionDB) -> None:
             elif state == "saved":
                 with ui.row().classes("w-full items-center gap-2 no-wrap").style(
                         "margin-top:4px"):
-                    ui.label("Saved in your library.").classes("text-xs grow").style(
-                        f"color:{theme.GOOD}")
+                    product = message.get("new_food_product")
+                    ui.label("Saved in your library" + (
+                        f", as a variation of {product}." if product else ".")).classes(
+                        "text-xs grow").style(f"color:{theme.GOOD}")
                     ui.button("Open", on_click=lambda: ui.navigate.to(
                         f'/food/{message["new_food_id"]}')).props(
                         "flat no-caps dense color=primary").mark("ask-food-open")

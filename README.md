@@ -110,7 +110,12 @@ everything else.
   at once. The camera needs the online version (https) and Chrome on Android;
   anywhere else you can type the number under the barcode.
   Tap a food for its own page; **Log today** there asks how much (what you
-  had last time, else one portion) and adds it to today.
+  had last time, else one portion) and adds it to today. Under
+  **Variations** on that page, **Add a variation** makes a food one of
+  several of a product (brands, flavours, sizes), and **Make it a variation
+  of…** puts a food that is on its own into a product you already have, or
+  makes one new product of it and another food. Its name, values, photo and
+  everything you logged of it stay as they were.
 - **Worth a look** (on Foods, folded away, only when there is something):
   foods whose values don't add up. The calories don't go with the protein,
   carbs, fat and fibre (often kJ typed as kcal, or a per-portion number), or
@@ -557,6 +562,16 @@ save it there. After that you can ask it to log the food. A photo you sent
 with it comes along into the form when it shows the product itself; a photo
 of just the label doesn't, and the food gets a photo by itself once saved
 (see [Food photos](#food-photos)).
+
+**As a variation of one of your products.** When a new food is another kind
+of something you keep as a product with variations (another brand, flavour or
+size: a Barebells bar when you have a product "Eiwitreep"), the card says so
+with a switch, **As a variation of Eiwitreep**, which is on. This works on both
+cards: **Check and save** here, and **Into my library** on a card to log.
+Saving then opens the form as a new variation of that product; switch it off
+and it becomes a food of its own. A food that is already in your library
+becomes a variation on its own page (**Make it a variation of…**); the chat
+can't do that for you.
 
 Without a label you can ask it to estimate a food ("add a portion of
 kapsalon from the snack bar, estimate it"). It then says the values are an

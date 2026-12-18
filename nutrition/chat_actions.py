@@ -80,6 +80,15 @@ BRAND = {"type": "string",
          "description": "The brand on its package, if it has one (Liga, Calvé). The "
                         "shop's name only when it is the shop's own brand."}
 
+VARIATION_OF = {"type": "integer",
+                "description": "When this new food is another kind of one of his "
+                               "products (another brand, flavour or size of it, as a "
+                               "Barebells bar is of his product Eiwitreep): that "
+                               "product's variation_of from search_foods (on a food "
+                               "of it, or in his_products). The card then offers to "
+                               "save it as a variation of that product. Leave it out "
+                               "when none of his products is the same kind of thing."}
+
 NOTE = {"type": "string",
         "description": "One or two short lines for him, in the language he writes "
                        "in, shown with the card as your answer: what you assumed "
@@ -216,7 +225,10 @@ PROPOSE_LOG = {
                                               "description": "The package size that "
                                                              "price is for, in grams "
                                                              "(ml)."},
-                              "photo_number": PHOTO_NUMBER},
+                              "photo_number": PHOTO_NUMBER,
+                              "variation_of": {**VARIATION_OF,
+                                               "description": "Only with name. "
+                                               + VARIATION_OF["description"]}},
                           "required": ["grams"]}},
         },
         "required": ["items"],
@@ -279,7 +291,8 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                  "search_foods' eaten_before; give a name and a "
                                  "description instead"}
             wanted.append(({**earlier_food(earlier),       # a new photo of it counts too
-                            "photo_number": photo_number(item.get("photo_number"))}, grams))
+                            "photo_number": photo_number(item.get("photo_number")),
+                            "variation_of": item.get("variation_of")}, grams))
             continue
         name = without_shop(str(item.get("name") or "").strip())
         if not name:
@@ -330,7 +343,8 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                            if item.get("shop") or (
                                given and item.get("values_from") == "web") else {}),
                         "photo_number": photo_number(item.get("photo_number")),
-                        "pieces": _pieces(item.get("pieces"))},
+                        "pieces": _pieces(item.get("pieces")),
+                        "variation_of": item.get("variation_of")},
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
@@ -359,6 +373,10 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                price_grams=round(food["price_grams"], 1))
             # the shop's photo is its picture
             out[-1].update({k: food[k] for k in ("brand", "shop", "image") if food.get(k)})
+            if food.get("variation_of") is not None:
+                if library is None:
+                    library = db.foods(include_variations=True)
+                out[-1].update(variation_of(library, food["variation_of"]))
             if given:                  # values from him, a label or a page: as they are
                 out[-1].update(new={**given, "name": label,
                                     "is_estimate": int(food.get("is_estimate", 0)),
@@ -400,6 +418,24 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                          "energy_kcal": sum(i["energy_kcal"] for i in out),
                          "together_name": together or together_default(out),
                          "as_one": bool(arguments.get("as_one")) and len(out) > 1}}
+
+
+def variation_of(library: list[dict], value) -> dict:
+    """``{"variation_of": product id, "variation_product": its name}`` when
+    ``value`` is one of his products of foods (not meals), else ``{}``. Only
+    a suggestion that his tap decides on, so a wrong one is left out rather
+    than sent back."""
+    if isinstance(value, bool):
+        return {}
+    try:
+        wanted = int(value)
+    except (TypeError, ValueError):
+        return {}
+    for f in library:
+        if (f.get("group_id") == wanted and f.get("group_name") and not f["is_meal"]
+                and not f.get("archived")):
+            return {"variation_of": wanted, "variation_product": f["group_name"]}
+    return {}
 
 
 def where_from(food: dict) -> dict:
@@ -662,7 +698,8 @@ def card_note(message: dict) -> str:
                 v = item["new"]
                 text += (f" (not in library; per 100 g {v['energy_kcal']:g} kcal, "
                          f"protein {v['protein_g']:g} g, carbs {v['carbs_g']:g} g, "
-                         f"fat {v['fat_g']:g} g; {source_text(item)})")
+                         f"fat {v['fat_g']:g} g; {source_text(item)}"
+                         + _as_variation(item) + ")")
             parts.append(text)
         state = _STATES.get(message.get("proposal_state", "open"), "")
         whole = (f' as one product "{proposal.get("together_name", "")}"'
@@ -687,8 +724,19 @@ def card_note(message: dict) -> str:
         state = _STATES.get(message.get("new_food_state", "open"), "")
         notes.append(f"[Card: new food {food['name']}, {state}; per 100 g "
                      f"{food['energy_kcal']:g} kcal"
-                     + ("; an estimate" if food.get("is_estimate") else "") + "]")
+                     + ("; an estimate" if food.get("is_estimate") else "")
+                     + _as_variation(food) + "]")
     return "\n".join(notes)
+
+
+def _as_variation(food: dict) -> str:
+    """For ``card_note``: the product a new food was offered as a variation
+    of, and whether that was switched off."""
+    if not food.get("variation_of"):
+        return ""
+    return (f"; offered as a variation of {food.get('variation_product', '')} "
+            f"(variation_of {food['variation_of']})"
+            + ("" if food.get("as_variation", True) else ", he switched that off"))
 
 
 def energy_mismatch(values: dict, tolerance: float = 0.15) -> str | None:
@@ -818,6 +866,7 @@ PROPOSE_FOOD = {
                                           "the app reads itself: the label, the "
                                           "photo and the price."},
             "photo_number": PHOTO_NUMBER,
+            "variation_of": VARIATION_OF,
             "note": NOTE,
         },
         "required": ["name"],
@@ -953,6 +1002,7 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
         "price": round(price, 2), "price_grams": round(price_grams, 1) if price else 0,
         **({"source_url": str(arguments["source_url"]).strip()}
            if str(arguments.get("source_url") or "").strip() else {}),
+        **variation_of(library, arguments.get("variation_of")),
         **{k: round(v, 3) for k, v in values.items()}}}
 
 
