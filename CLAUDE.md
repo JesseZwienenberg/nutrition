@@ -425,7 +425,12 @@ What the tests are:
   ("web"). **A link he gives (18 December)** comes before any search: a shop's page
   is read by the app as above, and when his messages hold a link the chat also gets
   `WEB_FETCH` to read any other page itself (or a shop's page the app could not read);
-  dropped, like web search, when the key doesn't have it (`_not_enabled`).
+  dropped, like web search, when the key doesn't have it (`_not_enabled`). When the app
+  finds no label on such a page, `_from_pages` offers what the chat read there first,
+  and `_from_products` keeps those "web" values next to the list's barcode, but only
+  for a page in `found_urls` (his links, or found by web search).
+  Jumbo writes its labels two ways: "1612.0 kJ" and, on its own products, "kJ 1619 /
+  kcal 390" (`shops._ENERGY_FIRST`, 18 December); a label without energy is no label.
   What only the app may fill in (`image`, `shop`, `shop_id`) is taken off a call
   first (`_as_called`, a copy). The model gives every new food's `brand`. Names lose a
   shop in brackets behind them (`chat_actions.without_shop`), also where they are compared.

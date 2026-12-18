@@ -527,9 +527,31 @@ async def test_without_a_label_anywhere_the_estimate_has_the_shops_price(seeded,
                       response(use("estimates", {"foods": [guess]}, "call_3"), stop="tool_use"))
     reply = await chat.ask(db, [], "200 g skyr van Dirk", client=client)
     told = str(client.sent[3]["messages"][-1])
-    assert "Give label_barcode" in told and "values_from 'web'" not in told
+    assert "Give label_barcode" in told and "values_from" not in told    # no link, no web
     item, = reply.proposal["items"]
     assert (item["new"]["is_estimate"], item["new"]["price"], item["shop"]) == (1, 1.99, "dirk")
+
+
+async def test_on_his_link_without_a_label_what_the_chat_read_there_makes_the_card(
+        seeded, listed):
+    """Only his link (18 December, a Jumbo cheese): the chat took the product
+    from the list, the app found no label on the page, and the chat looked at
+    Open Food Facts, found nothing and gave no card. What it read on his page
+    itself now comes first, also with the list's barcode."""
+    db, _ = seeded
+    link = PAGES["plus"][0]
+    named = {"name": "Arla Skyr naturel", "grams": 450, "barcode": "plus-726914"}
+    read = {"energy_kcal": 60, "protein_g": 10, "carbs_g": 4, "fat_g": 0.2}
+    client = Scripted(looks_up("arla skyr naturel", shop="plus"), card(**named),
+                      fetched(None), card(**named, values_from="web", per_100g=read))
+    reply = await chat.ask(db, [], link, client=client)
+    told = str(client.sent[3]["messages"][-1])
+    assert told.index("per_100g with values_from") < told.index("label_barcode")
+    assert "do not ask him" in told
+    item, = reply.proposal["items"]
+    assert (item["values_from"], item["kcal_per_100"], item["new"]["is_estimate"]) == (
+        "web", 60, 0)
+    assert len(client.sent) == 4                      # the page fetched by the app once
 
 
 @pytest.mark.parametrize("trouble, kcal", [(PLUS, 60), (None, None)])
