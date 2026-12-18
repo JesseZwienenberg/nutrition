@@ -262,7 +262,9 @@ What the tests are:
   gets the one it names (`photo_number` on the `propose_log` item or
   `propose_food`; 0 is none, because a photo of just its label is not its picture;
   left out, the call goes back, `chat_actions.photo_unsaid`): `item["photo"]`,
-  written out by `labels.as_upload` when it is logged or its form opens. A new food
+  written out by `labels.as_upload` when it is logged or its form opens. Not
+  for a supermarket's own product with the shop's photo (`shop` + `image`):
+  that keeps the shop's (`chat_photos.his_for`, 18 December). A new food
   that `replaces` one with the same name keeps its picture (`_keep_pictures`: its
   label came after Add). A photo of a food that is on a card already goes
   through `propose_photo` (`check_photo`, `Reply.picture`, `chat_photos.give`):

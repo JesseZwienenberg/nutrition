@@ -370,8 +370,9 @@ async def _image_for(item: dict) -> str:
 
 def _shop_photo(item: dict) -> str:
     """The shop's own photo of a new food on a card, from its range or its
-    product page (``shop``): its picture, so no photo is looked up for it."""
-    return item.get("image", "") if item.get("shop") else ""
+    product page (``shop``): its picture, also when he sent a photo of it, so
+    no photo is looked up for it."""
+    return chat_photos.shop_photo(item)
 
 
 def _variation_switch(food: dict, marker: str) -> None:
@@ -1651,8 +1652,9 @@ def install(db: NutritionDB) -> None:
         # library yet, when it shows that food: a photo of just its label does
         # not, and such a food gets one found online (find_photos), as without
         # a photo. A cross on the card leaves either out.
+        # A supermarket's own product keeps the shop's photo (chat_photos.his_for).
         chat_photos.hand_out(photos, [p for p in (reply.proposal, *reply.more) if p])
-        his_photo = chat_photos.numbered(photos, (reply.new_food or {}).get("photo_number"))
+        his_photo = chat_photos.his_for(photos, reply.new_food or {})
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
             "lookups": [[n, a] for n, a in reply.lookups], "cost": reply.cost,

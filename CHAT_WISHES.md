@@ -254,6 +254,16 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   and crop). The cross leaves it off. (#63)
 - **His own photo of the food** becomes its picture, just this once and in the
   library. (#58)
+- **Except for a supermarket's own product: then the shop's photo.** He sent a
+  photo of a Jumbo protein bar with "Voeg toe"; the values came from Jumbo's
+  product page, but the picture was his own snapshot. "If a product is
+  literally exactly found on the website of a supermarket, then I want to use
+  the photo on the website of the supermarket." So when the app itself found
+  the product in a shop's range or on its product page, and the shop gives a
+  photo, that is the picture on the card, in his log and in his library. His
+  photo still goes to the chat (to recognise the product), and it is the
+  picture when the shop gives none or the product is not a shop's (Open Food
+  Facts, an estimate). (18 December; `chat_photos.his_for`)
 - **His photos go along with follow-ups** until New conversation or their
   cross. A new photo joins the earlier ones until the card is added or saved;
   after that it takes their place. (#58; joining since 15 December)

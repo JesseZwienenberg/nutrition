@@ -7,7 +7,8 @@ earlier ones until the card they led to is in his log or library
 (``going_along``). The model gets them numbered and says by number which one
 shows a food: on a new card (``photo_number``, ``hand_out``), or for a food
 that is on a card already (the ``propose_photo`` tool, ``foods_here``,
-``give``).
+``give``). A supermarket's own product keeps the shop's photo instead
+(``his_for``).
 
 A photo is ``{"mime", "data"}`` (base64, as ``labels.for_chat`` makes it),
 with ``earlier`` True when it was sent with an earlier question. Pure: no
@@ -89,14 +90,32 @@ def numbered(photos: list[dict], number: int | None) -> dict | None:
     return photos[number - 1] if number and 1 <= number <= len(photos) else None
 
 
+def shop_photo(food: dict) -> str:
+    """The supermarket's own photo of a new food: the app found the product
+    itself in a shop's range or on its product page (``shop``), and the shop
+    gave a photo (``image``). "" when it is no shop's product, or the shop
+    gave none."""
+    return food.get("image", "") if food.get("shop") else ""
+
+
+def his_for(photos: list[dict], food: dict) -> dict | None:
+    """The photo of his that becomes the picture of a new food: the one the
+    model named by its number. None for a food that is a supermarket's own
+    product with the shop's photo (``shop_photo``): Jesse wants the shop's
+    picture then, not his snapshot of the package (18 December)."""
+    if food.get("food_id") or shop_photo(food):
+        return None
+    return numbered(photos, food.get("photo_number"))
+
+
 def hand_out(photos: list[dict], cards: list[dict]) -> None:
     """Give each new food on new cards the photo that shows it, by the number
-    the model gave. One without (no photo, or only its label) gets a picture
-    found online."""
+    the model gave (``his_for``). One without (no photo, or only its label)
+    gets a picture found online, unless the shop gave one."""
     for card in cards:
         for item in card["items"]:
-            photo = numbered(photos, item.get("photo_number"))
-            if photo and not item.get("food_id"):
+            photo = his_for(photos, item)
+            if photo:
                 item["photo"] = photo
 
 
