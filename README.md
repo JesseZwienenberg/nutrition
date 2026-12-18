@@ -287,7 +287,8 @@ product**. Under the chosen photo it says where it's from and who made it
 (for example "Photo: Jan · CC BY 2.0 · Openverse"). You can pick any other
 one, and nothing changes until **Use this photo**. Without the Claude key
 you still get the photos (searched by the name as it is), just no pick. A
-photo can still be cropped by hand afterwards (tap it on the food's page).
+photo can still be cropped by hand afterwards (tap it on the food's page);
+**Rotate** there turns it a quarter to the right with each tap.
 The photos are for your own app; the credit line is there if you ever want
 to share one.
 

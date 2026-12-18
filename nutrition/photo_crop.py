@@ -15,8 +15,10 @@ another website's picture only when that website allows it (CORS), so this can
 fail too; the message then says to choose another photo.
 
 The dialog (``open_crop_dialog``) lets you drag a box over the picture and
-resize it from its corners — by touch or mouse — and hands the box, as fractions
-of the picture's width and height, to ``crop_food_photo``.
+resize it from its corners — by touch or mouse — and turn the picture a quarter
+to the right with **Rotate** (the box turns along, so it stays on the same
+part). It hands the box, as fractions of the turned picture's width and height,
+and the number of quarter turns to ``crop_food_photo``.
 """
 from __future__ import annotations
 
@@ -51,19 +53,36 @@ def parse_box(raw) -> Box:
     return x0, y0, x1, y1
 
 
-def crop_image(data: bytes, box: Box) -> tuple[bytes, str]:
+def parse_turns(raw) -> int:
+    """Quarter turns to the right (clockwise) from what the browser sends, as
+    0–3: four turns are none, -1 is three. Raises ValueError for anything that
+    isn't a whole number."""
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+        raise ValueError("rotation must be a whole number of quarter turns")
+    try:
+        return int(raw) % 4
+    except (TypeError, ValueError):
+        raise ValueError("rotation must be a whole number of quarter turns") from None
+
+
+def crop_image(data: bytes, box: Box, turns: int = 0) -> tuple[bytes, str]:
     """The part of the picture ``data`` inside ``box`` (fractions of width and
     height), as ``(bytes, extension)`` — a PNG if the picture has transparency,
-    otherwise a JPEG. A phone photo's rotation is applied first, so the box
-    matches what the person saw. Raises ValueError if it isn't a readable image."""
+    otherwise a JPEG. A phone photo's rotation is applied first, then ``turns``
+    quarter turns to the right, so the box matches what the person saw. Raises
+    ValueError if it isn't a readable image."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
     x0, y0, x1, y1 = parse_box(box)
+    turns = parse_turns(turns)
     try:
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
         img.load()
     except (UnidentifiedImageError, OSError, ValueError):
         raise ValueError("not a readable image") from None
+    if turns:   # Pillow's ROTATE_* turn to the left
+        img = img.transpose({1: Image.Transpose.ROTATE_270, 2: Image.Transpose.ROTATE_180,
+                             3: Image.Transpose.ROTATE_90}[turns])
     w, h = img.size
     left, top = int(round(x0 * w)), int(round(y0 * h))
     right, bottom = int(round(x1 * w)), int(round(y1 * h))
@@ -106,14 +125,17 @@ class NotDownloaded(ValueError):
         self.url = url
 
 
-def crop_food_photo(db: NutritionDB, food_id: int, box, data: bytes | None = None) -> str:
-    """Replace the photo of food ``food_id`` by its crop to ``box``. Returns the
-    new photo's name. ``data``: the photo's bytes when they were had another
-    way (the browser's copy of a web photo, ``ui.photo_from_browser``). Raises
-    NotDownloaded when the photo is a web address the server couldn't
-    download, and ValueError if the food has no photo that can be loaded, or
-    the box or picture is unusable."""
+def crop_food_photo(db: NutritionDB, food_id: int, box, data: bytes | None = None,
+                    turns: int = 0) -> str:
+    """Replace the photo of food ``food_id`` by its crop to ``box``, after
+    ``turns`` quarter turns to the right. Returns the new photo's name.
+    ``data``: the photo's bytes when they were had another way (the browser's
+    copy of a web photo, ``ui.photo_from_browser``). Raises NotDownloaded when
+    the photo is a web address the server couldn't download, and ValueError if
+    the food has no photo that can be loaded, or the box, turns or picture is
+    unusable."""
     box = parse_box(box)
+    turns = parse_turns(turns)
     food = db.get_food(food_id)
     if not food:
         raise ValueError("this food has no photo that can be loaded")
@@ -124,7 +146,7 @@ def crop_food_photo(db: NutritionDB, food_id: int, box, data: bytes | None = Non
         if path.startswith(("http://", "https://")):
             raise NotDownloaded(path)
         raise ValueError("this food has no photo that can be loaded")
-    cropped, ext = crop_image(data, box)
+    cropped, ext = crop_image(data, box, turns)
     name = storage.photos.save(cropped, ext)
     storage.photos.adopt(name)
     db.db.execute("UPDATE foods SET image_path = ? WHERE id = ?", (name, food_id))
@@ -150,14 +172,16 @@ _CSS = """
 """
 
 # Runs in the browser once the dialog is open: lets the box be dragged and
-# resized, and keeps its position as fractions in window.__crop.
+# resized, and keeps its position as fractions in window.__crop, with the
+# quarter turns to the right in window.__crop.turns. Turned sideways, the
+# picture is sized here (CSS can't: a rotation doesn't change the layout).
 _JS = """
 (function () {
   const stage = document.querySelector('.crop-stage');
   const sel = stage && stage.querySelector('.crop-sel');
   if (!stage || !sel) return;
   const img = stage.querySelector('img');
-  const c = {x0: .1, y0: .1, x1: .9, y1: .9};
+  const c = {x0: .1, y0: .1, x1: .9, y1: .9, turns: 0};
   window.__crop = c;
   const MIN = .08;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -166,8 +190,37 @@ _JS = """
     sel.style.width = (c.x1 - c.x0) * 100 + '%';
     sel.style.height = (c.y1 - c.y0) * 100 + '%';
   }
+  function layout() {
+    if (c.turns % 2 === 0) {   // upright or upside down: the stylesheet sizes it
+      img.style.cssText = c.turns ? 'transform:rotate(180deg)' : '';
+      stage.style.width = stage.style.height = '';
+      return;
+    }
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    if (!nw || !nh) return;    // not loaded yet: its load event comes back here
+    const box = stage.parentElement, cs = getComputedStyle(box);
+    const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const s = Math.min(1, room / nh, window.innerHeight * .58 / nw);
+    const w = nw * s, h = nh * s;   // the picture's own size; on screen h wide, w tall
+    stage.style.width = h + 'px'; stage.style.height = w + 'px';
+    img.style.cssText = 'position:absolute;left:50%;top:50%;max-width:none;'
+      + 'max-height:none;width:' + w + 'px;height:' + h + 'px;'
+      + 'transform:translate(-50%,-50%) rotate(' + c.turns * 90 + 'deg)';
+  }
+  img.addEventListener('load', layout);
+  function resized() {
+    if (!stage.isConnected) { window.removeEventListener('resize', resized); return; }
+    layout();
+  }
+  window.addEventListener('resize', resized);
+  window.__cropRotate = function () {   // a quarter to the right, the box along with it
+    const o = Object.assign({}, c);
+    c.x0 = 1 - o.y1; c.x1 = 1 - o.y0; c.y0 = o.x0; c.y1 = o.x1;
+    c.turns = (o.turns + 1) % 4;
+    layout(); draw();
+  };
   window.__cropSquare = function () {
-    const w = img.clientWidth || 1, h = img.clientHeight || 1;
+    const w = stage.clientWidth || 1, h = stage.clientHeight || 1;
     const side = Math.min(w, h);
     const fw = side / w, fh = side / h;
     c.x0 = (1 - fw) / 2; c.x1 = c.x0 + fw; c.y0 = (1 - fh) / 2; c.y1 = c.y0 + fh;
@@ -241,6 +294,9 @@ def open_crop_dialog(db: NutritionDB, food: dict, on_saved) -> None:
             ui.button("Whole photo", icon="fullscreen", on_click=lambda: ui.run_javascript(
                 "window.__cropAll && window.__cropAll()")).props(
                 "flat no-caps dense color=primary")
+            ui.button("Rotate", icon="rotate_right", on_click=lambda: ui.run_javascript(
+                "window.__cropRotate && window.__cropRotate()")).props(
+                "flat no-caps dense color=primary").mark("crop-rotate")
         with ui.row().classes("w-full gap-2 justify-end").style("margin-top:8px"):
             ui.button("Cancel", on_click=dialog.close).props(
                 "flat no-caps color=grey-7")
@@ -250,17 +306,20 @@ def open_crop_dialog(db: NutritionDB, food: dict, on_saved) -> None:
         async def save() -> None:
             box = await ui.run_javascript(
                 "return window.__crop ? [window.__crop.x0, window.__crop.y0, "
-                "window.__crop.x1, window.__crop.y1] : null")
+                "window.__crop.x1, window.__crop.y1, window.__crop.turns || 0] : null")
+            turns = 0
+            if isinstance(box, (list, tuple)) and len(box) == 5:
+                box, turns = box[:4], box[4]
             save_btn.props("loading")
             try:
                 try:
-                    await run.io_bound(crop_food_photo, db, food["id"], box)
+                    await run.io_bound(crop_food_photo, db, food["id"], box, None, turns)
                 except NotDownloaded as exc:
                     # the website refuses the server: crop the browser's copy
                     data = await photo_from_browser(exc.url)
                     if not data:
                         raise
-                    await run.io_bound(crop_food_photo, db, food["id"], box, data)
+                    await run.io_bound(crop_food_photo, db, food["id"], box, data, turns)
             except ValueError as exc:
                 save_btn.props(remove="loading")
                 ui.notify(f"Couldn't crop: {exc}", type="negative")

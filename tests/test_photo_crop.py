@@ -3,6 +3,7 @@ web address the server can't download (a store's photo the phone shows fine:
 the browser's copy is cropped instead). The dragging itself is browser-side."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import re
@@ -64,6 +65,59 @@ def test_a_very_thin_box_still_gives_at_least_one_pixel():
     assert min(_size(data)) >= 1
 
 
+# --- turning a quarter at a time ---------------------------------------------
+RED, BLUE = (220, 20, 20), (20, 20, 220)
+
+
+def _red_left_blue_right(width: int = 200, height: int = 100) -> bytes:
+    img = Image.new("RGB", (width, height), BLUE)
+    img.paste(RED, (0, 0, width // 2, height))
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _colour(data: bytes) -> tuple[int, int, int]:
+    """The colour in the middle of a picture (a JPEG is never exact)."""
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    r, g, b = img.getpixel((img.width // 2, img.height // 2))
+    return RED if r > b else BLUE
+
+
+@pytest.mark.parametrize("turns, size", [(0, (200, 100)), (1, (100, 200)), (2, (200, 100)),
+                                         (3, (100, 200)), (4, (200, 100)), (-1, (100, 200))])
+def test_a_turned_picture_swaps_width_and_height_on_every_quarter(turns, size):
+    data, _ = photo_crop.crop_image(_red_left_blue_right(), (0, 0, 1, 1), turns)
+    assert _size(data) == size
+
+
+@pytest.mark.parametrize("turns, top, bottom", [(1, RED, BLUE), (3, BLUE, RED), (-1, BLUE, RED)])
+def test_a_quarter_turn_goes_to_the_right(turns, top, bottom):
+    """Red on the left: a quarter to the right puts it on top, three quarters
+    (or one to the left) at the bottom. The box is of the turned picture."""
+    picture = _red_left_blue_right()
+    upper, _ = photo_crop.crop_image(picture, (0, 0, 1, 0.5), turns)
+    lower, _ = photo_crop.crop_image(picture, (0, 0.5, 1, 1), turns)
+    assert _size(upper) == (100, 100)
+    assert (_colour(upper), _colour(lower)) == (top, bottom)
+
+
+def test_upside_down_puts_the_left_on_the_right():
+    left, _ = photo_crop.crop_image(_red_left_blue_right(), (0, 0, 0.5, 1), 2)
+    assert _colour(left) == BLUE
+
+
+@pytest.mark.parametrize("turns", [0.5, "x", None, [1], True])
+def test_turns_that_are_not_a_whole_number_are_refused(turns):
+    with pytest.raises(ValueError, match="quarter turns"):
+        photo_crop.crop_image(_png(50, 50), (0, 0, 1, 1), turns)
+
+
+def test_turns_may_come_as_a_whole_float_from_the_browser():
+    data, _ = photo_crop.crop_image(_png(60, 30), (0, 0, 1, 1), 1.0)
+    assert _size(data) == (30, 60)
+
+
 # --- a photo that is still a web address -------------------------------------
 WEB_PHOTO = "https://shop.example/images/toblerone.jpg"
 FETCH = re.compile(r"(?s).*fetch\(")          # photo_from_browser's script
@@ -96,8 +150,8 @@ def _browser_has(user, data: bytes | None) -> list[str]:
     return asked
 
 
-async def _crop_on_food_page(user, food_id: int) -> None:
-    user.javascript_rules[BOX] = lambda _: [0.25, 0, 0.75, 1]   # the middle half
+async def _crop_on_food_page(user, food_id: int, box=(0.25, 0, 0.75, 1)) -> None:
+    user.javascript_rules[BOX] = lambda _: list(box)   # default: the middle half
     await user.open(f"/food/{food_id}")
     user.find(marker="food-photo").click()
     await user.should_see(marker="save-crop")
@@ -147,6 +201,42 @@ async def test_a_web_photo_the_server_can_download_is_cropped_without_the_browse
     assert asked == []
     data, _ = db.photos.read(db.get_food(ids["chicken"])["image_path"])
     assert Image.open(io.BytesIO(data)).size == (200, 300)
+
+
+async def test_the_dialog_has_rotate_and_saves_the_turned_picture(seeded, user):
+    """The browser hands over the box and, fifth, the quarter turns: the
+    middle half of a 400 × 300 photo turned a quarter is 300 × 200."""
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+    _browser_has(user, _jpeg(400, 300))
+    await _crop_on_food_page(user, ids["chicken"], box=(0, 0.25, 1, 0.75, 1))
+    await user.should_see("Photo cropped")
+    data, _ = db.photos.read(db.get_food(ids["chicken"])["image_path"])
+    assert Image.open(io.BytesIO(data)).size == (300, 200)
+
+
+async def test_the_rotate_button_asks_the_browser_to_turn_it(seeded, user):
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+    turned: list[str] = []
+    user.javascript_rules[re.compile(r".*__cropRotate")] = lambda m: turned.append(m.string)
+    await user.open(f"/food/{ids['chicken']}")
+    user.find(marker="food-photo").click()
+    await user.should_see(marker="crop-rotate")
+    user.find(marker="crop-rotate").click()
+    for _ in range(100):            # the call goes out with the next message
+        if turned:
+            break
+        await asyncio.sleep(0.01)
+    assert turned == ["window.__cropRotate && window.__cropRotate()"]
+
+
+def test_crop_food_photo_turns_before_it_crops(seeded):
+    db, ids = seeded
+    _web_photo(db, ids["chicken"])
+    name = photo_crop.crop_food_photo(db, ids["chicken"], (0, 0, 1, 0.5), _jpeg(400, 300), 3)
+    data, _ = db.photos.read(name)
+    assert Image.open(io.BytesIO(data)).size == (300, 200)
 
 
 def test_only_a_web_address_is_worth_asking_the_browser_for(seeded):
