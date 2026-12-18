@@ -677,7 +677,9 @@ its nutrition label. Pick both at once from the gallery, or take them one
 after the other with the camera; they wait above the text box, each with a
 cross to take it off. The card then has the values from the label, and the
 photo of the product is its picture, whatever the order. Tap Send while a
-photo is still uploading and the message waits for it.
+photo is still uploading and the message waits for it. When the chat finds the
+product itself at a supermarket (in its range or on its product page) and the
+shop has a photo of it, the shop's photo is the picture instead of yours.
 
 They don't have to come together:
 

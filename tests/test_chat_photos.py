@@ -145,6 +145,27 @@ def test_a_later_photo_goes_on_the_open_card_and_asks_once_it_is_added():
     assert "photo" not in kept[1]["picture"]                      # photos are not kept
 
 
+def test_a_supermarkets_own_product_keeps_the_shops_photo():
+    """Jesse, 18 December, after a Jumbo bar got his own photo: "if a product
+    is literally exactly found on the website of a supermarket, then I want to
+    use the photo on the website of the supermarket"."""
+    photos, shop = [{"data": "label"}, {"data": "package"}], "https://jumbo.com/bar.png"
+
+    def card(**item):
+        made = {"items": [{"food_id": None, "name": "Reep", "photo_number": 2, **item}]}
+        chat_photos.hand_out(photos, [made])
+        return made["items"][0]
+    assert "photo" not in card(shop="jumbo", image=shop)                    # the shop's
+    assert "photo" not in card(shop="ah", image=shop)
+    assert card(shop="jumbo", image="")["photo"] == photos[1]               # the shop gave none
+    assert card(image="https://images.openfoodfacts.org/x.jpg")["photo"] == photos[1]  # no shop
+    assert card()["photo"] == photos[1]
+    # a new food for the library goes the same way
+    assert chat_photos.his_for(photos, {"photo_number": 2, "shop": "plus", "image": shop}) is None
+    assert chat_photos.his_for(photos, {"photo_number": 2}) == photos[1]
+    assert ask._shop_photo({"shop": "jumbo", "image": shop}) == shop
+
+
 # --- the conversation ------------------------------------------------------------------------
 async def test_two_photos_go_to_the_model_and_to_the_estimator(seeded):
     db, _ = seeded
@@ -452,6 +473,36 @@ async def test_a_photo_for_a_new_food_goes_along_into_its_form(seeded, user, cla
     await user.should_see("Saved in your library.")
     food, = [f for f in db.foods() if f["name"] == "Skyr naturel"]
     assert _picture_of(db, food["id"]) == "product"
+
+
+@pytest.mark.parametrize("tool", ["propose_log", "propose_food"])
+async def test_his_photo_of_a_product_on_jumbos_site_gives_way_to_jumbos(
+        seeded, user, claude, monkeypatch, tool):
+    """The bar in his hand, "Voeg toe": the card and his log or library get
+    the photo on Jumbo's product page, not his."""
+    from tests.test_chat_jumbo import PHOTO, fetched, found, page
+    db, _ = seeded
+    monkeypatch.setitem(chat._web, "off", False)
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(
+        found(tool, photo_number=1), fetched(page())))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    await _attach(user, "product")
+    await _send(user, "Voeg toe")
+    if tool == "propose_log":
+        await user.should_see("label values from Jumbo (€ 2.89 for 225 g)", retries=30)
+        shown, = user.find(marker="ask-photo-0").elements
+        assert shown.source == PHOTO
+        food = db.get_food((await _add(db, user))["food_id"])
+    else:
+        await user.should_see("€ 2.89 for 225 g at Jumbo", retries=30)
+        await user.should_not_see(marker="ask-food-photo")             # his photo
+        user.find(marker="ask-food-check").click()
+        await user.should_see("Check the new food")
+        user.find(marker="food-save").click()
+        await user.should_see("Saved in your library.")
+        food, = [f for f in db.foods() if f["name"] == "Liga Evergreen krentenbiscuits"]
+    assert food["image_path"] == PHOTO                       # Jumbo's, kept as its address
 
 
 async def test_the_label_later_keeps_the_product_as_the_picture(seeded, user, claude):
