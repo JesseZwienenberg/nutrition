@@ -595,12 +595,15 @@ def _as_called(call) -> dict:
     return arguments
 
 
-def _from_products(items, products: dict) -> str | None:
+def _from_products(items, products: dict, found_urls: set[str] = frozenset()) -> str | None:
     """Put what ``search_products`` found into the new foods that name a
     product by its barcode, so it comes from there and not from the model:
     the label values (of ``label_barcode`` when the shop's own product has
     none), and the page of a shop's product, which says the rest
-    (``_from_pages``). Returns what is wrong, or None."""
+    (``_from_pages``). Values the model read itself ("web") stay only when
+    that page is one of ``found_urls`` (his link, or found by web search): it
+    read them there (18 December, his link to a Jumbo cheese whose label the
+    app could not read). Returns what is wrong, or None."""
     for item in items if isinstance(items, list) else []:
         if not isinstance(item, dict):
             continue
@@ -623,8 +626,9 @@ def _from_products(items, products: dict) -> str | None:
             item["name"] = importer.shop_name(hit["name"])   # as the shop calls it
         if hit.get("page"):
             item.update(source_url=hit["page"], listed_as=hit["name"])
-            if item.get("per_100g") and item.get("values_from") == "him":
-                continue              # what he gave himself stays
+            if item.get("per_100g") and (item.get("values_from") == "him" or (
+                    item.get("values_from") == "web" and _found(hit["page"], found_urls))):
+                continue              # what he gave himself stays, and what was read on his page
             code = str(item.get("label_barcode") or "").strip()
             hit = products.get(code) or {}
             if not hit.get("per_100g"):
@@ -719,13 +723,16 @@ async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) ->
                             "prepared (a cup of soup is about 175)")
         if item.get("per_100g") or item.get("description"):
             continue                  # with its values, or with what to estimate them from
+        # His link (or a page web search found): what the chat reads there comes
+        # first, before another search. With only his link, the chat once
+        # searched Open Food Facts, found nothing and gave up without a card.
+        read_there = ("per_100g with values_from 'web' if you read its values on that page "
+                      "yourself (web_fetch, when it is a link he gave); else "
+                      if _found(item["source_url"], found_urls) else "")
         return (f"{item.get('name')}: the app found no label on {item['source_url']}. "
-                "Give label_barcode too, the same product among those of Open Food Facts; "
-                "not there: " + ("" if item.get("listed_as") else
-                                 "per_100g with values_from 'web' if you read its values on "
-                                 "that page yourself (web_fetch, when it is a link he "
-                                 "gave), else ")
-                + "a description, so they are estimated")
+                f"Give {read_there}label_barcode too, the same product among those of "
+                "Open Food Facts; not there: a description, so they are estimated. Then "
+                "call the tool again, so he gets the card: do not ask him instead")
     return None
 
 
@@ -1268,7 +1275,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     items = arguments.get("items")
                     _to_his_link(items, pasted, pasted_now)
-                    wrong = (_from_products(items, products) or await _from_pages(
+                    wrong = (_from_products(items, products, found_urls) or await _from_pages(
                         db, items, found_urls, ask_shop) or search_first(items))
                     if any(isinstance(i, dict) and i.get("app_values")
                            for i in (items if isinstance(items, list) else [])):
@@ -1301,7 +1308,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 elif call.name == chat_actions.PROPOSE_FOOD["name"]:
                     _to_his_link([arguments], pasted, pasted_now)
                     wrong = ((chat_actions.photo_unsaid([arguments]) if photos else None)
-                             or _from_products([arguments], products))
+                             or _from_products([arguments], products, found_urls))
                     page = str(arguments.get("source_url") or "").strip()
                     if not wrong and page and not _found(page, found_urls) and (
                             not arguments.get("listed_as")):

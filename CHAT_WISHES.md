@@ -103,6 +103,12 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   names, links or shows gets the log card at once (the amount as in "Don't
   ask how much"); `propose_food` only when he clearly asks for his library
   without logging. (18 December; bench `alleen-link`, `alleen-product`)
+  The bench then showed the link alone still gave no card: the app couldn't
+  read the cheese's label (Jumbo's own products write "kJ 1619 / kcal 390"),
+  and the chat, having taken the product from the shop's list, was only
+  offered Open Food Facts or an estimate, found nothing there and asked
+  instead. Now that label is read, and when a label can't be read on his
+  link, what the chat read on that page itself comes first. (18 December)
 - **A dish he names as one thing is one product.** A broodje kroket, a
   small roll with carpaccio, a salad in a restaurant: one new food with a
   description, not built from library foods; two such things on one card are
@@ -628,7 +634,8 @@ These have only been tested with scripted answers:
 - one card for something that isn't in the library, never "save it first"
   (#58)
 - the card, not a question, when he only sends a link or a product's name
-  (18 December: bench `alleen-link`, `alleen-product`, not run yet)
+  (18 December: bench `alleen-link`, `alleen-product`; the name was right on
+  Fast at once, the link only after the fix for Jumbo's label)
 - Open Food Facts and web search on Fast, and weights estimated without asking
   (#59)
 - a name for the whole (`together_name`) and `as_one` (#65)
