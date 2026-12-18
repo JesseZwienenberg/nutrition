@@ -1103,7 +1103,8 @@ def open_day_picker(db, current_day: str, on_pick=None) -> None:
 
 def undo_bar(text: str, on_undo, seconds: float = 7.0) -> None:
     """A short message at the bottom of the screen with an Undo button, gone
-    after ``seconds``. For actions that take effect at once and are easy to
+    after ``seconds``, or at once when the message itself is clicked or tapped
+    (anywhere but Undo). For actions that take effect at once and are easy to
     hit by accident (removing an entry, marking a planned food as eaten)."""
     with ui.context.client.content:
         bar = ui.element("div").classes("ph-undo").mark("undo-bar")
@@ -1116,11 +1117,22 @@ def undo_bar(text: str, on_undo, seconds: float = 7.0) -> None:
         gone()
         on_undo()
 
+    bar.on("click", gone, js_handler=_UNDO_BAR_CLICK)
     with bar:
         ui.label(text).classes("text-sm").style("min-width:0")
         ui.button("Undo", color=None, on_click=undo).props(
             "flat dense no-caps").classes("ph-undo-btn").mark("undo")
         ui.timer(seconds, gone, once=True)
+
+
+# A click on the undo bar closes it, but not one on its Undo button: that click
+# bubbles up to the bar too, and if the bar went first, Undo would never be
+# heard. The bar hides at once, so a tap on a phone needn't wait for the server.
+_UNDO_BAR_CLICK = """(e) => {
+  if (e.target.closest && e.target.closest('.ph-undo-btn')) return;
+  e.currentTarget.style.display = 'none';
+  emit();
+}"""
 
 
 # A box that comes to the top of the screen when it gets the focus (tapped,
