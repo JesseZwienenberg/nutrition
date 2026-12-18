@@ -237,3 +237,83 @@ async def test_the_panel_shows_a_card_per_day_and_keeps_the_line(seeded, user, m
     await user.should_see("Remembered: it is in About you (Settings → Assistant).")
     assert settings.about_me(db) == LINE
     assert len(db.entries_for_day(YESTERDAY)) == before      # the cards wrote nothing
+
+
+# --- the line with a card says what the card says (18 December) --------------------------
+# The model writes its line before the app knows where the values come from. Above a card
+# the app estimated, it said the values came from Jumbo's page, with that page's numbers.
+SAID = ("Ik nam het hele pak van 190 g. De waarden komen van de Jumbo-pagina van dit "
+        "product (per 100 g: 390 kcal, eiwit 24 g, vet 32 g). Pas het gewicht aan als je "
+        "minder at. Dit vervangt het MinusL-kaartje van hierboven.")
+ESTIMATING = {"food_id": None, "name": "Jumbo Kaas Jong Belegen 48+", "grams": 190,
+              "new": None, "kcal_per_100": 0, "energy_kcal": 0}
+FROM_JUMBO = {**ESTIMATING, "values_from": "jumbo", "new": {"energy_kcal": 390},
+              "kcal_per_100": 390, "energy_kcal": 741}
+YOGHURT = {"food_id": 3, "name": "Yoghurt", "grams": 200, "kcal_per_100": 60,
+           "energy_kcal": 120}
+
+
+def card_of(*items) -> dict:
+    return {"day": TODAY, "items": list(items),
+            "energy_kcal": sum(i["energy_kcal"] for i in items)}
+
+
+def test_a_page_the_values_did_not_come_from_is_taken_out_of_the_line():
+    assert chat.note_as_the_card(SAID, [card_of(ESTIMATING)]) == (
+        "Ik nam het hele pak van 190 g. Let op: de waarden op de kaart zijn een "
+        "schatting. Pas het gewicht aan als je minder at. Dit vervangt het "
+        "MinusL-kaartje van hierboven.")
+
+
+def test_a_line_that_says_what_the_card_says_stays_as_it_is():
+    assert chat.note_as_the_card(SAID, [card_of(FROM_JUMBO)]) == SAID
+    said = "Ik nam een bakje van 200 g (120 kcal).\nKlopt dat?"
+    assert chat.note_as_the_card(said, [card_of(YOGHURT)]) == said
+    for said in ("Dit is de kaas van je link.",                  # which product, not values
+                 "Ik nam de waarden van het etiket op je foto over.",
+                 "Samen 1.200 kcal.", "Ruim 1,5 kcal per gram is veel."):
+        card = card_of({**YOGHURT, "grams": 2000, "energy_kcal": 1200},
+                       {**ESTIMATING, "values_from": "him", "new": {}})
+        assert chat.note_as_the_card(said, [card]) == said, said
+
+
+def test_an_energy_that_is_on_no_card_goes_and_the_rest_of_the_sentence_stays():
+    card = card_of(YOGHURT)
+    assert chat.note_as_the_card("Ik nam een bakje van 200 g (ongeveer 250 kcal). "
+                                 "Zeg het als het meer was.", [card]) == (
+        "Ik nam een bakje van 200 g. Zeg het als het meer was.")
+    assert chat.note_as_the_card("Dat is 250 kcal. Zeg het als het meer was.",
+                                 [card]) == "Zeg het als het meer was."
+    # an estimate comes after the line: any energy of its own is the model's
+    assert chat.note_as_the_card("Het hele pak, zo'n 700 kcal.", [card_of(ESTIMATING)]) == ""
+
+
+def test_with_nothing_of_his_line_left_the_app_writes_its_own():
+    assert chat.note_as_the_card("De waarden komen van het etiket: 390 kcal per 100 g.",
+                                 [card_of(ESTIMATING)]) == ""
+
+
+def test_in_english_and_for_a_new_food_too():
+    said = "I took the whole pack. The values come from the product page."
+    assert chat.note_as_the_card(said, [card_of(ESTIMATING)], nl=False) == (
+        "I took the whole pack. Note: the values on the card are an estimate.")
+    food = {"name": "Kaas", "is_estimate": 1, "energy_kcal": 357}
+    assert chat.note_as_the_card("Klaar om op te slaan. Waarden van jumbo.com.", [],
+                                 food) == ("Klaar om op te slaan. Let op: de waarden op "
+                                           "de kaart zijn een schatting.")
+    shop = {**food, "is_estimate": 0, "source": "jumbo", "energy_kcal": 390}
+    assert chat.note_as_the_card("Waarden van jumbo.com: 390 kcal.", [], shop) == (
+        "Waarden van jumbo.com: 390 kcal.")
+
+
+async def test_the_answer_with_an_estimated_card_does_not_name_a_page(seeded):
+    db, _ = seeded
+    client = Scripted(response(use("propose_log", {"items": [
+        {"name": "Jumbo Kaas Jong Belegen 48+", "brand": "Jumbo", "grams": 190,
+         "description": "jong belegen Goudse kaas 48+, plakken"}], "note": SAID}),
+        stop="tool_use"))
+    reply = await chat.ask(db, [], "Ik heb een pak jong belegen kaas van de Jumbo op",
+                           client=client, estimate_later=True)
+    assert reply.proposal["estimating"]
+    assert "Jumbo-pagina" not in reply.text and "390" not in reply.text
+    assert reply.text.startswith("Ik nam het hele pak van 190 g. Let op: de waarden")
