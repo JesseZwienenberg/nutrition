@@ -31,7 +31,8 @@ priority.
   $0.07 for the photo situations (15 December, Fast, four small runs; all
   right in the last run of each), $0.38 for Jumbo's product pages (16 December,
   Fast, seven small runs; each web search is a cent), $0.10 for the other
-  supermarkets (16 December, Fast: reading 45 pages and two small runs).
+  supermarkets (16 December, Fast: reading 45 pages and two small runs),
+  $0.006 for a new food as a variation (18 December, Fast, two situations).
 - **GitHub Actions.** The repository is public since 14 December, so its
   minutes are free; the workflow is frugal anyway (see CLAUDE.md, Pitfalls).
 - Build in a few pull requests, each with ordinary tests (free), merged when
@@ -141,7 +142,8 @@ but that is an estimate, not measured.
 Still wrong: "driekwart stokbrood" got his library's sliced white bread
 ("Brood - Wit", 190 g) instead of a new food. Close in values, and the
 answer said so, but against the rule "a library food only when it is the
-same thing". The variation by chat is not built (on purpose, see below).
+same thing". The variation by chat was not built then (on purpose, see
+below); a new food offered as a variation came on 18 December, at his request.
 
 What he should try on his phone: a dish from outside ("broodje kroket bij de
 bakker"): the card at once, its kcal a moment later, Small/Normal/Large and
@@ -168,7 +170,9 @@ the shortcuts (long press on the app icon; the app may need reinstalling).
 ## Left out for now (they are about logging from the library)
 
 Learning his portions, sending his usual foods along with each question,
-"the same as yesterday", the evening check with his usual snacks, variations
-by chat, habits per moment of the day. Also left out: logging without a card
+"the same as yesterday", the evening check with his usual snacks, habits per
+moment of the day. (Variations by chat: a new food offered as a variation of
+one of his products was built on 18 December, because he asked; making an
+existing food a variation is on its page, not in the chat.) Also left out: logging without a card
 when it is certain (it breaks the rule that the chat never writes), and a
 whole day in one spoken message.

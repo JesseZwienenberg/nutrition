@@ -109,7 +109,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_photo_crop.py` (cropping, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -319,6 +319,16 @@ What the tests are:
   (`db.once_foods`), which `propose_log` takes as `same_as` (`chat_actions.earlier_food`,
   `values_from` "earlier"). A new food with the name of one logged once before gets its
   values without the estimator (`chat_actions.reuse_earlier`).
+  **A new food as a variation (18 December).** A hit of `search_foods` that is a
+  variation carries its product as `variation_of`, and when a query found nothing the
+  answer lists `his_products` (products of foods, not meals). A new food on a
+  `propose_log` item or in `propose_food` may carry that `variation_of`:
+  `chat_actions.variation_of` keeps it (with `variation_product`) only for such a
+  product and otherwise drops it without an error, because it is a suggestion. The card
+  shows a switch (`ask._variation_switch`, on; `as_variation` on the item), and saving
+  opens the food form with that `group_id` (`ask._as_variation`). An existing food
+  joins a product only on its own page ("Make it a variation of…", `db.join_product`),
+  never through the chat.
   **Products of supermarkets (16 December).** `shops.SHOPS` has the shops it knows; a new
   one is an entry there (how he names it, its product pages, how it writes prices) and a
   page in `tests/test_shops.py`. When he names one (`shops.named`, in his question or the
@@ -552,6 +562,9 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   question mark inside SQL text would be miscounted. A literal `:word` would be read as a
   parameter too.
 - **foods and products refer to each other** (`foods.group_id`, `products.default_food_id`).
+  A food of its own joins a product with `db.join_product`: only `group_id` changes
+  (its earlier versions' too), so its entries stay with it; never copy it as a new
+  variation.
   On Postgres the first foreign key is added after both tables exist (see migration 0001);
   when copying data, products go first without their default food (see the script).
 - **The photo name's extension can lie.** A photo copied to the database keeps its name
