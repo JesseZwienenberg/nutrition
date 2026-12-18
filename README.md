@@ -514,7 +514,10 @@ values always come first.
 its photo, its brand and its usual price (not an offer) with the package size.
 The card says so, for example "label values from Jumbo (€ 2.89 for 225 g)", and
 Into my library puts it all in the food form for you to check. The shop never
-becomes part of the name.
+becomes part of the name. Because those values are the shop's own label, copied
+by the app and not read by Claude, the food comes with "I've checked this
+product's data" already ticked, also when you log it just this once. Values from
+Open Food Facts or read by Claude on a page are not ticked.
 
 | Shop | What it gives |
 | --- | --- |

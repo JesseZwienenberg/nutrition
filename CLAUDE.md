@@ -355,7 +355,10 @@ What the tests are:
   label of something as prepared (soup per 100 ml) with the grams of its powder goes back
   (`PREPARED_FROM`). Values he gave himself stay next to a shop's page. A library food
   with the same `source` and `product_id` is never added twice
-  (`chat_actions._same_product`).
+  (`chat_actions._same_product`). A label the app copied from the shop itself
+  (`values_from` a shop, `chat_actions.from_the_shop`) puts `verified` 1 on the
+  new food (`check`, `where_from`), so the form comes ticked and a food logged
+  just this once is checked too; "off", "web" and "him" never do.
   Not in the list or at Open Food Facts: web search. A page it found (`source_url`,
   refused when it was not found in that answer) goes the same way when it is a
   supermarket's product page (`shops.shop_of`), else the card has what the model read

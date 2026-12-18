@@ -222,6 +222,7 @@ async def test_a_product_from_jumbo_comes_with_its_label_photo_price_and_brand(s
     assert reply.proposal["energy_kcal"] == 144
     assert (new["source"], new["product_id"], item["source"]) == ("jumbo", "208912STK", PAGE)
     assert chat_actions.source_text(item) == "label values from Jumbo (€ 2.89 for 225 g)"
+    assert new["verified"] == 1                     # Jumbo's own label, copied by the app
     asked = client.sent[1]                          # the page, and no round more
     assert asked["tools"] == [chat.WEB_FETCH] and PAGE in asked["messages"][0]["content"]
     assert len(client.sent) == 2
@@ -252,6 +253,7 @@ async def test_without_the_page_the_card_has_what_the_chat_read(seeded, trouble)
     assert (item["new"]["brand"], item["new"]["price"]) == ("Liga", 2.89)
     assert item["kcal_per_100"] == 400 and chat_actions.source_text(item) == (
         "values from jumbo.com (read by Claude) · € 2.89 for 225 g")
+    assert "verified" not in item["new"]          # read by Claude: still to be checked
 
 
 async def test_without_the_page_and_without_values_the_chat_looks_further(
@@ -380,6 +382,18 @@ async def test_a_new_food_for_the_library_gets_them_too(seeded, given):
     assert (food["image"], food["price"], food["price_grams"]) == (PHOTO, 2.89, 225)
     assert food["shop"] == "jumbo" and food["is_estimate"] == 0
     assert {k: food[k] for k in LABEL} == LABEL
+    assert food["verified"] == 1                  # Jumbo's own label, copied by the app
+
+
+async def test_just_this_once_keeps_it_checked(seeded):
+    """Logged just this once, the food behind the line is checked too, so it
+    still is when he puts it into his library later."""
+    db, _ = seeded
+    reply = await chat.ask(db, [], ASKED, client=Scripted(found(), fetched(page())))
+    reply.proposal["items"][0]["choice"] = "once"
+    entry_id, = chat_actions.apply(db, reply.proposal)
+    food = db.get_food(db.entries_by_id([entry_id])[entry_id]["food_id"])
+    assert (food["is_custom"], food["is_estimate"], food["verified"]) == (1, 0, 1)
 
 
 def test_the_chat_is_told_that_the_page_is_enough():
@@ -482,3 +496,4 @@ async def test_into_my_library_keeps_the_name_brand_price_and_photo(
     assert (food["energy_kcal"], food["fiber_g"], food["serving_grams"]) == (383, 7.5, 37.5)
     assert (food["source"], food["product_id"]) == ("jumbo", "208912STK")
     assert food["image_path"] == PHOTO                 # kept as its web address
+    assert food["verified"] == 1                       # the form came ticked

@@ -559,6 +559,7 @@ async def test_values_he_gave_himself_stay_next_to_a_shops_product(seeded, liste
                            client=client)
     item, = reply.proposal["items"]
     assert (item["values_from"], item["kcal_per_100"], item["new"]["price"]) == ("him", 71, 1.99)
+    assert "verified" not in item["new"]                  # his numbers: his to check
 
 
 async def test_a_label_of_open_food_facts_helps_out_when_a_page_fails(seeded, listed):
@@ -570,6 +571,20 @@ async def test_a_label_of_open_food_facts_helps_out_when_a_page_fails(seeded, li
         reply = await chat.ask(db, [], "skyr van de Plus", client=client)
         item, = reply.proposal["items"]
         assert (item["values_from"], item["kcal_per_100"]) == (source, kcal)
+
+
+@pytest.mark.parametrize("trouble, checked", [(PLUS, 1), (None, 0)], ids=["plus", "off"])
+async def test_only_the_shops_own_label_starts_as_checked(seeded, listed, trouble, checked):
+    """The label copied from Plus's page needs no checking (18 December); the
+    one of Open Food Facts, filled in by anyone, still does."""
+    db, _ = seeded
+    for tool in ("propose_log", "propose_food"):
+        client = Scripted(looks_up("arla skyr naturel", shop="plus"),
+                          card(tool, name="Arla Skyr naturel", barcode="plus-726914",
+                               label_barcode="5760466996839"), fetched(trouble))
+        reply = await chat.ask(db, [], "skyr van de Plus", client=client)
+        food = reply.new_food or reply.proposal["items"][0]["new"]
+        assert food.get("verified", 0) == checked, tool
 
 
 async def test_a_product_that_is_gone_goes_back_to_the_chat(seeded, listed):

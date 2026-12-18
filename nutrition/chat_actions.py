@@ -54,6 +54,16 @@ PER_100G = {"type": "object",
 # shop itself (Albert Heijn's range, or the product's page); "earlier": from a
 # food he logged just once before (same_as)
 VALUES_FROM = ("him", "web", "off", *SHOPS)
+
+
+def from_the_shop(values_from) -> bool:
+    """Whether a new food's values are the supermarket's own label, copied by
+    the app itself from the shop's page or app (``chat._from_products``,
+    ``_from_pages``): no model read or guessed them. Such a food starts as
+    checked ("I've checked this product's data", ``verified``; 18 December).
+    Not Open Food Facts (anyone fills it in, and what is missing there is 0
+    here) and not "web" (numbers Claude read on a page, which can be cut off)."""
+    return isinstance(values_from, str) and values_from in SHOPS
 # Which of the photos he sent may become a new food's picture: a photo of just
 # its label may not (the panel finds one online instead).
 PHOTO_NUMBER = {"type": "integer",
@@ -391,6 +401,8 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                 if food["values_from"] in ("off", *SHOPS):
                     out[-1]["new"].update(source=food["values_from"],
                                           product_id=food["shop_id"])
+                if from_the_shop(food["values_from"]):
+                    out[-1]["new"]["verified"] = 1
             continue
         per_100 = food.get("energy_kcal") or 0
         out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
@@ -440,10 +452,13 @@ def variation_of(library: list[dict], value) -> dict:
 
 def where_from(food: dict) -> dict:
     """What the app itself put on a new food (``chat._from_products``,
-    ``_from_pages``): its photo, the shop, and the product its label is of."""
+    ``_from_pages``): its photo, the shop, the product its label is of, and
+    whether that label is the shop's own (``verified``)."""
     found = {k: food[k] for k in ("image", "shop") if food.get(k)}
     if food.get("values_from") in ("off", *SHOPS):
         found.update(source=food["values_from"], product_id=str(food.get("shop_id") or ""))
+    if from_the_shop(food.get("values_from")):
+        found["verified"] = 1
     return found
 
 

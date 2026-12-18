@@ -225,6 +225,16 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   usual price (not a bonus price). When the shop refuses the server, the price
   read on the page stays, and a photo can still be pasted as a link in the
   form. (15 December)
+- **A label copied from the shop is checked already.** "If the nutrients are
+  literally copied from a website, you can automatically check the box." So a
+  new food whose values the app itself took from the supermarket (AH's app, or
+  the label on a shop's product page) comes with "I've checked this product's
+  data" ticked: in the form behind Into my library or Check and save, and on
+  the food logged just this once. Not for Open Food Facts (anyone fills it in,
+  and what is missing there becomes 0), not for values Claude read on a page
+  ("read by Claude": on 18 December the chat said such a read of Plus's
+  musketkransjes had no protein, where the page gives 5.1 g), and not for his
+  own. (18 December; `chat_actions.from_the_shop`)
 
 ## Photos
 
