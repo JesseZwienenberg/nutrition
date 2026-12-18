@@ -132,13 +132,19 @@ def render(db: NutritionDB) -> None:
                                        "radio_button_unchecked").style(
                                     f"color:{theme.GOOD if verified else theme.MUTED};"
                                     "font-size:18px")
-                        ui.label(display_name(f)).classes(
-                            "text-sm font-medium").style("margin-top:6px")
-                        ui.label(f'{fmt(f["energy_kcal"], "kcal")} kcal / 100 g'
-                                 ).classes("ph-muted text-xs ph-num")
+                        # A long name stays inside its tile on a phone: it may
+                        # break after a slash ("speculaas/" "hagelslag"), which
+                        # the browser won't do by itself, and a long word anywhere.
+                        ui.label(display_name(f).replace("/", "/\u200b")).classes(
+                            "text-sm font-medium").style(
+                            "margin-top:6px;overflow-wrap:anywhere")
+                        # No-break spaces: a narrow tile splits these only after
+                        # the "/" ("177 kcal /" "100 g"), never "100" from "g".
+                        ui.label(f'{fmt(f["energy_kcal"], "kcal")}\u00a0kcal\u00a0/'
+                                 ' 100\u00a0g').classes("ph-muted text-xs ph-num")
                         p100 = price_per_100g(f)
                         if p100 is not None:
-                            ui.label(f'{fmt_price(p100)} / 100 g').classes(
+                            ui.label(f'{fmt_price(p100)}\u00a0/ 100\u00a0g').classes(
                                 "ph-muted text-xs ph-num")
 
         actions = [
