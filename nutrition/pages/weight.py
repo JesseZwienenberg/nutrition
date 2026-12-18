@@ -108,7 +108,7 @@ def _form(db: NutritionDB, start: dict | None, refresh, saved: dict) -> None:
 
         ui.button("Save", icon="check", on_click=save, color=None).props(
             "unelevated no-caps").style(
-            f"background:{theme.PRIMARY};color:white;border-radius:14px;"
+            f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:14px;"
             "height:56px;padding:0 22px").mark("weight-save")
 
 

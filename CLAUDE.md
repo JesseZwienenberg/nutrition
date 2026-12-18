@@ -149,15 +149,26 @@ What the tests are:
 - **Theme.** Colours and CSS live in `core/theme.py` (`theme.PRIMARY`, `MUTED`, `LINE`, …;
   `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`
   and use `theme.card`, `link_card`, `big_button`, `auto_grid` and the widgets in `ui.py`.
-  Nutrition is the light, green member of the family; hub and padel are dark purple.
+  The look is "Graphite" (December 2026; the design brief in the Claude project has
+  the mockups and what is still to restyle): flat page, hairline cards (18 px corners,
+  no shadows), Geist for text and Geist Mono for numbers (`ph-num`), mint as the one
+  accent on near-black, a deep green on white in the light palette.
 - **Light and dark.** There are two palettes (`theme.LIGHT`, `theme.DARK`); the neutral
   constants (`theme.INK`, `SURFACE`, `MUTED`, `LINE`, `TRACK`, `PRIMARY`, `PRIMARY_SOFT`,
   `NOTE`, …) are CSS variables, so a page that uses them works in both. Never write a
   literal neutral (`#fff`, `white` as a background, `#1c2321`, `grey`): use the constant.
-  `white` is fine as text on a coloured button. For a see-through colour use
+  `white` is fine as text on a button in a signal colour (`ACCENT`, `WARN`, …), but
+  never on `PRIMARY`: the dark palette's primary is a light mint, so what sits on it is
+  `theme.ON_PRIMARY` (dark there, white on light). Quasar's own white-on-primary
+  (`bg-primary text-white`: a default `ui.button`, a chip) is turned by one rule in
+  `@layer theme`; `tests/test_theme.py` checks the contrast of both palettes. For a see-through colour use
   `theme.rgba(theme.LINE, .5)`. Charts are `ui.echart(...)`, which is `theme.Chart`: it
   swaps the variables for real colours, because a canvas cannot read them. Check a new
   page in both (`/settings` → Appearance).
+- **Today shows the logged foods as a list or as cards** (`today_view` setting, the
+  switch on the page; list is the default). `entry_row` and `entry_tile` in
+  `pages/today.py` must stay each other's equal: same taps, same marks (`entry-<id>`,
+  `just-added`, `add-planned`), so a feature added to one goes into the other.
 - **Settings** are key/value text in the `settings` table, read through `settings.get` /
   `get_all` (cached 30 s) and declared in `settings.CHOICES`. The page wrapper in `main.py`
   applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.

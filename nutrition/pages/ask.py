@@ -654,7 +654,7 @@ def install(db: NutritionDB) -> None:
                                                  "window.phVoice()").mark("ask-voice")
                 send_button = ui.button(icon="send", color=None).props(
                     'unelevated round aria-label="Send"').style(
-                    f"background:{theme.PRIMARY};color:white;width:42px;"
+                    f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};width:42px;"
                     "height:42px;flex:0 0 auto").mark("ask-send")
             footer = ui.label("").classes("ph-muted").style("font-size:10.5px")
 
@@ -1250,7 +1250,7 @@ def install(db: NutritionDB) -> None:
                         "flat no-caps dense color=grey-7").mark("ask-cancel")
                     ui.button("Add", icon="check", on_click=add, color=None).props(
                         "unelevated no-caps dense").style(
-                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:12px;"
                         "padding:2px 14px").mark("ask-add")
             else:
                 ui.label("Added to your log." if state == "added"
@@ -1295,7 +1295,7 @@ def install(db: NutritionDB) -> None:
                         "flat no-caps dense color=grey-7").mark("ask-remember-no")
                     ui.button("Remember", icon="bookmark_add", on_click=keep_it,
                               color=None).props("unelevated no-caps dense").style(
-                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:12px;"
                         "padding:2px 14px").mark("ask-remember-yes")
             else:
                 ui.label("Remembered: it is in About you (Settings → Assistant)."
@@ -1348,7 +1348,7 @@ def install(db: NutritionDB) -> None:
                         "flat no-caps dense color=grey-7").mark("ask-changes-cancel")
                     ui.button("Apply", icon="check", on_click=apply, color=None).props(
                         "unelevated no-caps dense").style(
-                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:12px;"
                         "padding:2px 14px").mark("ask-changes-apply")
             else:
                 ui.label("Changed in your log." if state == "applied"
@@ -1406,7 +1406,7 @@ def install(db: NutritionDB) -> None:
                         "flat no-caps dense color=grey-7").mark("ask-meal-cancel")
                     ui.button("Check and save", icon="edit_note", on_click=check,
                               color=None).props("unelevated no-caps dense").style(
-                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:12px;"
                         "padding:2px 14px").mark("ask-meal-check")
             elif state == "saved":
                 with ui.row().classes("w-full items-center gap-2 no-wrap").style(
@@ -1499,7 +1499,7 @@ def install(db: NutritionDB) -> None:
                         "flat no-caps dense color=grey-7").mark("ask-food-cancel")
                     ui.button("Check and save", icon="edit_note", on_click=check,
                               color=None).props("unelevated no-caps dense").style(
-                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:12px;"
                         "padding:2px 14px").mark("ask-food-check")
             elif state == "saved":
                 with ui.row().classes("w-full items-center gap-2 no-wrap").style(
@@ -1560,7 +1560,7 @@ def install(db: NutritionDB) -> None:
                         "flat no-caps dense color=grey-7").mark("ask-picture-no")
                     ui.button("Use this photo", icon="check", on_click=use_it,
                               color=None).props("unelevated no-caps dense").style(
-                        f"background:{theme.PRIMARY};color:white;border-radius:12px;"
+                        f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:12px;"
                         "padding:2px 14px").mark("ask-picture-use")
             else:
                 ui.label("This is its picture now." if state == "saved"

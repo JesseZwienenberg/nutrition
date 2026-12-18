@@ -38,6 +38,9 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     # When a day ends: a snack at 00:30 still counts for the day before when
     # this is 01:00 or later. See clock.py.
     "day_end": ("00:00", DAY_ENDS),
+    # Today's logged foods as a list (time, photo, name, kcal on a line) or as
+    # photo cards; the switch is on Today itself.
+    "today_view": ("list", ("list", "cards")),
     # Timing logs: how long pages, the chat and database queries take, in the
     # server's log. For finding slow spots; see core/timing.py.
     "timing_logs": ("on", ("on", "off")),

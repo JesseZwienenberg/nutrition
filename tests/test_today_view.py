@@ -1,0 +1,67 @@
+"""Today's logged foods as a list or as cards (the ``today_view`` setting)."""
+from __future__ import annotations
+
+from nicegui import ui
+from nicegui.testing import User
+
+from nutrition import settings
+from tests.scenario import day
+
+
+def _marks(user: User, marker: str) -> list:
+    return list(user.find(marker=marker).elements)
+
+
+async def test_today_opens_as_a_list_with_every_entry(seeded, user: User):
+    db, ids = seeded
+    await user.open(f"/today/{day(0)}")
+    rows = db.entries_for_day(day(0), include_planned=True)
+    assert rows
+    for r in rows:                                   # planned ones too
+        row, = _marks(user, f'entry-{r["entry_id"]}')
+        assert "ph-entry-row" in row.classes
+    await user.should_see(marker="add-planned")
+    on, = _marks(user, "view-list")
+    assert "on" in on.classes and on.props["aria-pressed"] == "true"
+
+
+async def test_the_switch_gives_cards_and_is_kept(seeded, user: User):
+    db, ids = seeded
+    import nutrition.main as main                    # the app's own database object
+    await user.open(f"/today/{day(0)}")
+    user.find(marker="view-cards").click()
+    await user.should_see(marker="entries-cards")
+    rows = db.entries_for_day(day(0), include_planned=True)
+    row, = _marks(user, f'entry-{rows[0]["entry_id"]}')
+    assert "ph-card" in row.classes and "ph-entry-row" not in row.classes
+    assert settings.get_all(main.db, fresh=True)["today_view"] == "cards"
+
+    await user.open(f"/today/{day(0)}")              # another visit: still cards
+    row, = _marks(user, f'entry-{rows[0]["entry_id"]}')
+    assert "ph-card" in row.classes
+    user.find(marker="view-list").click()
+    await user.should_see(marker="entries-list")
+    row, = _marks(user, f'entry-{rows[0]["entry_id"]}')
+    assert "ph-entry-row" in row.classes
+    assert settings.get_all(main.db, fresh=True)["today_view"] == "list"
+
+
+async def test_a_list_row_opens_the_entry_like_a_card_does(seeded, user: User):
+    db, ids = seeded
+    eaten = [r for r in db.entries_for_day(day(0), include_planned=True)
+             if not r["planned"]]
+    await user.open(f"/today/{day(0)}")
+    user.find(marker=f'entry-{eaten[0]["entry_id"]}').click()
+    await user.should_see("Eaten at")
+
+
+async def test_a_planned_row_is_marked_eaten_with_a_tap(seeded, user: User):
+    db, ids = seeded
+    planned = [r for r in db.entries_for_day(day(0), include_planned=True)
+               if r["planned"]]
+    assert planned
+    await user.open(f"/today/{day(0)}")
+    user.find(marker=f'entry-{planned[0]["entry_id"]}').click()
+    await user.should_see("marked as eaten")
+    assert not [r for r in db.entries_for_day(day(0), include_planned=True)
+                if r["planned"] and r["entry_id"] == planned[0]["entry_id"]]

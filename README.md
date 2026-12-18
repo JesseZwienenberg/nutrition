@@ -74,7 +74,9 @@ everything else.
   library, and so on. At the top: a row to the **weekly review**, and a
   reminder when a day still has a note to enter. It lists the newest four;
   tap its heading or **Show … more** to see every day with a note.
-- **Today** — what you ate, as photo tiles. **Add food** (or the round **+**
+- **Today** — what you ate, as a list (time, photo, name, amount and kcal on a
+  line) or as photo cards: the **List / Cards** switch above them chooses, and
+  your choice is kept. Both do the same on a tap. **Add food** (or the round **+**
   on a phone) opens a sheet with the foods you logged most recently, each with
   the amount you used last time; type to search your whole library, or pick
   **Again from yesterday** to tick several of yesterday's foods at once. Tap a
