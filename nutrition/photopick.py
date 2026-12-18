@@ -4,8 +4,11 @@
 barcode, or front photos of products with its name) and freely licensed
 photos from the web (``importer.web_photos``: Openverse, else Wikimedia
 Commons), searched with a short English term that Fast makes from the name
-(``search_terms``). Then ``pick`` as below. The chooser and the chat's cards
-both use it.
+(``search_terms``). A food whose values Claude read on a web page (the chat's
+"read by Claude", ``food["page"]``) also gets that page's own photo, first
+(``page_photo``): Claude's pick takes it when it shows the product itself, not
+when it is a logo or a banner. Then ``pick`` as below. The chooser and the
+chat's cards both use it.
 
 The chooser (``library._photo_chooser``) shows the photos Open Food Facts has
 of a product (``importer.off_photos``: its front photos and other uploads,
@@ -26,17 +29,21 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import html
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from urllib.parse import urljoin, urlparse
 from uuid import uuid4
 
 import requests
 
-from . import chat
+from . import chat, shops
 from .core import config
 from .db import NutritionDB
 from .photo_crop import crop_image, load_photo, parse_box
+from .storage import photo_extension
 
 MODEL = chat.MODELS["fast"]        # looking at a few photos needs no more
 MAX_TOKENS = 400
@@ -49,6 +56,7 @@ _FETCH_TIMEOUT = (3, 4)            # connect, read: a slow photo is skipped
 TERMS_SECONDS = 5                  # the search terms (else: the name)
 SEARCH_SECONDS = 7                 # the photo sites (what came back by then)
 PICK_SECONDS = 15                  # Claude's pick, fetching the photos included
+PAGE_SECONDS = 10                  # the page its values come from (as a shop's page)
 _UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
 SYSTEM = """You choose the photo for a food in someone's personal food log. \
@@ -57,7 +65,10 @@ the product itself: the front of the package or the food, whole, sharp and \
 well lit, with little else around it. Never a nutrition table, an ingredient \
 list, a barcode, a receipt or a shelf, and never a photo of something else. \
 For a branded product prefer a photo of that product; for a dish or a plain \
-food, the clearest appetising photo of it. Call pick_photo once."""
+food, the clearest appetising photo of it. A photo marked as from the page \
+the food's values come from is the maker's or seller's own: take it when it \
+shows the product itself, but not when it is a logo, a banner, people or \
+something else. Call pick_photo once."""
 
 TERMS = {
     "name": "search_terms",
@@ -278,12 +289,78 @@ def query(food: dict) -> str:
     return name if brand.lower() in name.lower() else f"{name} {brand}".strip()
 
 
+def photo_on(page: str, url: str = "") -> str:
+    """The product's photo on the web page at ``url`` as Claude's web fetch
+    gives it (its meta tags on top, as in ``shops.read_page``): its og:image
+    (else twitter:image), else a picture named after its heading. "" when it
+    has none on https."""
+    image = ""
+    for tag in ("og:image", "twitter:image"):
+        found = re.search(rf"^meta-{tag}: +(\S+)\s*$", page, re.M)
+        if found:
+            image = found.group(1)
+            break
+    if not image:
+        title = page.partition("\n# ")[2].partition("\n")[0].strip()
+        shown = title and re.search(r"!\[" + re.escape(title) + r"[^\]]*\]\((\S+?)\)",
+                                    page, re.I)
+        image = shown.group(1) if shown else ""
+    image = html.unescape(image)
+    if image.startswith("//"):
+        image = "https:" + image
+    image = urljoin(url, image) if image else ""
+    return image if image.startswith("https://") else ""
+
+
+async def page_photo(db: NutritionDB, url: str, client=None) -> dict | None:
+    """The photo on the page a food's values come from (``url``, which the
+    chat's web search found: "read by Claude"), as a candidate for the pick,
+    marked as that page's. Read through Claude's web fetch on Fast, like a
+    shop's page, and counted as "photos". Not for a supermarket's page: the
+    shop's photo is on the card already (``chat._from_pages``). None when
+    there is no such photo, or on any trouble. Never raises."""
+    url = str(url or "").strip()
+    if not url.startswith(("http://", "https://")) or shops.shop_of(url):
+        return None
+    if client is None and not chat.available():
+        return None
+    if chat.usage(db)["cost"] >= chat.budget():
+        return None
+    used = chat.Tokens()
+
+    async def read() -> dict | None:
+        page = await chat._page_text(client or await asyncio.to_thread(chat._client),
+                                     url, used)
+        image = photo_on(page, url)
+        # only a picture Claude can look at: an svg logo or an error page among
+        # the photos would make it refuse all of them
+        if not image or not photo_extension(await asyncio.to_thread(_fetch, image)):
+            return None
+        site = urlparse(url).netloc.removeprefix("www.")
+        return {"key": f"page:{image}", "thumb": image, "full": image, "source": "page",
+                "title": f"from {site}, the page the food's values come from",
+                "page": url}
+    try:
+        return await asyncio.wait_for(read(), PAGE_SECONDS)
+    except Exception as exc:  # noqa: BLE001 - a timeout too: the other photos
+        print(f"[nutrition] no photo from the page {url}: {type(exc).__name__}: {exc}")
+        return None
+    finally:
+        if used.all_input or used.output:
+            chat._add_usage(db, used.all_input, used.output, used.cost(MODEL),
+                            what="photos")
+
+
 async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -> Found:
-    """Photo candidates for ``food`` (name, brand, source, product_id) from
-    Open Food Facts and the web, and Claude's pick (``pick_it``). Never raises."""
+    """Photo candidates for ``food`` (name, brand, source, product_id; and
+    ``page``, the web page its values come from) from that page, Open Food
+    Facts and the web, and Claude's pick (``pick_it``). Never raises."""
     from . import importer
     code = str(food.get("product_id") or "") if food.get("source") == "off" else ""
     name = query(food)
+    # the page's own photo, while the search terms and the photo sites are asked
+    own = (asyncio.ensure_future(page_photo(db, food["page"], client=client))
+           if food.get("page") else None)
     terms = await search_terms(db, str(food.get("name") or ""), client=client)
     empty = {"photos": [], "error": None}
     tasks = [asyncio.ensure_future(asyncio.to_thread(importer.off_photos, code) if code
@@ -301,6 +378,9 @@ async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -
             results.append({**empty, "error": "too slow"})
     photos = [dict(p, source=p.get("source") or "off") for p in
               results[0]["photos"][:OFF_SHOWN]]
+    mine = await own if own is not None else None      # its own time limit
+    if mine and mine["full"] not in {p["full"] for p in photos}:
+        photos.insert(0, mine)
     seen = {p["full"] for p in photos}
     for found in results[1:]:
         for p in found["photos"]:
@@ -317,13 +397,14 @@ async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -
 
 
 async def auto_photo(db: NutritionDB, food_id: int, client=None,
-                     once: bool = False) -> str | None:
+                     once: bool = False, page: str = "") -> str | None:
     """Give a new food without a photo Claude's pick, cropped, in the
     background (setting ``auto_photo``). Only a food that still has no photo
     when the photo is ready gets it, so one chosen meanwhile is never
     replaced. ``once``: a food logged just this once from a chat card, added
-    before its photo was found (otherwise such foods are left alone).
-    Returns the photo's name, or None. Never raises."""
+    before its photo was found (otherwise such foods are left alone);
+    ``page``: the web page its values come from, whose photo is a candidate
+    too (``find``). Returns the photo's name, or None. Never raises."""
     from . import settings
     try:
         if settings.get(db, "auto_photo") != "on":
@@ -335,7 +416,8 @@ async def auto_photo(db: NutritionDB, food_id: int, client=None,
             return None
         if (food.get("archived") or food.get("is_custom")) and not once:
             return None
-        found = await find(db, food, client=client)
+        found = await find(db, {**food, "page": page} if page else food,
+                           client=client)
         made = found.pick
         if made.index is None:
             return None

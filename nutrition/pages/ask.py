@@ -368,6 +368,13 @@ async def _image_for(item: dict) -> str:
     return item.get("image") or item.get("image_path") or ""
 
 
+def _values_page(item: dict) -> str:
+    """The web page a new food's values were read on ("read by Claude"),
+    whose own photo of the product is a candidate for its picture; "" for
+    values from anywhere else."""
+    return str(item.get("source") or "") if item.get("values_from") == "web" else ""
+
+
 def _shop_photo(item: dict) -> str:
     """The shop's own photo of a new food on a card, from its range or its
     product page (``shop``): its picture, also when he sent a photo of it, so
@@ -422,10 +429,13 @@ def _photos_after_add(db: NutritionDB, proposal: dict, entry_ids: list[int]) -> 
             lacking = [entry for entry, item in zip(entry_ids, proposal["items"])
                        if item.get("choice") == "once" and not item.get("image_path")
                        and not item.get("no_photo")]
+        pages = ({} if proposal.get("as_one") else
+                 {e: _values_page(i) for e, i in zip(entry_ids, proposal["items"])})
         for entry in lacking:
             if entry in foods:
                 background_tasks.create(
-                    photopick.auto_photo(db, foods[entry], once=True),
+                    photopick.auto_photo(db, foods[entry], once=True,
+                                         page=pages.get(entry, "")),
                     name=f"photo for food {foods[entry]}")
     except Exception as problem:      # a photo is a nicety: never in the way of Add
         print(f"chat: no photo after Add: {problem}")
@@ -1741,7 +1751,8 @@ def install(db: NutritionDB) -> None:
             "name": i["name"],
             "brand": (i.get("new") or {}).get("brand") or i.get("brand", ""),
             "source": (i.get("new") or {}).get("source", ""),
-            "product_id": (i.get("new") or {}).get("product_id", "")}) for i in wanted),
+            "product_id": (i.get("new") or {}).get("product_id", ""),
+            "page": _values_page(i)}) for i in wanted),
             return_exceptions=True)
         for item, result in zip(wanted, found):
             item.pop("finding_photo", None)

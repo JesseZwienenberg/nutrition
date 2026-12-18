@@ -203,7 +203,7 @@ def test_a_food_added_before_its_photo_was_found_gets_one_afterwards(seeded, mon
     db, ids = seeded
     asked = []
     monkeypatch.setattr(photopick, "auto_photo",
-                        lambda db, food_id, once=False: asked.append((food_id, once)))
+                        lambda db, food_id, once=False, page="": asked.append((food_id, once)))
     monkeypatch.setattr(ask.background_tasks, "create", lambda job, name="": None)
     values = chat_actions.check_food(db, {"name": "x", "estimate": True,
                                           "per_100g": ESTIMATE}, for_form=True)["proposal"]

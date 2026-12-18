@@ -284,6 +284,18 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   photo still goes to the chat (to recognise the product), and it is the
   picture when the shop gives none or the product is not a shop's (Open Food
   Facts, an estimate). (18 December; `chat_photos.his_for`)
+- **Values read on a web page: that page's photo of the product.** He asked
+  for a quarter of a small NXT Level banana shake; the values came from
+  nxtlevel.com ("read by Claude"), but the card got a stock photo of another
+  protein shake. "Er stond ook een heel duidelijk plaatje op die site en die
+  is niet gebruikt. [...] Is het te maken dat als de voedingswaarden op een
+  site worden gevonden, dat ook het plaatje van die site wordt gebruikt? Als
+  het een plaatje van het product zelf is." So the page's own photo (its
+  og:image) is the first photo Claude's pick looks at, marked as that page's,
+  and it is the picture when it shows the product itself; a logo or a banner
+  is passed over for the usual photo search. His own photo of the food still
+  comes first, and a supermarket's page gives its photo as before. (18
+  December; `photopick.page_photo`)
 - **His photos go along with follow-ups** until New conversation or their
   cross. A new photo joins the earlier ones until the card is added or saved;
   after that it takes their place. (#58; joining since 15 December)
