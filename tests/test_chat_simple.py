@@ -220,6 +220,34 @@ def test_a_plan_is_a_card_of_planned_foods(shelf, words, foods):
     assert plan(db, words) == (0, {ids[k]: grams for k, grams in foods.items()})
 
 
+@pytest.mark.parametrize("words, days, foods", [
+    ("plan morgen een banaan", 1, {"banaan": 120}),
+    ("Plan voor morgen 2 sneetjes volkoren brood.", 1, {"brood_volkoren": 70}),
+    ("plan 3 pannenkoeken voor morgenavond", 1, {"pannenkoek": 240}),
+    ("plan morgen avond een stroopwafel", 1, {"stroopwafel": 30}),
+    ("overmorgen een banaan inplannen", 2, {"banaan": 120}),
+    ("plan two stroopwafels for tomorrow", 1, {"stroopwafel": 60}),
+])
+def test_a_plan_may_be_for_a_day_to_come(shelf, words, days, foods):
+    """His "Ja" of 18 December to morgen, overmorgen and weekdays."""
+    db, ids = shelf
+    assert plan(db, words) == (-days, {ids[k]: grams for k, grams in foods.items()})
+    # what he says counts from today, whatever day he looks at
+    assert plan(db, words, path=f"/today/{ago(4)}") == (
+        -days, {ids[k]: grams for k, grams in foods.items()})
+
+
+def test_a_weekday_to_plan_is_the_coming_one(shelf):
+    db, ids = shelf
+    names = "maandag dinsdag woensdag donderdag vrijdag zaterdag zondag".split()
+    for ahead in range(1, 7):
+        name = names[(TODAY + timedelta(days=ahead)).weekday()]
+        assert plan(db, f"plan {name} 2 bananen") == (-ahead, {ids["banaan"]: 240})
+        assert plan(db, f"plan voor {name} avond een banaan") == (-ahead, {ids["banaan"]: 120})
+        assert card(db, f"{name} 2 bananen") == (7 - ahead, {ids["banaan"]: 240})  # eaten
+    assert plan(db, f"plan {names[TODAY.weekday()]} een banaan") is None    # today, or next week?
+
+
 def test_the_plan_of_his_screenshot(db):
     """18 December: "Plan 4 kaiserbroodjes." went to Claude, for the same card."""
     db.db.execute("DELETE FROM foods")
@@ -247,7 +275,8 @@ def test_a_plan_is_for_the_day_he_looks_at_when_that_has_not_gone_by(shelf):
 
 @pytest.mark.parametrize("words", [
     "plan", "plan mijn dag", "plan morgen", "plan de rest van mijn dag",
-    "plan morgen een banaan", "plan een gezonde lunch", "plan iets met banaan",
+    "plan een gezonde lunch", "plan iets met banaan", "plan morgen voor me",
+    "plan morgen een banaan en vandaag een appel", "plan vandaag morgen een banaan",
     "plan een banaan of een appel", "kun je een banaan plannen",
     # planned and eaten at once
     "plan een banaan, gegeten", "een banaan gepland en opgegeten",

@@ -52,7 +52,8 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   ging. Klopt dit? Is er iets mis?"). Now that card comes back, for free.
   And for a plan: "Plan 4 kaiserbroodjes." went to Claude for a card he could
   have had at once ("Dit zou ook wel zonder AI moeten kunnen.", 18 December).
-  Now "plan" makes a card of planned foods without AI.
+  Now "plan" makes a card of planned foods without AI. Asked whether "morgen",
+  "overmorgen" and weekdays ("plan zaterdag een pizza") should work too: "Ja".
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)
