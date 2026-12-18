@@ -408,6 +408,9 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   on another page of the app he moved to meanwhile; when the chat is open on
   that page, the answer shows there (before, it said "Looking it up…" until
   he closed and opened it). (18 December)
+  And while it is still answering, a small spinner in the same spot, which
+  becomes the dot when the answer is in. (a suggestion he said yes to the
+  same evening)
 
 ## Context
 
