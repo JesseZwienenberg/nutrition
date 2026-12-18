@@ -628,6 +628,12 @@ def cases() -> list[Case]:
              [Turn("Voeg Arla skyr naturel toe van de Jumbo")],
              [card(), has_new("skyr", 50, 1000), from_shop("jumbo", "arla"), no_search(),
               looked("search_foods"), lines(1)], "16 dec: ook bij de Jumbo, en niet voor 2 cent"),
+        Case("jumbo-link", "Zijn link naar een product van de Jumbo: de waarden van die "
+                           "pagina, zonder zoekopdracht",
+             [Turn("https://www.jumbo.com/producten/jumbo-kaas-jong-belegen-48-plakken-"
+                   "190-g-554726TRA Dit hele pak heb ik op")],
+             [card(), has_new("kaas|belegen", 185, 195, source="jumbo", kcal=390),
+              no_search(), lines(1)], "18 dec: een link van hem"),
         Case("plus-genoemd", "Een andere supermarkt uit de open lijst: net zo",
              [Turn("voeg toe een bakje Arla skyr vanille van de Plus")],
              [card(), has_new("skyr", 50, 1000), from_shop("plus", "arla"), no_search(),

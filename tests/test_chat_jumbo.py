@@ -371,6 +371,133 @@ async def test_a_page_of_no_shop_is_not_fetched(seeded):
     assert len(client.sent) == 1 and "image" not in item and item["new"]["brand"] == "Liga"
 
 
+# --- a link he gives (18 December) ---------------------------------------------------
+# "https://www.jumbo.com/producten/jumbo-kaas-jong-belegen-48-plakken-190-g-554726TRA
+# Ik bedoelde deze." gave a card "estimated by Claude": his link was refused,
+# because only pages that web search found counted.
+CHEESE = ("https://www.jumbo.com/producten/"
+          "jumbo-kaas-jong-belegen-48-plakken-190-g-554726TRA")
+CHEESE_TABLE = """| Voedingswaarden             |  | Per 100 g  |
+| --------------------------- | --- | ---------- |
+| Energie                     |  | 1619.0 kJ  |
+|                             |  | 390.0 kCal |
+| Vetten                      |  | 32.0 g     |
+| waarvan verzadigde vetzuren |  | 23.0 g     |
+| Koolhydraten                |  | 0.0 g      |
+| waarvan suikers             |  | 0.0 g      |
+| Eiwitten                    |  | 24.0 g     |
+| Zout                        |  | 1.8 g      |"""
+CHEESE_PAGE = page("Jumbo Kaas Jong Belegen 48+ Plakken 190 g",
+                   "Prijs: € 3,09\n\n309\n\n€ 16,26 per kilo", "554726TRA", CHEESE_TABLE,
+                   "Jonge belegen Goudse kaas in plakken.")
+EARLIER = [{"role": "user", "content": "Ik heb een pak jong belegen kaas van de Jumbo op"},
+           {"role": "assistant", "content": "Ik nam MinusL jong belegen, 190 g."}]
+OTHER_SITE = "https://www.granolafabriek.nl/producten/granola-noten"
+
+
+def cheese_card(url: str = CHEESE, **food):
+    return response(use("propose_log", {"items": [
+        {"name": "Jumbo Kaas Jong Belegen 48+", "brand": "Jumbo", "grams": 190,
+         "source_url": url, **food}], "note": "Het hele pak van 190 g."}), stop="tool_use")
+
+
+async def test_his_link_to_a_shops_page_gives_the_label_of_that_page(seeded):
+    db, _ = seeded
+    client = Scripted(cheese_card(), fetched(CHEESE_PAGE))
+    reply = await chat.ask(db, EARLIER, CHEESE + " Ik bedoelde deze.", client=client)
+    item, = reply.proposal["items"]
+    assert chat_actions.source_text(item) == "label values from Jumbo (€ 3.09 for 190 g)"
+    assert (item["kcal_per_100"], item["energy_kcal"]) == (390, 741)
+    assert (item["new"]["protein_g"], item["new"]["fat_g"], item["new"]["is_estimate"]) == (
+        24, 32, 0)
+    assert item["new"]["product_id"] == "554726TRA" and item["image"] == PHOTO
+    assert len(client.sent) == 2 and reply.lookups == []      # no search: his page
+    assert client.sent[1]["tools"] == [chat.WEB_FETCH]        # the app reads his page
+    assert CHEESE in str(client.sent[1]["messages"])
+
+
+@pytest.mark.parametrize("said, given", [
+    (f"Deze: {CHEESE}.", CHEESE),                            # a full stop behind it
+    (f"({CHEESE})", CHEESE),
+    (CHEESE, CHEESE.replace("www.", "").replace("TRA", "tra")),   # copied a bit off
+    (CHEESE.replace("jumbo-kaas", "kaas"), CHEESE)])          # another name, one product
+async def test_his_link_counts_as_he_wrote_it(seeded, said, given):
+    db, _ = seeded
+    reply = await chat.ask(db, EARLIER, said, client=Scripted(
+        cheese_card(given), fetched(CHEESE_PAGE)))
+    assert reply.proposal["items"][0]["kcal_per_100"] == 390
+
+
+async def test_his_link_in_an_earlier_message_counts_too(seeded):
+    db, _ = seeded
+    history = [{"role": "user", "content": CHEESE + " Ik bedoelde deze."},
+               {"role": "assistant", "content": "Ik nam het hele pak van 190 g."}]
+    reply = await chat.ask(db, history, "Nee, maar 2 plakken, 40 g", client=Scripted(
+        cheese_card(grams=40), fetched(CHEESE_PAGE)))
+    item, = reply.proposal["items"]
+    assert (item["values_from"], item["kcal_per_100"], item["grams"]) == ("jumbo", 390, 40)
+
+
+async def test_a_link_of_another_site_is_read_by_the_chat_itself(seeded):
+    """No shop the app knows: the chat reads the page with web fetch."""
+    db, _ = seeded
+    client = Scripted(NS(content=[
+        NS(type="server_tool_use", id="srv_1", name="web_fetch", input={"url": OTHER_SITE}),
+        NS(type="web_fetch_tool_result", tool_use_id="srv_1", content=NS(
+            type="web_fetch_result", url=OTHER_SITE, content=NS(
+                type="document", source=NS(type="text", media_type="text/plain",
+                                           data="Per 100 g: 450 kcal")))),
+        use("propose_log", {"items": [
+            {"name": "Granola noten", "grams": 50, "source_url": OTHER_SITE,
+             "values_from": "web", "per_100g": {"energy_kcal": 450, "protein_g": 12,
+                                                "carbs_g": 50, "fat_g": 20}}]})],
+        stop_reason="tool_use", usage=NS(input_tokens=5000, output_tokens=100)))
+    reply = await chat.ask(db, [], f"50 g hiervan: {OTHER_SITE}", client=client)
+    item, = reply.proposal["items"]
+    assert chat_actions.source_text(item) == "values from granolafabriek.nl (read by Claude)"
+    assert item["kcal_per_100"] == 450 and item["new"]["is_estimate"] == 0
+    assert chat.WEB_FETCH in client.sent[0]["tools"] and len(client.sent) == 1
+    assert reply.lookups == [("web_fetch", {"url": OTHER_SITE})]
+
+
+async def test_when_the_app_cannot_read_his_shop_page_the_chat_reads_it(seeded):
+    db, _ = seeded
+    read = cheese_card(per_100g={"energy_kcal": 390, "protein_g": 24, "carbs_g": 0,
+                                 "fat_g": 32}, values_from="web")
+    read.content[:0] = [NS(type="server_tool_use", id="srv_1", name="web_fetch",
+                           input={"url": CHEESE})]
+    client = Scripted(cheese_card(), fetched(None), read)
+    reply = await chat.ask(db, EARLIER, CHEESE + " Ik bedoelde deze.", client=client)
+    assert "web_fetch, when it is a link he gave" in str(client.sent[2]["messages"][-1])
+    item, = reply.proposal["items"]
+    assert chat_actions.source_text(item) == "values from jumbo.com (read by Claude)"
+    assert (item["kcal_per_100"], item["new"]["is_estimate"]) == (390, 0)
+    assert len(client.sent) == 3                       # his page fetched by the app once
+
+
+async def test_without_a_link_the_chat_gets_no_web_fetch(seeded):
+    db, _ = seeded
+    client = Scripted(found(), fetched(page()))
+    await chat.ask(db, [], ASKED, client=client)
+    assert chat.WEB_FETCH not in client.sent[0]["tools"]
+
+
+async def test_without_web_fetch_for_this_key_his_shop_link_still_works(seeded):
+    db, _ = seeded
+    client = Scripted(RuntimeError("web_fetch is not enabled for this organization"),
+                      cheese_card(), fetched(CHEESE_PAGE))
+    reply = await chat.ask(db, EARLIER, CHEESE, client=client)
+    assert chat.WEB_FETCH in client.sent[0]["tools"]
+    assert chat.WEB_FETCH not in client.sent[1]["tools"]
+    assert reply.proposal["items"][0]["kcal_per_100"] == 390
+
+
+def test_a_link_the_chat_made_up_is_still_not_his():
+    assert chat._links(["kaas van de Jumbo", None]) == set()
+    assert not chat._found(PAGE, chat._links([f"Deze: {CHEESE}."]))
+    assert chat._found(CHEESE.lower(), {CHEESE})
+
+
 @pytest.mark.parametrize("given", [{}, {"per_100g": {}}, {"estimate": True}])
 async def test_a_new_food_for_the_library_gets_them_too(seeded, given):
     db, _ = seeded

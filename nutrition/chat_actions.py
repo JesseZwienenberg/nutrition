@@ -121,8 +121,9 @@ PROPOSE_LOG = {
         "price); per_100g with "
         "values_from 'him' when he gave them himself (typed, or on a label); "
         "per_100g with values_from 'web' and source_url when you read them on "
-        "a page found with web_search (source_url alone for a supermarket's own "
-        "page of the product: the app reads it); same_as when search_foods shows he "
+        "a page found with web_search or one he gave a link to (source_url alone "
+        "for a supermarket's own page of the product: the app reads it; his link "
+        "comes first, before any search); same_as when search_foods shows he "
         "logged the same thing just once before; otherwise a description, and "
         "the app has its values per 100 g estimated by a more capable model. Either "
         "way he then chooses on the card whether it goes into his library or is "
@@ -223,7 +224,9 @@ PROPOSE_LOG = {
                                               "description": "With per_100g: 'him' "
                                                              "(default) or 'web'."},
                               "source_url": {"type": "string",
-                                             "description": "The page web_search found. "
+                                             "description": "The page web_search found, "
+                                                            "or the link he gave, as "
+                                                            "he gave it. "
                                                             "A supermarket's own page "
                                                             "of the product is enough "
                                                             "by itself: no per_100g, "
@@ -894,7 +897,8 @@ PROPOSE_FOOD = {
             "source_url": {"type": "string",
                            "description": "When the values come from a page that "
                                           "web_search found in this answer (a "
-                                          "shop's product page): that page. A "
+                                          "shop's product page) or that he gave "
+                                          "a link to: that page. A "
                                           "supermarket's own page of the product "
                                           "the app reads itself: the label, the "
                                           "photo and the price."},
