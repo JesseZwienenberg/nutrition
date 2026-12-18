@@ -360,7 +360,12 @@ What the tests are:
   open is taken along (`_with_the_card`): other foods join it, a food that is on it keeps
   its amount, gets the one he says, or with "nog" comes on top; what may be meant another
   way ("een banaan" when there are two, another variation of a product on it) is Claude's.
-  No day said: the day of the page when that is a day's page, else today.
+  No day said: the day of the page when that is a day's page, else today. With a word of
+  `_PLAN` ("plan", "inplannen", "gepland", 18 December) the card is planned, for that day
+  when it has not gone by (Plan a day's page counts too, there only with "plan"); a plan
+  next to a word of `_EATEN` ("gegeten", "log", "net") is Claude's, and so is what is
+  still to come without "plan" ("vanavond" at noon, a page of tomorrow). A plan joins only
+  an open plan, and a card to log only words without "plan".
   **The card right in one go (13 December).** `chat.ask(..., added=)` gets what the
   cards of this conversation put in his log (`ask.added_so_far`), and
   `chat_actions.drop_added` takes those off a new card (unless an item says `again`, or
