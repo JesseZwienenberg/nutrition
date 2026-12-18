@@ -839,6 +839,100 @@ def card_line(question: str, *, proposal: dict | None = None, new_food: dict | N
             + ". Not saved yet: check the values and save it yourself.")
 
 
+# The model writes its line with a card before the app knows where the
+# card's values come from. On 18 December it said "De waarden komen van de
+# Jumbo-pagina (per 100 g: 390 kcal, …)" above a card the app had estimated
+# at 357 kcal per 100 g. So the line goes by the card: what it says about
+# where values come from, or about energy, must be on the card.
+_SENTENCE_END = re.compile(r"(?<=[.!?])(\s+)(?=[\"'(]?[A-ZÀ-Ý0-9])")
+_ASIDE = re.compile(r"\s*\([^()]*\)")
+_ABOUT_VALUES = re.compile(r"waarde|values?\b|nutrition|nutrients?|voedings|kcal|calorie|"
+                           r"eiwit|protein|\bvet\b|\bfat\b|koolhydra|carb|per 100", re.I)
+# words that say where values come from -> the sources on a card that fit them
+_CLAIMS = (
+    (re.compile(r"pagina|(?:web|product)?pages?\b|website|\bsite\b|webshop|\blink\b|"
+                r"\b[\w-]+\.(?:com|nl|be)\b", re.I), {"page"}),
+    (re.compile(r"etiket|\blabels?\b|verpakking|packag", re.I), {"page", "off", "him"}),
+    (re.compile(r"open ?food ?facts", re.I), {"off"}),
+)
+_KCAL = re.compile(r"(\d[\d.,]*)(?:\s*[–-]\s*(\d[\d.,]*))?\s*kcal", re.I)
+
+
+def _number(text: str) -> float:
+    """A number as he would write it: 1.200 or 1,200 is twelve hundred, 1,5
+    is one and a half."""
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", text):
+        return float(re.sub(r"[.,]", "", text))
+    return float(text.replace(",", ".").rstrip("."))
+
+
+def _on_the_cards(cards: list[dict], new_food: dict | None) -> tuple[set[str], list[float]]:
+    """Where the values on these cards come from ("page" for a shop's
+    label or a web page, "off", "him", "earlier", "estimate", "library"),
+    and every energy they show (per 100 g, per line, together, a range)."""
+    kinds: set[str] = set()
+    kcal: list[float] = []
+    for card in cards:
+        kcal.append(card.get("energy_kcal") or 0)
+        for item in card["items"]:
+            kcal += [item.get("kcal_per_100") or 0, item.get("energy_kcal") or 0,
+                     *(chat_actions.kcal_range(item) or ())]
+            origin = item.get("values_from")
+            kinds.add("library" if item.get("food_id") else
+                      "page" if origin == "web" or chat_actions.from_the_shop(origin) else
+                      origin if origin in ("him", "off", "earlier") else "estimate")
+    if new_food:
+        kcal.append(new_food.get("energy_kcal") or 0)
+        source = new_food.get("source")
+        kinds |= ({"estimate"} if new_food.get("is_estimate") else
+                  {"page"} if chat_actions.from_the_shop(source) else
+                  {"off"} if source == "off" else {"page", "him"})
+    return kinds, kcal
+
+
+def _off_the_card(text: str, kinds: set[str], kcal: list[float]) -> str:
+    """Why ``text`` says something else than the cards: "source" (values
+    from where they don't come), "kcal" (an energy that is on no card), or
+    ""."""
+    if _ABOUT_VALUES.search(text) and any(
+            words.search(text) and not fits & kinds for words, fits in _CLAIMS):
+        return "source"
+    for found in _KCAL.finditer(text):
+        for number in filter(None, found.groups()):
+            n = _number(number)
+            if not any(abs(n - c) <= max(3, c * 0.05) for c in kcal):
+                return "kcal"
+    return ""
+
+
+def note_as_the_card(note: str, cards: list[dict], new_food: dict | None = None,
+                     nl: bool = True) -> str:
+    """The model's line with a card (``note``) without what the card
+    contradicts: an aside or a sentence that says the values come from
+    somewhere they don't, or gives an energy that is on no card. When it
+    said they came from a page or a label and the card has an estimate, one
+    plain sentence says so instead. Empty when nothing of his note is left:
+    then ``card_line`` speaks."""
+    kinds, kcal = _on_the_cards(cards, new_food)
+    pieces = _SENTENCE_END.split((note or "").strip())
+    out, kept_any, told = "", False, False
+    for at in range(0, len(pieces), 2):
+        before = pieces[at - 1] if at else ""
+        sentence = _ASIDE.sub(lambda m: "" if _off_the_card(m.group(), kinds, kcal)
+                              else m.group(), pieces[at])
+        why = _off_the_card(sentence, kinds, kcal)
+        if why == "source" and "estimate" in kinds and not told:
+            told = True
+            sentence = ("Let op: de waarden op de kaart zijn een schatting." if nl else
+                        "Note: the values on the card are an estimate.")
+        elif why:
+            continue
+        else:
+            kept_any = True
+        out += (before if out else "") + sentence
+    return out if kept_any else ""
+
+
 async def ask(db: NutritionDB, history: list[dict], question: str,
               client=None, photos: list[dict] | None = None, where: str = "",
               added: list[dict] | None = None, foods: list[dict] | None = None,
@@ -1214,6 +1308,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     _add_usage(db, used.all_input + pages.all_input + extra_in,
                used.output + pages.output + extra_out, dollars)
     if not text and (proposal or new_food or changes or meal or remember or picture):
+        if card_note and (proposal or new_food):
+            card_note = note_as_the_card(card_note, [proposal, *more] if proposal else [],
+                                         new_food, dutch(question))
         text = card_note or card_line(question, proposal=proposal, new_food=new_food,
                                       changes=changes, meal=meal, more=more,
                                       remember=remember, picture=picture)

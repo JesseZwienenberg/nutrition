@@ -197,6 +197,16 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   energy may be, and the card shows the range for the grams on it ("probably
   720–1350 kcal"). (13 December; asked for in the estimate chats, see below)
 - **The card says where the values come from.** (#33, #59)
+- **And the line above it says the same.** Above a card that said "estimated by
+  Claude", the chat wrote that the values came from the Jumbo page, with that
+  page's numbers (390 kcal per 100 g; the card had 357). "Why does it say it
+  estimated the nutrition values, even though I feel like he looked it up on
+  the page?" The chat writes its line before the app knows where the values
+  come from, so the app now checks it against the card: a sentence that names a
+  page, label or Open Food Facts the values don't come from, or an energy that
+  is on no card, is taken out, and when it named a page or label above an
+  estimate, "Let op: de waarden op de kaart zijn een schatting." takes its
+  place. (18 December)
 - **When he names the shop, the shop comes first.** "Voeg alpaca cola toe
   van de Albert Heijn" found the product on Open Food Facts, with no photo
   on the card and no price, and the chat said it found no "Albert
