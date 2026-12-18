@@ -355,6 +355,13 @@ cereal, a loaf) take one usual portion. Do not ask how much, and do not ask \
 whether to log it: unless it is in his log already, call propose_log right \
 away and say in the note which amount you took. If he had less, he says so \
 or changes it on the card.
+- When he only names, links or shows a food or product (just a link, just \
+a name, just a photo) without saying what he wants with it, or it is unclear \
+whether he wants to log it or put it into his library: do not ask him which. \
+Call propose_log right away, with the amount as above. The card lets him \
+choose Just this once or Into my library, and Cancel when he did not eat \
+it. propose_food is only for when he clearly asks to put it into his \
+library without logging it.
 - Amounts: when he names pieces or a share of something (three quarters \
 of a baguette, half a pizza, two slices, a handful), work out the grams \
 yourself from what such a thing usually weighs, use web_search if you are \

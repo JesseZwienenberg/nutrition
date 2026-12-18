@@ -95,6 +95,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   onto the Add card; never "save it as a food first, then ask me again". (#58)
 - **He chooses per new food, each time:** Just this once, or Into my library.
   (#30, "as you asked")
+- **Unclear what he wants? The card, not a question.** He sent only the link
+  of a Jumbo cheese, and the chat asked whether to log it or put it into his
+  library, and how much he had. "I don't like that it asks me what I want to
+  do with it. It should just make the card and I can just choose on the card
+  if it's just once or if I want it into my library." So a food he only
+  names, links or shows gets the log card at once (the amount as in "Don't
+  ask how much"); `propose_food` only when he clearly asks for his library
+  without logging. (18 December; bench `alleen-link`, `alleen-product`)
 - **A dish he names as one thing is one product.** A broodje kroket, a
   small roll with carpaccio, a salad in a restaurant: one new food with a
   description, not built from library foods; two such things on one card are
@@ -549,6 +557,8 @@ These have only been tested with scripted answers:
   December), but with drawn photos of one pudding
 - one card for something that isn't in the library, never "save it first"
   (#58)
+- the card, not a question, when he only sends a link or a product's name
+  (18 December: bench `alleen-link`, `alleen-product`, not run yet)
 - Open Food Facts and web search on Fast, and weights estimated without asking
   (#59)
 - a name for the whole (`together_name`) and `as_one` (#65)
