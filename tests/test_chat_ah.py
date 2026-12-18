@@ -221,6 +221,7 @@ async def test_a_product_from_ah_is_logged_with_ahs_values_photo_and_price(
     assert (new["price"], new["price_grams"], new["is_estimate"]) == (2.29, 200, 0)
     assert chat_actions.source_text(item) == (
         "label values from Albert Heijn (€ 2.29 for 200 g)")
+    assert new["verified"] == 1                                # AH's own label
     assert len(client.sent) == 2                               # no estimate, no round more
 
 
@@ -318,6 +319,7 @@ async def test_the_card_shows_ahs_photo_and_into_my_library_keeps_it_all(
     await user.should_see(marker="ask-add")
     food, = [f for f in db.foods() if f["name"] == "Alpaca cola"]
     assert (food["source"], food["product_id"], food["brand"]) == ("ah", "4711", "Katjes")
+    assert food["verified"] == 1                               # the form came ticked
     assert (food["price"], food["price_grams"]) == (2.29, 200)
     assert food["energy_kcal"] == 340 and food["is_estimate"] == 0
     assert food["image_path"].endswith("800x800_JPG")          # kept as its web address
