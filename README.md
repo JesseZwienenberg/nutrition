@@ -72,7 +72,8 @@ everything else.
 - **Home** — live, clickable panels: the **calorie ring** opens today's log,
   the **trends card** opens Trends, the **food-photo mosaic** opens your
   library, and so on. At the top: a row to the **weekly review**, and a
-  reminder when a day still has a note to enter.
+  reminder when a day still has a note to enter. It lists the newest four;
+  tap its heading or **Show … more** to see every day with a note.
 - **Today** — what you ate, as photo tiles. **Add food** (or the round **+**
   on a phone) opens a sheet with the foods you logged most recently, each with
   the amount you used last time; type to search your whole library, or pick

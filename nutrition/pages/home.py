@@ -19,7 +19,8 @@ from ..trends.relations import _grade_color
 from ..ui import fmt, fmt_price, food_square, grade_band, mini_intake_bar, open_day_picker
 
 
-NOTES_SHOWN = 4
+NOTES_SHOWN = 4      # days with a note listed before the card is opened
+NOTES_LISTED = 200   # at most this many when it is opened (the query's own default is 30)
 
 
 def _experiment_links(db: NutritionDB) -> None:
@@ -136,33 +137,75 @@ def _notes_card(db: NutritionDB, day: str) -> None:
 
 def _notes_reminder(noted: list[dict]) -> None:
     """Days that still have a note ("add properly later"), so they are not
-    forgotten. Each links to its day; emptying the note there clears it."""
+    forgotten. Each links to its day; emptying the note there clears it.
+    Shows the newest ``NOTES_SHOWN``; tapping the heading, its chevron or
+    "Show … more" opens the card to every day in ``noted``. The rest are
+    drawn at the first tap (no query: they are already in ``noted``), so
+    Home itself stays as light as before."""
     if not noted:
         return
     n = len(noted)
+    folds = n > NOTES_SHOWN
     with ui.element("div").classes("w-full").style(
             f"background:{theme.NOTE_SOFT};border:1px solid {theme.NOTE};"
             "border-radius:18px;padding:12px 16px;margin-bottom:18px").mark(
             "notes-reminder"):
-        with ui.row().classes("items-center gap-2 no-wrap"):
-            ui.icon("sticky_note_2").style(f"color:{theme.NOTE};font-size:20px")
-            ui.label(f"{n} day{'s' if n != 1 else ''} with a note still to enter"
-                     ).classes("text-sm").style("font-weight:600")
+        with ui.row().classes("items-center gap-2 no-wrap w-full"):
+            heading = ui.row().classes("items-center gap-2 no-wrap grow").style(
+                "min-width:0" + (";cursor:pointer" if folds else "")).mark(
+                "notes-reminder-heading")
+            with heading:
+                ui.icon("sticky_note_2").style(f"color:{theme.NOTE};font-size:20px")
+                ui.label(f"{n} day{'s' if n != 1 else ''} with a note still to enter"
+                         ).classes("text-sm").style("font-weight:600")
+            if folds:
+                chevron = ui.button(icon="expand_more").props(
+                    'flat round dense size=sm color=dark '
+                    'aria-label="Show every day with a note"').style(
+                    "flex:0 0 auto;margin:-4px -8px -4px 0").mark("notes-reminder-fold")
         with ui.column().classes("w-full gap-1").style("margin-top:6px"):
             for row in noted[:NOTES_SHOWN]:
-                first = row["note"].strip().splitlines()[0]
-                with ui.link(target=f'/today/{row["day"]}').classes(
-                        "w-full").style("text-decoration:none;color:inherit"):
-                    with ui.row().classes("items-baseline gap-2 no-wrap w-full"):
-                        ui.label(_nice_date(row["day"])).classes(
-                            "text-sm").style(
-                            f"color:{theme.PRIMARY};font-weight:600;flex:0 0 auto")
-                        ui.label(first).classes("ph-muted text-sm").style(
-                            "min-width:0;overflow:hidden;text-overflow:ellipsis;"
-                            "white-space:nowrap")
-            if n > NOTES_SHOWN:
-                ui.label(f"and {n - NOTES_SHOWN} more, in the Diary").classes(
-                    "ph-muted text-xs")
+                _noted_day(row)
+            if not folds:
+                return
+            rest = ui.column().classes("w-full gap-1").mark("notes-reminder-rest")
+            rest.set_visibility(False)
+            more = ui.button(f"Show {n - NOTES_SHOWN} more", icon="expand_more").props(
+                "flat dense no-caps color=primary").style(
+                "align-self:flex-start;margin:2px 0 -4px -6px").mark(
+                "notes-reminder-more")
+
+    def toggle() -> None:
+        opening = not rest.visible
+        if opening and not rest.default_slot.children:
+            with rest:
+                for row in noted[NOTES_SHOWN:]:
+                    _noted_day(row)
+        rest.set_visibility(opening)
+        icon = "expand_less" if opening else "expand_more"
+        chevron.props(f'icon={icon} aria-label="'
+                      + ("Show fewer days" if opening
+                         else "Show every day with a note") + '"')
+        more.set_text("Show fewer" if opening else f"Show {n - NOTES_SHOWN} more")
+        more.props(f"icon={icon}")
+
+    heading.on("click", toggle)
+    chevron.on_click(toggle)
+    more.on_click(toggle)
+
+
+def _noted_day(row: dict) -> None:
+    """One line of the notes reminder: the day, then the note's first line."""
+    first = row["note"].strip().splitlines()[0]
+    with ui.link(target=f'/today/{row["day"]}').classes(
+            "w-full").style("text-decoration:none;color:inherit"):
+        with ui.row().classes("items-baseline gap-2 no-wrap w-full"):
+            ui.label(_nice_date(row["day"])).classes(
+                "text-sm").style(
+                f"color:{theme.PRIMARY};font-weight:600;flex:0 0 auto")
+            ui.label(first).classes("ph-muted text-sm").style(
+                "min-width:0;overflow:hidden;text-overflow:ellipsis;"
+                "white-space:nowrap")
 
 
 def _nice_date(iso: str) -> str:
@@ -178,7 +221,7 @@ def render(db: NutritionDB) -> None:
 
     with theme.page_shell(_nice_date(day), active="home"), \
             ui.element("div").classes("ph-home w-full"):
-        _notes_reminder(day_notes.days_with_notes(db))
+        _notes_reminder(day_notes.days_with_notes(db, limit=NOTES_LISTED))
         _week_link()
         _experiment_links(db)
         _pattern_card(db, day)
