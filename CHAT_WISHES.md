@@ -306,6 +306,13 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   is passed over for the usual photo search. His own photo of the food still
   comes first, and a supermarket's page gives its photo as before. (18
   December; `photopick.page_photo`)
+- **No photo rather than a photo of something else.** "What on earth is the
+  image that is attached to the product? It is an image of a house." Claude's
+  pick had to choose one of the photos it was shown, even when none showed
+  the food. Now it may choose none (0), and then the card, the food saved
+  without a photo and the chooser get no pick: the tile shows its emoji. It
+  goes by what a photo shows, not by its title. (18 December;
+  `photopick.NONE_FITS`)
 - **His photos go along with follow-ups** until New conversation or their
   cross. A new photo joins the earlier ones until the card is added or saved;
   after that it takes their place. (#58; joining since 15 December)
@@ -325,11 +332,12 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   so nothing showed.
 - **"Log banaan" stays log.** "Als ik de tekst inspreek, log banaan, dan komt
   dat heel vaak in het tekstvak te staan als nog banaan." Where a sentence
-  starts, a "nog" that he can't have meant becomes "log" while he speaks; in
-  front of a number or a word like "een" or "wat" it stays, because "nog een
-  banaan" he may well say. The tidying never changes "log". (17 December; his
-  own example "nog banaan" of 16 December may have been a misheard "log
-  banaan" too.)
+  starts, "nog" becomes "log" while he speaks. The tidying never changes
+  "log". (17 December; his own example "nog banaan" of 16 December may have
+  been a misheard "log banaan" too.) At first a "nog" in front of a number or
+  a word like "een" stayed. On 18 December a message he spoke kept its
+  "nog": "When I say nog as the first word, you can always change it to
+  log." So now it always does.
 - **It never sends by itself.** What it heard goes into the text box, after
   anything already there, so he can read it back (and change it) and tap Send
   himself: "Als ik de microfoon gebruik in de chat, wil ik niet automatisch

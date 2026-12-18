@@ -146,6 +146,37 @@ async def test_an_odd_crop_is_dropped_but_the_pick_kept(db, crop):
     assert made.index == 0 and made.box is None
 
 
+async def test_none_when_no_photo_shows_the_food(db):
+    """A house for his food (18 December): the pick may say that none fits,
+    and then nothing is picked; the call still counts."""
+    client = Scripted(picked(0, why="a house, a town and a bicycle"))
+    made = await photopick.pick(db, "Old Amsterdam", PHOTOS, client=client,
+                                thumbs=[_jpeg()] * 4)
+    assert made.index is None and made.error == photopick.NONE_FITS
+    assert made.box is None and made.cost > 0
+    (sent,) = client.sent
+    assert "0 when none" in sent["tools"][0]["input_schema"]["properties"]["number"][
+        "description"]
+    assert "pick 0" in sent["system"] and "not by its title" in sent["system"]
+    assert chat.usage(db)["photos"] == 1
+
+
+async def test_the_chooser_says_when_none_fits(seeded, user: User, monkeypatch):
+    db, _ = seeded
+    food = _off_food(db)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(importer, "off_photos", lambda code: {"photos": PHOTOS, "error": None})
+
+    async def none_fits(db_, name, photos, client=None, thumbs=None):
+        return photopick.Pick(error=photopick.NONE_FITS)
+    monkeypatch.setattr(photopick, "pick", none_fits)
+    await user.open(f"/food/{food}")
+    user.find(marker="food-choose-photo").click()
+    await user.should_see(marker="chooser-none-fits")
+    await user.should_not_see(marker="chooser-claude")
+    await user.should_not_see(marker="chooser-no-pick")
+
+
 async def test_no_pick_when_it_cannot(db, monkeypatch):
     assert (await photopick.pick(db, "x", PHOTOS)).error == "no key"
     made = await photopick.pick(db, "x", PHOTOS, client=Scripted(picked(9)),

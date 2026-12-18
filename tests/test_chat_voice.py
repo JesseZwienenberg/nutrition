@@ -10,8 +10,7 @@ import subprocess
 
 import pytest
 
-from nutrition.pages.ask import (AFTER_NOG, VOICE_FIRST_WORD_SECONDS, VOICE_QUIET_SECONDS,
-                                 _VOICE_JS, _after)
+from nutrition.pages.ask import VOICE_FIRST_WORD_SECONDS, VOICE_QUIET_SECONDS, _VOICE_JS, _after
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="node is not installed")
@@ -69,7 +68,6 @@ const last = () => sessions[sessions.length - 1];
 def _run(steps: str) -> dict:
     script = (_HARNESS
               + _VOICE_JS % {"mic": 1, "lang": 2, "box": 3,
-                             "after_nog": json.dumps(AFTER_NOG),
                              "quiet_ms": VOICE_QUIET_SECONDS * 1000,
                              "first_ms": VOICE_FIRST_WORD_SECONDS * 1000}
               + steps
@@ -290,12 +288,13 @@ tick(4000);
     ("nog gisteren 2 boterhammen", "log gisteren 2 boterhammen"),
     ("nog liga evergreen en een appel", "log liga evergreen en een appel"),
     ("log banaan", "log banaan"),
-    # what he may well say himself stays
+    # as his first word always (Jesse, 18 December), also where "nog" could be meant
+    ("nog een banaan", "log een banaan"), ("Nog 2 bananen", "Log 2 bananen"),
+    ("nog 150 gram kwark", "log 150 gram kwark"), ("nog wat kwark", "log wat kwark"),
+    ("nog, een banaan", "log, een banaan"), ("nog", "log"),
+    # not his first word, or another word
     *[(words, words) for words in (
-        "nog een banaan", "nog één banaan", "Nog 2 bananen", "nog 150 gram kwark",
-        "nog twee bananen", "nog 'n banaan", "nog wat kwark", "nog zo'n reep",
-        "nog geen banaan gegeten", "nog trek, wat past er nog", "nog ideeën voor vanavond",
-        "nog", "noga", "ik heb nog banaan gegeten", "banaan en nog kwark")],
+        "noga", "nogal veel kwark", "ik heb nog banaan gegeten", "banaan en nog kwark")],
 ])
 def test_nog_is_log_where_a_sentence_starts(heard, meant):
     result = _run(f"""
@@ -318,7 +317,7 @@ for (const words of ['nog', 'nog banaan', 'nog banaan en nog', 'nog banaan en no
 last().end();                    // the browser stopped by itself: a new session
 last().say('nog kwark'); seen.push(app);
 """)
-    assert result["seen"] == ["nog", "log banaan", "log banaan en nog",
+    assert result["seen"] == ["log", "log banaan", "log banaan en nog",
                               "log banaan en nog een appel",
                               "log banaan en nog een appel nog kwark"]
 

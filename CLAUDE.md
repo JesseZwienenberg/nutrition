@@ -225,9 +225,9 @@ What the tests are:
   speaks, after what is there (`ask._after`). `_VOICE_JS` puts them there with an
   input event, as typing gives, so `box.value` has them too; typing, Send and
   Enter stop it (`window.phVoiceOff`) and leave the box as it is. "Log banaan" is
-  often heard as "nog banaan": where a sentence starts the script makes it "log",
-  unless a number or a word of `ask.AFTER_NOG` follows ("nog een banaan"), and
-  `voice._HIS_WORDS` keeps the tidying off "log". When it has
+  often heard as "nog banaan": a "nog" as his first word (where a sentence
+  starts) the script always makes "log", also "nog een banaan" (Jesse, 18
+  December), and `voice._HIS_WORDS` keeps the tidying off "log". When it has
   stopped ("ph_voice_text", with what was there `before`), `voice.tidy`'s version
   of the spoken part replaces them unless the box changed meanwhile (is he
   speaking again already, then the script gets it: `phVoiceTidied`); he reads it
@@ -311,7 +311,10 @@ What the tests are:
   first candidate, marked as the page's, and the pick takes it only when it
   shows the product (not a logo or a banner; an svg or an error page is never
   a candidate: the API would refuse every photo). `_photos_after_add` passes
-  the page to `auto_photo` too (18 December). Tests: `conftest.no_photo_search` stubs
+  the page to `auto_photo` too (18 December). The pick may say that none of the
+  photos shows the food (`number` 0, `photopick.NONE_FITS`, a house on 18
+  December): then nothing is picked, and the card, `auto_photo` and the chooser
+  go without; never fall back to the first photo. Tests: `conftest.no_photo_search` stubs
   `photopick.search_terms` and `importer.web_photos` (they would use a test's
   scripted client); mark a test `photo_search` to get the real ones. A
   `propose_log` may carry `together_name` and `as_one`: the card's "As one
