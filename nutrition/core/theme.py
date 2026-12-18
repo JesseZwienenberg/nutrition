@@ -289,8 +289,9 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 /* a box brought to the top of the screen when it gets the focus (ui.to_top_on_focus) */
 .ph-to-top {{ scroll-margin-top:8px; }}
 
-/* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar */
-.ph-undo {{ position:fixed; left:50%; transform:translateX(-50%); bottom:24px;
+/* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar; a click on
+   it (not on Undo) closes it */
+.ph-undo {{ cursor:pointer; position:fixed; left:50%; transform:translateX(-50%); bottom:24px;
   z-index:7000; display:flex; align-items:center; gap:14px; max-width:min(92vw,460px);
   padding:10px 10px 10px 18px; border-radius:16px; background:var(--ph-ink);
   color:var(--ph-paper); box-shadow:0 10px 30px rgba(0,0,0,.25); }}

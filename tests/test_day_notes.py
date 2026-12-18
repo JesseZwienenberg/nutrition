@@ -153,6 +153,21 @@ async def test_a_note_can_be_deleted_while_editing_it(db, reopen, user: User):
     await user.should_not_see("Add note")
 
 
+async def test_a_click_on_the_undo_bar_closes_it_and_keeps_what_was_done(db, reopen, user: User):
+    # The same bar comes after removing a food, marking one eaten and Add in the chat.
+    day_notes.set_note(db, day(1), "Two stroopwafels")
+    await user.open(f"/today/{day(1)}")
+    user.find(marker="day-note").click()
+    user.find(marker="delete-day-note").click()
+    await user.should_see("Note deleted")
+
+    user.find(marker="undo-bar").click()                        # on the message, not Undo
+    await user.should_not_see(marker="undo-bar")
+    await user.should_not_see(marker="undo")
+    assert day_notes.get_note(reopen(), day(1)) == ""            # still deleted
+    await user.should_see("Add note")
+
+
 async def test_delete_deletes_the_saved_note_whatever_was_typed(db, reopen, user: User):
     day_notes.set_note(db, day(1), "Two stroopwafels")
     await user.open(f"/today/{day(1)}")
