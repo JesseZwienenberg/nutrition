@@ -283,7 +283,8 @@ What the tests are:
   `barcode` from the look-up `search_products`, `importer.off_products`; `chat.ask`
   fills the values from that answer's hits, `_from_products`, never from the
   model) or "web" (`source_url` must be a page Claude's web search found in that
-  answer, `_web_urls`). Web search is a server tool (`chat.WEB_SEARCH`, billed
+  answer, `_web_urls`, or a link in his own messages, `_links`; `_found` also
+  takes the same shop product under another address). Web search is a server tool (`chat.WEB_SEARCH`, billed
   per search, `WEB_SEARCH_PRICE`); `pause_turn` is handed back unchanged, and when
   the API says it is not enabled `chat._web["off"]` drops it. The history is
   text only, so `chat_actions.card_note` adds what each card held to the
@@ -370,7 +371,11 @@ What the tests are:
   Not in the list or at Open Food Facts: web search. A page it found (`source_url`,
   refused when it was not found in that answer) goes the same way when it is a
   supermarket's product page (`shops.shop_of`), else the card has what the model read
-  ("web"). What only the app may fill in (`image`, `shop`, `shop_id`) is taken off a call
+  ("web"). **A link he gives (18 December)** comes before any search: a shop's page
+  is read by the app as above, and when his messages hold a link the chat also gets
+  `WEB_FETCH` to read any other page itself (or a shop's page the app could not read);
+  dropped, like web search, when the key doesn't have it (`_not_enabled`).
+  What only the app may fill in (`image`, `shop`, `shop_id`) is taken off a call
   first (`_as_called`, a copy). The model gives every new food's `brand`. Names lose a
   shop in brackets behind them (`chat_actions.without_shop`), also where they are compared.
   **Without AI first (16 December).** `ask.send` gives a message without a new photo to

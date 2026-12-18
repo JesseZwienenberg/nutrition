@@ -181,7 +181,8 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 ## Values of foods that aren't in the library
 
 - **In this order:** his own values (typed, or on a label photo), used exactly
-  and shown as "your values", not as an estimate; then Open Food Facts by
+  and shown as "your values", not as an estimate; then a page he linked
+  (18 December, below); then Open Food Facts by
   barcode (the app takes the label values, never the model); then a page the
   chat's web search found; only then an estimate. (#58, #59)
 - **Estimates come from Balanced** (Best when the chat is on Best), because
@@ -243,6 +244,15 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   ("read by Claude": on 18 December the chat said such a read of Plus's
   musketkransjes had no protein, where the page gives 5.1 g), and not for his
   own. (18 December; `chat_actions.from_the_shop`)
+- **A link he gives is the source.** He sent the link of a Jumbo cheese ("Ik
+  bedoelde deze"), and the card said "estimated by Claude": his link was
+  refused, because only pages the chat's web search found counted. "If I give
+  it a link, it checks that page and uses the nutrition values on the page."
+  Now a link in his message (now or earlier in the conversation) comes right
+  after values he typed himself, before any search. A supermarket's product
+  page is read by the app (its label, photo and price, as above); any other
+  page the chat reads itself with web fetch. When the app can't read a shop's
+  page, the chat reads it. (18 December)
 
 ## Photos
 

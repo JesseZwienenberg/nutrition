@@ -311,7 +311,13 @@ shop, a restaurant dish, something he cooked) goes into propose_log with a \
 name instead of a food_id, always: never propose_food for it, and never ask \
 him to save it first. Its values, in this order: (1) the values he gave \
 himself (typed, or on a label): per_100g, values_from "him", exactly as \
-given; (1b) search_foods shows it under eaten_before (he logged the same \
+given; (1a) a link he gave to a page of it (in his message, now or \
+earlier): that page, without searching: source_url with his link, as he \
+gave it. A supermarket's product page needs nothing more: the app reads its \
+label, photo and price. Any other page: read it with web_fetch, and when it \
+shows the values per 100 g, per_100g with values_from "web" and source_url; \
+also when the app says it found no label on his supermarket page; \
+(1b) search_foods shows it under eaten_before (he logged the same \
 thing just once before): same_as with its once_id, so it gets the same \
 values again; (2) a packaged product (a brand or shop is named): \
 search_products in the same turn as search_foods, with the shop he names; \
@@ -395,7 +401,8 @@ false. When he has no label, an estimate is made only if he asks for one: \
 set estimate to true and describe the food; a more capable model estimates \
 the values. Values from a shop's product page found with web_search: \
 estimate false, its source_url, and the price and package size (price, \
-price_grams) that page shows. Never say the food has been added: it has \
+price_grams) that page shows. A link he gave to its page goes the same \
+way as for propose_log. Never say the food has been added: it has \
 not, until he saves it.
 - A new food that is another kind of one of his products (another brand, \
 flavour or size: search_foods shows his products as variation_of on their \
@@ -509,8 +516,29 @@ def _his_values(proposal: dict, texts: list) -> bool:
     return True
 
 
-_NOT_FOUND = ("{}: source_url must be a page web_search found in this answer; search "
-              "for it, or give a description instead so the values are estimated")
+_NOT_FOUND = ("{}: source_url must be a page web_search found in this answer or a link "
+              "he gave; search for it, or give a description instead so the values "
+              "are estimated")
+_LINK = re.compile(r"https?://[^\s<>\"']+", re.I)
+
+
+def _links(texts) -> set[str]:
+    """The web addresses in what he wrote (18 December: he gave the link of a
+    Jumbo cheese, and the card had an estimate). A full stop or bracket
+    behind one is no part of it."""
+    return {found.rstrip(".,;:!?)]}") for text in texts if isinstance(text, str)
+            for found in _LINK.findall(text)}
+
+
+def _found(url: str, pages: set[str]) -> bool:
+    """Whether ``url`` is one of ``pages`` (found by web search, or his own
+    links): the same address, or the same product of the same shop under
+    another one (another name in it, small letters)."""
+    url = str(url or "").strip()
+    if url in pages:
+        return True
+    product = shops.shop_of(url)
+    return product is not None and any(shops.shop_of(p) == product for p in pages)
 
 
 def _as_called(call) -> dict:
@@ -574,14 +602,14 @@ def _from_products(items, products: dict) -> str | None:
 async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) -> str | None:
     """Put what a shop says about its product (``ask_shop(url, name)``) into
     the new foods that name its page (``source_url``, found by web search in
-    this answer, or put there by ``_from_products``): the label values, the
+    this answer or a link he gave, or put there by ``_from_products``): the label values, the
     photo, the brand, and the price with the package size. They win over what
     the model read in the search results, which can be cut off, old or about
     another product. Returns what is wrong, or None."""
     new = [i for i in (items if isinstance(items, list) else [])
            if isinstance(i, dict) and i.get("food_id") is None]
     named = [i for i in new if shops.shop_of(str(i.get("source_url") or ""))]
-    made_up = next((i for i in named if i["source_url"] not in found_urls
+    made_up = next((i for i in named if not _found(i["source_url"], found_urls)
                     and not i.get("listed_as")), None)
     if made_up:
         return _NOT_FOUND.format(made_up.get("name"))
@@ -610,7 +638,8 @@ async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) ->
                 "Give label_barcode too, the same product among those of Open Food Facts; "
                 "not there: " + ("" if item.get("listed_as") else
                                  "per_100g with values_from 'web' if you read its values on "
-                                 "that page yourself, else ")
+                                 "that page yourself (web_fetch, when it is a link he "
+                                 "gave), else ")
                 + "a description, so they are estimated")
     return None
 
@@ -687,9 +716,10 @@ def _searches(response) -> int:
     return int(getattr(used, "web_search_requests", 0) or 0)
 
 
-def _web_not_enabled(problem: Exception) -> bool:
+def _not_enabled(problem: Exception, kind: str) -> bool:
+    """Whether the API refused web ``kind`` ("search", "fetch") itself."""
     words = str(getattr(problem, "message", "") or problem).lower()
-    return "web search" in words or "web_search" in words
+    return f"web {kind}" in words or f"web_{kind}" in words
 
 
 def _result_text(result: dict) -> str:
@@ -867,12 +897,17 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     card_note = None                  # the model's line with a card: the answer
     searches = 0                      # web searches, billed per search
     searched = False
-    found_urls: set[str] = set()      # pages web search found
+    fetched = False                   # the chat read a page he linked (web_fetch)
+    found_urls: set[str] = set()      # pages web search found, and his own links
     products: dict[str, dict] = {}    # what search_products found, by barcode
     text = ""
     stop = ""
     nudged = False
     his_words = [question] + [m["content"] for m in history if m["role"] == "user"]
+    # A page he links is as good as one web search found: a shop's is read by
+    # the app, any other by the chat itself, which gets web fetch for it.
+    found_urls |= _links(his_words)
+    fetch = [WEB_FETCH] if found_urls else []
     today_meant = means_today(question)
     read: dict[str, dict | None] = {}     # what a shop's page says, read once
 
@@ -891,7 +926,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         result = chat_actions.check(db, arguments)
         fresh = result.get("proposal")
         unread = [i["name"] for i in (fresh or {}).get("items", [])
-                  if i.get("values_from") == "web" and i.get("source") not in found_urls]
+                  if i.get("values_from") == "web"
+                  and not _found(i.get("source"), found_urls)]
         if unread:
             return None, {"error": _NOT_FOUND.format(unread[0])}
         if fresh and not photos and not _his_values(fresh, his_words):
@@ -949,39 +985,49 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         chat_actions.fill_estimates(card, values, MODEL_LABELS.get(estimator, ""))
         return None, dollars
 
+    def tools_now(no_tools: bool) -> dict:
+        """The tools of a request. On the last rounds none may run, but
+        earlier web search or web fetch results need theirs defined."""
+        web = [] if _web["off"] else [WEB_SEARCH]
+        if no_tools:
+            server = (web if searched else []) + (fetch if fetched else [])
+            return {"tools": server, "tool_choice": {"type": "none"}} if server else {}
+        return {"tools": TOOLS + web + fetch}
+
     try:
         for round_number in range(MAX_ROUNDS + 2):
             # on the last rounds no tools: it has to answer with what it has
             no_tools = nudged or round_number >= MAX_ROUNDS
             web = [] if _web["off"] else [WEB_SEARCH]
-            if no_tools:
-                # earlier web search results need the tool defined; none may run
-                tools = ({"tools": web, "tool_choice": {"type": "none"}}
-                         if web and searched else {})
-            else:
-                tools = {"tools": TOOLS + web}
             request = dict(model=name, max_tokens=MAX_TOKENS_PHOTO if photos
                            else MAX_TOKENS, system=instructions,
-                           messages=_cached_to_here(messages), **tools)
+                           messages=_cached_to_here(messages), **tools_now(no_tools))
             try:
                 response = await client.messages.create(**request)
             except Exception as problem:
-                if not web or searched or not _web_not_enabled(problem):
-                    raise
-                _web["off"] = True        # not enabled for this key: go on without
-                request.pop("tool_choice", None)
-                if no_tools:
-                    request.pop("tools", None)
+                # not enabled for this key: go on without it
+                if fetch and not fetched and _not_enabled(problem, "fetch"):
+                    fetch = []
+                elif web and not searched and _not_enabled(problem, "search"):
+                    _web["off"] = True
                 else:
-                    request["tools"] = TOOLS
+                    raise
+                request.pop("tools", None)
+                request.pop("tool_choice", None)
+                request.update(tools_now(no_tools))
                 response = await client.messages.create(**request)
             searches += _searches(response)
             found_urls |= _web_urls(response)
             for block in response.content:
-                if (getattr(block, "type", "") == "server_tool_use"
-                        and getattr(block, "name", "") == "web_search"):
+                if getattr(block, "type", "") != "server_tool_use":
+                    continue
+                tool = getattr(block, "name", "")
+                if tool == "web_search":
                     searched = True
-                    lookups.append(("web_search", dict(getattr(block, "input", {}) or {})))
+                elif tool == "web_fetch":
+                    fetched = True
+                if tool in ("web_search", "web_fetch"):
+                    lookups.append((tool, dict(getattr(block, "input", {}) or {})))
             used.add(response)
             stop = response.stop_reason or ""
             text = "".join(b.text for b in response.content
@@ -1047,10 +1093,10 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     wrong = ((chat_actions.photo_unsaid([arguments]) if photos else None)
                              or _from_products([arguments], products))
                     page = str(arguments.get("source_url") or "").strip()
-                    if not wrong and page and page not in found_urls and (
+                    if not wrong and page and not _found(page, found_urls) and (
                             not arguments.get("listed_as")):
                         wrong = ("source_url must be a page web_search found in this "
-                                 "answer; search for it, or leave it out")
+                                 "answer or a link he gave; search for it, or leave it out")
                     wrong = wrong or await _from_pages(db, [arguments], found_urls, ask_shop)
                     result = {"error": wrong} if wrong else chat_actions.check_food(
                         db, arguments)
