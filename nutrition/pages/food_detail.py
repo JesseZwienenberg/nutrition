@@ -670,7 +670,7 @@ def render(db: NutritionDB, food_id: int) -> None:
                     if is_meal:
                         ui.label("MEAL").classes(
                             "text-xs font-semibold").style(
-                            f"background:{theme.PURPLE};color:white;"
+                            f"background:{theme.PURPLE};color:{theme.ON_SIGNAL};"
                             "border-radius:8px;padding:2px 8px")
                     if is_estimate:
                         ui.label("ESTIMATE").classes(

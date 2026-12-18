@@ -218,5 +218,5 @@ def _partial_badge(day: str) -> None:
 def _badge(text: str, color: str) -> None:
     ui.label(text).style(
         f"position:absolute;top:6px;left:6px;background:{color};"
-        f"color:{theme.ON_CAUTION if color == theme.CAUTION else 'white'};"
+        f"color:{theme.ON_CAUTION if color == theme.CAUTION else theme.ON_SIGNAL};"
         "font-size:10px;font-weight:600;padding:1px 7px;border-radius:9px")
