@@ -649,6 +649,16 @@ def cases() -> list[Case]:
               from_shop("jumbo", "liga"), lines(1),
               not_says(r"\bwil je\b[^.!\n]*\?", "vraagt niet wat hij wil")],
              "18 dec: niet vragen, de kaart maken"),
+        Case("stengels-link", "Zijn link als referentie: de waarden én de portie van die "
+                              "pagina, ook na een eerdere kaart met een eigen gok",
+             [Turn("Voeg vijf zoute stengels toe aan de dag die nu open staat.",
+                   where=OTHER_DAY()),
+              Turn("https://www.ah.nl/producten/product/wi165099/ah-zoute-stengels-naturel "
+                   "gebruik dit als referentie", where=OTHER_DAY())],
+             # AH's app refuses on the bench, so the chat reads the page itself
+             [card(), on_day(5), has_new("stengel", 37, 38, source="web", kcal=494),
+              portion("stengel", 5), lines(1)],
+             "18 dec: de portie van zijn pagina"),
         Case("plus-genoemd", "Een andere supermarkt uit de open lijst: net zo",
              [Turn("voeg toe een bakje Arla skyr vanille van de Plus")],
              [card(), has_new("skyr", 50, 1000), from_shop("plus", "arla"), no_search(),

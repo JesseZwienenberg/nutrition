@@ -164,6 +164,46 @@ def test_a_share_of_a_whole_thing_makes_the_whole_its_portion(seeded):
     assert chat_actions.portion_of(huge["items"][0]) == 900
 
 
+STENGELS = {"name": "Zoute stengels naturel", "brand": "AH", "grams": 10, "pieces": 5,
+            "piece_g": 7.5, "values_from": "web",
+            "source_url": "https://www.ah.nl/producten/product/wi165099/ah-zoute-stengels-naturel",
+            "per_100g": {"energy_kcal": 494, "protein_g": 11, "carbs_g": 63, "fat_g": 21}}
+
+
+def test_a_piece_its_page_weighs_sets_the_grams_and_the_portion(seeded):
+    """Five zoute stengels with the link of AH's page ("Portiegrootte 7,5
+    gram"): 37.5 g, and one stengel is the portion; the chat's own 10 g (2 g
+    a piece) gives way (18 December)."""
+    db, _ = seeded
+    card = chat_actions.check(db, {"items": [STENGELS]})["proposal"]
+    item, = card["items"]
+    assert (item["grams"], item["pieces"], item["portion_g"]) == (37.5, 5, 7.5)
+    assert (item["energy_kcal"], card["energy_kcal"]) == (185, 185)
+    item["choice"] = "once"
+    chat_actions.apply(db, card)
+    entry = db.entries_for_day(today_iso())[-1]
+    food = db.get_food(entry["food_id"])
+    assert (entry["grams"], food["serving_grams"]) == (37.5, 7.5)
+    assert portions.portions_of(entry["grams"], food["serving_grams"]) == 5
+    # one of them; a share of a whole the label weighs
+    one, = chat_actions.check(db, {"items": [{**STENGELS, "name": "Stengel",
+                                              "pieces": 1}]})["proposal"]["items"]
+    assert (one["grams"], one["portion_g"]) == (7.5, 7.5) and "pieces" not in one
+    part, = chat_actions.check(db, {"items": [{**LETTER, "grams": 100, "piece_g": 200}]}
+                               )["proposal"]["items"]
+    assert (part["grams"], part["pieces"], part["portion_g"]) == (120, 0.6, 200)
+
+
+@pytest.mark.parametrize("odd", [
+    {"piece_g": 0}, {"piece_g": "x"}, {"piece_g": -7.5}, {"piece_g": 6000},
+    {"pieces": None}, {"pieces": 0}, {"pieces": 500}])
+def test_without_a_believable_piece_the_grams_stay_as_given(seeded, odd):
+    db, _ = seeded
+    item, = chat_actions.check(db, {"items": [{**STENGELS, **odd}]})["proposal"]["items"]
+    assert item["grams"] == 10
+    assert item.get("portion_g") in (None, 2)            # pieces 5 alone: 10 g / 5
+
+
 def test_a_share_of_something_logged_once_before_counts_too(seeded):
     """The same thing as once before (same_as): its values come along, and a
     count or a share he names still sets its portion."""

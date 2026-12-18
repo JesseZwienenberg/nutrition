@@ -125,14 +125,33 @@ async def test_a_logo_on_the_page_is_left_to_the_pick(db, monkeypatch):
     assert found.photos[found.pick.index]["key"] == "o0"
 
 
+AH_PAGE = "https://www.ah.nl/producten/product/wi165099/ah-zoute-stengels-naturel"
+AH_PHOTO = ("https://static.ah.nl/dam/product/AHI_3550372d46646b7654464f5559314977306252743741"
+            "?revLabel=1&rendition=800x800_JPG_Q90&fileType=binary")
+
+
+async def test_a_supermarkets_page_claude_read_gives_its_photo_too(db, monkeypatch):
+    """AH's app did not answer, so the chat read his link to AH's zoute
+    stengels itself ("read by Claude"): no shop's photo on the card, and the
+    page's own photo comes first, not a stock photo of zoute sticks (18
+    December)."""
+    fetched_urls = _photos(monkeypatch)
+    body = page(top=f"meta-og:image: {AH_PHOTO.replace('&', '&amp;')}\n")
+    client = Scripted(fetched(body), response(use("pick_photo", {"number": 1}),
+                                              stop="tool_use"))
+    found = await photopick.find(db, {"name": "Zoute stengels naturel", "brand": "AH",
+                                      "page": AH_PAGE}, client=client)
+    first = found.photos[0]
+    assert (first["source"], first["full"], first["page"]) == ("page", AH_PHOTO, AH_PAGE)
+    assert found.pick.index == 0 and AH_PHOTO in fetched_urls
+    assert AH_PAGE in client.sent[0]["messages"][0]["content"]
+    said = [part["text"] for part in client.sent[1]["messages"][0]["content"]
+            if part["type"] == "text"]
+    assert said[0] == "Photo 1 (from ah.nl, the page the food's values come from):"
+
+
 async def test_no_page_photo_when_there_is_none_or_it_is_no_picture(db, monkeypatch):
     fetched_urls = _photos(monkeypatch)
-    # a supermarket's page: the shop's photo is on the card already
-    jumbo = Scripted()
-    assert await photopick.page_photo(
-        db, "https://www.jumbo.com/producten/liga-evergreen-koekjes-208912STK",
-        client=jumbo) is None
-    assert jumbo.sent == []
     assert await photopick.page_photo(db, "", client=Scripted()) is None
     # the page has no photo, or could not be fetched: the fetch still counts
     assert await photopick.page_photo(db, PAGE, client=Scripted(fetched(page(top="")))) is None
