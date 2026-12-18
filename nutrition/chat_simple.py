@@ -74,6 +74,10 @@ _DAYS_AGO = {word: ago for ago, words in {
     1: "gisteren gisterochtend gistermorgen gistermiddag gisteravond yesterday",
     2: "eergisteren"}.items() for word in words.split()}
 _FROM_HOUR = {"vanmiddag": 12, "vanavond": 17, "tonight": 17}   # earlier: still to come
+# Days still to come: only for a plan ("plan morgen een banaan").
+_DAYS_AHEAD = {word: ahead for ahead, words in {
+    1: "morgen morgenochtend morgenvroeg morgenmiddag morgenavond tomorrow",
+    2: "overmorgen"}.items() for word in words.split()}
 _WEEKDAYS = {name: n for names in (
     "maandag dinsdag woensdag donderdag vrijdag zaterdag zondag",
     "monday tuesday wednesday thursday friday saturday sunday")
@@ -184,7 +188,8 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
     day of the page the chat is open on. Said without a day it is for that
     one (the box on Today is of its day), and for today everywhere else;
     "gisteren" always counts from today. What is still to come ("vanavond"
-    at noon, a day after today) is only read as a plan he asks for."""
+    at noon, morgen, a day after today) is only read as a plan he asks for,
+    and with "plan" a weekday is the coming one, not the last one."""
     words = _words(text)
     if ("?" in text or len(words) > MAX_WORDS
             or (words[:1] and words[0] in _VERBS and words[1:2] in (["ik"], ["i"]))):
@@ -193,20 +198,23 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
     left: list[str] = []
     named: list[str] = []                   # the words that named a day
     later = False                           # "vanavond" before it is evening
+    ahead = not _PLAN.isdisjoint(words)     # "plan zaterdag": the coming one
     at = 0
     while at < len(words):
         word = words[at]
         at += 1
         if word in _DAYS_AGO:
             day = today - timedelta(days=_DAYS_AGO[word])
+        elif word in _DAYS_AHEAD:
+            day = today + timedelta(days=_DAYS_AHEAD[word])
         elif word in _FROM_HOUR:
             later = later or hour < _FROM_HOUR[word]
             day = today
         elif word in _WEEKDAYS:
             ago = (today.weekday() - _WEEKDAYS[word]) % 7
             if not ago:
-                return None                      # today, or a week ago?
-            day = today - timedelta(days=ago)
+                return None                      # today, or a week ago (or ahead)?
+            day = today + timedelta(days=7 - ago) if ahead else today - timedelta(days=ago)
         elif shown and word in ("deze", "this") and words[at:at + 1] in (["dag"], ["day"]):
             day = shown
             at += 1
@@ -255,6 +263,8 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
     if any(0 < n < len(foods) for n in day_after):
         return None                  # "een banaan en gisteren een appel": a day for one of them
     planned = bool(_PLAN.intersection(around))
+    if ahead and not planned:
+        return None                  # a word of _PLAN that is not around the foods
     if planned:
         if day < today or _EATEN.intersection(around + named):
             return None              # "plan een banaan gisteren", "... gepland, gegeten"
