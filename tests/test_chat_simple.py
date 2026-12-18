@@ -122,7 +122,7 @@ def test_a_simple_message_is_a_card(shelf, words, days, foods):
     "2 boterhammen pindakaas", "boterham met pindakaas",
     # a question, or something else to do
     "Banaan?", "heb ik gisteren een banaan gegeten", "hoeveel banaan heb ik gegeten",
-    "nog geen banaan gegeten", "haal de banaan eruit", "plan een banaan",
+    "nog geen banaan gegeten", "haal de banaan eruit",
     "de banaan van gisteren was 100 gram", "3 pannenkoeken van gisteren",
     "een banaan of een appel", "ik heb zin in een banaan", "doe maar een halve banaan",
     "als één product: banaan en appel", "voeg banaan toe aan mijn bibliotheek",
@@ -191,6 +191,85 @@ def test_tonight_is_only_today_once_it_is_evening(shelf, monkeypatch):
     assert card(db, "vanavond een banaan") is None              # at 12:00 it is a plan
     monkeypatch.setattr(db_module, "_clock", lambda: "19:30")
     assert card(db, "vanavond een banaan") == (0, {ids["banaan"]: 120})
+
+
+# --- a plan ---------------------------------------------------------------------------------
+def plan(db, words: str, messages=(), path: str = "/") -> tuple | None:
+    """``(days ago, {food id: grams})`` of a card of planned foods, or None."""
+    reply = chat_simple.answer(db, words, messages, path)
+    if reply is None:
+        return None
+    assert reply.without_ai and reply.cost == 0 and reply.proposal["planned"], words
+    return ((TODAY - date.fromisoformat(reply.proposal["day"])).days,
+            {i["food_id"]: i["grams"] for i in reply.proposal["items"]})
+
+
+@pytest.mark.parametrize("words, foods", [
+    ("plan een banaan", {"banaan": 120}),
+    ("Plan 3 pannenkoeken.", {"pannenkoek": 240}),
+    ("plan 2 sneetjes volkoren brood in", {"brood_volkoren": 70}),
+    ("2 bananen inplannen", {"banaan": 240}),
+    ("een banaan en een appel plannen", {"banaan": 120, "appel": 150}),
+    ("ik heb een stroopwafel gepland", {"stroopwafel": 30}),
+    ("plan voor vanavond een stroopwafel", {"stroopwafel": 30}),     # at noon
+    ("plan vandaag nog een banaan", {"banaan": 120}),
+    ("plan two stroopwafels for tonight", {"stroopwafel": 60}),
+])
+def test_a_plan_is_a_card_of_planned_foods(shelf, words, foods):
+    db, ids = shelf
+    assert plan(db, words) == (0, {ids[k]: grams for k, grams in foods.items()})
+
+
+def test_the_plan_of_his_screenshot(db):
+    """18 December: "Plan 4 kaiserbroodjes." went to Claude, for the same card."""
+    db.db.execute("DELETE FROM foods")
+    rolls = add(db, "Kaiserbroodje", 50, energy_kcal=253)
+    reply = chat_simple.answer(db, "Plan 4 kaiserbroodjes.")
+    assert plan(db, "Plan 4 kaiserbroodjes.") == (0, {rolls: 200})
+    assert reply.text == ("Plan voor vandaag: 1 regel, 506 kcal. Nog niet gelogd: pas aan "
+                          "wat niet klopt en tik op Add.")
+
+
+def test_a_plan_is_for_the_day_he_looks_at_when_that_has_not_gone_by(shelf):
+    db, ids = shelf
+    banana = {ids["banaan"]: 120}
+    assert plan(db, "plan een banaan", path=f"/today/{ago(-2)}") == (-2, banana)
+    assert plan(db, "plan op deze dag een banaan", path=f"/today/{ago(-2)}") == (-2, banana)
+    assert plan(db, "plan een banaan", path="/plan") == (0, banana)
+    assert plan(db, "plan een banaan", path=f"/plan/{ago(-1)}") == (-1, banana)
+    # without "plan" a day to come stays Claude's, and so does Plan a day
+    assert card(db, "een banaan", path=f"/today/{ago(-2)}") is None
+    assert card(db, "log een banaan", path="/plan") is None
+    # a day that has gone by is no day to plan
+    assert plan(db, "plan een banaan", path=f"/today/{ago(3)}") is None
+    assert plan(db, "plan gisteren een banaan") is None
+
+
+@pytest.mark.parametrize("words", [
+    "plan", "plan mijn dag", "plan morgen", "plan de rest van mijn dag",
+    "plan morgen een banaan", "plan een gezonde lunch", "plan iets met banaan",
+    "plan een banaan of een appel", "kun je een banaan plannen",
+    # planned and eaten at once
+    "plan een banaan, gegeten", "een banaan gepland en opgegeten",
+    "plan een banaan en log een appel", "plan net een banaan",
+])
+def test_a_plan_it_does_not_understand_is_for_claude(shelf, words):
+    db, _ = shelf
+    assert chat_simple.answer(db, words) is None
+
+
+def test_a_plan_joins_an_open_plan_and_not_a_card_to_log(shelf):
+    db, ids = shelf
+    planned = chat_actions.check(db, {"planned": True, "items": [
+        {"food_id": ids["banaan"], "grams": 120}]})["proposal"]
+    waiting = [answered("Plan.", proposal=planned)]
+    assert plan(db, "plan nog een banaan", waiting) == (0, {ids["banaan"]: 240})
+    assert plan(db, "plan ook een appel", waiting) == (
+        0, {ids["banaan"]: 120, ids["appel"]: 150})
+    assert chat_simple.answer(db, "nog een appel", waiting) is None   # planned, or eaten?
+    logged = chat_actions.check(db, {"items": [
+        {"food_id": ids["banaan"], "grams": 120}]})["proposal"]
+    assert plan(db, "plan een appel", [answered("Kaart.", proposal=logged)]) is None
 
 
 # --- which food -----------------------------------------------------------------------------
@@ -591,6 +670,28 @@ async def test_the_panel_brings_the_card_back_without_asking_claude_again(
     await user.should_see("Added 1 line from the chat", retries=20)
     added = db.entries_for_day(ago(0))[before:]
     assert [(r["food_id"], r["grams"]) for r in added] == [(liga, 38)]      # once
+
+
+async def test_the_panel_plans_without_asking_claude(seeded, user, monkeypatch):
+    """His screenshot of 18 December, from the chat itself."""
+    db, _ = seeded
+    rolls = add(db, "Kaiserbroodje", 50, energy_kcal=253)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", _no_claude)
+    await user.open("/today")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Plan 4 kaiserbroodjes.")
+    user.find(marker="ask-send").click()
+    await user.should_see("Plan for today")
+    await user.should_see("Found in your library, without AI")
+    assert not [r for r in db.entries_for_day(ago(0), include_planned=True)
+                if r["food_id"] == rolls]                            # not before his tap
+    user.find(marker="ask-add").click()
+    await user.should_see("Added 1 line from the chat", retries=20)
+    added = [r for r in db.entries_for_day(ago(0), include_planned=True)
+             if r["food_id"] == rolls]
+    assert [(r["grams"], r["planned"]) for r in added] == [(200, 1)]
+    assert chat.usage(db)["questions"] == 0 and chat.usage(db)["cost"] == 0
 
 
 async def test_it_works_without_a_key_and_never_stands_in_the_way(seeded, user, monkeypatch):

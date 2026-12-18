@@ -50,6 +50,9 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   open: "Log liga evergreen krenten biscuits" went to Claude for that reason
   the same evening ("Het lijkt erop dat het tweede bericht ook gewoon met AI
   ging. Klopt dit? Is er iets mis?"). Now that card comes back, for free.
+  And for a plan: "Plan 4 kaiserbroodjes." went to Claude for a card he could
+  have had at once ("Dit zou ook wel zonder AI moeten kunnen.", 18 December).
+  Now "plan" makes a card of planned foods without AI.
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)

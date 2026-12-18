@@ -380,11 +380,11 @@ by the app.
 
 ### Simple things, without AI
 
-"Nog een banaan", "log 3 pannenkoeken gisteren", "150 g kwark en een appel": a
-message that is only an amount, foods in your library and a day is read by the
-app itself. No call to Claude, so it costs nothing and the card is there at
-once, with *Found in your library, without AI* under it. You add it with
-**Add**, like any card.
+"Nog een banaan", "log 3 pannenkoeken gisteren", "150 g kwark en een appel", "plan
+4 kaiserbroodjes": a message that is only an amount, foods in your library, a
+day and perhaps "plan" is read by the app itself. No call to Claude, so it
+costs nothing and the card is there at once, with *Found in your library,
+without AI* under it. You add it with **Add**, like any card.
 
 - **How much.** Without an amount it is one portion, as your library has it. A
   count is that many portions when one of them is a portion ("3 pannenkoeken").
@@ -398,6 +398,10 @@ once, with *Found in your library, without AI* under it. You add it with
   says so.
 - **Which day.** Today, or the day whose page you are on. Or say it: gisteren,
   eergisteren, gisteravond, maandag (the last one before today).
+- **Planned.** With "plan" ("plan een banaan", "3 pannenkoeken inplannen") it is
+  a card of planned foods: for today, for vanavond, or for the day whose page
+  you are on when that hasn't gone by, also on Plan a day. Without "plan" a day
+  still to come goes to Claude.
 - **While a card is still open**, what you name joins that card. A food that is
   on it already keeps its amount ("log banaan"), gets the one you say ("2
   bananen"), or with "nog" comes on top ("nog een banaan").

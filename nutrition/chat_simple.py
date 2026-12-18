@@ -1,13 +1,14 @@
 """A simple message in the chat, understood without AI.
 
-"Nog banaan", "log 3 pannenkoeken gisteren", "150 g kwark en een appel": how
-much, foods that are in his library, and a day. That takes no model, so it
-costs nothing and the card is there at once. The panel (``pages/ask.py``)
+"Nog banaan", "log 3 pannenkoeken gisteren", "150 g kwark en een appel", "plan
+4 kaiserbroodjes": how much, foods that are in his library, a day, and whether
+they are planned. That takes no model, so it costs nothing and the card is
+there at once. The panel (``pages/ask.py``)
 asks ``answer`` first, and Claude only when that returns None.
 
 It understands a message completely or not at all. Every word must be an
-amount, a day, (part of) the name of one food in his library, or one of the
-few words that change nothing ("ik heb", "nog", "gegeten"). One word left
+amount, a day, (part of) the name of one food in his library, one of the
+few words that change nothing ("ik heb", "nog", "gegeten") or "plan". One word left
 over, two foods that could both be meant, a question, a reply to something
 the chat asked: None, and Claude gets the message as it is. So nothing here
 guesses what a sentence means; it recognises the ones that mean one thing.
@@ -50,6 +51,11 @@ _AGAIN = frozenset("weer nogmaals opnieuw again".split())     # that, or the sam
 # "Heb ik gisteren een banaan gegeten": a question, also without its mark.
 _VERBS = frozenset("heb had at dronk eet neem nam drink did have".split())
 _PRESENT = frozenset("eet neem drink eat".split())       # with another day: a plan
+# Planned, not eaten yet: "plan 4 kaiserbroodjes", "2 boterhammen inplannen".
+_PLAN = frozenset("plan plannen inplannen gepland ingepland planned".split())
+# Eaten or logged: next to a word of _PLAN that says two things.
+_EATEN = frozenset("gegeten gedronken gehad genomen opgegeten at dronk nam ate drank "
+                   "log loggen noteer net zojuist zonet".split())
 
 _NUMBERS = {word: number for number, words in {
     1: "een n a an another one hele heel whole", 2: "twee two", 3: "drie three",
@@ -170,19 +176,23 @@ class _Said:
     foods: list[list[str]]    # the words about each food
     more: bool | None         # "nog een banaan", "en een banaan"; None when that is
                               # not clear: "weer een banaan", "een appel en nog een banaan"
+    planned: bool = False     # "plan een banaan": for later, not eaten yet
 
 
 def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | None:
     """What it says, or None when this is no simple message. ``shown``: the
     day of the page the chat is open on. Said without a day it is for that
     one (the box on Today is of its day), and for today everywhere else;
-    "gisteren" always counts from today."""
+    "gisteren" always counts from today. What is still to come ("vanavond"
+    at noon, a day after today) is only read as a plan he asks for."""
     words = _words(text)
     if ("?" in text or len(words) > MAX_WORDS
             or (words[:1] and words[0] in _VERBS and words[1:2] in (["ik"], ["i"]))):
         return None
     days: set[date] = set()
     left: list[str] = []
+    named: list[str] = []                   # the words that named a day
+    later = False                           # "vanavond" before it is evening
     at = 0
     while at < len(words):
         word = words[at]
@@ -190,8 +200,7 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
         if word in _DAYS_AGO:
             day = today - timedelta(days=_DAYS_AGO[word])
         elif word in _FROM_HOUR:
-            if hour < _FROM_HOUR[word]:
-                return None
+            later = later or hour < _FROM_HOUR[word]
             day = today
         elif word in _WEEKDAYS:
             ago = (today.weekday() - _WEEKDAYS[word]) % 7
@@ -204,6 +213,7 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
         else:
             left.append(word)
             continue
+        named.append(word)
         if day != today and words[at:at + 1] and words[at] in _PARTS_OF_DAY:
             at += 1                              # "gisteren avond"
         if left[-1:] == ["van"]:
@@ -213,7 +223,7 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
         days.add(day)
         left.append(_DAY)
     day = min(days, default=shown or today)
-    if len(days) > 1 or day > today:
+    if len(days) > 1:
         return None
 
     groups: list[list[str]] = [[]]
@@ -223,13 +233,17 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
         else:
             groups[-1].append(word)
     foods: list[list[str]] = []
+    around: list[str] = []                  # the words that are not about a food
     day_after: list[int] = []               # how many foods came before he named the day
     for group in groups:
         first, last = 0, len(group)
-        while first < last and (group[first] in _BEFORE or group[first] == _DAY):
+        while first < last and (group[first] in _BEFORE or group[first] in _PLAN
+                                or group[first] == _DAY):
             first += 1
-        while last > first and (group[last - 1] in _AFTER or group[last - 1] == _DAY):
+        while last > first and (group[last - 1] in _AFTER or group[last - 1] in _PLAN
+                                or group[last - 1] == _DAY):
             last -= 1
+        around += group[:first] + group[last:]
         if day != today and _PRESENT.intersection(group[:first]):
             return None
         if _DAY in group[:first]:
@@ -240,9 +254,15 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
             day_after.append(len(foods))
     if any(0 < n < len(foods) for n in day_after):
         return None                  # "een banaan en gisteren een appel": a day for one of them
+    planned = bool(_PLAN.intersection(around))
+    if planned:
+        if day < today or _EATEN.intersection(around + named):
+            return None              # "plan een banaan gisteren", "... gepland, gegeten"
+    elif later or day > today:
+        return None                  # still to come: a plan, but he did not say so
     more = (True if words[:1] == ["en"] or _MORE.intersection(groups[0]) else
             None if (_MORE | _AGAIN).intersection(left) else False)
-    return _Said(day, foods, more) if foods else None
+    return _Said(day, foods, more, planned) if foods else None
 
 
 # --- the library: what he can name a food by ----------------------------------------------
@@ -534,9 +554,10 @@ def _asks_him(messages: Sequence[dict]) -> bool:
 
 
 def _shown_day(path: str, today: date) -> date | None:
-    """The day of the page at ``path``, when that is the page of a day."""
+    """The day of the page at ``path``, when that is the page of a day:
+    Today's, or the one Plan a day is for."""
     parts = [p for p in (path or "").split("/") if p]
-    if parts[:1] != ["today"]:
+    if parts[:1] not in (["today"], ["plan"]):
         return None
     try:
         return date.fromisoformat(parts[1]) if len(parts) > 1 else today
@@ -549,10 +570,12 @@ def _with_the_card(card: dict, said: _Said, items: list[_Item],
     """What is on the card he has not added yet together with what he names
     now: ``{food id: grams}``. A food that is on it already keeps its amount
     ("log banaan") or gets the one he says ("2 bananen"); with "nog" it comes
-    on top. None when it is for Claude: a card for another day, with a food
-    that is not in his library or with more to it, and what may be meant
-    another way ("volkoren brood" while there is white on it)."""
-    if (card["day"] != said.day.isoformat() or card["planned"] or card.get("as_one")
+    on top. None when it is for Claude: a card for another day, a plan while
+    he does not say plan (or the other way round), with a food that is not in
+    his library or with more to it, and what may be meant another way
+    ("volkoren brood" while there is white on it)."""
+    if (card["day"] != said.day.isoformat() or bool(card["planned"]) != said.planned
+            or card.get("as_one")
             or card.get("replaces") or not all(i.get("food_id") for i in card["items"])
             or len({i.food_id for i in items}) < len(items)):
         return None
@@ -586,14 +609,14 @@ def answer(db: NutritionDB, question: str, messages: Sequence[dict] = (),
     far, as the panel holds it; ``path``: the page the chat is open on. While
     a card is still open the new one holds that too (``_with_the_card``), so
     there is never more than one to add. Reads only."""
-    if path.strip("/").split("/")[0] == "plan":
-        return None                                        # planned, or eaten?
     today = clock.today()
     said = _read(question, today, clock.day_hours(_db._clock()), _shown_day(path, today))
     waiting = [m["proposal"] for m in messages
                if m.get("proposal") and m.get("proposal_state", "open") == "open"]
     if said is None or len(waiting) > 1 or _asks_him(messages):
         return None
+    if path.strip("/").split("/")[0] == "plan" and not said.planned:
+        return None                                        # planned, or eaten?
     library = [_Known(f) for f in db.foods(include_variations=True)]
     on_card = {i.get("food_id") for card in waiting for i in card["items"]}
 
@@ -616,9 +639,10 @@ def answer(db: NutritionDB, question: str, messages: Sequence[dict] = (),
             lines[item.food_id] = lines.get(item.food_id, 0) + item.grams
     if lines is None:
         return None
-    proposal = chat_actions.check(db, {"day": said.day.isoformat(), "items": [
-        {"food_id": food_id, "grams": grams} for food_id, grams in lines.items()]}
-        ).get("proposal")
+    proposal = chat_actions.check(db, {"day": said.day.isoformat(), "planned": said.planned,
+                                       "items": [{"food_id": food_id, "grams": grams}
+                                                 for food_id, grams in lines.items()]}
+                                  ).get("proposal")
     if not proposal:
         return None
     text, dutch = [chat.card_line(question, proposal=proposal)], chat.dutch(question)
