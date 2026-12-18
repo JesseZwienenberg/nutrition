@@ -528,6 +528,7 @@ def _when(utc: str) -> str:
 
 LAUNCHER_LABEL = "Ask the assistant"
 UNREAD_LABEL = "Ask the assistant: a new answer is ready"
+BUSY_LABEL = "Ask the assistant: an answer is on its way"
 
 
 def _store() -> dict:
@@ -584,7 +585,11 @@ def install(db: NutritionDB) -> None:
         # (18 December: he puts the chat away while it answers).
         unread_dot = ui.element("span").classes("ph-chat-dot").props(
             'aria-hidden="true"').mark("ask-unread")
+        # ...and a small spinner in its place while an answer is on its way
+        busy_ring = ui.element("span").classes("ph-chat-busy").props(
+            'aria-hidden="true"').mark("ask-busy")
     unread_dot.set_visibility(False)
+    busy_ring.set_visibility(False)
     panel = ui.element("div").classes("ph-chat").props(
         'role="dialog" aria-label="Assistant"')
     panel.set_visibility(False)
@@ -1589,13 +1594,15 @@ def install(db: NutritionDB) -> None:
         store["just_added"] = {"day": day, "ids": ids, **added}
         ui.navigate.to(f"/today/{day}")
 
-    def show_unread(state: dict) -> None:
-        """The dot on the chat button, while an answer is unseen. Takes the
-        state, so it also works while the socket is away for a moment: the
-        change goes out when it is back."""
-        unread = bool(state.get("unread"))
-        unread_dot.set_visibility(unread)
-        launcher.props(f'aria-label="{UNREAD_LABEL if unread else LAUNCHER_LABEL}"')
+    def show_status(state: dict) -> None:
+        """On the chat button: a spinner while an answer is on its way, then
+        a dot while it is unseen. Takes the state, so it also works while the
+        socket is away for a moment: the change goes out when it is back."""
+        busy, unread = bool(state.get("busy")), bool(state.get("unread"))
+        busy_ring.set_visibility(busy)
+        unread_dot.set_visibility(unread and not busy)
+        label = BUSY_LABEL if busy else UNREAD_LABEL if unread else LAUNCHER_LABEL
+        launcher.props(f'aria-label="{label}"')
 
     def answered() -> None:
         """An answer came to a question asked on another page of this tab (he
@@ -1607,14 +1614,14 @@ def install(db: NutritionDB) -> None:
             state = _store()
             if state["open"]:
                 draw()
-            show_unread(state)
+            show_status(state)
     client.ph_ask_answered = answered
 
     def show() -> None:
         state = _store()
         state["open"] = True
         state.pop("unread", None)
-        show_unread(state)
+        show_status(state)
         with timing.timed(f"chat opened on the server ({len(state['messages'])} "
                           "messages)"):
             panel.set_visibility(True)
@@ -1671,6 +1678,7 @@ def install(db: NutritionDB) -> None:
         if reply is None:
             state["busy"] = True
             draw()
+            show_status(state)          # the spinner, should he put the chat away
             try:
                 reply = await chat.ask(db, earlier, question, photos=photos, foods=foods,
                                        where=chat.where_text(here["path"], here["detail"]),
@@ -1711,7 +1719,7 @@ def install(db: NutritionDB) -> None:
         if not state["open"]:
             state["unread"] = True      # put away while it answered: a dot on the button
         if not panel.is_deleted:
-            show_unread(state)
+            show_status(state)
         if tab is not None:             # he may be on another page of the app by now
             for other in list(Client.instances.values()):
                 if other is not client and other.tab_id == tab:
@@ -1904,7 +1912,7 @@ def install(db: NutritionDB) -> None:
             wanted = client.request.query_params.get("ask", "")
         except Exception:
             pass
-        show_unread(_store())       # an answer that came while he moved between pages
+        show_status(_store())       # an answer that came while he moved between pages
         if _store()["open"] or wanted:
             with panel:
                 show()

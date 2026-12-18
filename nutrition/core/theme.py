@@ -194,7 +194,15 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   border-radius:50%; background:var(--ph-accent); border:2px solid var(--ph-surface);
   pointer-events:none; animation:ph-dot-in .25s ease-out; }}
 @keyframes ph-dot-in {{ from {{ transform:scale(0); }} to {{ transform:scale(1); }} }}
-@media (prefers-reduced-motion: reduce) {{ .ph-chat-dot {{ animation:none; }} }}
+/* ...and a small spinner in the same place while an answer is on its way */
+.ph-chat-busy {{ position:absolute; top:-1px; right:-1px; width:18px; height:18px;
+  border-radius:50%; background:var(--ph-surface); pointer-events:none; }}
+.ph-chat-busy::after {{ content:""; position:absolute; inset:3px; border-radius:50%;
+  border:2px solid var(--ph-accent); border-right-color:transparent;
+  animation:ph-spin .9s linear infinite; }}
+@keyframes ph-spin {{ to {{ transform:rotate(360deg); }} }}
+@media (prefers-reduced-motion: reduce) {{ .ph-chat-dot {{ animation:none; }}
+  .ph-chat-busy::after {{ animation-duration:2.4s; }} }}
 /* --ph-kb: how much of the screen's bottom the phone's keyboard covers, and
    --ph-vvh: the height still visible (pages/ask.py, _KEYBOARD_JS). A fixed
    panel at bottom:0 sits under the keyboard otherwise, and the browser only

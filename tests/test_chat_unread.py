@@ -1,6 +1,7 @@
-"""A dot on the chat button when an answer comes while the chat is put away
-(pages/ask.py: ``show_unread``, ``answered``). He puts the chat away while it
-answers, also to look at another page (18 December)."""
+"""The chat button while the chat is put away (pages/ask.py: ``show_status``,
+``answered``): a spinner while an answer is on its way, then a dot until he
+opens it. He puts the chat away while it answers, also to look at another
+page (18 December)."""
 from __future__ import annotations
 
 import asyncio
@@ -50,7 +51,6 @@ async def test_an_answer_while_the_chat_is_put_away_puts_a_dot_on_its_button(
     client = await _ask_and_wait(user, monkeypatch)
     user.find(marker="ask-close").click()
     await user.should_not_see(marker="ask-unread")       # still answering: no dot yet
-    assert _label(user) == ask.LAUNCHER_LABEL
     client.release()
     await user.should_see(marker="ask-unread")
     assert _label(user) == ask.UNREAD_LABEL               # said to a screen reader too
@@ -102,3 +102,40 @@ async def test_with_the_chat_open_on_the_next_page_the_answer_shows_there(
     client.release()
     await user.should_see(ANSWER)
     await user.should_not_see(marker="ask-unread")
+
+
+async def test_while_it_answers_the_put_away_chat_shows_a_spinner_then_the_dot(
+        seeded, user, monkeypatch):
+    client = await _ask_and_wait(user, monkeypatch)
+    user.find(marker="ask-close").click()
+    await user.should_see(marker="ask-busy")
+    assert _label(user) == ask.BUSY_LABEL
+    client.release()
+    await user.should_see(marker="ask-unread")             # the spinner becomes the dot
+    await user.should_not_see(marker="ask-busy")
+    assert _label(user) == ask.UNREAD_LABEL
+
+
+async def test_the_spinner_shows_on_the_page_he_moved_to(seeded, user, monkeypatch):
+    client = await _ask_and_wait(user, monkeypatch)
+    user.find(marker="ask-close").click()
+    await user.open("/today")
+    await user.should_see(marker="ask-busy")
+    client.release()
+    await user.should_see(marker="ask-unread")
+    await user.should_not_see(marker="ask-busy")
+
+
+async def test_no_spinner_once_a_failed_answer_is_in(seeded, user, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Held(RuntimeError("the line went dead"))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type(QUESTION)
+    user.find(marker="ask-send").click()
+    user.find(marker="ask-close").click()
+    await user.should_see(marker="ask-busy")
+    client.release()
+    await user.should_see(marker="ask-unread")             # an error is an answer too
+    await user.should_not_see(marker="ask-busy")
