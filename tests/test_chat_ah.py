@@ -284,7 +284,7 @@ async def test_a_product_to_log_from_an_ah_page_gets_them_too(seeded, ah):
     reply = await chat.ask(db, [], "30 g alpaca cola", client=Scripted(found))
     item, = reply.proposal["items"]
     assert (item["name"], item["energy_kcal"], item["new"]["carbs_g"]) == (
-        "Alpaca cola", 102, 77)
+        "Katjes Sour Alpaca cola", 102, 77)             # AH's name for it
     assert reply.proposal["energy_kcal"] == 102 and item["image"].endswith("800x800_JPG")
     assert (item["new"]["brand"], item["new"]["price"]) == ("Katjes", 2.29)
     assert chat_actions.source_text(item) == (
@@ -317,7 +317,7 @@ async def test_the_card_shows_ahs_photo_and_into_my_library_keeps_it_all(
     await user.should_see("Check the new food")
     user.find(marker="food-save").click()
     await user.should_see(marker="ask-add")
-    food, = [f for f in db.foods() if f["name"] == "Alpaca cola"]
+    food, = [f for f in db.foods() if f["name"] == "Katjes Sour Alpaca cola"]
     assert (food["source"], food["product_id"], food["brand"]) == ("ah", "4711", "Katjes")
     assert food["verified"] == 1                               # the form came ticked
     assert (food["price"], food["price_grams"]) == (2.29, 200)

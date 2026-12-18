@@ -29,7 +29,7 @@ import requests
 
 from .foodsearch import normalize
 from .importer import (_AH_WORDS, _GRAMS_PER, _NOTHING, _SIZE, _describe, _num, _priced,
-                       _whole_label, package_grams)
+                       _whole_label, package_grams, shop_name, unsaid)
 from .nutrients import ALCOHOL_DENSITY_G_PER_ML
 
 
@@ -206,7 +206,9 @@ def read_page(page: str, url: str, name: str = "") -> dict:
 
     The price is the usual one, not an offer. ``prepared``: the label is of the
     product as made ready (a cup of soup), not of what is in the package. The
-    brand is "": the pages don't say it plainly. ``name``: what the product is
+    brand is "": the pages don't say it plainly. ``name``: the page's own name
+    of the product, without the package size. ``missing``: what its label does
+    not say. ``name``: what the product is
     called, for the shops whose page doesn't say which product it is of; some
     show another page when a product is gone."""
     shop, product_id = shop_of(url)
@@ -240,10 +242,11 @@ def read_page(page: str, url: str, name: str = "") -> dict:
         image = shown.group(1) if shown else ""
     if "ctfassets.net" in image and "?" not in image:       # Plus: the original is very large
         image += "?w=800&h=800&fit=pad&fm=webp"
-    values, prepared = _label(page, size)
-    return {**_NOTHING, "shop": shop, "size": size,
+    values, prepared, missing = _label(page, size)
+    return {**_NOTHING, "shop": shop, "size": size, "name": shop_name(title.strip()),
             "image": image if image.startswith("https://") else "",
-            **_priced(max(prices, default=0), grams), "values": values, "prepared": prepared}
+            **_priced(max(prices, default=0), grams), "values": values, "missing": missing,
+            "prepared": prepared}
 
 
 # What a line of a label is about, by the first of these words in it; None: a
@@ -258,9 +261,10 @@ _AMOUNT = r"([\d.,]+)\s*(kj|kilojoule|kcal|kilocalorie|kc|mg|milligram|g|gr|gram
 _PER_100 = r"per\s+100\s*(g|gr|gram|ml|milliliter)\b"
 
 
-def _label(page: str, size: str = "") -> tuple[dict[str, float], bool]:
-    """The label values per 100 g (ml) on a shop's page, and whether they are
-    of the product as prepared. ``({}, False)`` without a label. The shops write
+def _label(page: str, size: str = "") -> tuple[dict[str, float], bool, list[str]]:
+    """The label values per 100 g (ml) on a shop's page, whether they are of
+    the product as prepared, and what the label does not say (``unsaid``: 0 in
+    the values). ``({}, False, [])`` without a label. The shops write
     it as a table (Jumbo has several columns, "Per 100 g" is the one) or as
     lines, with the amount on the same line or on the next:
 
@@ -271,11 +275,11 @@ def _label(page: str, size: str = "") -> tuple[dict[str, float], bool]:
     """
     start = re.search(r"^#+ *voedingswaarden?\b", page, re.I | re.M)
     if not start:
-        return {}, False
+        return {}, False, []
     section, *more = re.split(r"\n(?:#|---)", page[start.start():], maxsplit=1)
     per = re.search(_PER_100, re.sub(r"[\s*|]+", " ", section), re.I)
     if not more or not per:                    # cut off in the label, or per portion only
-        return {}, False
+        return {}, False, []
     values: dict[str, float] = {}
     kj, column, above = None, 1, ""
     for line in section.splitlines():
@@ -285,7 +289,7 @@ def _label(page: str, size: str = "") -> tuple[dict[str, float], bool]:
                 column = next((n for n, cell in enumerate(cells)
                                if re.fullmatch(_PER_100, cell)), None)
                 if column is None:
-                    return {}, False
+                    return {}, False, []
             about, amount = cells[0], cells[column] if column < len(cells) else ""
         else:
             line = line.strip(" *").lower()
@@ -311,5 +315,6 @@ def _label(page: str, size: str = "") -> tuple[dict[str, float], bool]:
     prepared = "voor het bereide product" in section.lower() or (
         per.group(1).lower() in ("ml", "milliliter")
         and bool(re.search(r"\d\s*(?:g|gr|gram)\b", size, re.I)))
+    missing = unsaid(values)
     values = _whole_label(values, kj)
-    return values, prepared and bool(values)
+    return values, prepared and bool(values), missing if values else []

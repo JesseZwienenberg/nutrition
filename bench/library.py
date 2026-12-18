@@ -258,8 +258,9 @@ def _font(size: int):
 
 def photo(kind: str) -> dict:
     """A photo as the chat gets it (``{"mime", "data"}``), drawn here, with
-    its ``kind``: "label", the nutrition label of a chocolate pudding, or
-    "product", the cup it comes in."""
+    its ``kind``: "label", the nutrition label of a chocolate pudding,
+    "product", the cup it comes in, or "shelf": that cup in the middle of a
+    shelf, with other products half in view at the edges."""
     import base64
     import io
 
@@ -270,6 +271,22 @@ def photo(kind: str) -> dict:
         for n, line in enumerate(LABEL_LINES):
             draw.text((40, 30 + n * 56), line, fill="black", font=_font(40))
         draw.rectangle((20, 15, 880, 480), outline="black", width=3)
+    elif kind == "shelf":
+        image = Image.new("RGB", (1400, 900), "#e8e8e8")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((0, 760, 1400, 900), fill="#9a9a9a")          # the shelf
+        for left, colour, words in ((-170, "#c9a25e", ("AMANDEL", "KRANSJES", "300 g")),
+                                    (1180, "#b5651d", ("STROOP", "WAFELS", "10 stuks"))):
+            draw.rectangle((left, 300, left + 390, 760), fill=colour)
+            for n, line in enumerate(words):
+                draw.text((left + 195, 420 + n * 90), line, fill="white", font=_font(54),
+                          anchor="mm")
+        draw.polygon([(500, 250), (900, 250), (850, 760), (550, 760)], fill="#5b3420")
+        draw.ellipse((485, 205, 915, 295), fill="#e9e4dc")           # the lid
+        for n, (line, size) in enumerate([("PROTEIN", 52), ("PUDDING", 68),
+                                          ("chocolade", 44), ("200 g", 36)]):
+            draw.text((700, 380 + n * 90), line, fill="#f6ead7", font=_font(size),
+                      anchor="mm")
     else:
         image = Image.new("RGB", (900, 900), "#d9c7a8")             # on a table
         draw = ImageDraw.Draw(image)

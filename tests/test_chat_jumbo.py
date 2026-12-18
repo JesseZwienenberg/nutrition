@@ -22,6 +22,7 @@ PAGE = ("https://www.jumbo.com/producten/"
 PHOTO = ("https://www.jumbo.com/dam-images/fit-in/360x360/Products/"
          "04032026_1772590310005_208912_STK_07622210410900_H1N1_s03.png")
 NAME = "Liga Evergreen Krenten 6x2 biscuits 225 g"
+SHOP_NAME = "Liga Evergreen Krenten 6x2 biscuits"      # as the card then calls it
 PRICE = "Prijs: € 2,89\n\n289\n\n€ 12,84 per kilo\n\n12,84/kilo"
 TABLE = """| Voedingswaarden             |  | Per 100 g  | Per 100 g, %ADH | Per 38 g   |
 | --------------------------- | --- | ---------- | --------------- | ---------- |
@@ -145,7 +146,8 @@ def test_which_pages_of_jumbo_are_a_product():
 def test_jumbos_page_gives_the_photo_the_price_and_the_package():
     assert shops.read_page(page(), PAGE) == {
         "shop": "jumbo", "brand": "", "image": PHOTO, "size": "225 g", "price": 2.89,
-        "price_grams": 225.0, "values": LABEL, "error": None, "prepared": False}
+        "price_grams": 225.0, "values": LABEL, "error": None, "prepared": False,
+        "name": "Liga Evergreen Krenten 6x2 biscuits", "missing": []}     # no size behind it
 
 
 @pytest.mark.parametrize("table, about, values", [
@@ -214,7 +216,7 @@ async def test_a_product_from_jumbo_comes_with_its_label_photo_price_and_brand(s
     reply = await chat.ask(db, [], ASKED, client=client)
     item, = reply.proposal["items"]
     new = item["new"]
-    assert item["name"] == new["name"] == "Liga Evergreen krentenbiscuits"
+    assert item["name"] == new["name"] == SHOP_NAME        # Jumbo's own, not the chat's
     assert (item["image"], new["brand"]) == (PHOTO, "Liga")
     assert (new["price"], new["price_grams"], new["is_estimate"]) == (2.89, 225, 0)
     assert {k: new[k] for k in LABEL} == LABEL
@@ -505,7 +507,7 @@ async def test_a_new_food_for_the_library_gets_them_too(seeded, given):
                                    "bibliotheek", client=Scripted(
         found("propose_food", **given), fetched(page())))
     food = reply.new_food
-    assert (food["name"], food["brand"]) == ("Liga Evergreen krentenbiscuits", "Liga")
+    assert (food["name"], food["brand"]) == (SHOP_NAME, "Liga")
     assert (food["image"], food["price"], food["price_grams"]) == (PHOTO, 2.89, 225)
     assert food["shop"] == "jumbo" and food["is_estimate"] == 0
     assert {k: food[k] for k in LABEL} == LABEL
@@ -618,7 +620,7 @@ async def test_into_my_library_keeps_the_name_brand_price_and_photo(
     await user.should_see("Check the new food")
     user.find(marker="food-save").click()
     await user.should_see(marker="ask-add")
-    food, = [f for f in db.foods() if f["name"] == "Liga Evergreen krentenbiscuits"]
+    food, = [f for f in db.foods() if f["name"] == SHOP_NAME]
     assert (food["brand"], food["price"], food["price_grams"]) == ("Liga", 2.89, 225)
     assert (food["energy_kcal"], food["fiber_g"], food["serving_grams"]) == (383, 7.5, 37.5)
     assert (food["source"], food["product_id"]) == ("jumbo", "208912STK")

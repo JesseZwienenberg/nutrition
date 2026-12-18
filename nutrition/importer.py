@@ -288,10 +288,15 @@ def _code(node) -> str:
 def _ah_nutrition(details: dict) -> dict[str, float]:
     """The label values per 100 g (ml) in Albert Heijn's product details, or
     {} when they have none. Energy in kcal (from kJ when that is all)."""
+    return _ah_label(details)[0]
+
+
+def _ah_label(details: dict) -> tuple[dict[str, float], list[str]]:
+    """``_ah_nutrition`` and what that label does not say (``unsaid``)."""
     info = ((details or {}).get("tradeItem") or {}).get("nutritionalInformation") or {}
     headers = [h for h in info.get("nutrientHeaders") or [] if isinstance(h, dict)]
     if not headers:
-        return {}
+        return {}, []
     header = next((h for h in headers if _code(h.get("preparationStateCode"))
                    == "UNPREPARED"), headers[0])
     basis = header.get("nutrientBasisQuantity") or {}
@@ -320,7 +325,25 @@ def _ah_nutrition(details: dict) -> dict[str, float]:
                 grams = number * _GRAMS_PER[unit]
                 key = _GS1[code]
                 values[key] = grams * 1000 if key == "sodium_mg" else grams
-    return _whole_label(values, kj)
+    missing = unsaid(values)
+    whole = _whole_label(values, kj)
+    return whole, missing if whole else []
+
+
+# What a label is expected to say, next to its energy. Sodium follows salt and
+# alcohol has its own line, so neither is ever "missing".
+LABEL_KEYS = ("protein_g", "carbs_g", "sugar_g", "fat_g", "saturated_g", "fiber_g", "salt_g")
+CORE_KEYS = ("protein_g", "carbs_g", "fat_g")      # without these it is half a label
+
+
+def unsaid(values: dict) -> list[str]:
+    """The nutrients a label (as read, before ``_whole_label`` fills it up)
+    does not say: they count as 0, and the card says so instead of keeping
+    quiet (18 December). [] for no label at all."""
+    if not values:
+        return []
+    return [k for k in LABEL_KEYS if values.get(k) is None
+            and not (k == "salt_g" and values.get("sodium_mg") is not None)]
 
 
 def _whole_label(values: dict[str, float], kj: float | None) -> dict[str, float]:
@@ -454,7 +477,7 @@ def _first_key(node, keys: tuple[str, ...]):
 
 
 _NOTHING = {"shop": "", "brand": "", "image": "", "price": 0.0, "price_grams": 0.0,
-            "size": "", "values": {}, "error": None}
+            "size": "", "values": {}, "missing": [], "name": "", "error": None}
 
 
 def _priced(price: float | None, grams: float | None) -> dict:
@@ -466,15 +489,31 @@ def _priced(price: float | None, grams: float | None) -> dict:
 
 
 def shop_details(details: dict) -> dict:
-    """``{"brand", "image", "price", "price_grams", "size", "values"}`` from
-    Albert Heijn's product details: the largest photo, the usual price (not a
-    temporary offer) in euros, the grams (ml) that price is for, and the label
-    values per 100 g ({} when it has none). Missing ones are empty or 0."""
+    """``{"brand", "image", "price", "price_grams", "size", "values", "missing",
+    "name"}`` from Albert Heijn's product details: the largest photo, the usual
+    price (not a temporary offer) in euros, the grams (ml) that price is for,
+    the label values per 100 g ({} when it has none) with what that label does
+    not say, and what AH calls the product. Missing ones are empty or 0."""
     price = _num(_first_key(details, ("priceBeforeBonus", "currentPrice", "price")))
     size = str(_first_key(details, ("salesUnitSize", "unitSize", "packageSize")) or "")
+    values, missing = _ah_label(details)
+    card = (details or {}).get("productCard") if isinstance(details, dict) else None
     return {"brand": str(_first_key(details, ("brand",)) or ""),
             "image": _largest_image(details), "size": size,
-            **_priced(price, package_grams(size)), "values": _ah_nutrition(details)}
+            **_priced(price, package_grams(size)), "values": values, "missing": missing,
+            "name": shop_name(str((card or {}).get("title") or ""))}
+
+
+_SIZE_BEHIND = re.compile(
+    r"[\s,]+(?:\d+\s*x\s*)?\d+(?:[.,]\d+)?\s*(?:g|gr|gram|kg|kilo|ml|cl|l|liter|stuks?)\.?$",
+    re.I)
+
+
+def shop_name(title: str) -> str:
+    """What the shop calls a product, as a food's name: without the package
+    size behind it ("Turks brood 500g" is "Turks brood")."""
+    name = " ".join((title or "").split())
+    return (_SIZE_BEHIND.sub("", name) or name)[:120]
 
 
 def shop_page(url: str) -> dict:
@@ -514,7 +553,8 @@ def without_ah(query: str) -> str:
 def ah_products(query: str, limit: int = AH_DETAILS) -> dict:
     """Products from Albert Heijn's range with their label values, for the
     chat: ``{"hits": [{"barcode" ("ah-<id>"), "shop_id", "name", "brand",
-    "image", "per_100g", "price", "price_grams", "size", "shop", "values_from"}],
+    "image", "per_100g", "missing", "price", "price_grams", "size", "shop",
+    "values_from"}],
     "error"}``. Hits without label values (bundles, loose fruit) are left
     out. Never raises."""
     query = without_ah(query)
@@ -555,7 +595,8 @@ def ah_products(query: str, limit: int = AH_DETAILS) -> dict:
                      "name": str(card.get("title") or product.get("title") or ""),
                      "brand": str(card.get("brand") or product.get("brand") or ""),
                      "image": shop["image"] or _first_image(product),
-                     "per_100g": shop["values"], "price": shop["price"],
+                     "per_100g": shop["values"], "missing": shop["missing"],
+                     "price": shop["price"],
                      "price_grams": shop["price_grams"], "size": shop["size"],
                      "shop": "Albert Heijn", "values_from": "ah"})
     return {"hits": hits, "error": None}
@@ -596,7 +637,8 @@ def _off_search(query: str, limit: int = 12) -> dict:
 
 def off_products(query: str, limit: int = 5, details: int = 3) -> dict:
     """Products on Open Food Facts with their label values, for the chat:
-    ``{"hits": [{"barcode", "name", "brand", "image", "per_100g"}], "error"}``.
+    ``{"hits": [{"barcode", "name", "brand", "image", "per_100g", "missing"}],
+    "error"}`` (``missing``: what it does not say of the product, 0 in the values).
     The search asks for the nutriments too; a hit that comes without them is
     looked up one by one (at most ``details`` of them). Hits without any
     values are left out. Never raises."""
@@ -627,14 +669,16 @@ def off_products(query: str, limit: int = 5, details: int = 3) -> dict:
             brand = ", ".join(brand)
         image = p.get("image_front_url") or p.get("image_front_small_url") or ""
         values = _map_off_nutriments(p.get("nutriments") or {})
+        missing = _off_unsaid(p.get("nutriments") or {})
         if not any(values.values()) and looked_up < details:
             looked_up += 1
             found = _off_import(code, name, brand, image)
-            values, image = found.values, found.image or image
+            values, image, missing = found.values, found.image or image, []
         if not any(values.values()):
             continue
         hits.append({"barcode": code, "name": name, "brand": brand,
-                     "image": image, "per_100g": values})
+                     "image": image, "per_100g": values,
+                     "missing": missing})
     return {"hits": hits, "error": None}
 
 
@@ -660,6 +704,17 @@ def _map_off_nutriments(n: dict) -> dict:
         "sodium_mg": _f(n, "sodium_100g", 1000.0),  # OFF sodium is in grams
         "salt_g": _f(n, "salt_100g"),
     }
+
+
+_OFF_KEYS = {"protein_g": "proteins_100g", "carbs_g": "carbohydrates_100g",
+             "sugar_g": "sugars_100g", "fat_g": "fat_100g",
+             "saturated_g": "saturated-fat_100g", "fiber_g": "fiber_100g",
+             "salt_g": "salt_100g", "sodium_mg": "sodium_100g"}
+
+
+def _off_unsaid(n: dict) -> list[str]:
+    """What Open Food Facts does not say of a product (``unsaid``)."""
+    return unsaid({key: n.get(theirs) for key, theirs in _OFF_KEYS.items()} if n else {})
 
 
 def _off_import(code: str, title: str = "", brand: str = "",

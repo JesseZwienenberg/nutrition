@@ -400,7 +400,24 @@ What the tests are:
   (`chat_actions._same_product`). A label the app copied from the shop itself
   (`values_from` a shop, `chat_actions.from_the_shop`) puts `verified` 1 on the
   new food (`check`, `where_from`), so the form comes ticked and a food logged
-  just this once is checked too; "off", "web" and "him" never do.
+  just this once is checked too; "off", "web" and "him" never do, nor a label
+  without protein, carbs or fat.
+  **What 18 December's kransjes taught.** A shop's product page among his links
+  (`chat.his_links`) is that product whatever the model called it: `_to_his_link` marks
+  the item (`his_link`), and one such link in his message is the page of the card's one
+  new food also when the model names none. The page's own name is the food's name
+  (`importer.shop_name`, no size behind it; AH's range too). What a label does not say
+  is 0 in the values and named on the card: `importer.unsaid` before `_whole_label`
+  fills it up, `missing` on the hit, the page and the item, `chat_actions.missing_text`.
+  Values the model read on a page ("web") without energy, protein, carbs or fat go
+  back (`half_read`). When the app put its own values over the model's (`app_values`),
+  the model's note is dropped for `card_line`: it may quote what went. A product of a
+  shop he named (`shops.named`, or the `shop` of a `search_products` call) that the
+  model wants estimated without a web search goes back once (`search_first`): the
+  list is old, "not in it" says nothing (`assistant.NOT_LISTED`). What only the app
+  may say (`missing`, `his_link`, `app_values`) is taken off a call too. And a
+  question with photos runs on Balanced at least (`chat.model_for`). Tests:
+  `tests/test_chat_link.py`.
   Not in the list or at Open Food Facts: web search. A page it found (`source_url`,
   refused when it was not found in that answer) goes the same way when it is a
   supermarket's product page (`shops.shop_of`), else the card has what the model read

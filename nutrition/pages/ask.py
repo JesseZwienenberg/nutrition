@@ -1089,6 +1089,11 @@ def install(db: NutritionDB) -> None:
                                 ui.label("Not in your library · " + chat_actions.source_text(
                                     item)).classes("text-xs ph-muted").style(
                                     "overflow-wrap:anywhere")
+                                lacks = chat_actions.missing_text(item)
+                                if lacks:     # 0 on the card: say so
+                                    ui.label(lacks).classes("text-xs").style(
+                                        f"color:{theme.NOTE};overflow-wrap:anywhere"
+                                    ).mark(f"ask-missing-{index}")
                             elif new and waiting(item):
                                 with ui.row().classes("items-center gap-1 no-wrap"):
                                     ui.spinner(size="xs", color="primary").props(
@@ -1477,6 +1482,10 @@ def install(db: NutritionDB) -> None:
                      f'fiber {fmt(food["fiber_g"], "g")} g · '
                      f'salt {fmt(food["salt_g"], "g")} g').classes(
                 "ph-num text-xs ph-muted")
+            lacks = chat_actions.missing_text(food)
+            if lacks and not estimate:        # 0 in the form: say so
+                ui.label(lacks).classes("text-xs").style(
+                    f"color:{theme.NOTE};overflow-wrap:anywhere").mark("ask-food-missing")
             if estimate:
                 ui.label("Claude's estimate, not from a label. It is saved as an "
                          "estimate, so it stays out of the leaderboards and "

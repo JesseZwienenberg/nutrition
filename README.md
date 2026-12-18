@@ -531,7 +531,14 @@ Into my library puts it all in the food form for you to check. The shop never
 becomes part of the name. Because those values are the shop's own label, copied
 by the app and not read by Claude, the food comes with "I've checked this
 product's data" already ticked, also when you log it just this once. Values from
-Open Food Facts or read by Claude on a page are not ticked.
+Open Food Facts or read by Claude on a page are not ticked. The product gets the
+shop's own name, and when its label doesn't say something (fiber, often), the card
+says so: "Not on the label, counted as 0: fiber".
+
+**Paste a link** to a product's page and its values come from that page, without
+a search: a supermarket's page is read by the app itself (label, name, photo and
+price), any other page by the chat.
+
 
 | Shop | What it gives |
 | --- | --- |
@@ -544,7 +551,8 @@ the open list of [Checkjebon](https://github.com/supermarkt/checkjebon), which i
 free, and then reads the product's own page. That list is refreshed almost daily
 for Jumbo, Spar and Poiesz; for the others it is older, so a new product can be
 missing and an old one gone. Its prices are not used. A product that isn't on it
-comes from Open Food Facts (without a price), and only then from a web search. A
+comes from Open Food Facts (without a price), or from a web search for the shop's
+page: when you named the shop, the chat looks there before it estimates anything. A
 page without a label gives the photo and the price, and the values are estimated.
 
 It also estimates amounts itself: "three quarters of a baguette" becomes
@@ -689,10 +697,12 @@ The photo also goes along with your follow-up messages, so "it was just this
 once" or "what about the bread?" can still look at it. A small line above the
 text box says so; its cross stops sending it, and a new conversation forgets
 it. A new photo joins the earlier ones (at most four go along) until you add
-the card; after that it takes their place. Each follow-up with a photo costs a
-little more (the photo is read again in each step of the answer: roughly a
-tenth of a cent on Fast and 2 cents on Balanced, an estimate), and two photos
-about twice that. Recognising the food and the amounts is done by the chat's model;
+the card; after that it takes their place. A question that a photo goes along
+with is answered by Balanced, also when the chat is set to Fast (Fast took the
+wrong product on a photo), so each one costs roughly 2 cents, an estimate; Best
+stays Best. With several products on a photo and no word about which, the chat
+takes the one in the middle; say so if you meant another. Two photos
+about twice that. Recognising the food and the amounts is done by that model;
 the values of foods that aren't in your library by Balanced (or Best).
 
 ### Photos of a product and its label

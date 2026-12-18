@@ -261,7 +261,8 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   and what is missing there becomes 0), not for values Claude read on a page
   ("read by Claude": on 18 December the chat said such a read of Plus's
   musketkransjes had no protein, where the page gives 5.1 g), and not for his
-  own. (18 December; `chat_actions.from_the_shop`)
+  own. (18 December; `chat_actions.from_the_shop`) Nor for half a label: one
+  without protein, carbs or fat.
 - **A link he gives is the source.** He sent the link of a Jumbo cheese ("Ik
   bedoelde deze"), and the card said "estimated by Claude": his link was
   refused, because only pages the chat's web search found counted. "If I give
@@ -270,7 +271,36 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   after values he typed himself, before any search. A supermarket's product
   page is read by the app (its label, photo and price, as above); any other
   page the chat reads itself with web fetch. When the app can't read a shop's
-  page, the chat reads it. (18 December)
+  page, the chat reads it. (18 December) The same evening he pasted the
+  plus.nl page of his kransjes and the chat paid for a search to "find" it.
+  So also: when his message holds one shop link and the card one new food
+  without a page, that link is its page, whatever the chat says, and his
+  link is that product whatever the chat called it (`chat.his_links`).
+- **Not in the app's list is not "not at the shop".** "Voeg toe, kransjes van
+  de PLUS": the product was not in Checkjebon's list (Plus's part of it is
+  months old, its festive products were Easter's), so the chat estimated it,
+  and then told him "Ik vind de … niet op de PLUS-website", which it had never
+  looked at ("Het product staat gewoon op de website van de PLUS"). Now the
+  search says its list is old and incomplete and that the web comes next; the
+  chat is told never to say a shop lacks something on the strength of that
+  list; and when he named a shop and the chat wants an estimate without having
+  searched the web, the card goes back once with "look on the web first". One
+  paid search (a cent) in that case, none when the list has the product.
+  (18 December; `chat.ask`'s `search_first`, `assistant.NOT_LISTED`)
+- **No quiet zeros.** A value a label or a page does not say counts as 0, and
+  the card now says which: "Not on the label, counted as 0: fiber". Values the
+  chat read on a page must have energy, protein, carbs and fat, or the card
+  goes back (it had left the protein out and called that 0). And the chat's
+  line with a card holds no nutrient numbers; when the app put the shop's
+  label over what the chat read, the chat's line is dropped for the app's own,
+  because it may quote what went: his kransjes were logged with 5.1 g protein
+  under a line saying there was none. (18 December; `importer.unsaid`,
+  `chat_actions.missing_text`, `half_read`)
+- **The shop's own name.** The card called Plus's "Chocolade musketkransjes
+  fairtrade" "Chocolade Musket", the chat's guess from an earlier turn. A
+  product read from a shop's page or from AH's range now has the shop's name
+  for it, without the package size behind it. (18 December;
+  `importer.shop_name`)
 
 ## Photos
 
@@ -287,6 +317,17 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   What he added or saved already gets it with one tap (Use this photo). The
   label may come later as well: new values, the same picture. (15 December;
   `propose_photo`)
+- **Several products on a photo: the one in the middle.** His photo of a
+  shelf had the chocolate kransjes in the middle and the chat took the almond
+  ones at the right edge. "If I don't specify which product in the image it
+  should be, then it must be the middle one", taken at once, without asking:
+  "I can always ask it to choose a different one later." (18 December; a rule
+  in the instructions)
+- **A question with a photo is answered by Balanced**, also when the chat is
+  on Fast: Fast took the wrong product and misread what it saw. It costs more
+  (about 2 to 3 cents instead of a few tenths), also for follow-ups while the
+  photo still goes along; he chose that. Best stays Best. (18 December;
+  `chat.model_for`)
 - **A photo of just the label is not the product's picture.** He'd much
   rather have a real picture of the product ("een plaatje van een
   chocoladeletter"). The chat says per new food which of his photos shows the
@@ -583,6 +624,10 @@ These have only been tested with scripted answers:
 - real recipes, typed and as a photo (#46)
 - the microphone and the tidying, in Dutch and English, on the phone (#42,
   #60–#62)
+- 18 December's: a shop's product that is not in the list (bench
+  `niet-in-de-lijst`) and the middle product on a photo (`foto-midden`, a
+  drawn shelf). The bench has the situations; it was not run
+  when they were built (no key where the work was done).
 
 ## Ideas not built yet
 

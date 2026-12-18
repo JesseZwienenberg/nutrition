@@ -308,10 +308,12 @@ def test_in_english_and_for_a_new_food_too():
 
 async def test_the_answer_with_an_estimated_card_does_not_name_a_page(seeded):
     db, _ = seeded
-    client = Scripted(response(use("propose_log", {"items": [
+    estimate = response(use("propose_log", {"items": [
         {"name": "Jumbo Kaas Jong Belegen 48+", "brand": "Jumbo", "grams": 190,
          "description": "jong belegen Goudse kaas 48+, plakken"}], "note": SAID}),
-        stop="tool_use"))
+        stop="tool_use")
+    # he named a shop, so it is told once to look on the web first; it says the same
+    client = Scripted(estimate, estimate)
     reply = await chat.ask(db, [], "Ik heb een pak jong belegen kaas van de Jumbo op",
                            client=client, estimate_later=True)
     assert reply.proposal["estimating"]
