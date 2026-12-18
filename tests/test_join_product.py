@@ -58,3 +58,28 @@ async def test_a_meal_joins_meals_and_a_variation_has_no_button(seeded, user: Us
     await user.open(f"/food/{ids['wit']}")
     await user.should_see("Add another variation")
     await user.should_not_see(marker="join-product")
+
+
+async def test_the_picker_keeps_its_height_for_a_few_search_results(seeded, user: User):
+    # A centred picker that shrank around one or two results slid under a
+    # phone's keyboard, as the add sheet did before.
+    db, ids = seeded
+    weizen = db.upsert_food({"name": "Grolsch Weizen"})
+    await user.open(f"/food/{weizen}")
+    user.find(marker="join-product").click()
+    picker = next(iter(user.find(marker="food-picker").elements))
+    assert picker.style["height"] == "88vh"
+    user.find(marker="picker-search").type("bier")
+    await user.should_see(marker=f"pickertile-{ids['pils']}")
+    assert picker.style["height"] == "88vh"
+
+
+async def test_the_which_variation_step_fits_its_content(seeded, user: User):
+    _, ids = seeded
+    await user.open("/compare")
+    user.find("Add a food to compare").click()
+    picker = next(iter(user.find(marker="food-picker").elements))
+    assert picker.style["height"] == "88vh"
+    user.find(marker=f"pickertile-{ids['pils']}").click()
+    await user.should_see("Which Bier?")
+    assert picker.style["height"] == "auto"
