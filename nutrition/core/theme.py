@@ -174,6 +174,12 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   bottom:calc(72px + env(safe-area-inset-bottom)); width:52px; height:52px;
   background:var(--ph-primary) !important; color:var(--ph-on-primary) !important;
   box-shadow:0 6px 18px rgba(0,0,0,.22) !important; }}
+/* ...with a dot on it when an answer came while the chat was put away */
+.ph-chat-dot {{ position:absolute; top:1px; right:1px; width:14px; height:14px;
+  border-radius:50%; background:var(--ph-accent); border:2px solid var(--ph-surface);
+  pointer-events:none; animation:ph-dot-in .25s ease-out; }}
+@keyframes ph-dot-in {{ from {{ transform:scale(0); }} to {{ transform:scale(1); }} }}
+@media (prefers-reduced-motion: reduce) {{ .ph-chat-dot {{ animation:none; }} }}
 /* --ph-kb: how much of the screen's bottom the phone's keyboard covers, and
    --ph-vvh: the height still visible (pages/ask.py, _KEYBOARD_JS). A fixed
    panel at bottom:0 sits under the keyboard otherwise, and the browser only

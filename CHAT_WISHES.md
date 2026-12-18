@@ -374,6 +374,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   ready to type; "Photo of my plate" also asks for a photo (a browser may
   want a tap for that). They appear after the app is installed again or
   updated, and only if Samsung Internet shows shortcuts. (13 December)
+- **A dot on the chat button when the answer is ready.** "I often minimize
+  the chat while I'm waiting for it to generate an answer. So when an answer
+  is generated, I would like to see a small notification on the chat button,
+  so I know the answer is ready." An answer that comes while the chat is put
+  away puts a small orange dot on its button, until he opens the chat. Also
+  on another page of the app he moved to meanwhile; when the chat is open on
+  that page, the answer shows there (before, it said "Looking it up…" until
+  he closed and opened it). (18 December)
 
 ## Context
 
