@@ -150,8 +150,9 @@ async def test_a_plate_is_logged_with_the_amounts_you_set(seeded, user, monkeypa
     sent = clients[0].sent[0]["messages"][-1]["content"]
     assert sent[0]["type"] == "image" and sent[0]["source"]["media_type"] == "image/webp"
     assert sent[1]["text"] == "What is on my plate? Estimate it for my log."
-    # the chat ran on Fast; the kapsalon's values came from Balanced, with the photo
-    assert clients[0].sent[0]["model"] == chat.MODELS["fast"]
+    # a photo is looked at by Balanced, also when the chat is on Fast (18 December);
+    # the kapsalon's values came from Balanced too, with the photo
+    assert clients[0].sent[0]["model"] == chat.MODELS["balanced"]
     estimate = clients[0].sent[1]
     assert estimate["model"] == chat.MODELS["balanced"]
     assert estimate["messages"][0]["content"][0]["type"] == "image"

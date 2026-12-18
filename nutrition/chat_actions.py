@@ -38,7 +38,8 @@ from urllib.parse import urlparse
 
 from . import chat_photos, clock
 from .db import NutritionDB, _nocase, today_iso, variation_label
-from .nutrients import NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
+from .importer import CORE_KEYS, LABEL_KEYS, unsaid
+from .nutrients import BY_KEY, NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
 from .shops import SHOPS
 
 MAX_ITEMS = 12
@@ -56,14 +57,36 @@ PER_100G = {"type": "object",
 VALUES_FROM = ("him", "web", "off", *SHOPS)
 
 
-def from_the_shop(values_from) -> bool:
+def from_the_shop(values_from, missing=()) -> bool:
     """Whether a new food's values are the supermarket's own label, copied by
     the app itself from the shop's page or app (``chat._from_products``,
     ``_from_pages``): no model read or guessed them. Such a food starts as
     checked ("I've checked this product's data", ``verified``; 18 December).
     Not Open Food Facts (anyone fills it in, and what is missing there is 0
-    here) and not "web" (numbers Claude read on a page, which can be cut off)."""
-    return isinstance(values_from, str) and values_from in SHOPS
+    here) and not "web" (numbers Claude read on a page, which can be cut off).
+    Not either a label that lacks protein, carbs or fat (``missing``): that is
+    half a label, or one the app could not read whole."""
+    return (isinstance(values_from, str) and values_from in SHOPS
+            and not set(missing or ()) & set(CORE_KEYS))
+
+
+def _missing(value) -> list[str]:
+    """What a label does not say, as the app put it on a call: only keys a
+    label can have, in their usual order."""
+    given = value if isinstance(value, (list, tuple)) else ()
+    return [k for k in LABEL_KEYS if k in given]
+
+
+def missing_text(item: dict) -> str:
+    """The line on a card for what a new food's label or page does not say:
+    those values count as 0, and he should know (18 December). "" when it
+    says everything, and for his own values and estimates."""
+    missing = _missing(item.get("missing"))
+    if not missing:
+        return ""
+    where = "page" if item.get("values_from") == "web" else "label"
+    return (f"Not on the {where}, counted as 0: "
+            + ", ".join(BY_KEY[k].label.lower() for k in missing))
 # Which of the photos he sent may become a new food's picture: a photo of just
 # its label may not (the panel finds one online instead).
 PHOTO_NUMBER = {"type": "integer",
@@ -104,8 +127,12 @@ NOTE = {"type": "string",
                        "in, shown with the card as your answer: what you assumed "
                        "(a weight, a portion, which variant) and, when an answer "
                        "would change the card, one question. Not a list of what "
-                       "is on the card: he sees that. Never say anything is "
-                       "logged, added, changed or saved: it is not until he taps."}
+                       "is on the card: he sees that. No nutrient numbers and "
+                       "nothing about which values a page had or lacked: the app "
+                       "may fill in the shop's own label, and the card says where "
+                       "its values come from and what is missing. Never say "
+                       "anything is logged, added, changed or saved: it is not "
+                       "until he taps."}
 
 PROPOSE_LOG = {
     "name": "propose_log",
@@ -347,6 +374,11 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             if source == "web" and not str(item.get("source_url") or "").startswith(
                     ("http://", "https://")):
                 return {"error": f"{name}: give source_url, the page the values are on"}
+            if source == "web":
+                wrong = half_read(name, item["per_100g"])
+                if wrong:
+                    return {"error": wrong}
+                item = {**item, "missing": unsaid(item["per_100g"])}
         wanted.append(({"name": name,
                         "description": str(item.get("description") or "").strip()[:600],
                         "given": given,
@@ -358,6 +390,8 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                         "image": str(item.get("image") or ""),
                         "shop": str(item.get("shop") or ""),
                         "shop_id": str(item.get("shop_id") or ""),
+                        "missing": _missing(item.get("missing")) if given and (
+                            item.get("values_from") or "him") != "him" else [],
                         # the shop's, or the one on the page the values are on:
                         # never a price with his own values
                         **({"price": _amount(item.get("price")),
@@ -415,7 +449,9 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                 if food["values_from"] in ("off", *SHOPS):
                     out[-1]["new"].update(source=food["values_from"],
                                           product_id=food["shop_id"])
-                if from_the_shop(food["values_from"]):
+                if food.get("missing"):       # 0 on the card, and said so
+                    out[-1]["missing"] = food["missing"]
+                if from_the_shop(food["values_from"], food.get("missing")):
                     out[-1]["new"]["verified"] = 1
             continue
         per_100 = food.get("energy_kcal") or 0
@@ -471,9 +507,29 @@ def where_from(food: dict) -> dict:
     found = {k: food[k] for k in ("image", "shop") if food.get(k)}
     if food.get("values_from") in ("off", *SHOPS):
         found.update(source=food["values_from"], product_id=str(food.get("shop_id") or ""))
-    if from_the_shop(food.get("values_from")):
+    missing = _missing(food.get("missing"))
+    if missing and food.get("values_from") in ("web", "off", *SHOPS):
+        found.update(missing=missing, values_from=food["values_from"])
+    if from_the_shop(food.get("values_from"), missing):
         found["verified"] = 1
     return found
+
+
+def half_read(name: str, per_100g) -> str | None:
+    """What is wrong with values the model read on a web page when the energy,
+    protein, carbs or fat is not among them: left out, it would quietly be 0
+    on the card. None when they are all there (a 0 the page itself says is
+    fine: it is given)."""
+    given = per_100g if isinstance(per_100g, dict) else {}
+    lacking = [k for k in ("energy_kcal", *CORE_KEYS) if given.get(k) is None]
+    if not lacking:
+        return None
+    return (f"{name}: per_100g from a page must hold energy_kcal, protein_g, carbs_g and "
+            f"fat_g as that page gives them, and {', '.join(lacking)} is missing (0 only "
+            "when the page itself says 0). Never fill in a number the page does not "
+            "show. If you could not read its whole label: web_search once more for a "
+            "page that shows it, or give a description instead, so the values are "
+            "estimated.")
 
 
 def _besides_values(item: dict) -> dict:

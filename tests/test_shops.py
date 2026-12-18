@@ -472,7 +472,8 @@ def test_the_shop_he_names_comes_first_then_open_food_facts(seeded, listed):
     got = assistant.call(db, "search_products", {"query": "arla skyr naturel", "shop": "dirk"})
     assert "Dirk shows no label" in got["note"] and "label_barcode" in got["note"]
     nothing = assistant.call(db, "search_products", {"query": "hagelslag", "shop": "jumbo"})
-    assert nothing["products"] == [] and "nothing like it found at Jumbo" in nothing["note"]
+    assert nothing["products"] == [] and "not in the app's list of Jumbo's" in nothing["note"]
+    assert "web_search" in nothing["note"] and "never tell him" in nothing["note"]
     listed["down"] = True
     shops._kept.update(until=0, shops={})
     off, = assistant.call(db, "search_products", {"query": "skyr", "shop": "jumbo"})["products"]

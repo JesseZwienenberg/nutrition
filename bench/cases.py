@@ -662,6 +662,15 @@ def cases() -> list[Case]:
              [Turn("Voeg Katja Biggetjes van de Albert Heijn toe aan mijn bibliotheek, "
                    "met de voedingswaarden van de AH-site")],
              [from_shop_page(), no_card()], "15 dec: foto en prijs van de winkel"),
+        Case("niet-in-de-lijst", "Staat een product niet in de lijst van de winkel: "
+                                 "eerst op internet zoeken, niet meteen schatten",
+             [Turn("Voeg toe, de Feestelijk PLUS chocolade musketkransjes van de PLUS")],
+             [card(), has_new("musket|krans", 20, 210), looked("web_search"), lines(1)],
+             "18 dec: de lijst is oud"),
+        Case("foto-midden", "Meerdere producten op een foto: het middelste, zonder vragen",
+             [Turn("Voeg toe", photos=("shelf",))],
+             [card(), has_new("pudding", 150, 250), lacks_named("amandel|kransjes|stroop"),
+              lines(1)], "18 dec: het product in het midden"),
         Case("variant", "Een nieuw product als variant van een bestaand product",
              [Turn("Voeg Tony's Chocolonely melk toe aan mijn bibliotheek als variant "
                    "van Chocoladereep")],

@@ -501,7 +501,7 @@ async def test_his_photo_of_a_product_on_jumbos_site_gives_way_to_jumbos(
         await user.should_see("Check the new food")
         user.find(marker="food-save").click()
         await user.should_see("Saved in your library.")
-        food, = [f for f in db.foods() if f["name"] == "Liga Evergreen krentenbiscuits"]
+        food, = [f for f in db.foods() if f["name"] == "Liga Evergreen Krenten 6x2 biscuits"]
     assert food["image_path"] == PHOTO                       # Jumbo's, kept as its address
 
 

@@ -73,7 +73,7 @@ def test_the_shop_gives_its_largest_photo_and_its_usual_price(shop):
     got = importer.shop_page(PAGE)
     assert got == {"shop": "ah", "brand": "", "image": "https://static.ah.nl/k800",
                    "size": "255 g", "price": 1.79, "price_grams": 255.0, "values": {},
-                   "error": None}
+                   "missing": [], "name": "Katja Biggetjes", "error": None}
     assert shop.asked == ["4189"]
     no_size = importer.shop_details({"priceBeforeBonus": 1.79, "salesUnitSize": "per stuk"})
     assert (no_size["price"], no_size["price_grams"]) == (0.0, 0.0)  # a price for what?

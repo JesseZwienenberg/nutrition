@@ -85,6 +85,17 @@ def model(db: NutritionDB | None = None) -> str:
     return MODELS.get(settings.get(db, "assistant_model"), DEFAULT_MODEL)
 
 
+def model_for(db: NutritionDB | None, photos) -> str:
+    """``model``, but Balanced at least for a question that photos go along
+    with: Fast picked the wrong product on a photo of a shop's shelf and read
+    labels badly (18 December). A model forced by the environment stays."""
+    name = model(db)
+    if photos and name == MODELS["fast"] and not os.environ.get(
+            "NUTRITION_ASSISTANT_MODEL"):
+        return MODELS["balanced"]
+    return name
+
+
 def estimate_model(chat_model: str) -> str:
     """The model that estimates a food that is not in the library: Balanced,
     or Best when the chat itself runs on Best. Fast is not good enough."""
@@ -322,9 +333,13 @@ thing just once before): same_as with its once_id, so it gets the same \
 values again; (2) a packaged product (a brand or shop is named): \
 search_products in the same turn as search_foods, with the shop he names; \
 not in his library but there, its barcode: the app takes the label, the \
-photo and the price; (3) not there either: web_search, for instance the \
-shop's own product page, and if a page gives the values per 100 g: per_100g \
-with values_from "web" and source_url, and the price and package size \
+photo and the price; (3) not there either: web_search, always, before any \
+estimate, for instance the shop's own product page. A supermarket's product \
+page it finds: give it as source_url and the app reads the label, the name, \
+the photo and the price there itself. Another page that gives the values per \
+100 g: per_100g with values_from "web" and source_url, every value that page \
+shows and none it does not show (energy, protein, carbs and fat must all be \
+there, or it is no label: search again), and the price and package size \
 (price, price_grams) that page shows; (4) only when none of these has it: a \
 description (what it is, what is in it, how it was made, what the photo \
 shows), and the app has its values estimated by a more capable model; they \
@@ -333,6 +348,17 @@ other than those. Give its brand too when it has one; the shop is never part \
 of its name. The card lets him choose, per food, whether it goes into his \
 library or is logged just this once, so do not ask him which. The card says \
 where each food's values come from; you need not repeat it.
+- search_products looks for a shop's products in a list the app keeps, not \
+on the shop's website. That list is old and misses new and seasonal \
+products. So a product that is not in it is step (3), web_search, and never \
+a reason to estimate or to tell him the shop does not have it or that it is \
+not on its website: you have not looked there until you searched the web.
+- A photo with several products on it (a shelf in a shop, a table) and no \
+word about which one: he means the one in the middle of the photo, never one \
+at the edge. Take it at once, without asking, and say in the note which one \
+you took; he says so if he meant another. When he then points to another \
+("die in het midden", "de linker"), look at the photo again and take that \
+one, not the product you found before.
 - When photos came along, set photo_number on each food that is not in his \
 library (propose_log, propose_food): the number of the photo that shows \
 that food itself (the food, the front of its package, a plate with it on). \
@@ -557,7 +583,8 @@ def _as_called(call) -> dict:
         items = arguments.get("items")
         for item in [arguments, *(items if isinstance(items, list) else [])]:
             if isinstance(item, dict):
-                for key in ("image", "shop", "shop_id", "listed_as"):
+                for key in ("image", "shop", "shop_id", "listed_as", "missing",
+                            "his_link", "app_values"):
                     item.pop(key, None)
     return arguments
 
@@ -586,6 +613,8 @@ def _from_products(items, products: dict) -> str | None:
             return (f"barcode {code} was not found with search_products in this "
                     "answer; search for it first")
         item.setdefault("name", hit["name"])
+        if hit.get("values_from") == "ah" and hit.get("name"):
+            item["name"] = importer.shop_name(hit["name"])   # as the shop calls it
         if hit.get("page"):
             item.update(source_url=hit["page"], listed_as=hit["name"])
             if item.get("per_100g") and item.get("values_from") == "him":
@@ -593,10 +622,14 @@ def _from_products(items, products: dict) -> str | None:
             code = str(item.get("label_barcode") or "").strip()
             hit = products.get(code) or {}
             if not hit.get("per_100g"):
-                item.pop("per_100g", None)                   # numbers of the model's own
+                if item.pop("per_100g", None):               # numbers of the model's own
+                    item["app_values"] = True
                 item.pop("values_from", None)
                 continue
+        if item.get("per_100g"):
+            item["app_values"] = True         # its note may quote numbers that went
         item.update(per_100g=hit["per_100g"], values_from=hit.get("values_from", "off"),
+                    missing=hit.get("missing") or [],
                     barcode=code, brand=hit.get("brand") or item.get("brand") or "",
                     image=hit.get("image") or "", estimate=False,
                     # a shop's own price and id: from its answer, never the model's
@@ -606,13 +639,45 @@ def _from_products(items, products: dict) -> str | None:
     return None
 
 
+def his_links(texts: list) -> dict[tuple[str, str], str]:
+    """The supermarket product pages among the links he gave (``_links`` of
+    what he wrote): ``{(shop, product id): the link as he gave it}``. The app
+    reads such a page itself."""
+    found: dict[tuple[str, str], str] = {}
+    for text in texts:
+        for url in sorted(_links([text])):
+            known = shops.shop_of(url)
+            if known:
+                found.setdefault(known, url)
+    return found
+
+
+def _to_his_link(items, his: dict, asked_now: dict) -> None:
+    """Mark the new foods that name a shop's page he pasted (``his``): it is
+    that product whatever the model called it, so its name is not held
+    against the page. And when his message itself holds one such link
+    (``asked_now``) and the call one new food without a source of its own,
+    that link is its page: he said so, also when the model forgot it."""
+    new = [i for i in (items if isinstance(items, list) else [])
+           if isinstance(i, dict) and i.get("food_id") is None
+           and i.get("same_as") is None]
+    if len(asked_now) == 1 and len(new) == 1 and not any(
+            new[0].get(k) for k in ("source_url", "barcode", "label_barcode")):
+        new[0]["source_url"] = next(iter(asked_now.values()))
+    for item in new:
+        known = shops.shop_of(str(item.get("source_url") or ""))
+        if known in his:
+            item.update(source_url=his[known], his_link=True)
+
+
 async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) -> str | None:
     """Put what a shop says about its product (``ask_shop(url, name)``) into
     the new foods that name its page (``source_url``, found by web search in
-    this answer or a link he gave, or put there by ``_from_products``): the label values, the
-    photo, the brand, and the price with the package size. They win over what
-    the model read in the search results, which can be cut off, old or about
-    another product. Returns what is wrong, or None."""
+    this answer or a link he gave, or put there by ``_from_products``): the
+    label values, the shop's name for it, the photo, the brand, and the price
+    with the package size. They win over what the model read in the search
+    results, which can be cut off, old or about another product. Returns what
+    is wrong, or None."""
     new = [i for i in (items if isinstance(items, list) else [])
            if isinstance(i, dict) and i.get("food_id") is None]
     named = [i for i in new if shops.shop_of(str(i.get("source_url") or ""))]
@@ -621,19 +686,26 @@ async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) ->
     if made_up:
         return _NOT_FOUND.format(made_up.get("name"))
     answers = await asyncio.gather(*(
-        ask_shop(i["source_url"], i.get("listed_as") or str(i.get("name") or ""))
+        # his own link is that product, whatever the model called it
+        ask_shop(i["source_url"], "" if i.get("his_link") else
+                 i.get("listed_as") or str(i.get("name") or ""))
         for i in named))
     for item, got in zip(named, answers):
         if got:
             item["shop"] = got["shop"]
             item.update({k: got[k] for k in ("image", "brand", "price", "price_grams")
                          if got[k]})
+            if got.get("name"):       # as the shop calls it, not the model's guess
+                item["name"] = got["name"]
             label = got["values"]
             # the values he gave himself, from the package in his hand, stay
             his = item.get("per_100g") and item.get("values_from") == "him"
             if label and not his and "error" not in chat_actions.check_food(
                     db, {"estimate": False, "per_100g": label}, for_form=True):
+                if item.get("per_100g"):
+                    item["app_values"] = True     # its note may quote what it read
                 item.update(per_100g=label, values_from=got["shop"], estimate=False,
+                            missing=got.get("missing") or [],
                             shop_id=shops.shop_of(item["source_url"])[1])
                 if got.pop("prepared", False) and 0 < _grams(item) < PREPARED_FROM:
                     return (f"{item.get('name')}: its label is per 100 g as it is eaten or "
@@ -980,7 +1052,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 for m in history[-2 * HISTORY_TURNS:]]
     messages.append({"role": "user", "content": chat_photos.content(photos, question)
                      if photos else question})
-    name = model(db)
+    name = model_for(db, photos)
     estimator = estimate_model(name)
     instructions = system_blocks(about=settings.about_me(db), where=where)
     extra_in = extra_out = 0          # the estimates, at the estimator's price
@@ -1011,6 +1083,32 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     fetch = [WEB_FETCH] if found_urls else []
     today_meant = means_today(question)
     read: dict[str, dict | None] = {}     # what a shop's page says, read once
+    pasted, pasted_now = his_links(his_words), his_links([question])
+    shop_asked = shops.named(question)    # or the shop of a search_products call
+    sent_to_search = False                # told once to look on the web first
+
+    def search_first(items) -> str | None:
+        """What to tell the model when it wants a product of a shop he named
+        estimated without having looked on the web: the app's list of that
+        shop is old and incomplete, so "not in it" is no reason to guess
+        (18 December: Plus's Christmas kransjes). Once per answer."""
+        nonlocal sent_to_search
+        if sent_to_search or searched or _web["off"] or not shop_asked:
+            return None
+        for item in items if isinstance(items, list) else []:
+            if (isinstance(item, dict) and item.get("food_id") is None
+                    and item.get("same_as") is None and not any(
+                        item.get(k) for k in ("barcode", "label_barcode", "source_url",
+                                              "per_100g"))):
+                sent_to_search = True
+                shop = shops.SHOPS[shop_asked].name
+                return (f"{item.get('name') or 'This'}: he named {shop}, and you have "
+                        "not looked on the web. The app's list of its products is old "
+                        "and misses new and seasonal ones, so not finding it there "
+                        f"says nothing. web_search for the product's page at {shop} "
+                        "first, then call again with that page as source_url; only if "
+                        "no page of it turns up, call again as you did now.")
+        return None
 
     async def ask_shop(url: str, name: str) -> dict | None:
         if url not in read:
@@ -1163,8 +1261,12 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     said = str(arguments.pop("note", "") or "").strip()
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     items = arguments.get("items")
+                    _to_his_link(items, pasted, pasted_now)
                     wrong = (_from_products(items, products) or await _from_pages(
-                        db, items, found_urls, ask_shop))
+                        db, items, found_urls, ask_shop) or search_first(items))
+                    if any(isinstance(i, dict) and i.get("app_values")
+                           for i in (items if isinstance(items, list) else [])):
+                        said = ""     # it may quote values the app replaced
                     if today_meant and isinstance(arguments.get("items"), list):
                         # "vandaag": today's date, whatever page he is on
                         arguments["day"] = "today"
@@ -1191,6 +1293,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                           "Cancel button. Nothing is logged yet.",
                                   **proposal}
                 elif call.name == chat_actions.PROPOSE_FOOD["name"]:
+                    _to_his_link([arguments], pasted, pasted_now)
                     wrong = ((chat_actions.photo_unsaid([arguments]) if photos else None)
                              or _from_products([arguments], products))
                     page = str(arguments.get("source_url") or "").strip()
@@ -1199,6 +1302,19 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         wrong = ("source_url must be a page web_search found in this "
                                  "answer or a link he gave; search for it, or leave it out")
                     wrong = wrong or await _from_pages(db, [arguments], found_urls, ask_shop)
+                    if not wrong and arguments.get("estimate") is True:
+                        wrong = search_first([{**arguments, "per_100g": None}])
+                    if arguments.get("app_values"):
+                        said = ""     # it may quote values the app replaced
+                    read_it = (page and arguments.get("estimate") is False
+                               and arguments.get("values_from") not in (
+                                   "off", *chat_actions.SHOPS))
+                    if not wrong and read_it:       # values the model read on a page
+                        wrong = chat_actions.half_read(
+                            str(arguments.get("name") or "the food"),
+                            arguments.get("per_100g"))
+                        arguments.update(values_from="web", missing=importer.unsaid(
+                            arguments.get("per_100g") or {}))
                     result = {"error": wrong} if wrong else chat_actions.check_food(
                         db, arguments)
                     if "proposal" in result:
@@ -1282,6 +1398,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     if call.name == "search_products" and not arguments.get("shop") and (
                             his_shop := shops.named(question)):
                         arguments = {**arguments, "shop": his_shop}
+                    if call.name == "search_products":
+                        named = str(arguments.get("shop") or "")
+                        shop_asked = shop_asked or (named if named in shops.SHOPS else "")
                     lookups.append((call.name, arguments))
                     # Not on the event loop: the planner and the analyses can
                     # take a moment, and the page should stay live meanwhile.

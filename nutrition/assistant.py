@@ -247,7 +247,9 @@ def search_products(db: NutritionDB, query: str = "", shop: str = "") -> dict:
     barcode and the label values per 100 g. Give ``shop`` when he names one:
     its own products then come first, without values when the app reads those
     on the product's page at the shop. After them the products of Open Food
-    Facts. Search with the brand and the product's name in the words of its
+    Facts. A shop's products come from a list the app keeps, not from its
+    website; the list is old and misses new and seasonal products, so what is
+    not in it may well be sold there: look for its page with web_search. Search with the brand and the product's name in the words of its
     package, in Dutch ("liga evergreen krenten", "milbona skyr naturel"). To
     log one, give its barcode in propose_log; the app then takes its label,
     and of a shop's product the photo and the price too. Reads only, from the
@@ -272,9 +274,21 @@ def search_products(db: NutritionDB, query: str = "", shop: str = "") -> dict:
         out["error"] = (f"Open Food Facts could not be reached ({found['error']}); "
                         "try web_search")
     out["products"] = out["products"] + [
-        {k: h[k] for k in ("barcode", "name", "brand", "per_100g", "image")}
+        {**{k: h[k] for k in ("barcode", "name", "brand", "per_100g", "image")},
+         # what it does not say of the product: 0 in per_100g, and the card says so
+         **({"missing": h["missing"]} if h.get("missing") else {})}
         for h in found["hits"]]
     return out
+
+
+# Nothing in the app's own list is no news about the shop (18 December: Plus's
+# Christmas kransjes were "not on the PLUS website", which nobody had looked at).
+NOT_LISTED = ("not in the app's list of {shop}'s products. That list is old and misses "
+              "new and seasonal products, so this does not say {shop} lacks it: "
+              "web_search for the product's page at {shop} before anything else, and "
+              "never tell him it is not on {shop}'s website")
+NOT_AT_AH = ("{shop}'s own search found nothing like it; try other words once, then "
+             "web_search for its page")
 
 
 def _at_the_shop(shop: str, query: str) -> tuple[list[dict], str]:
@@ -292,14 +306,16 @@ def _at_the_shop(shop: str, query: str) -> tuple[list[dict], str]:
     if answer["error"]:
         return [], f"{name} could not be reached ({answer['error']})"
     if not hits:
-        return [], f"nothing like it found at {name}"
+        return [], (NOT_LISTED if shop != "ah" else NOT_AT_AH).format(shop=name)
     if shop == "ah":
         return hits, "take Albert Heijn's own when it is the product he means"
     return hits, (f"take {name}'s own when it is the product he means: the app reads its "
                   + ("label, photo and price on its page" if shops.SHOPS[shop].label else
                      f"photo and price on its page. {name} shows no label there, so give "
                      "label_barcode too: the same product among those of Open Food Facts "
-                     "here; not among them: a description"))
+                     "here; not among them: a description")
+                  + f". Not among these: the list is old and incomplete, so web_search "
+                    f"for its page at {name}")
 
 
 def day_summary(db: NutritionDB, day=None) -> dict:

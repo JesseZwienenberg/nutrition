@@ -99,7 +99,8 @@ def _choice(db: NutritionDB, key: str, options: dict[str, tuple[str, str]],
 
 def _model_text() -> dict[str, tuple[str, str]]:
     words = {"fast": ("Fast", "The cheapest. Fine for looking things up; "
-                      "less careful with reasoning."),
+                      "less careful with reasoning. A question with a photo "
+                      "is answered by Balanced all the same."),
              "balanced": ("Balanced", "Better at multi-step questions and "
                           "at interpreting what it finds."),
              "best": ("Best", "The most thorough, and the most expensive.")}
