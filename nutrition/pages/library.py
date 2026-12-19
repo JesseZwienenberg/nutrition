@@ -12,15 +12,16 @@ from nicegui import run, ui
 from nutrition import storage
 from nutrition.core import config, theme
 
-from .. import chat, checkup, clock, foodsearch, importer, labels, photopick
+from .. import (chat, checkup, clock, foodsearch, importer, labels, mealchoice,
+               photopick)
 from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
                          CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
 from ..ui import (barcode_dialog, browser_copies, photo_from_browser, photo_in_background,
-                  confirm_dialog, fmt, fmt_price, food_square, food_thumb, portion_inputs,
-                  room_below, to_top_on_focus)
+                  confirm_dialog, fmt, fmt_price, food_picker_dialog, food_square,
+                  food_thumb, portion_inputs, room_below, to_top_on_focus)
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -941,6 +942,56 @@ def _ask_which_days(name: str, days: int, write, today: str, *, meal: bool) -> N
 
 
 # --- meal builder ------------------------------------------------------------
+def _choice_rows(db, comp: dict, food_for, redraw, *, mark: str) -> None:
+    """Under an ingredient in the meal builder: its choices, other foods it
+    can be when the meal is logged (see ``mealchoice``), each with its own
+    amount for the whole recipe and a cross, and "Add a choice". A new choice
+    starts at as many of its portions as the ingredient has of its own."""
+    choices = comp.setdefault("choices", [])
+    with ui.column().classes("w-full").style(
+            "gap:2px;padding:0 0 6px 48px").mark(f"choices-{mark}"):
+        for k, ch in enumerate(choices):
+            with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                ui.label("or").classes("ph-muted text-xs")
+                food_thumb(ch, size=28, radius=10)
+                ui.label(variation_label(ch)).classes("text-sm grow").style(
+                    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+                    "min-width:0")
+                ui.button(icon="close", on_click=lambda k=k: (
+                    choices.pop(k), redraw())).props(
+                    'flat round dense color=grey-6 aria-label="Remove this choice"'
+                    ).mark(f"remove-choice-{mark}-{k}")
+            with ui.row().classes("items-end gap-2 w-full no-wrap justify-end"):
+                serving = float(ch.get("serving_grams")
+                                or (food_for(ch["food_id"]) or {}).get("serving_grams")
+                                or 100)
+                grams_input, _ = portion_inputs(serving, ch["grams"],
+                                                lambda g, ch=ch: ch.update(grams=g))
+                grams_input.mark(f"choice-grams-{mark}-{k}")
+
+        def picked(food: dict) -> None:
+            taken = {comp["food_id"], *(x["food_id"] for x in choices)}
+            if food["id"] in taken:
+                ui.notify("That one is already there", type="warning")
+                return
+            part = food_for(comp["food_id"]) or {}
+            choices.append({
+                "food_id": food["id"], "name": food["name"],
+                "group_name": food.get("group_name"),
+                "image_path": food.get("image_path", ""),
+                "serving_grams": food.get("serving_grams"),
+                "grams": mealchoice.default_choice_grams(
+                    float(comp["grams"] or 0), float(part.get("serving_grams") or 0),
+                    float(food.get("serving_grams") or 0))})
+            redraw()
+
+        ui.button("Add a choice", icon="add", on_click=lambda: food_picker_dialog(
+            db, db.foods(only="product"), picked,
+            title=f"Instead of {variation_label(comp)}")).props(
+            "flat no-caps dense color=primary").classes("text-xs").style(
+            "align-self:flex-start").mark(f"add-choice-{mark}")
+
+
 def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
                  copy_components_from: int | None = None,
                  prefill: dict | None = None, on_id=None) -> None:
@@ -959,9 +1010,12 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
     comps = []
     copy_source = None
     if meal_id:
-        comps = [dict(c) for c in db.meal_components(meal_id)]
+        comps = [{**c, "choices": [dict(x) for x in ch]} for c, ch in
+                 zip(db.meal_components(meal_id), db.meal_choices(meal_id))]
     elif copy_components_from:
-        comps = [dict(c) for c in db.meal_components(copy_components_from)]
+        comps = [{**c, "choices": [dict(x) for x in ch]} for c, ch in
+                 zip(db.meal_components(copy_components_from),
+                     db.meal_choices(copy_components_from))]
         copy_source = db.get_food(copy_components_from)
     elif prefill:
         found = db.get_foods([c["food_id"] for c in prefill.get("components", [])])
@@ -1072,6 +1126,10 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
                     ui.button(icon="close", on_click=lambda idx=i: (
                         comps.pop(idx), comp_list.refresh(), preview.refresh())).props(
                         "flat round dense color=grey-6")
+                _choice_rows(db, c, food_for, comp_list.refresh, mark=str(i))
+            ui.label("A choice is another food an ingredient can be: when you log "
+                     "the meal, you pick which one you had.").classes(
+                "ph-muted text-xs").style("margin-top:2px")
         comp_list()
 
         with ui.column().classes("w-full gap-2").style("margin-top:6px"):

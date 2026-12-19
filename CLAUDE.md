@@ -27,6 +27,7 @@ nutrition/nutrients.py   NUTRIENTS: the single list of what is tracked
 nutrition/planner.py     day grade and Plan-a-day maths                             pure
 nutrition/clock.py       what "today" is (the "day ends at" setting)                pure
 nutrition/portions.py    grams <-> portions without rounding drift                  pure
+nutrition/mealchoice.py  a meal with choices per ingredient: picks, a portion, what to log  pure
 nutrition/settings.py    app settings (theme, grade formula) in the settings table  uses db
 nutrition/foodsearch.py  ranking foods for what was typed                           pure
 nutrition/levers.py      which foods move the day grade                             pure
@@ -110,7 +111,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, in groups side by side, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers and its card's values are estimated, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, in groups side by side, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers and its card's values are estimated, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_meal_choices.py` (a meal with choices per ingredient: the builder, picking a kind on Today and a food's page, last time's kinds), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -146,6 +147,20 @@ What the tests are:
   entry's own `food_id`; count, group and link by the base. A new per-food query
   must do the same. Editing a food also recalculates its meals at once
   (`_refresh_meals_with`); `stale` is only left on meals from before that.
+- **Choices per meal ingredient (19 December).** `meal_choices` (migration 0017) holds
+  other foods a meal's ingredient can be when the meal is logged ("wit brood" for
+  "volkoren"), each with grams for the whole recipe, keyed by `meal_components.id`.
+  `save_meal` takes them as `choices` on a component and rewrites them with the recipe
+  (a component without the key has none; `recompute_meal` passes them on). They never
+  change the meal's own values, which stay the recipe's. `db.meal_slots` gives whole
+  rows to pick from, `db.last_meal_parts` what the last eaten entry held;
+  `mealchoice` (pure) does the rest: option 0 is the recipe's own food, a portion is
+  what the picked kinds weigh (so switching keeps the count of portions, not the
+  grams), and picks other than the recipe are logged as the entry's own ingredient
+  amounts (`add_entry_with_components`), the recipe itself as a plain entry.
+  `ui.meal_picks` draws the buttons (updated in place, no refresh) for the add sheet
+  on Today and "Log today" on a food's page; `ui.portion_inputs` takes a function for
+  a portion that changes. The quick page, the chat and Plan a day log the recipe.
 - **Theme.** Colours and CSS live in `core/theme.py` (`theme.PRIMARY`, `MUTED`, `LINE`, …;
   `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`
   and use `theme.card`, `link_card`, `big_button`, `auto_grid` and the widgets in `ui.py`.
@@ -624,7 +639,7 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 0006 `body_log`, 0007 `log_entries.eaten_at`, 0008 `day_flags.kind`, 0009 `experiments`,
 0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`,
 0014 `log_entries.client_id` (unique), 0015 `foods.icon`, 0016 `chat_conversations`
-(deletes its own rows after a day). All additive.
+(deletes its own rows after a day), 0017 `meal_choices`. All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in
