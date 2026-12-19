@@ -355,6 +355,31 @@ def test_a_word_for_its_kind_may_be_left_out_in_english_too(db):
     assert card(db, "kiwi green") == (0, {kiwi: 75})
 
 
+def test_a_variation_by_its_own_name_when_he_writes_it_as_a_name(db):
+    """19 December: "plan Snickers" went to Claude for his "Candybar - Snickers"."""
+    db.db.execute("DELETE FROM foods")
+    snickers = add(db, "Snickers", 50)
+    candybar = db.create_product("Candybar", snickers)
+    twix = add(db, "Twix", 50)
+    db.db.execute("UPDATE foods SET group_id = ? WHERE id = ?", (candybar, twix))
+    db.create_product("Smoothie", add(db, "Banaan", 250, "flesje"))
+    assert plan(db, "plan Snickers") == (0, {snickers: 50})
+    assert card(db, "nog een Twix") == (0, {twix: 50})
+    assert card(db, "gisteren 2 Snickers en een Twix") == (1, {snickers: 100, twix: 50})
+    assert card(db, "log candybar snickers") == (0, {snickers: 50})
+    # a capital where a sentence starts says nothing, and a small letter neither
+    for words in ("Snickers", "plan snickers", "nog een banaan"):
+        assert chat_simple.answer(db, words) is None, words
+    assert chat_simple._names("Lekker. Snickers en een Twix! Mars? AH: Bounty") == {"twix"}
+    # only when nothing else goes by it: a product, or another food with the word
+    kaas = add(db, "Jong belegen", 20)
+    db.create_product("Kaas", kaas)
+    db.create_product("Broodje", add(db, "Kaas", 120))
+    assert card(db, "nog een Kaas") == (0, {kaas: 20})
+    add(db, "Snickers ijs", 60)
+    assert card(db, "nog een Snickers") is None
+
+
 def test_every_food_goes_by_its_own_name_and_by_no_other(shelf):
     """Whatever he types of a name: that food, or Claude. Never another one."""
     db, _ = shelf

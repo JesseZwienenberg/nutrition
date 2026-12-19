@@ -56,6 +56,8 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   "overmorgen" and weekdays ("plan zaterdag een pizza") should work too: "Ja".
   Later that day "plan twee kiwi's" went to Claude for his "Kiwi Green" ("Dit
   kon zonder AI."): a word for the kind may be left out in English too.
+  "plan Snickers" (his Candybar - Snickers) went to Claude on 19 December
+  ("Waarom ging dit niet zonder AI?"): a variation's own name, written as a name.
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)

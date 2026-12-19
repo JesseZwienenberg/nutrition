@@ -186,6 +186,7 @@ class _Said:
     more: bool | None         # "nog een banaan", "en een banaan"; None when that is
                               # not clear: "weer een banaan", "een appel en nog een banaan"
     planned: bool = False     # "plan een banaan": for later, not eaten yet
+    names: frozenset[str] = frozenset()   # written as a name: "plan Snickers"
 
 
 def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | None:
@@ -277,7 +278,17 @@ def _read(text: str, today: date, hour: float, shown: date | None) -> _Said | No
         return None                  # still to come: a plan, but he did not say so
     more = (True if words[:1] == ["en"] or _MORE.intersection(groups[0]) else
             None if (_MORE | _AGAIN).intersection(left) else False)
-    return _Said(day, foods, more, planned) if foods else None
+    return _Said(day, foods, more, planned, _names(text)) if foods else None
+
+
+def _names(text: str) -> frozenset[str]:
+    """The words he writes as a name, with a capital where no sentence starts:
+    "plan Snickers", "nog een Twix". A brand is written so, and speech
+    recognition writes it so; "banaan" is not."""
+    return frozenset(word for match in re.finditer(r"[^\W\d_]+", text)
+                     if match[0][0].isupper()
+                     and text[:match.start()].rstrip()[-1:] not in ("", ".", "!", "?", ":")
+                     for word in _words(match[0]))
 
 
 # --- the library: what he can name a food by ----------------------------------------------
@@ -342,13 +353,15 @@ class _Known:
                 return None
         return words
 
-    def named_by(self, said: list[str], unsaid: frozenset[str] = frozenset()) -> bool:
+    def named_by(self, said: list[str], unsaid: frozenset[str] = frozenset(),
+                 names: frozenset[str] = frozenset()) -> bool:
         """Whether ``said`` (words it has, all of them) is its whole name,
         ``unsaid`` the words it may lack. The shop may always be left out, and
         the brand too when he says more than one word: "melk" is not "Milka
         melk". A variation's own name is not enough when it is one word:
-        "banaan" is no "Smoothie - Banaan"."""
-        if self.product and len(said) < 2:
+        "banaan" is no "Smoothie - Banaan", unless he writes it as a name
+        (``names``; see ``_the_one`` for when that counts)."""
+        if self.product and len(said) < 2 and not names.issuperset(said):
             return False
         loose = {"en", "met", *_SMALL, *_STORES, *(self.brand if len(said) > 1 else ())}
         needed = [w for w in self.own if w not in loose | unsaid] or self.own
@@ -370,8 +383,8 @@ def _covers(said: list[str], needed: list[str]) -> bool:
     return all(any(_same(word, s) for s in said) for word in needed)
 
 
-def _find(said: list[str], library: list[_Known], last_had: Callable[[int], int | None]
-          ) -> tuple[_Known, list[str], bool] | None:
+def _find(said: list[str], library: list[_Known], last_had: Callable[[int], int | None],
+          names: frozenset[str] = frozenset()) -> tuple[_Known, list[str], bool] | None:
     """The one food that goes by these words, the words as its name spells
     them, and whether its variation is the likeliest one rather than the one
     he named. None when there is none, or more than one. As he spelled them
@@ -379,13 +392,14 @@ def _find(said: list[str], library: list[_Known], last_had: Callable[[int], int 
     said = [w for w in said if w not in _SMALL]
     if not said:
         return None
-    return (_the_one([(k, said) for k in library if all(k.has(w) for w in said)], last_had)
+    return (_the_one([(k, said) for k in library if all(k.has(w) for w in said)],
+                     last_had, names)
             or _the_one([(k, words) for k in library
-                         if (words := k.in_its_words(said))], last_had))
+                         if (words := k.in_its_words(said))], last_had, names))
 
 
-def _the_one(fits: list[tuple[_Known, list[str]]], last_had: Callable[[int], int | None]
-             ) -> tuple[_Known, list[str], bool] | None:
+def _the_one(fits: list[tuple[_Known, list[str]]], last_had: Callable[[int], int | None],
+             names: frozenset[str] = frozenset()) -> tuple[_Known, list[str], bool] | None:
     """The food that is meant, of those that have all the words."""
     named = [(k, said) for k, said in fits if k.named_by(said)]
     if len(named) > 1:             # "Kipfilet" before "Kipfilet (vleeswaren)"
@@ -401,6 +415,8 @@ def _the_one(fits: list[tuple[_Known, list[str]]], last_had: Callable[[int], int
     if not kinds:                  # "melk" for the one "Halfvolle melk"
         kinds = [(k, said) for k, said in fits
                  if not k.product and k.named_by(said, _KINDS)]
+        if not kinds and len(fits) == 1 and fits[0][0].named_by(fits[0][1], names=names):
+            return *fits[0], False   # "plan Snickers": the one thing with that name
         return (*kinds[0], False) if len(kinds) == 1 else None
     if len({k.food["group_id"] for k, _ in kinds}) > 1:
         return None
@@ -510,11 +526,11 @@ class _Item:
         return self.known.food["id"]
 
 
-def _item(words: list[str], library: list[_Known],
-          last_had: Callable[[int], int | None]) -> _Item | None:
+def _item(words: list[str], library: list[_Known], last_had: Callable[[int], int | None],
+          names: frozenset[str] = frozenset()) -> _Item | None:
     """The food and the amount in the words about one food, or None."""
     for number, unit, name in _readings(words):
-        found = _find(name, library, last_had)
+        found = _find(name, library, last_had, names)
         if not found:
             continue
         known, said, guessed = found
@@ -530,16 +546,16 @@ def _item(words: list[str], library: list[_Known],
     return None
 
 
-def _items(foods: list[list[str]], library: list[_Known],
-           last_had: Callable[[int], int | None]) -> list[_Item] | None:
+def _items(foods: list[list[str]], library: list[_Known], last_had: Callable[[int], int | None],
+           names: frozenset[str] = frozenset()) -> list[_Item] | None:
     """Everything he named, or None when one of them is not understood. The
     most words for one food first: "dip en smeer" can be a single product."""
     if not foods:
         return []
     for n in range(len(foods), 0, -1):
         item = _item([w for words in foods[:n] for w in ("en", *words)][1:],
-                     library, last_had)
-        rest = _items(foods[n:], library, last_had) if item else None
+                     library, last_had, names)
+        rest = _items(foods[n:], library, last_had, names) if item else None
         if item and rest is not None:
             return [item, *rest]
     return None
@@ -643,7 +659,7 @@ def answer(db: NutritionDB, question: str, messages: Sequence[dict] = (),
             *db.recent_foods(limit=1000),
             *(k.food for k in library if k.food["id"] in on_card)) if f.get("group_id")}
 
-    items = _items(said.foods, library, lambda product: had().get(product))
+    items = _items(said.foods, library, lambda product: had().get(product), said.names)
     if not items or _means_something_else(settings.about_me(db), items):
         return None
     if waiting:
