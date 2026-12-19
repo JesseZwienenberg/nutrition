@@ -166,10 +166,26 @@ def recipe_differs(old: list[dict], new: list[dict]) -> bool:
     return set(a) != set(b) or any(not _same(a[k], b[k]) for k in a)
 
 
+def _clean_extras(option_food_id: int, extras) -> list[dict]:
+    """What comes along with one option of a meal ingredient, as it is saved
+    (see ``save_meal``): ``[{food_id, grams}]`` without the option itself,
+    without a second one of the same food, and only with grams above 0."""
+    seen = {int(option_food_id)}
+    out = []
+    for x in extras or ():
+        food_id, grams = int(x["food_id"]), float(x.get("grams") or 0)
+        if food_id in seen or grams <= 0:
+            continue
+        seen.add(food_id)
+        out.append({"food_id": food_id, "grams": round(grams, 1)})
+    return out
+
+
 def _clean_choices(component: dict) -> list[dict]:
     """A meal ingredient's choices as they are saved (see ``save_meal``):
-    ``[{food_id, grams}]`` without the ingredient itself, without a second
-    one of the same food, and only with grams above 0."""
+    ``[{food_id, grams, extras}]`` without the ingredient itself, without a
+    second one of the same food, and only with grams above 0; each with its
+    extras cleaned (``_clean_extras``)."""
     seen = {int(component["food_id"])}
     out = []
     for ch in component.get("choices") or ():
@@ -177,7 +193,8 @@ def _clean_choices(component: dict) -> list[dict]:
         if food_id in seen or grams <= 0:
             continue
         seen.add(food_id)
-        out.append({"food_id": food_id, "grams": round(grams, 1)})
+        out.append({"food_id": food_id, "grams": round(grams, 1),
+                    "extras": _clean_extras(food_id, ch.get("extras"))})
     return out
 
 
@@ -800,6 +817,12 @@ class NutritionDB:
         own values, which are the recipe's. A choice that is the ingredient
         itself, a second one of the same food, or one without grams is left
         out.
+
+        A component with choices may also carry ``multi`` (pick one or more of its options
+        when logged) and ``extras``: ``[{food_id, grams}]`` that come along
+        with its own food when that is picked; a choice may carry ``extras``
+        too ("boter" with "hagelslag"). Extras don't change the meal's own
+        values either.
         """
         portions = portions or 1.0
         if meal_id:
@@ -818,23 +841,33 @@ class NutritionDB:
                 "image_path": image_path, "is_meal": 1, "group_id": group_id,
                 **values}
         mid = self.upsert_food(data, meal_id)
+        self.db.execute("DELETE FROM meal_extras WHERE component_id IN "
+                        "(SELECT id FROM meal_components WHERE meal_id = ?)", (mid,))
         self.db.execute("DELETE FROM meal_choices WHERE component_id IN "
                         "(SELECT id FROM meal_components WHERE meal_id = ?)", (mid,))
         self.db.execute("DELETE FROM meal_components WHERE meal_id = ?", (mid,))
         for c in components:
             choices = _clean_choices(c)
+            own_extras = _clean_extras(c["food_id"], c.get("extras")) if choices else []
+            multi = int(bool(c.get("multi")) and bool(choices))
             if not choices:
                 self.db.execute(
                     "INSERT INTO meal_components(meal_id, food_id, grams) VALUES(?,?,?)",
                     (mid, c["food_id"], float(c["grams"])))
                 continue
             component_id = self.db.insert(
-                "INSERT INTO meal_components(meal_id, food_id, grams) VALUES(?,?,?)",
-                (mid, c["food_id"], float(c["grams"])))
+                "INSERT INTO meal_components(meal_id, food_id, grams, multi) VALUES(?,?,?,?)",
+                (mid, c["food_id"], float(c["grams"]), multi))
+            extras = [(int(c["food_id"]), x) for x in own_extras]
             for ch in choices:
                 self.db.execute(
                     "INSERT INTO meal_choices(component_id, food_id, grams) VALUES(?,?,?)",
                     (component_id, ch["food_id"], ch["grams"]))
+                extras += [(ch["food_id"], x) for x in ch["extras"]]
+            for option_food_id, x in extras:
+                self.db.execute(
+                    "INSERT INTO meal_extras(component_id, option_food_id, food_id, grams) "
+                    "VALUES(?,?,?,?)", (component_id, option_food_id, x["food_id"], x["grams"]))
         return mid
 
     def recompute_meal(self, meal_id: int) -> None:
@@ -844,45 +877,68 @@ class NutritionDB:
         meal = self.get_food(meal_id)
         if not meal or not meal["is_meal"]:
             return
-        components = [{**c, "choices": ch} for c, ch in
+        components = [{**c, **opts} for c, opts in
                       zip(self.meal_components(meal_id), self.meal_choices(meal_id))]
         self.save_meal(meal["name"], meal["image_path"], components, meal_id,
                        meal["serving_label"] or "portion",
                        portions=meal["recipe_portions"] or 1)
 
-    def meal_choices(self, meal_id: int) -> list[list[dict]]:
+    def meal_choices(self, meal_id: int) -> list[dict]:
         """For each of the meal's ingredients, in recipe order (as
-        ``meal_components``), its choices: ``[{food_id, grams, name,
-        image_path, group_name, serving_grams}, ...]``, in the order they were
-        added. A choice whose food was removed from the library is left out.
-        One query."""
+        ``meal_components``), what it can be when the meal is logged:
+        ``{"multi": bool, "extras": [...], "choices": [{food_id, grams, name,
+        image_path, group_name, serving_grams, extras}, ...]}``. ``multi``:
+        one or more of its options are picked; ``extras`` (``[{food_id,
+        grams, name, image_path, group_name, serving_grams}]``) come along
+        with its own food, a choice's ``extras`` with that choice. In the
+        order they were added; a food removed from the library is left out.
+        Two queries."""
         rows = self.db.query(
-            """SELECT mc.id AS component_id, ch.food_id, ch.grams, f.name,
-                      f.image_path, f.serving_grams, f.archived,
-                      p.name AS group_name
+            """SELECT mc.id AS component_id, mc.food_id AS own_id, mc.multi,
+                      ch.food_id, ch.grams, f.name, f.image_path, f.serving_grams,
+                      f.archived, p.name AS group_name
                FROM meal_components mc
                LEFT JOIN meal_choices ch ON ch.component_id = mc.id
                LEFT JOIN foods f ON f.id = ch.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE mc.meal_id = ? ORDER BY mc.id, ch.id""", (meal_id,))
-        out: dict[int, list[dict]] = {}
+        extras = self.db.query(
+            """SELECT x.component_id, x.option_food_id, x.food_id, x.grams, f.name,
+                      f.image_path, f.serving_grams, p.name AS group_name
+               FROM meal_extras x
+               JOIN meal_components mc ON mc.id = x.component_id
+               JOIN foods f ON f.id = x.food_id
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE mc.meal_id = ? AND f.archived = 0 ORDER BY x.id""", (meal_id,))
+        keys = ("food_id", "grams", "name", "image_path", "group_name", "serving_grams")
+        along: dict[tuple[int, int], list[dict]] = {}
+        for x in extras:
+            along.setdefault((x["component_id"], x["option_food_id"]), []).append(
+                {k: x[k] for k in keys})
+        out: dict[int, dict] = {}
         for r in rows:
-            choices = out.setdefault(r["component_id"], [])
+            part = out.setdefault(r["component_id"], {
+                "multi": bool(r["multi"]),
+                "extras": along.get((r["component_id"], r["own_id"]), []),
+                "choices": []})
             if r["food_id"] is not None and not r["archived"]:
-                choices.append({k: r[k] for k in ("food_id", "grams", "name", "image_path",
-                                                  "group_name", "serving_grams")})
+                part["choices"].append(
+                    {**{k: r[k] for k in keys},
+                     "extras": along.get((r["component_id"], r["food_id"]), [])})
         return list(out.values())
 
     def meal_slots(self, meal_id: int) -> list[dict]:
         """The meal's ingredients in recipe order, for picking a kind of each
         when it is logged (``mealchoice``): ``[{"food": <food row>, "grams":
-        float, "choices": [{"food": <food row>, "grams": float}, ...]}]``.
+        float, "multi": bool, "extras": [{"food": row, "grams": float}],
+        "choices": [{"food": <food row>, "grams": float, "extras": [...]}]}]``.
         Rows are whole food rows (``f.*``, with ``group_name``), so the
-        values of any pick are known without asking again. Choices whose food
-        was removed from the library are left out. Two queries."""
+        values of any pick are known without asking again. Foods removed from
+        the library are left out of the choices and extras. Three queries
+        (one for a meal that has no ingredients)."""
         parts = self.db.query(
-            """SELECT mc.id AS component_id, mc.grams AS part_grams, f.*,
-                      p.name AS group_name
+            """SELECT mc.id AS component_id, mc.grams AS part_grams, mc.multi AS part_multi,
+                      f.*, p.name AS group_name
                FROM meal_components mc JOIN foods f ON f.id = mc.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE mc.meal_id = ? ORDER BY mc.id""", (meal_id,))
@@ -896,32 +952,79 @@ class NutritionDB:
                JOIN foods f ON f.id = ch.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE mc.meal_id = ? AND f.archived = 0 ORDER BY ch.id""", (meal_id,))
+        extras = self.db.query(
+            """SELECT x.component_id, x.option_food_id, x.grams AS part_grams, f.*,
+                      p.name AS group_name
+               FROM meal_extras x
+               JOIN meal_components mc ON mc.id = x.component_id
+               JOIN foods f ON f.id = x.food_id
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE mc.meal_id = ? AND f.archived = 0 ORDER BY x.id""", (meal_id,))
 
         def food(row: dict) -> dict:
-            return {k: v for k, v in row.items() if k not in ("component_id", "part_grams")}
+            return {k: v for k, v in row.items()
+                    if k not in ("component_id", "part_grams", "part_multi", "option_food_id")}
+        along: dict[tuple[int, int], list[dict]] = {}
+        for x in extras:
+            along.setdefault((x["component_id"], x["option_food_id"]), []).append(
+                {"food": food(x), "grams": float(x["part_grams"])})
         by_part: dict[int, list[dict]] = {}
         for r in choices:
             by_part.setdefault(r["component_id"], []).append(
-                {"food": food(r), "grams": float(r["part_grams"])})
+                {"food": food(r), "grams": float(r["part_grams"]),
+                 "extras": along.get((r["component_id"], r["id"]), [])})
         return [{"food": food(r), "grams": float(r["part_grams"]),
+                 "multi": bool(r["part_multi"]),
+                 "extras": along.get((r["component_id"], r["id"]), []),
                  "choices": by_part.get(r["component_id"], [])} for r in parts]
 
     def last_meal_parts(self, meal_id: int) -> set[int]:
         """The foods of the last time this meal was eaten (not planned; its
-        earlier versions count): the ids of that entry's own ingredients,
-        an earlier version counted as the food it is a version of. Empty when
-        it was logged as the recipe, or never. For picking the same kinds
+        earlier versions count, and so do meals merged into it, see
+        ``merge_into``): that entry's own ingredients, or, when it has none,
+        the recipe of the food it logged (the meal itself, or the earlier
+        version or merged meal). An earlier version counts as the food it is
+        a version of. Empty when it never was. For picking the same kinds
         again (``mealchoice.last_picks``). One query."""
         rows = self.db.query(
-            """SELECT COALESCE(cf.version_of, cf.id) AS food_id
-               FROM log_entry_components lec JOIN foods cf ON cf.id = lec.food_id
-               WHERE lec.entry_id = (
-                   SELECT e.id FROM log_entries e
+            """WITH last AS (
+                   SELECT e.id, e.food_id FROM log_entries e
                    WHERE e.food_id IN (SELECT id FROM foods
                                        WHERE id = ? OR version_of = ?)
                      AND e.planned = 0
-                   ORDER BY e.day DESC, e.id DESC LIMIT 1)""", (meal_id, meal_id))
+                   ORDER BY e.day DESC, e.id DESC LIMIT 1)
+               SELECT COALESCE(cf.version_of, cf.id) AS food_id
+               FROM log_entry_components lec JOIN foods cf ON cf.id = lec.food_id
+               WHERE lec.entry_id IN (SELECT id FROM last)
+               UNION ALL
+               SELECT COALESCE(cf.version_of, cf.id) AS food_id
+               FROM meal_components mc JOIN foods cf ON cf.id = mc.food_id
+               WHERE mc.meal_id IN (SELECT food_id FROM last)
+                 AND NOT EXISTS (SELECT 1 FROM log_entry_components lec
+                                 WHERE lec.entry_id IN (SELECT id FROM last))""",
+            (meal_id, meal_id))
         return {r["food_id"] for r in rows}
+
+    @_atomic
+    def merge_into(self, food_id: int, into_id: int) -> None:
+        """Merge a meal into another: everything logged with ``food_id``
+        counts as ``into_id`` from now on, in every statistic, the same way an
+        earlier version of a food does (``version_of``). Its entries are not
+        touched, so each keeps exactly the values (and the name) it had that
+        day. ``food_id`` leaves the library (archived, out of its product if
+        it was in one), and its own earlier versions become versions of
+        ``into_id`` too. Both must be meals in the library, and not the same
+        one."""
+        food, into = self.get_food(food_id), self.get_food(into_id)
+        if not food or not into or food_id == into_id:
+            raise ValueError("Pick another meal to merge it into")
+        if food["archived"] or into["archived"]:
+            raise ValueError("Only meals in your library can be merged")
+        if not food["is_meal"] or not into["is_meal"]:
+            raise ValueError("Only a meal can be merged into a meal")
+        self.archive_variation(food_id)
+        self.db.execute("UPDATE foods SET version_of = ?, archived = 1 "
+                        "WHERE id = ? OR version_of = ?", (into_id, food_id, food_id))
 
     def archive_food(self, food_id: int) -> None:
         self.db.execute("UPDATE foods SET archived = 1 WHERE id = ?", (food_id,))

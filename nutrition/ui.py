@@ -853,16 +853,21 @@ def meal_choice(db, food: dict) -> dict | None:
 
 
 def picked_names(choice: dict) -> str:
-    """The kinds picked, for the ingredients that have choices: "wit brood,
-    pindakaas"."""
-    return ", ".join(variation_label(o["food"]) for s, o in zip(
-        choice["slots"], mealchoice.picked(choice["slots"], choice["picks"]))
-        if s["choices"])
+    """The kinds picked, for the ingredients that have choices: "Boulogne,
+    kip, tomaat" (what comes along with one, such as boter, isn't named)."""
+    names = []
+    for slot, indexes in zip(choice["slots"],
+                             mealchoice.chosen(choice["slots"], choice["picks"])):
+        if slot["choices"]:
+            opts = mealchoice.options(slot)
+            names += [variation_label(opts[j]["food"]) for j in indexes]
+    return ", ".join(names)
 
 
 def picked_comps(choice: dict, grams: float) -> list[dict]:
-    """The picked ingredients for ``grams`` of the meal, as rows for
-    ``ingredient_rows`` (customizing the amounts this time)."""
+    """The picked ingredients for ``grams`` of the meal (what comes along
+    included), as rows for ``ingredient_rows`` (customizing the amounts this
+    time)."""
     foods = {o["food"]["id"]: o["food"]
              for o in mealchoice.picked(choice["slots"], choice["picks"])}
     return [{**c, "name": foods[c["food_id"]]["name"],
@@ -871,28 +876,31 @@ def picked_comps(choice: dict, grams: float) -> list[dict]:
             for c in mealchoice.components(choice["slots"], choice["picks"], grams)]
 
 
-def meal_picks(slots: list[dict], picks: list[int], on_change) -> None:
+def meal_picks(slots: list[dict], picks: list[list[int]], on_change) -> None:
     """Pick a kind for each ingredient of a meal that has choices (see
     ``mealchoice``): a row of buttons per such ingredient, the recipe's own
-    food first, the picked one filled. Tapping one changes ``picks`` in place,
-    fills that button (the others of its row go back) and calls
-    ``on_change()``. Ingredients without choices show nothing. The add sheet
-    on Today and "Log today" on a food's page share it."""
+    food first, the picked ones filled. Tapping one changes ``picks`` in place
+    (``mealchoice.toggle``: one per ingredient, or one or more for a ``multi``
+    one, which says so and marks its picks with a tick), redraws that row's
+    buttons and calls ``on_change()``. Ingredients without choices show
+    nothing. The add sheet on Today and "Log today" on a food's page share
+    it."""
     rows: dict[int, list] = {}
 
-    def look(button, on: bool) -> None:
+    def look(button, on: bool, multi: bool) -> None:
         button.props(f'aria-pressed={"true" if on else "false"}').style(
             "border-radius:999px;padding:2px 12px;min-height:32px;font-size:13px;"
             f"background:{theme.PRIMARY if on else theme.SURFACE};"
             f"color:{theme.ON_PRIMARY if on else theme.INK};"
             f"border:1px solid {theme.PRIMARY if on else theme.LINE}")
+        if multi:
+            button.props(add="icon=check") if on else button.props(remove="icon")
 
     def pick(i: int, j: int) -> None:
-        if picks[i] == j:
+        if not mealchoice.toggle(slots, picks, i, j):
             return
-        picks[i] = j
         for k, button in enumerate(rows[i]):
-            look(button, k == j)
+            look(button, k in picks[i], bool(slots[i].get("multi")))
         on_change()
 
     with ui.column().classes("w-full").style("gap:8px").mark("meal-picks"):
@@ -900,18 +908,21 @@ def meal_picks(slots: list[dict], picks: list[int], on_change) -> None:
         for i, slot in enumerate(slots):
             if not slot["choices"]:
                 continue
+            multi = bool(slot.get("multi"))
             # a hairline between ingredients: a row that wraps stays its own
             divider = "" if first else f"border-top:1px solid {theme.LINE};padding-top:8px;"
             first = False
             with ui.row().classes("items-center w-full").style(
                     f"gap:6px;flex-wrap:wrap;{divider}"):
+                if multi:
+                    ui.label("One or more").classes("ph-muted text-xs w-full")
                 rows[i] = []
                 for j, option in enumerate(mealchoice.options(slot)):
                     button = ui.button(variation_label(option["food"]),
                                        on_click=lambda i=i, j=j: pick(i, j),
                                        color=None).props("unelevated no-caps dense").mark(
                         f'pick-{i}-{option["food"]["id"]}')
-                    look(button, picks[i] == j)
+                    look(button, j in picks[i], multi)
                     rows[i].append(button)
 
 

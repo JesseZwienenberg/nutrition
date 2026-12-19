@@ -370,6 +370,49 @@ def _start_product(db, food_id: int, food_name: str, is_meal: bool) -> None:
     dialog.open()
 
 
+def _merge_into(db, food: dict) -> None:
+    """"Merge into…": pick another meal in the library; everything logged
+    with this one then counts as that one (``db.merge_into``)."""
+    others = [f for f in db.foods(only="meal") if f["id"] != food["id"]]
+    food_picker_dialog(db, others, lambda other: _merge_dialog(db, food, other),
+                       title=f"Merge {food['name']} into…")
+
+
+def _merge_dialog(db, food: dict, other: dict) -> None:
+    """Say what merging does before it is done: the days logged with this
+    meal count as the other from now on, their values and names stay as
+    they were, and this meal leaves the library. There is no undo in the app."""
+    days = db.food_log_stats(food["id"])["total"]
+    into = variation_label(other)
+    with ui.dialog() as dialog, ui.card().style(
+            "padding:20px;min-width:320px;max-width:90vw"):
+        ui.label(f"Merge into {into}").classes("ph-display text-xl")
+        ui.label(f'Everything you logged as "{food["name"]}" '
+                 f'({days} {"day" if days == 1 else "days"}) counts as "{into}" from '
+                 "now on: on its page, in Trends, Patterns and the leaderboards."
+                 ).classes("text-sm").style("margin-top:4px")
+        ui.label("Those days keep exactly what they held: the same values, and "
+                 f'"{food["name"]}" as the name on those days. "{food["name"]}" '
+                 "leaves your library. This can't be undone in the app."
+                 ).classes("ph-muted text-xs").style("margin-top:4px")
+
+        def confirm() -> None:
+            try:
+                db.merge_into(food["id"], other["id"])
+            except ValueError as problem:
+                ui.notify(str(problem), type="warning")
+                return
+            dialog.close()
+            ui.notify(f'Merged into {into}', type="positive")
+            ui.navigate.to(f'/food/{other["id"]}')
+        with ui.row().classes("w-full justify-end gap-2").style("margin-top:14px"):
+            ui.button("Cancel", on_click=dialog.close).props(
+                "flat no-caps color=grey-7")
+            ui.button("Merge", icon="call_merge", on_click=confirm).props(
+                "unelevated no-caps color=primary").mark("merge-confirm")
+    dialog.open()
+
+
 def _join_product(db, food: dict) -> None:
     """"Make it a variation of…": pick the product (or another food of its
     own) in the library that this food, one of its own, belongs with. Only
@@ -599,7 +642,7 @@ def _log_today(db: NutritionDB, food: dict, on_added) -> None:
             if problem := _amount_problem(amount["grams"]):
                 ui.notify(problem, type="warning")
                 return
-            if choice and not mealchoice.is_recipe(choice["picks"]):
+            if choice and not mealchoice.is_recipe(choice["slots"], choice["picks"]):
                 db.add_entry_with_components(
                     clock.today_iso(), food["id"],
                     mealchoice.components(choice["slots"], choice["picks"],
@@ -737,13 +780,17 @@ def render(db: NutritionDB, food_id: int) -> None:
                 def open_edit() -> None:
                     dialog_fn = _meal_dialog if is_meal else _edit_dialog
                     dialog_fn(db, food_id, lambda: ui.navigate.reload())
-                with ui.row().classes("gap-2").style("margin-top:4px"):
+                with ui.row().classes("gap-2").style("margin-top:4px;flex-wrap:wrap"):
                     if not food.get("archived"):
                         ui.button("Log today", icon="add",
                                   on_click=lambda: _log_today(db, food, logged)).props(
                             "unelevated no-caps color=primary").mark("food-log-today")
                     ui.button("Edit", icon="edit", on_click=open_edit).props(
                         "unelevated no-caps color=primary")
+                    if is_meal and not food.get("archived"):
+                        ui.button("Merge into…", icon="call_merge",
+                                  on_click=lambda: _merge_into(db, food)).props(
+                            "outline no-caps color=primary").mark("merge-meal")
 
             with ui.column().classes("gap-1").style("flex:1 1 220px;min-width:200px"):
                 ui.label("Macros").classes("ph-muted text-xs")

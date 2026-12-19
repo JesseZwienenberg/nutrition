@@ -1911,7 +1911,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             db.add_entry_with_nutrients(state["day"], food["id"], sheet_state["grams"],
                                         nutrients_custom["per100"], entry_name,
                                         planned=planned_add)
-        elif choice and not mealchoice.is_recipe(choice["picks"]):
+        elif choice and not mealchoice.is_recipe(choice["slots"], choice["picks"]):
             db.add_entry_with_components(
                 state["day"], food["id"],
                 mealchoice.components(choice["slots"], choice["picks"],

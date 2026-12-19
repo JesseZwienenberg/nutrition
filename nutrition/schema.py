@@ -81,6 +81,8 @@ meal_components = sa.Table(
     "meal_components", metadata,
     _pk(), _fk("meal_id", "foods.id", nullable=False), _fk("food_id", "foods.id", nullable=False),
     sa.Column("grams", sa.Float, nullable=False),
+    # 1 = pick one or more of its choices when the meal is logged, not just one
+    sa.Column("multi", sa.Integer, server_default="0"),
     sa.Index("idx_mc_meal", "meal_id"),
 )
 
@@ -93,6 +95,18 @@ meal_choices = sa.Table(
     _fk("food_id", "foods.id", nullable=False),
     sa.Column("grams", sa.Float, nullable=False),
     sa.Index("idx_meal_choices_component", "component_id"),
+)
+
+# What comes along with one of an ingredient's options when it is picked
+# ("boter" with "hagelslag"): ``option_food_id`` is the ingredient's own food
+# or one of its choices, each extra with its own grams for the whole recipe.
+meal_extras = sa.Table(
+    "meal_extras", metadata,
+    _pk(), _fk("component_id", "meal_components.id", nullable=False),
+    _fk("option_food_id", "foods.id", nullable=False),
+    _fk("food_id", "foods.id", nullable=False),
+    sa.Column("grams", sa.Float, nullable=False),
+    sa.Index("idx_meal_extras_component", "component_id"),
 )
 
 log_entries = sa.Table(
@@ -274,7 +288,7 @@ chat_conversations = sa.Table(
 )
 
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
-COPY_ORDER = [products, foods, meal_components, meal_choices, log_entries,
+COPY_ORDER = [products, foods, meal_components, meal_choices, meal_extras, log_entries,
               log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
