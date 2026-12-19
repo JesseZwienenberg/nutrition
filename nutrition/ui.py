@@ -1012,7 +1012,7 @@ def preliminary_badge(day: str) -> None:
 
 
 def grade_summary(grade, day: str, *, about: str = "", most: int = 4,
-                  costs: bool = False) -> None:
+                  costs: bool = False, after=None, adding: str = "") -> None:
     """A ``planner.DayGrade`` as Today and a day's totals show it: the number,
     and where the points went (the ``most`` worst nutrients, worst first).
     Early in the day, what is short is not listed as lost points but named as
@@ -1021,7 +1021,12 @@ def grade_summary(grade, day: str, *, about: str = "", most: int = 4,
 
     ``costs`` (the totals pages): every nutrient that costs points as a row
     with a bar, also what is short early in the day. Those rows are grey and
-    say "still to come": the points are open, not lost."""
+    say "still to come": the points are open, not lost.
+
+    ``after`` (with ``costs``): the grade with a food that is only previewed,
+    ``adding`` what that is ("60 g Proteïnereep"). The number stays the day's
+    own; under it come the change and each row's points before → after
+    (``grade_preview``)."""
     early = day_is_early(day)
     word, color = grade_look(grade, early)
     with ui.row().classes("items-baseline gap-2").style("margin-top:6px"):
@@ -1030,29 +1035,14 @@ def grade_summary(grade, day: str, *, about: str = "", most: int = 4,
         ui.label("/ 10").classes("ph-muted text-sm")
         ui.label(word).classes("text-sm font-medium").style(
             f"color:{color};margin-left:4px").mark("day-grade-word")
-    still_short = grade.short if early else []
-    if costs and grade.losses:
-        most_points = max(points for _, points in grade.losses)
-        with ui.column().classes("w-full").style("gap:6px;margin-top:12px").mark(
-                "grade-costs"):
-            for label, points in grade.losses:
-                is_open = label in still_short
-                with ui.row().classes("items-center w-full no-wrap").style("gap:10px"):
-                    with ui.column().classes("gap-0").style("flex:0 0 104px;min-width:0"):
-                        ui.label(label).classes("text-sm")
-                        if is_open:
-                            ui.label("still to come").classes("ph-muted").style(
-                                "font-size:11px;line-height:1.2")
-                    with ui.element("div").style(
-                            f"flex:1 1 0;height:4px;border-radius:2px;"
-                            f"background:{theme.TRACK}"):
-                        ui.element("div").style(
-                            f"height:4px;border-radius:2px;"
-                            f"width:{points / most_points * 100:.0f}%;"
-                            f"background:{theme.MUTED if is_open else theme.rgba(theme.INK, .7)}")
-                    ui.label(f"−{points:.1f}").classes("ph-num text-sm").style(
-                        "flex:0 0 auto" + (f";color:{theme.MUTED}" if is_open else "")
-                        ).mark(f'cost-{"open" if is_open else "lost"}')
+    if costs and after is not None:
+        grade_preview(grade, after, day, adding)
+        still_short = after.short if early else []
+    else:
+        still_short = grade.short if early else []
+        if costs and grade.losses:
+            _cost_rows([(label, None, points) for label, points in grade.losses],
+                       still_short)
     lost = [] if costs else [(label, points) for label, points in grade.losses
                              if label not in still_short][:most]
     if lost:
@@ -1073,6 +1063,73 @@ def grade_summary(grade, day: str, *, about: str = "", most: int = 4,
     if note:
         ui.label(note).classes("ph-muted text-xs").style("margin-top:6px").mark(
             "day-grade-note")
+
+
+def _points(points: float) -> str:
+    return f"−{points:.1f}" if points >= 0.05 else "0"
+
+
+def _cost_rows(rows: list[tuple[str, float | None, float]], still_short) -> None:
+    """The totals pages' grade card: a row with a bar per nutrient that costs
+    points, worst first. ``rows`` are (label, points before or None, points):
+    with points before (a previewed food) the row says "−0.3 → −0.5", more
+    points lost in the warning colour and fewer in green, and the bar is the
+    points after. What is in ``still_short`` is grey and "still to come"."""
+    most_points = max(max(points, was or 0.0) for _, was, points in rows) or 1.0
+    with ui.column().classes("w-full").style("gap:6px;margin-top:12px").mark(
+            "grade-costs"):
+        for label, was, points in rows:
+            is_open = label in still_short
+            change = (theme.WARN if was is not None and points > was + 0.05 else
+                      theme.GOOD if was is not None and points < was - 0.05 else None)
+            with ui.row().classes("items-center w-full no-wrap").style("gap:10px").mark(
+                    *(["preview-loss"] if was is not None else [])):
+                with ui.column().classes("gap-0").style("flex:0 0 104px;min-width:0"):
+                    ui.label(label).classes("text-sm")
+                    if is_open:
+                        ui.label("still to come").classes("ph-muted").style(
+                            "font-size:11px;line-height:1.2")
+                with ui.element("div").style(
+                        f"flex:1 1 0;height:4px;border-radius:2px;"
+                        f"background:{theme.TRACK}"):
+                    ui.element("div").style(
+                        f"height:4px;border-radius:2px;"
+                        f"width:{points / most_points * 100:.0f}%;"
+                        f"background:{theme.MUTED if is_open else theme.rgba(theme.INK, .7)}")
+                with ui.row().classes("items-baseline no-wrap").style(
+                        "gap:4px;flex:0 0 auto"):
+                    if was is not None:
+                        ui.label(_points(was)).classes("ph-num text-sm ph-muted")
+                        ui.label("→").classes("text-sm").style(f"color:{theme.MUTED}")
+                    color = change or (theme.MUTED if is_open else None)
+                    ui.label(_points(points)).classes("ph-num text-sm").style(
+                        f"color:{color}" if color else "").mark(
+                        f'cost-{"open" if is_open else "lost"}')
+
+
+def grade_preview(before, after, day: str, adding: str) -> None:
+    """What a previewed food does to a day's grade, in the grade card of the
+    totals pages: "With 60 g Proteïnereep   9.3 → 8.9 (−0.4)", then the cost
+    rows (``_cost_rows``) of every nutrient that costs points before or after,
+    its points before → after, the worst after first. Without ``before``
+    (nothing logged yet) the rows have just the points after."""
+    early = day_is_early(day)
+    with ui.row().classes("items-center justify-between w-full no-wrap gap-3").style(
+            f"margin-top:12px;padding-top:10px;border-top:1px solid {theme.LINE}"
+            ).mark("card-preview"):
+        ui.label(f"With {adding}").classes("text-xs font-medium").style(
+            "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
+        with ui.row().classes("items-center gap-2 no-wrap").style("flex:0 0 auto"):
+            grade_change(before, after, day)
+    was = dict(before.losses) if before is not None else {}
+    now = dict(after.losses)
+    labels = sorted((label for label in set(was) | set(now)        # not "0 → 0"
+                     if max(was.get(label, 0.0), now.get(label, 0.0)) >= 0.05),
+                    key=lambda label: (-now.get(label, 0.0), -was.get(label, 0.0), label))
+    if labels:
+        _cost_rows([(label, was.get(label, 0.0) if before is not None else None,
+                     now.get(label, 0.0)) for label in labels],
+                   after.short if early else [])
 
 
 def grade_change(before, after, day: str) -> None:

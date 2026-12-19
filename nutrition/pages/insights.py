@@ -8,11 +8,13 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import planner
-from ..db import NutritionDB, display_name, today_iso
+from .. import foodsearch, planner
+from ..db import NutritionDB, display_name, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import (day_is_early, grade_change, grade_summary, nutrient_breakdown, nutrient_pie_chart,
-                  portion_inputs, preliminary_badge, threshold_bar, nutrient_menu)
+from ..portions import grams_of, portions_of
+from ..ui import (day_is_early, fmt, grade_change, grade_preview, grade_summary,
+                  nutrient_breakdown, nutrient_pie_chart, portion_inputs, preliminary_badge,
+                  threshold_bar, nutrient_menu)
 
 
 def _nice_date(iso: str) -> str:
@@ -29,11 +31,13 @@ def _valid_day(day: str | None) -> str:
     return today_iso()
 
 
-def _grade_card(day: str, grade, entries: list[dict], planned: bool) -> None:
+def _grade_card(day: str, grade, entries: list[dict], planned: bool,
+                after=None, adding: str = "") -> None:
     """The grade of the page's totals, the same number as on Today, with every
-    nutrient that cost points. ``grade`` is None without food or without goals."""
-    with ui.element("div").classes("w-full").style("max-width:480px"), theme.card(
-            pad=20, cls="w-full"):
+    nutrient that cost points. ``grade`` is None without food or without goals.
+    With a food previewed (``after``: the grade with it, ``adding``: what it is)
+    the number stays, and the card shows what the food does to it."""
+    with theme.card(pad=20, cls="w-full"):
         with ui.row().classes("items-center justify-between w-full no-wrap"):
             ui.label("Day grade").classes("ph-muted text-sm")
             if day == today_iso() or any(r["planned"] for r in entries):
@@ -42,9 +46,11 @@ def _grade_card(day: str, grade, entries: list[dict], planned: bool) -> None:
             ui.label("Log some food to see your grade" if not entries else
                      "Set some goals to grade your day").classes(
                 "ph-muted text-sm").style("margin-top:8px")
+            if after is not None:
+                grade_preview(None, after, day, adding)
             return
         grade_summary(grade, day, about="With your planned foods." if planned else "",
-                      costs=True)
+                      costs=True, after=after, adding=adding)
 
 
 def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) -> None:
@@ -67,29 +73,49 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
             "flat no-caps dense color=dark").style(
             "margin-bottom:6px;padding-left:0")
 
-        _grade_card(day, grade, entries, planned)
+        # Every variation as a row of its own, so that a product's other
+        # variations can be previewed too; the picker lists the usual rows.
+        rows = db.foods(include_variations=True)
+        foods = foodsearch.listed(rows)
+        by_id = {f["id"]: f for f in rows}
+        preview = {"food_id": None, "grams": 100.0}
+
+        def preview_for(key: str) -> float | None:
+            food = by_id.get(preview["food_id"])
+            if not food:
+                return None
+            return totals[key] + food[key] * preview["grams"] / 100.0
+
+        def preview_grade():
+            """The day's grade with the previewed food; None without one (or
+            without goals)."""
+            if preview["food_id"] not in by_id:
+                return None
+            return planner.day_grade(
+                {n.key: preview_for(n.key) for n in DISPLAY_NUTRIENTS}, goals)
+
+        card_holder = ui.element("div").classes("w-full").style("max-width:480px")
+
+        def draw_card(after) -> None:
+            card_holder.clear()
+            food = by_id.get(preview["food_id"])
+            adding = (f'{fmt(preview["grams"], "g")} g {variation_label(food)}'
+                      if food else "")
+            with card_holder:
+                _grade_card(day, grade, entries, planned, after, adding)
+
+        draw_card(None)
 
         with ui.column().classes("w-full gap-3"):
             ui.label("Nutrients vs. thresholds").classes("ph-display text-xl")
             with theme.card(pad=20, cls="w-full"):
-                foods = db.foods()
-                by_id = {f["id"]: f for f in foods}
                 food_options = {f["id"]: f'{display_name(f)}'
                                 f'{" (meal)" if f["is_meal"] else ""}'
                                for f in foods}
-                preview = {"food_id": None, "grams": 100.0}
 
-                def preview_for(key: str) -> float | None:
-                    food = by_id.get(preview["food_id"])
-                    if not food:
-                        return None
-                    return totals[key] + food[key] * preview["grams"] / 100.0
-
-                def draw_grade() -> None:
+                def draw_grade(after) -> None:
                     """What the previewed food does to the day's grade, above
                     what it does to each nutrient."""
-                    after = planner.day_grade(
-                        {n.key: preview_for(n.key) for n in DISPLAY_NUTRIENTS}, goals)
                     if after is None:                   # no goals
                         return
                     with ui.row().classes("items-center justify-between w-full "
@@ -98,15 +124,22 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                         with ui.row().classes("items-center gap-2 no-wrap"):
                             grade_change(grade, after, day)
 
-                def draw_bars() -> None:
+                def draw_bars(after) -> None:
                     bars.clear()
                     with bars:
                         if preview["food_id"] in by_id:
-                            draw_grade()
+                            draw_grade(after)
                         for n in DISPLAY_NUTRIENTS:
                             threshold_bar(n.key, totals[n.key], goals.get(n.key),
                                          preview_total=preview_for(n.key),
                                          early=early)
+
+                def redraw() -> None:
+                    """The grade card and the bars, for the food and amount now
+                    previewed."""
+                    after = preview_grade()
+                    draw_card(after)
+                    draw_bars(after)
 
                 def draw_amount() -> None:
                     amount_holder.clear()
@@ -116,17 +149,47 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                     with amount_holder:
                         def on_grams(v: float) -> None:
                             preview["grams"] = v
-                            draw_bars()
+                            redraw()
                         portion_inputs(food["serving_grams"], preview["grams"],
                                        on_grams)
+
+                def on_variation(e) -> None:
+                    """Another variation of the product: the same number of
+                    portions of it (a can of another flavour is still a can)."""
+                    new, old = by_id.get(e.value), by_id.get(preview["food_id"])
+                    if not new or not old or new["id"] == old["id"]:
+                        return
+                    count = portions_of(preview["grams"], old["serving_grams"] or 100)
+                    preview["food_id"] = new["id"]
+                    preview["grams"] = grams_of(count, new["serving_grams"] or 100)
+                    draw_amount()
+                    redraw()
+
+                def draw_variation() -> None:
+                    """A choice of the product's variations, when the food picked
+                    is a product that has more than one; its default first chosen."""
+                    variation_holder.clear()
+                    food = by_id.get(preview["food_id"])
+                    variations = [r for r in rows if food and food["group_id"]
+                                  and r["group_id"] == food["group_id"]]
+                    variation_holder.set_visibility(len(variations) > 1)
+                    if len(variations) < 2:
+                        return
+                    with variation_holder:
+                        ui.select({v["id"]: v["name"] for v in variations},
+                                  value=food["id"], label="Variation",
+                                  on_change=on_variation).props(
+                            "outlined dense").classes("grow").style(
+                            "min-width:160px").mark("preview-variation")
 
                 def on_pick(e) -> None:
                     preview["food_id"] = e.value
                     food = by_id.get(e.value)
                     preview["grams"] = float(food["serving_grams"] or 100) \
                         if food else 100.0
+                    draw_variation()
                     draw_amount()
-                    draw_bars()
+                    redraw()
 
                 with ui.row().classes("items-end gap-2 w-full").style(
                         "flex-wrap:wrap;margin-bottom:14px"):
@@ -136,10 +199,12 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                         "outlined dense").classes("grow").style(
                         "min-width:200px").mark("preview-food")
                     picker.on_value_change(on_pick)
+                    variation_holder = ui.row().classes("items-end gap-2 grow")
+                    variation_holder.set_visibility(False)
                     amount_holder = ui.row().classes("items-end gap-2")
 
                 bars = ui.column().classes("w-full gap-4")
-                draw_bars()
+                draw_bars(None)
 
         with ui.column().classes("w-full gap-3").style(
                 "margin-top:22px"):
