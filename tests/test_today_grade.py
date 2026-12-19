@@ -223,3 +223,39 @@ async def test_home_has_no_grade_before_anything_is_logged(db, user: User):
     await user.open("/")
     await user.should_not_see(marker="home-grade")
     await user.should_see("Nothing logged yet")
+
+
+async def test_the_totals_page_lists_every_cost_grey_while_food_is_to_come(
+        db, food, user: User, at):
+    """Insights: a row per nutrient that costs points. Before 20:00 what is
+    short is "still to come" in grey; from 20:00 the same points are lost."""
+    db.add_entry(TODAY, food, 300)
+    grade = planner.day_grade(db.totals_for_day(TODAY),
+                              planner.day_goals(db.goals(), db.totals_for_day(TODAY)))
+    assert grade.short
+    at("10:00")
+    await user.open(f"/today/{TODAY}/insights")
+    await user.should_see(marker="grade-costs")
+    still_open = list(user.find(marker="cost-open").elements)
+    assert len(still_open) == len(grade.short)
+    assert all(e.style["color"] == theme.MUTED for e in still_open)
+    await user.should_see("still to come")
+    assert "not a miss" in _shown(user, "day-grade-note").text
+    at("20:00")
+    await user.open(f"/today/{TODAY}/insights")
+    await user.should_not_see(marker="cost-open")
+    await user.should_not_see("still to come")
+    assert len(list(user.find(marker="cost-lost").elements)) == len(grade.losses)
+
+
+async def test_every_nutrient_with_a_goal_shows_its_five_bands(seeded, user: User):
+    db, _ = seeded
+    await user.open(f"/today/{TODAY}/insights")
+    goals = db.goals()
+    from nutrition.nutrients import DISPLAY_NUTRIENTS
+    with_goal = [n.key for n in DISPLAY_NUTRIENTS
+                 if goals.get(n.key) and goals[n.key]["enabled"]]
+    assert with_goal
+    for key in with_goal:
+        await user.should_see(marker=f"bands-{key}")
+        await user.should_see(marker=f"value-{key}")

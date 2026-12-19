@@ -11,7 +11,7 @@ from nutrition.core import theme
 from .. import planner
 from ..db import NutritionDB, display_name, today_iso
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
-from ..ui import (grade_change, grade_summary, nutrient_breakdown, nutrient_pie_chart,
+from ..ui import (day_is_early, grade_change, grade_summary, nutrient_breakdown, nutrient_pie_chart,
                   portion_inputs, preliminary_badge, threshold_bar, nutrient_menu)
 
 
@@ -44,7 +44,7 @@ def _grade_card(day: str, grade, entries: list[dict], planned: bool) -> None:
                 "ph-muted text-sm").style("margin-top:8px")
             return
         grade_summary(grade, day, about="With your planned foods." if planned else "",
-                      most=len(grade.losses))
+                      costs=True)
 
 
 def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) -> None:
@@ -58,6 +58,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                   for k in NUTRIENT_KEYS}
     goals = planner.day_goals(goals, totals)        # relative goals: this day's kcal
     grade = planner.day_grade(totals, goals) if entries else None
+    early = day_is_early(day) and not planned   # with the plan the day is all there
 
     subtitle = "Insights · with planned foods" if planned else "Insights"
     with theme.page_shell(_nice_date(day), subtitle=subtitle, active="today"):
@@ -104,7 +105,8 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
                             draw_grade()
                         for n in DISPLAY_NUTRIENTS:
                             threshold_bar(n.key, totals[n.key], goals.get(n.key),
-                                         preview_total=preview_for(n.key))
+                                         preview_total=preview_for(n.key),
+                                         early=early)
 
                 def draw_amount() -> None:
                     amount_holder.clear()
@@ -145,7 +147,7 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
             with theme.card(pad=20, cls="w-full"):
                 state = {"nutrient": "energy_kcal", "by_product": False,
                          "group_variations": True}
-                with ui.row().classes("w-full justify-end gap-4"):
+                with ui.row().classes("w-full gap-4").style("margin-bottom:10px"):
                     split_checkbox = ui.checkbox(
                         "Split meals into ingredients").props("dense")
                     group_checkbox = ui.checkbox(

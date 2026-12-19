@@ -1011,12 +1011,17 @@ def preliminary_badge(day: str) -> None:
         ui.label("PRELIMINARY").classes("text-xs font-semibold")
 
 
-def grade_summary(grade, day: str, *, about: str = "", most: int = 4) -> None:
+def grade_summary(grade, day: str, *, about: str = "", most: int = 4,
+                  costs: bool = False) -> None:
     """A ``planner.DayGrade`` as Today and a day's totals show it: the number,
     and where the points went (the ``most`` worst nutrients, worst first).
     Early in the day, what is short is not listed as lost points but named as
     still to come. ``about`` says what is graded when that is not just what
-    is logged ("With your planned foods.")."""
+    is logged ("With your planned foods.").
+
+    ``costs`` (the totals pages): every nutrient that costs points as a row
+    with a bar, also what is short early in the day. Those rows are grey and
+    say "still to come": the points are open, not lost."""
     early = day_is_early(day)
     word, color = grade_look(grade, early)
     with ui.row().classes("items-baseline gap-2").style("margin-top:6px"):
@@ -1026,8 +1031,30 @@ def grade_summary(grade, day: str, *, about: str = "", most: int = 4) -> None:
         ui.label(word).classes("text-sm font-medium").style(
             f"color:{color};margin-left:4px").mark("day-grade-word")
     still_short = grade.short if early else []
-    lost = [(label, points) for label, points in grade.losses
-            if label not in still_short][:most]
+    if costs and grade.losses:
+        most_points = max(points for _, points in grade.losses)
+        with ui.column().classes("w-full").style("gap:6px;margin-top:12px").mark(
+                "grade-costs"):
+            for label, points in grade.losses:
+                is_open = label in still_short
+                with ui.row().classes("items-center w-full no-wrap").style("gap:10px"):
+                    with ui.column().classes("gap-0").style("flex:0 0 104px;min-width:0"):
+                        ui.label(label).classes("text-sm")
+                        if is_open:
+                            ui.label("still to come").classes("ph-muted").style(
+                                "font-size:11px;line-height:1.2")
+                    with ui.element("div").style(
+                            f"flex:1 1 0;height:4px;border-radius:2px;"
+                            f"background:{theme.TRACK}"):
+                        ui.element("div").style(
+                            f"height:4px;border-radius:2px;"
+                            f"width:{points / most_points * 100:.0f}%;"
+                            f"background:{theme.MUTED if is_open else theme.rgba(theme.INK, .7)}")
+                    ui.label(f"−{points:.1f}").classes("ph-num text-sm").style(
+                        "flex:0 0 auto" + (f";color:{theme.MUTED}" if is_open else "")
+                        ).mark(f'cost-{"open" if is_open else "lost"}')
+    lost = [] if costs else [(label, points) for label, points in grade.losses
+                             if label not in still_short][:most]
     if lost:
         with ui.column().classes("w-full gap-0").style("margin-top:8px"):
             for label, points in lost:
@@ -1038,7 +1065,9 @@ def grade_summary(grade, day: str, *, about: str = "", most: int = 4) -> None:
     if early and not about:
         note = ("Graded as if this is all you eat "
                 f"{'today' if day == _db.today_iso() else 'that day'}.")
-    if still_short:
+    if costs and still_short and not about:
+        note += " Until 20:00 a shortfall is food still to come, not a miss."
+    elif still_short:
         note += (f' {"Still short" if about else "Still to come"}: '
                  f'{", ".join(still_short).lower()}.')
     if note:
@@ -1385,16 +1414,19 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None,
 
 
 def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
-                  preview_total: float | None = None) -> None:
-    """A gauge showing where ``total`` sits relative to a nutrient's five goal
-    thresholds — a calm track with thin red/amber/green vertical lines marking
-    unhealthy_low/healthy_low/ideal/healthy_high/unhealthy_high, and a thicker
-    fill from zero up to today's value, colored by which zone it falls in.
+                  preview_total: float | None = None, *, early: bool = False) -> None:
+    """Where ``total`` sits against a nutrient's five thresholds: five thin
+    bands side by side (unhealthy-low, low, healthy, high, unhealthy-high, each
+    in the colour of its zone and with its range as a tooltip), a notch at the
+    ideal, and a dot at today's value in the colour of the zone it is in.
 
-    ``preview_total`` is the hypothetical total after adding a not-yet-logged
-    food. When given (and higher than ``total``), the fill is split: grey up
-    to ``total`` (today, without the food), then colored the rest of the way
-    to ``preview_total``, in whichever zone that new total lands in."""
+    ``preview_total`` is the total after adding a food that is not logged yet:
+    a hollow dot stays where today is, a line runs to a second dot at the new
+    total, coloured by the zone that lands in.
+
+    ``early`` (today before 20:00, ``day_is_early``): the two low bands are
+    grey and a value that is still short gets a hollow grey dot, because the
+    rest of the day's food is still to come."""
     n = BY_KEY[nutrient_key]
     previewing = preview_total is not None
     with ui.column().classes("gap-1 w-full"):
@@ -1431,48 +1463,61 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
         def pct(v: float) -> float:
             return max(0.0, min(100.0, v / span * 100))
 
+        # Five bands side by side: unhealthy-low, low, healthy (with a notch
+        # at the ideal), high, unhealthy-high. A dot marks today.
+        edges = [0.0, ul, hl, hh, uh, span]
+        names = ("Unhealthy low", "Low", "Healthy", "High", "Unhealthy high")
+        ranges = (f"below {fmt(ul, n.unit)}", f"{fmt(ul, n.unit)} to {fmt(hl, n.unit)}",
+                  f"{fmt(hl, n.unit)} to {fmt(hh, n.unit)}, ideal {fmt(ideal, n.unit)}",
+                  f"{fmt(hh, n.unit)} to {fmt(uh, n.unit)}", f"above {fmt(uh, n.unit)}")
+        colors = [theme.CAUTION, theme.GOOD_LIGHT, theme.GOOD, theme.ACCENT, theme.WARN]
+        if early:           # what is short is food still to come: grey, not a miss
+            colors[0], colors[1] = theme.rgba(theme.MUTED, .3), theme.rgba(theme.MUTED, .6)
+
+        def dot(value: float, *, hollow: bool, tip: str) -> None:
+            look = (f"background:{theme.SURFACE};border:2.5px solid {theme.MUTED}"
+                    if hollow else
+                    f"background:{_zone_color(value, goal)};"
+                    f"border:2.5px solid {theme.SURFACE}")
+            ui.element("div").tooltip(tip).style(
+                f"position:absolute;top:3px;left:{pct(value):.2f}%;width:16px;"
+                f"height:16px;margin-left:-8px;border-radius:50%;box-sizing:border-box;"
+                f"transition:left .3s ease;{look}")
+
         with ui.element("div").classes("w-full").style(
-                f"height:12px;border-radius:6px;background:{theme.TRACK};"
-                f"border:1px solid {theme.LINE};"
-                "position:relative;margin:14px 0 10px"):
+                "height:22px;position:relative;margin:6px 0 2px").mark(
+                f"bands-{nutrient_key}"):
+            for i in range(5):
+                left, right = pct(edges[i]), pct(edges[i + 1])
+                if right - left < .5:
+                    continue                  # e.g. no lower bands on a maximum
+                ui.element("div").tooltip(
+                    f"{names[i]}: {ranges[i]} {n.unit}").style(
+                    f"position:absolute;top:8px;height:6px;left:{left:.2f}%;"
+                    f"width:calc({right - left:.2f}% - 2px);background:{colors[i]};"
+                    f"border-radius:{'3px' if i == 0 else '0'} "
+                    f"{'3px' if i == 4 else '0'} {'3px' if i == 4 else '0'} "
+                    f"{'3px' if i == 0 else '0'}")
+            if hl < ideal < hh:
+                ui.element("div").tooltip(
+                    f"Ideal: {fmt(ideal, n.unit)} {n.unit}").style(
+                    f"position:absolute;top:5px;height:12px;width:2px;"
+                    f"left:{pct(ideal):.2f}%;margin-left:-1px;background:{theme.INK};"
+                    "opacity:.55;border-radius:1px")
+            short_early = early and total < hl
             if previewing:
-                ui.element("div").tooltip(
-                    f'Without this food: {fmt(total, n.unit)} {n.unit}').style(
-                    f"position:absolute;top:50%;left:0;width:{pct(total):.2f}%;"
-                    f"height:20px;border-radius:10px 0 0 10px;background:{theme.MUTED};"
-                    "opacity:.5;transform:translateY(-50%)")
-                ui.element("div").tooltip(
-                    f'With this food: {fmt(preview_total, n.unit)} {n.unit}').style(
-                    f"position:absolute;top:50%;left:{pct(total):.2f}%;"
-                    f"width:{max(0.0, pct(preview_total) - pct(total)):.2f}%;"
-                    f"height:20px;border-radius:0 10px 10px 0;"
-                    f"background:{_zone_color(preview_total, goal)};"
-                    "transform:translateY(-50%);transition:width .3s ease;"
-                    "box-shadow:0 1px 3px rgba(28,45,38,.25)")
+                lo, hi = sorted((pct(total), pct(preview_total)))
+                ui.element("div").style(
+                    f"position:absolute;top:10px;height:2px;left:{lo:.2f}%;"
+                    f"width:{hi - lo:.2f}%;background:{theme.INK};opacity:.7")
+                dot(total, hollow=True,
+                    tip=f"Without this food: {fmt(total, n.unit)} {n.unit}")
+                dot(preview_total, hollow=early and preview_total < hl,
+                    tip=f"With this food: {fmt(preview_total, n.unit)} {n.unit}")
             else:
-                ui.element("div").tooltip(
-                    f'Today: {fmt(total, n.unit)} {n.unit}').style(
-                    f"position:absolute;top:50%;left:0;width:{pct(total):.2f}%;"
-                    f"height:20px;border-radius:10px;"
-                    f"background:{_zone_color(total, goal)};"
-                    "transform:translateY(-50%);transition:width .3s ease;"
-                    "box-shadow:0 1px 3px rgba(28,45,38,.25)")
-            for v, color, label in (
-                    (ul, theme.CAUTION, "Unhealthy"), (hl, theme.GOOD_LIGHT, "Healthy"),
-                    (ideal, theme.GOOD, "Ideal"), (hh, theme.ACCENT, "Healthy"),
-                    (uh, theme.WARN, "Unhealthy")):
-                # The visible tick is a thin 4px line, but that's a tiny target
-                # to aim a mouse at — wrap it in a wider invisible hit area that
-                # carries the tooltip, so hovering "near" the tick still works.
-                with ui.element("div").tooltip(
-                        f'{label}: {fmt(v, n.unit)} {n.unit}').style(
-                        f"position:absolute;top:50%;left:{pct(v):.2f}%;"
-                        "width:22px;height:36px;cursor:pointer;"
-                        "transform:translate(-50%,-50%);display:flex;"
-                        "align-items:center;justify-content:center"):
-                    ui.element("div").style(
-                        f"width:4px;height:28px;background:{color};"
-                        f"border-radius:2px;box-shadow:0 0 0 1.5px {theme.SURFACE}")
+                dot(total, hollow=short_early,
+                    tip=f"Today: {fmt(total, n.unit)} {n.unit}"
+                        + (" · more still to come" if short_early else ""))
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:
