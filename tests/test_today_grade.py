@@ -350,3 +350,46 @@ async def test_every_nutrient_with_a_goal_shows_its_five_bands(seeded, user: Use
     for key in with_goal:
         await user.should_see(marker=f"bands-{key}")
         await user.should_see(marker=f"value-{key}")
+
+
+def test_the_five_zones_of_a_goal():
+    from nutrition.ui import goal_zone
+    goal = {"unhealthy_low": 50, "healthy_low": 80, "ideal": 100,
+            "healthy_high": 120, "unhealthy_high": 150}
+    assert [goal_zone(v, goal) for v in (0, 49.9, 50, 79.9, 80, 100, 120, 120.1, 150,
+                                         150.1)] == [0, 0, 1, 1, 2, 2, 2, 3, 3, 4]
+    only_a_maximum = dict(goal, unhealthy_low=0, healthy_low=0)
+    assert goal_zone(0, only_a_maximum) == 2
+
+
+async def test_each_nutrient_says_its_zone_and_lights_one_band(db, food, user: User, at):
+    """The thresholds on a day's totals: a word beside the name and one lit
+    band. Before 20:00 what is short is "Still to come", from 20:00 it is low."""
+    from nutrition.nutrients import DISPLAY_NUTRIENTS
+    from nutrition.ui import ZONE_WORDS, goal_zone
+    db.add_entry(TODAY, food, 300)
+    totals = db.totals_for_day(TODAY)
+    goals = planner.day_goals(db.goals(), totals)
+    with_goal = [n.key for n in DISPLAY_NUTRIENTS
+                 if goals.get(n.key) and goals[n.key]["enabled"]]
+    zones = {k: goal_zone(totals[k], goals[k]) for k in with_goal}
+    assert any(z < 2 for z in zones.values()) and any(z == 2 for z in zones.values())
+
+    def word(key: str) -> str:
+        chip = _shown(user, f"zone-{key}")
+        return [c.text for c in chip.descendants() if getattr(c, "text", "")
+                and c.tag != "q-icon"][-1]
+
+    at("10:00")
+    await user.open(f"/today/{TODAY}/insights")
+    for key, zone in zones.items():
+        assert word(key) == ("Still to come" if zone < 2 else ZONE_WORDS[zone]), key
+        await user.should_see(marker=f"band-{key}-{zone}-lit")
+    at("20:00")
+    await user.open(f"/today/{TODAY}/insights")
+    for key, zone in zones.items():
+        assert word(key) == ZONE_WORDS[zone], key
+    out = next(k for k, z in zones.items() if z < 2)
+    fine = next(k for k, z in zones.items() if z == 2)
+    assert _shown(user, f"value-{out}").style["color"] in (theme.WARN, theme.CAUTION)
+    assert _shown(user, f"value-{fine}").style["color"] == theme.INK

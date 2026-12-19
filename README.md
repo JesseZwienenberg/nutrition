@@ -99,9 +99,12 @@ everything else.
   or **With planned foods** for that grade and every nutrient against its
   thresholds. That page lists every nutrient that costs points, with a bar;
   until 20:00 what is short is grey and says "still to come". Each nutrient
-  has five bands in a row (unhealthy low, low, healthy with a notch at your
-  ideal, high, unhealthy high; hover or tap one for its range) and a dot where
-  you are. **Preview adding a food** there shows what a food would do to
+  says where you are in a word beside its name (Too low, Low, In range, High,
+  Too high; "Still to come" until 20:00 for what is short) and its number takes
+  that colour when it is out of range. Of its five bands in a row (unhealthy
+  low, low, healthy with a notch at your ideal, high, unhealthy high; hover or
+  tap one for its range) only the one you are in lights up, with a dot where
+  you are; the healthy range stays a dim green. **Preview adding a food** there shows what a food would do to
   the grade and to each nutrient: a line from today's dot to a second one.
   The grade card at the top then shows each nutrient's points before → after,
   and for a product with variations you pick which one (the same number of
