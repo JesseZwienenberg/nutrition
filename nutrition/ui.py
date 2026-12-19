@@ -1470,46 +1470,85 @@ def mini_intake_bar(nutrient_key: str, total: float, goal: dict | None,
                 "transition:width .3s ease")
 
 
+# The five zones of a goal as the threshold bar names and colours them.
+ZONE_WORDS = ("Too low", "Low", "In range", "High", "Too high")
+_ZONE_ICONS = ("south", "south", "check", "north", "north")
+
+
+def goal_zone(value: float, goal: dict) -> int:
+    """Which of a goal's five zones ``value`` is in: 0 unhealthy-low, 1 low,
+    2 healthy, 3 high, 4 unhealthy-high. The healthy range includes its ends."""
+    if value < goal["unhealthy_low"]:
+        return 0
+    if value < goal["healthy_low"]:
+        return 1
+    if value <= goal["healthy_high"]:
+        return 2
+    return 3 if value <= goal["unhealthy_high"] else 4
+
+
 def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
                   preview_total: float | None = None, *, early: bool = False) -> None:
-    """Where ``total`` sits against a nutrient's five thresholds: five thin
-    bands side by side (unhealthy-low, low, healthy, high, unhealthy-high, each
-    in the colour of its zone and with its range as a tooltip), a notch at the
-    ideal, and a dot at today's value in the colour of the zone it is in.
+    """Where ``total`` sits against a nutrient's five thresholds, to be read at
+    a glance: a chip beside the name says it in a word (Too low, Low, In range,
+    High, Too high), the number takes that colour when it is out of range, and
+    of the five bands (unhealthy-low, low, healthy, high, unhealthy-high; each
+    with its range as a tooltip) only the one the value is in lights up. The
+    rest are grey, the healthy range a dim green so it can always be found,
+    with a notch at the ideal. A dot marks the value.
 
     ``preview_total`` is the total after adding a food that is not logged yet:
     a hollow dot stays where today is, a line runs to a second dot at the new
-    total, coloured by the zone that lands in.
+    total, and chip, number and lit band are those of the new total.
 
-    ``early`` (today before 20:00, ``day_is_early``): the two low bands are
-    grey and a value that is still short gets a hollow grey dot, because the
-    rest of the day's food is still to come."""
+    ``early`` (today before 20:00, ``day_is_early``): a value that is still
+    short is "Still to come" in grey, with a hollow grey dot, because the rest
+    of the day's food is still to come."""
     n = BY_KEY[nutrient_key]
     previewing = preview_total is not None
+    shown = preview_total if previewing else total
+    has_goal = bool(goal and goal["enabled"])
+    zone = goal_zone(shown, goal) if has_goal else None
+    to_come = has_goal and early and zone < 2
+    zone_colors = (theme.WARN, theme.CAUTION, theme.GOOD, theme.ACCENT, theme.WARN)
+    color = (theme.MUTED if to_come else zone_colors[zone]) if has_goal else theme.INK
     with ui.column().classes("gap-1 w-full"):
-        with ui.row().classes("items-baseline justify-between w-full gap-2"):
-            ui.label(n.label).classes("text-sm")
-            # The number in ink (colour is for the bar), with the
-            # percentage of ideal next to it.
+        with ui.row().classes("items-center w-full no-wrap").style("gap:8px"):
+            ui.label(n.label).classes("text-sm").style("flex:0 0 auto")
+            if has_goal:
+                with ui.row().classes("items-center no-wrap").style(
+                        f"gap:3px;padding:1px 8px 1px 6px;border-radius:999px;"
+                        f"flex:0 0 auto;color:{color};"
+                        f"background:{theme.rgba(color, .14)}").mark(
+                        f"zone-{nutrient_key}"):
+                    ui.icon("schedule" if to_come else _ZONE_ICONS[zone]).style(
+                        "font-size:13px")
+                    ui.label("Still to come" if to_come else ZONE_WORDS[zone]).style(
+                        "font-size:12px;font-weight:600;white-space:nowrap")
+            ui.element("div").style("flex:1 1 0")
+            # The number takes the zone's colour only when it is out of range.
+            value_color = theme.INK if (not has_goal or zone == 2 or to_come) else color
             if previewing:
                 pct_before, pct_after = _pct_of_ideal(total, goal), _pct_of_ideal(
                     preview_total, goal)
                 pct_text = (f' · {pct_before} → {pct_after}'
                             if pct_before and pct_after else "")
                 ui.label(f'{fmt(total, n.unit)} → {fmt(preview_total, n.unit)}'
-                         f' {n.unit}{pct_text}').classes("ph-num text-sm")
+                         f' {n.unit}{pct_text}').classes("ph-num text-sm").style(
+                    f"color:{value_color};text-align:right")
             else:
                 pct = _pct_of_ideal(total, goal)
                 ui.label(f'{fmt(total, n.unit)} {n.unit}'
                          + (f' · {pct}' if pct else "")).classes(
-                    "ph-num text-sm").mark(f"value-{nutrient_key}")
+                    "ph-num text-sm").style(
+                    f"color:{value_color};text-align:right;white-space:nowrap").mark(
+                    f"value-{nutrient_key}")
         # Outside the healthy range, one quiet line says by how much.
-        shown = preview_total if previewing else total
         phrase = goal_phrase(shown, goal, n.unit)
         if phrase and phrase != "in range":
             ui.label(phrase).classes("ph-muted text-xs").style(
                 "align-self:flex-end;margin-top:-4px").mark(f"status-{nutrient_key}")
-        if not goal or not goal["enabled"]:
+        if not has_goal:
             ui.label("No goal set").classes("ph-muted text-xs")
             return
 
@@ -1520,21 +1559,19 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
         def pct(v: float) -> float:
             return max(0.0, min(100.0, v / span * 100))
 
-        # Five bands side by side: unhealthy-low, low, healthy (with a notch
-        # at the ideal), high, unhealthy-high. A dot marks today.
         edges = [0.0, ul, hl, hh, uh, span]
         names = ("Unhealthy low", "Low", "Healthy", "High", "Unhealthy high")
         ranges = (f"below {fmt(ul, n.unit)}", f"{fmt(ul, n.unit)} to {fmt(hl, n.unit)}",
                   f"{fmt(hl, n.unit)} to {fmt(hh, n.unit)}, ideal {fmt(ideal, n.unit)}",
                   f"{fmt(hh, n.unit)} to {fmt(uh, n.unit)}", f"above {fmt(uh, n.unit)}")
-        colors = [theme.CAUTION, theme.GOOD_LIGHT, theme.GOOD, theme.ACCENT, theme.WARN]
-        if early:           # what is short is food still to come: grey, not a miss
-            colors[0], colors[1] = theme.rgba(theme.MUTED, .3), theme.rgba(theme.MUTED, .6)
+        quiet = theme.rgba(theme.MUTED, .28)
+        colors = [quiet, quiet, theme.rgba(theme.GOOD, .32), quiet, quiet]
+        colors[zone] = theme.rgba(theme.MUTED, .7) if to_come else zone_colors[zone]
 
         def dot(value: float, *, hollow: bool, tip: str) -> None:
             look = (f"background:{theme.SURFACE};border:2.5px solid {theme.MUTED}"
                     if hollow else
-                    f"background:{_zone_color(value, goal)};"
+                    f"background:{zone_colors[goal_zone(value, goal)]};"
                     f"border:2.5px solid {theme.SURFACE}")
             ui.element("div").tooltip(tip).style(
                 f"position:absolute;top:3px;left:{pct(value):.2f}%;width:16px;"
@@ -1550,18 +1587,18 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
                     continue                  # e.g. no lower bands on a maximum
                 ui.element("div").tooltip(
                     f"{names[i]}: {ranges[i]} {n.unit}").style(
-                    f"position:absolute;top:8px;height:6px;left:{left:.2f}%;"
+                    f"position:absolute;top:7px;height:8px;left:{left:.2f}%;"
                     f"width:calc({right - left:.2f}% - 2px);background:{colors[i]};"
-                    f"border-radius:{'3px' if i == 0 else '0'} "
-                    f"{'3px' if i == 4 else '0'} {'3px' if i == 4 else '0'} "
-                    f"{'3px' if i == 0 else '0'}")
+                    f"border-radius:{'4px' if i == 0 else '0'} "
+                    f"{'4px' if i == 4 else '0'} {'4px' if i == 4 else '0'} "
+                    f"{'4px' if i == 0 else '0'}").mark(
+                    f"band-{nutrient_key}-{i}" + ("-lit" if i == zone else ""))
             if hl < ideal < hh:
                 ui.element("div").tooltip(
                     f"Ideal: {fmt(ideal, n.unit)} {n.unit}").style(
                     f"position:absolute;top:5px;height:12px;width:2px;"
                     f"left:{pct(ideal):.2f}%;margin-left:-1px;background:{theme.INK};"
                     "opacity:.55;border-radius:1px")
-            short_early = early and total < hl
             if previewing:
                 lo, hi = sorted((pct(total), pct(preview_total)))
                 ui.element("div").style(
@@ -1569,12 +1606,12 @@ def threshold_bar(nutrient_key: str, total: float, goal: dict | None,
                     f"width:{hi - lo:.2f}%;background:{theme.INK};opacity:.7")
                 dot(total, hollow=True,
                     tip=f"Without this food: {fmt(total, n.unit)} {n.unit}")
-                dot(preview_total, hollow=early and preview_total < hl,
+                dot(preview_total, hollow=to_come,
                     tip=f"With this food: {fmt(preview_total, n.unit)} {n.unit}")
             else:
-                dot(total, hollow=short_early,
+                dot(total, hollow=to_come,
                     tip=f"Today: {fmt(total, n.unit)} {n.unit}"
-                        + (" · more still to come" if short_early else ""))
+                        + (" · more still to come" if to_come else ""))
 
 
 def goal_bar(nutrient_key: str, total: float, goal: dict | None) -> None:

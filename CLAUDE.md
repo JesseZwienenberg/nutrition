@@ -205,8 +205,11 @@ What the tests are:
   (`pages/insights.py`) share; the totals pages ask it for `costs=True`: a row
   with a bar per nutrient that costs points, grey with "still to come" for what
   is short early in the day. `ui.threshold_bar(..., early=)` (totals pages,
-  Plan a day, Patterns) draws the five bands and a dot; with `early` the low
-  bands and a short value's dot are grey. `ui.grade_change` is "3.4 → 4.9 (+1.5)": the planned
+  Plan a day, Patterns) is made to be read at a glance (Jesse, 19 December): a
+  chip with the zone in a word (`ui.goal_zone`, `ZONE_WORDS`), the number in the
+  zone's colour when out of range, and only the band the value is in lit; with
+  `early` a short value is a grey "Still to come" with a hollow dot. Its colours
+  are its own (low is yellow, too low red), not `_zone_color`'s. `ui.grade_change` is "3.4 → 4.9 (+1.5)": the planned
   foods on Today, a previewed food on the totals pages. There the grade card
   follows the preview too (`after=`, `ui.grade_preview`: the change, and each cost
   row's points before → after, 19 December); the page loads every variation
