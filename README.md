@@ -618,14 +618,17 @@ carbs), and a name that is already in your library.
 log, so the chat's own model only names and describes a food that isn't in
 your library; the values per 100 g come from one more request to the
 Balanced model (Best when the chat itself runs on Best), with the photo if
-there is one. Its answer has to pass the same checks, and the calories have to
+there is one. A card with several such foods spreads them over at most four
+requests at the same time, and each line shows its values as soon as its
+request is in. Its answer has to pass the same checks, and the calories have to
 go with the protein, carbs and fat (4, 4 and 9 kcal per gram, within 15%);
 when they don't, it gets one chance to correct them. If there is still no good
 estimate, the chat says so and shows nothing to add, rather than numbers from
 Fast. The card says which model estimated, for example "estimated by Claude
 (Balanced)". One estimate costs roughly 2 cents on Balanced and twice that on
 Best (itself an estimate: a long answer or a correction costs more), counted in
-the same monthly budget.
+the same monthly budget; a card with several new foods pays that for each of
+its requests (at most four).
 
 ### A food that isn't in your foods yet
 

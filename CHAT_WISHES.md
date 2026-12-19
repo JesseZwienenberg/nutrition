@@ -175,6 +175,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   holds the card back while its values are estimated: the card comes first
   ("estimating its values…"), the kcal follow. Add waits for them if he is
   quicker. (13 December)
+- **And the values come quickly.** A photo of an orzo salad became a card of
+  nine parts, and "it is taking forever to estimate the nutrients for the
+  ingredients". One request had to think about and write out all nine
+  before any line showed. Now a card's new foods are split over at most four
+  requests side by side (one food each up to four), and each line is filled
+  in as soon as its own request is in; one that goes wrong is asked again on
+  its own. Not one request for each of nine parts, because each sends the
+  photo again. (18 December)
 - **Small, Normal, Large.** One tap on a new food's line for a smaller or
   larger portion than the chat took, because the amount of something eaten
   out is a guess. (13 December)
@@ -481,6 +489,11 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   And while it is still answering, a small spinner in the same spot, which
   becomes the dot when the answer is in. (a suggestion he said yes to the
   same evening)
+  The answer counts as in when its card's values are in too: "the message
+  already 'finished' kind of. So I don't think I get a notification badge when
+  the loading for each ingredient is done." The spinner stays while they are
+  being estimated, and the dot comes then, also when he looked at the answer
+  meanwhile and put the chat away again. (18 December)
 
 ## Context
 

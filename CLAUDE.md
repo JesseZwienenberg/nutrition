@@ -110,7 +110,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, in groups side by side, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers and its card's values are estimated, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -251,7 +251,7 @@ What the tests are:
   `get_conversation` never hand out older ones. The history button opens one into
   the tab store; cards keep their state, a new food on one has no photo.
   The button shows how the answer is doing (`show_status`, also in its
-  aria-label): while `busy`, a small spinner (`.ph-chat-busy`); an answer that
+  aria-label): while `busy` or `estimating`, a small spinner (`.ph-chat-busy`); an answer that
   comes with the panel put away sets `unread` in the tab store: a dot
   (`.ph-chat-dot`) until the panel opens. `send` keeps on after he leaves the page, so it tells the other
   pages of the same tab (`client.tab_id`, taken when sending) through
@@ -472,9 +472,14 @@ What the tests are:
   (`settings.remember`).
   **The card and after Add (13 December).** The panel asks with `estimate_later=True`:
   a card whose new foods still need values comes back at once with `estimating` set, and
-  `Reply.finish(card)` (a closure over that answer's client, photo and question) fills
-  them in afterwards, in the stored copy, next to the photo search; a failure leaves
-  `estimate_failed`. Add waits for it (`ask.ESTIMATE_WAIT`). The estimator also gives
+  `Reply.finish(card, progress=)` (a closure over that answer's client, photo and
+  question) fills them in afterwards, in the stored copy, next to the photo search:
+  split over at most `chat.ESTIMATE_REQUESTS` requests side by side
+  (`chat.estimate_groups`), each group's lines as soon as it is in
+  (`chat_actions.fill_estimate`, then `progress()` redraws; 18 December); a failure
+  leaves those lines without values and `estimate_failed`. Meanwhile the tab store's
+  `estimating` counts the answers still estimating: the button keeps its spinner, and
+  the dot comes when they are in. Add waits for it (`ask.ESTIMATE_WAIT`). The estimator also gives
   `uncertainty_pct` (kept from 5 to 60), shown as a range (`chat_actions.kcal_range`).
   `ask.SIZES` are the Small / Normal / Large buttons on a new food's line (from
   `base_grams`). After Add the panel closes, leaves `just_added` (day and entry ids) in
