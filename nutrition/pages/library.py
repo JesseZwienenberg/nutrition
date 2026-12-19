@@ -70,13 +70,10 @@ def render(db: NutritionDB) -> None:
                             "click",
                             lambda fid=f["id"]: ui.navigate.to(f"/food/{fid}")
                             ).mark(f'foodtile-{f["id"]}'):
-                        food_square(f)
+                        food_square(f, radius=14)
                         if is_meal:
-                            with ui.element("div").style(
-                                    "position:absolute;top:8px;left:8px;"
-                                    f"background:{theme.PURPLE};color:{theme.ON_SIGNAL};"
-                                    "border-radius:10px;padding:2px 8px;font-size:11px;"
-                                    "font-weight:600"):
+                            with ui.element("div").classes("ph-food-tag").style(
+                                    f"color:{theme.PURPLE}"):
                                 ui.label("MEAL")
                             if f["stale"]:
                                 def _recompute(fid=f["id"]):
@@ -97,11 +94,8 @@ def render(db: NutritionDB) -> None:
                                     ui.icon("refresh", color="amber-9").style(
                                         "font-size:14px")
                         elif is_estimate:
-                            with ui.element("div").style(
-                                    "position:absolute;top:8px;left:8px;"
-                                    f"background:{theme.CAUTION};color:{theme.ON_CAUTION};"
-                                    "border-radius:10px;padding:2px 8px;"
-                                    "font-size:11px;font-weight:600").tooltip(
+                            with ui.element("div").classes("ph-food-tag").style(
+                                    f"color:{theme.NOTE}").tooltip(
                                     "A rough guess — excluded from leaderboards "
                                     "and Plan a day suggestions"):
                                 ui.label("ESTIMATE")
@@ -114,11 +108,11 @@ def render(db: NutritionDB) -> None:
                                 db.set_standalone(fid, not cur)
                                 grid.refresh()
                             with ui.element("div").style(
-                                    "position:absolute;top:8px;left:8px;"
+                                    "position:absolute;top:6px;left:6px;"
                                     f"background:{theme.SURFACE};border-radius:50%;width:24px;"
                                     "height:24px;display:flex;align-items:center;"
                                     "justify-content:center;cursor:pointer;"
-                                    "box-shadow:0 1px 3px rgba(0,0,0,.25)").on(
+                                    f"border:1px solid {theme.LINE}").on(
                                     "click.stop", _toggle_standalone).tooltip(
                                     "Eaten on its own — tap to mark meal-only"
                                     if standalone else
@@ -128,11 +122,11 @@ def render(db: NutritionDB) -> None:
                                     f"color:{theme.PRIMARY if standalone else theme.MUTED};"
                                     "font-size:16px")
                             with ui.element("div").style(
-                                    "position:absolute;top:8px;right:8px;"
+                                    "position:absolute;top:6px;right:6px;"
                                     f"background:{theme.SURFACE};border-radius:50%;width:24px;"
                                     "height:24px;display:flex;align-items:center;"
                                     "justify-content:center;"
-                                    "box-shadow:0 1px 3px rgba(0,0,0,.25)").tooltip(
+                                    f"border:1px solid {theme.LINE}").tooltip(
                                     "Checked" if verified else "Not checked yet"):
                                 ui.icon("check_circle" if verified else
                                        "radio_button_unchecked").style(
@@ -174,10 +168,18 @@ def render(db: NutritionDB) -> None:
                              lambda: _edit_dialog(db, None, grid.refresh),
                              sub="A single food", bg=theme.PRIMARY, fg=theme.ON_PRIMARY,
                              icon_color=theme.ON_PRIMARY).style("flex:1 1 auto")
+            ui.button(icon="qr_code_scanner", color=None, on_click=lambda: scan_flow(
+                db, lambda food: ui.navigate.to(f'/food/{food["id"]}'),
+                grid.refresh)).props(
+                'unelevated aria-label="Scan barcode"').classes("ph-big").style(
+                f"background:{theme.SURFACE};color:{theme.PRIMARY};"
+                f"border:1px solid {theme.LINE};"
+                "flex:0 0 auto;min-width:56px").mark("foods-scan")
             with ui.button(icon="more_horiz", color=None).props(
                     'unelevated aria-label="More actions"').classes("ph-big").style(
                     f"background:{theme.SURFACE};color:{theme.PRIMARY};"
-                    "flex:0 0 auto;min-width:64px").mark("foods-more"):
+                    f"border:1px solid {theme.LINE};"
+                    "flex:0 0 auto;min-width:56px").mark("foods-more"):
                 with ui.menu():
                     for label, icon, handler in actions:
                         with ui.menu_item(on_click=handler):
@@ -188,40 +190,39 @@ def render(db: NutritionDB) -> None:
         with ui.row().classes("w-full gap-4 gt-xs").style("flex-wrap:wrap"):
             theme.tile("Add product", "add",
                        lambda: _edit_dialog(db, None, grid.refresh),
-                       sub="A single food", bg=theme.PRIMARY).style(
+                       sub="A single food", bg=theme.PRIMARY, fg=theme.ON_PRIMARY).style(
                 "flex:1 1 200px;min-height:120px").mark("tile-addfood")
             theme.tile("Build a meal", "lunch_dining",
                        lambda: _meal_dialog(db, None, grid.refresh),
-                       sub="Combine products", bg=theme.PURPLE).style(
+                       sub="Combine products").style(
                 "flex:1 1 200px;min-height:120px").mark("tile-meal")
             theme.tile("Import product", "shopping_cart",
                        lambda: _import_dialog(db, grid.refresh),
-                       sub="From supermarkets", bg=theme.BLUE).style(
+                       sub="From supermarkets").style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import")
             theme.tile("Scan barcode", "qr_code_scanner",
                        lambda: scan_flow(db, lambda food: ui.navigate.to(
                            f'/food/{food["id"]}'), grid.refresh),
-                       sub="With your phone's camera", bg=theme.PRIMARY).style(
+                       sub="With your phone's camera").style(
                 "flex:1 1 200px;min-height:120px").mark("tile-scan")
             theme.tile("Import CSV", "upload_file",
                        lambda: _csv_import_dialog(db, grid.refresh),
-                       sub="Bulk add from a file", bg=theme.ACCENT).style(
+                       sub="Bulk add from a file").style(
                 "flex:1 1 200px;min-height:120px").mark("tile-import-csv")
             theme.tile("Compare foods", "compare_arrows",
                        lambda: ui.navigate.to("/compare"),
-                       sub="Side by side", bg=theme.BERRY).style(
+                       sub="Side by side").style(
                 "flex:1 1 200px;min-height:120px").mark("tile-compare")
             theme.tile("Add estimate", "help_outline",
                        lambda: _edit_dialog(db, None, grid.refresh, kind="estimate"),
-                       sub="Rough guess, eaten elsewhere",
-                       bg=theme.CAUTION).style(
+                       sub="Rough guess, eaten elsewhere").style(
                 "flex:1 1 200px;min-height:120px").mark("tile-estimate")
             theme.tile("Export CSV", "download",
                        lambda: ui.download(
                            _export_foods_csv(db),
                            f'nutrition-foods-{clock.today().isoformat()}.csv',
                            "text/csv"),
-                       sub="Back up your library", bg=theme.GOOD).style(
+                       sub="Back up your library").style(
                 "flex:1 1 200px;min-height:120px").mark("tile-export-csv")
 
         _checkup(db.foods(include_variations=True))
@@ -247,12 +248,14 @@ def render(db: NutritionDB) -> None:
                         # background/color below regardless of selected state).
                         ui.button(label, color=None, on_click=lambda v=value: (
                             state.update(only=v), draw_chips(), grid.refresh())).props(
-                            "unelevated no-caps").style(
-                            f"border-radius:14px;padding:8px 16px;"
-                            f"background:{theme.PRIMARY if on else theme.SURFACE};"
-                            f"color:{theme.ON_PRIMARY if on else theme.MUTED};"
-                            f"border:1px solid {theme.LINE};"
-                            f'{"font-weight:600;" if on else ""}')
+                            "unelevated no-caps "
+                            f'aria-pressed={"true" if on else "false"}').style(
+                            f"border-radius:12px;padding:0 14px;min-height:44px;"
+                            f"background:{theme.PRIMARY_SOFT if on else theme.SURFACE};"
+                            f"color:{theme.INK if on else theme.MUTED};"
+                            f"border:1px solid {theme.PRIMARY if on else theme.LINE};"
+                            f'{"font-weight:600;" if on else ""}').mark(
+                            f'foods-only-{value or "all"}')
             draw_chips()
             grid()
 
