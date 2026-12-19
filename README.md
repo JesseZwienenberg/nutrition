@@ -367,6 +367,24 @@ weigh, so two boterhammen with pindakaas are still two, just lighter. The
 meal's own values in the library, and everything that picks foods for you
 (the quick-log page, the chat, Plan a day), use the recipe as you made it. **Again from yesterday** copies what you picked.
 
+**One or more, and what comes with it.** Switch on **Pick one or more** under
+an ingredient with choices, and when you log the meal you tap as many of its
+kinds as were on it: kaas, tomaat and kip together, or just kip and tomaat
+(at least one stays picked; the row says "One or more"). **With…** next to the
+ingredient or one of its choices adds what always comes along with that one:
+boter with hagelslag, and not with kaas. It starts at as many of its portions
+as that choice has, and it comes along by itself whenever that choice is
+picked. Neither changes the meal's own values in the library.
+
+**Merging two meals.** **Merge into…** on a meal's page puts it into another
+meal: every day you logged it counts as that meal from then on, on its page
+and in Trends, Patterns and the leaderboards. Those days keep exactly what
+they held, the values and the old name too, and the merged meal leaves your
+library. Useful when one meal with choices takes over from a few fixed ones,
+such as *Brood met kaas, tomaat en kip* and *Brood met speculaas en hagelslag*
+into *Brood met beleg*. There is no undo in the app (a backup from Settings
+has everything as it was).
+
 ### Changing a food or meal you have already logged
 
 When you save a change to the nutrients or price of a food, or to the

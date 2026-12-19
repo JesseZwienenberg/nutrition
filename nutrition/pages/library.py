@@ -945,32 +945,99 @@ def _ask_which_days(name: str, days: int, write, today: str, *, meal: bool) -> N
 
 
 # --- meal builder ------------------------------------------------------------
+def _part_row(label: str, part: dict, food_for, on_remove, *, remove_label: str,
+              remove_mark: str, grams_mark: str, size: int, before=None) -> None:
+    """One food under an ingredient in the meal builder (a choice, or what
+    comes along with an option): a line with its name and a cross, and under
+    it its amount for the whole recipe in grams and portions. ``before``
+    draws something at the start of that second line."""
+    with ui.row().classes("items-center gap-2 w-full no-wrap"):
+        ui.label(label).classes("ph-muted text-xs")
+        food_thumb(part, size=size, radius=10)
+        ui.label(variation_label(part)).classes("text-sm grow").style(
+            "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0")
+        ui.button(icon="close", on_click=on_remove).props(
+            f'flat round dense color=grey-6 aria-label="{remove_label}"').mark(remove_mark)
+    # wraps on a narrow phone rather than squeezing "With…" or the amounts
+    with ui.row().classes("items-end gap-2 w-full justify-end").style("flex-wrap:wrap"):
+        if before:
+            before()
+            ui.element("div").classes("grow")
+        serving = float(part.get("serving_grams")
+                        or (food_for(part["food_id"]) or {}).get("serving_grams") or 100)
+        grams_input, _ = portion_inputs(serving, part["grams"],
+                                        lambda g: part.update(grams=g))
+        grams_input.mark(grams_mark)
+
+
+def _with_button(db, option: dict, food_for, redraw, *, mark: str) -> None:
+    """"With…": add a food that comes along whenever this option (an
+    ingredient's own food, or one of its choices) is picked, boter with
+    hagelslag. It starts at as many of its portions as the option has of its
+    own."""
+    extras = option.setdefault("extras", [])
+    name = variation_label(option)
+
+    def picked(food: dict) -> None:
+        if food["id"] in {option["food_id"], *(x["food_id"] for x in extras)}:
+            ui.notify("That one is already there", type="warning")
+            return
+        own = food_for(option["food_id"]) or {}
+        extras.append({
+            "food_id": food["id"], "name": food["name"],
+            "group_name": food.get("group_name"),
+            "image_path": food.get("image_path", ""),
+            "serving_grams": food.get("serving_grams"),
+            "grams": mealchoice.default_choice_grams(
+                float(option["grams"] or 0),
+                float(option.get("serving_grams") or own.get("serving_grams") or 0),
+                float(food.get("serving_grams") or 0))})
+        redraw()
+
+    ui.button("+ With…", on_click=lambda: food_picker_dialog(
+        db, db.foods(only="product"), picked, title=f"Always with {name}")).props(
+        f'flat no-caps dense no-wrap color=primary aria-label="Add what comes with {name}"'
+        ).classes("text-xs").style("flex-shrink:0").mark(f"add-extra-{mark}")
+
+
+def _extra_rows(option: dict, food_for, redraw, *, mark: str) -> None:
+    """What comes along with an option, each with its amount and a cross."""
+    extras = option.setdefault("extras", [])
+    with ui.column().classes("w-full").style("gap:2px;padding-left:24px"):
+        for x, extra in enumerate(extras):
+            _part_row("with", extra, food_for,
+                      lambda x=x: (extras.pop(x), redraw()),
+                      remove_label=f'Remove {variation_label(extra)}',
+                      remove_mark=f"remove-extra-{mark}-{x}",
+                      grams_mark=f"extra-grams-{mark}-{x}", size=24)
+
+
 def _choice_rows(db, comp: dict, food_for, redraw, *, mark: str) -> None:
     """Under an ingredient in the meal builder: its choices, other foods it
     can be when the meal is logged (see ``mealchoice``), each with its own
     amount for the whole recipe and a cross, and "Add a choice". A new choice
-    starts at as many of its portions as the ingredient has of its own."""
+    starts at as many of its portions as the ingredient has of its own. Once
+    it has choices: "Pick one or more" (``multi``: kaas, tomaat and kip
+    together) and, for the ingredient and each choice, "With…": what always
+    comes along with it (boter with hagelslag)."""
     choices = comp.setdefault("choices", [])
     with ui.column().classes("w-full").style(
-            "gap:2px;padding:0 0 6px 48px").mark(f"choices-{mark}"):
+            "gap:2px;padding:0 0 6px 32px").mark(f"choices-{mark}"):
+        if choices:
+            with ui.row().classes("items-center w-full no-wrap justify-between"):
+                ui.switch("Pick one or more", value=bool(comp.get("multi")),
+                          on_change=lambda e: comp.update(multi=bool(e.value))).props(
+                    "dense").classes("text-xs").mark(f"multi-{mark}")
+                _with_button(db, comp, food_for, redraw, mark=f"{mark}-own")
+            _extra_rows(comp, food_for, redraw, mark=f"{mark}-own")
         for k, ch in enumerate(choices):
-            with ui.row().classes("items-center gap-2 w-full no-wrap"):
-                ui.label("or").classes("ph-muted text-xs")
-                food_thumb(ch, size=28, radius=10)
-                ui.label(variation_label(ch)).classes("text-sm grow").style(
-                    "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
-                    "min-width:0")
-                ui.button(icon="close", on_click=lambda k=k: (
-                    choices.pop(k), redraw())).props(
-                    'flat round dense color=grey-6 aria-label="Remove this choice"'
-                    ).mark(f"remove-choice-{mark}-{k}")
-            with ui.row().classes("items-end gap-2 w-full no-wrap justify-end"):
-                serving = float(ch.get("serving_grams")
-                                or (food_for(ch["food_id"]) or {}).get("serving_grams")
-                                or 100)
-                grams_input, _ = portion_inputs(serving, ch["grams"],
-                                                lambda g, ch=ch: ch.update(grams=g))
-                grams_input.mark(f"choice-grams-{mark}-{k}")
+            _part_row("or", ch, food_for, lambda k=k: (choices.pop(k), redraw()),
+                      remove_label="Remove this choice",
+                      remove_mark=f"remove-choice-{mark}-{k}",
+                      grams_mark=f"choice-grams-{mark}-{k}", size=28,
+                      before=lambda ch=ch, k=k: _with_button(
+                          db, ch, food_for, redraw, mark=f"{mark}-{k}"))
+            _extra_rows(ch, food_for, redraw, mark=f"{mark}-{k}")
 
         def picked(food: dict) -> None:
             taken = {comp["food_id"], *(x["food_id"] for x in choices)}
@@ -985,7 +1052,8 @@ def _choice_rows(db, comp: dict, food_for, redraw, *, mark: str) -> None:
                 "serving_grams": food.get("serving_grams"),
                 "grams": mealchoice.default_choice_grams(
                     float(comp["grams"] or 0), float(part.get("serving_grams") or 0),
-                    float(food.get("serving_grams") or 0))})
+                    float(food.get("serving_grams") or 0)),
+                "extras": []})
             redraw()
 
         ui.button("Add a choice", icon="add", on_click=lambda: food_picker_dialog(
@@ -1013,10 +1081,10 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
     comps = []
     copy_source = None
     if meal_id:
-        comps = [{**c, "choices": [dict(x) for x in ch]} for c, ch in
+        comps = [{**c, **opts} for c, opts in
                  zip(db.meal_components(meal_id), db.meal_choices(meal_id))]
     elif copy_components_from:
-        comps = [{**c, "choices": [dict(x) for x in ch]} for c, ch in
+        comps = [{**c, **opts} for c, opts in
                  zip(db.meal_components(copy_components_from),
                      db.meal_choices(copy_components_from))]
         copy_source = db.get_food(copy_components_from)
@@ -1131,7 +1199,9 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
                         "flat round dense color=grey-6")
                 _choice_rows(db, c, food_for, comp_list.refresh, mark=str(i))
             ui.label("A choice is another food an ingredient can be: when you log "
-                     "the meal, you pick which one you had.").classes(
+                     "the meal, you pick which one you had (or several, with "
+                     "Pick one or more). With… adds what always comes along with "
+                     "one, like butter with sprinkles.").classes(
                 "ph-muted text-xs").style("margin-top:2px")
         comp_list()
 
