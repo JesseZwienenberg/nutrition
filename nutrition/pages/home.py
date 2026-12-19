@@ -43,15 +43,36 @@ def _experiment_links(db: NutritionDB) -> None:
                     ui.label(exp["name"]).classes("text-sm").style("font-weight:600")
                     ui.label(f"Experiment · day {number} of {length}").classes(
                         "ph-muted text-xs")
+                ui.label(f"{number}/{length}").classes("ph-num ph-muted text-xs").style(
+                    "flex:0 0 auto").props('aria-hidden="true"')
                 ui.icon("chevron_right").style(f"color:{theme.MUTED}")
 
 
-def _week_link() -> None:
-    """A slim row to the review of the last full week."""
+def week_line(r: review.Review) -> tuple[str, str]:
+    """Last week in a line for Home's row: its grade (of the week's average
+    intake, the number the review leads with) and how that compares with the
+    week before, as ("7.8", ", up 0.4"). Two empty strings without a grade;
+    no comparison when the week before has none or the grade is the same."""
+    if r.whole is None:
+        return "", ""
+    change = ""
+    if r.whole_before is not None:
+        diff = round(r.whole, 1) - round(r.whole_before, 1)
+        if abs(diff) >= .05:
+            change = f', {"up" if diff > 0 else "down"} {abs(diff):.1f}'
+    return f"{r.whole:.1f}", change
+
+
+def _week_link(db: NutritionDB, goals: dict) -> None:
+    """A slim row to the review of the last full week, with that week's grade
+    and its change from the week before (one query: both weeks' totals)."""
     start, end = review.last_full_week(clock.today())
     s, e = date.fromisoformat(start), date.fromisoformat(end)
-    span = (f"{s.day} to {e.day} {e:%B}" if s.month == e.month
-            else f"{s.day} {s:%b} to {e.day} {e:%b}")
+    span = (f"{s.day}–{e.day} {e:%b}" if s.month == e.month
+            else f"{s.day} {s:%b} – {e.day} {e:%b}")
+    first = review.week_before(start)[0]
+    totals = {row["day"]: row for row in db.daily_totals_range(first, end)}
+    grade, change = week_line(review.build(totals, goals, start, end))
     with ui.link(target="/week").classes("w-full").style(
             "text-decoration:none;color:inherit;display:block;margin-bottom:18px"
             ).mark("link-week"):
@@ -60,8 +81,14 @@ def _week_link() -> None:
             ui.icon("event_note").style(f"color:{theme.PRIMARY};font-size:22px")
             with ui.column().classes("gap-0 grow").style("min-width:0"):
                 ui.label("Weekly review").classes("text-sm").style("font-weight:600")
-                ui.label(f"Last week, {span}: what changed and what to try"
-                         ).classes("ph-muted text-xs")
+                with ui.row().classes("items-baseline ph-muted text-xs").style("gap:0"):
+                    if grade:
+                        ui.label(f"{span} · week grade\u00a0")
+                        ui.label(grade).classes("ph-num").style(
+                            f"color:{theme.INK}").mark("week-grade")
+                        ui.label(change).mark("week-change")
+                    else:
+                        ui.label(f"Last week, {span}: what changed and what to try")
             ui.icon("chevron_right").style(f"color:{theme.MUTED}")
 
 
@@ -217,13 +244,14 @@ def _nice_date(iso: str) -> str:
 def render(db: NutritionDB) -> None:
     day = today_iso()
     totals = db.totals_for_day(day)
-    goals = planner.day_goals(db.goals(), totals)    # relative goals: today's kcal
+    all_goals = db.goals()
+    goals = planner.day_goals(all_goals, totals)     # relative goals: today's kcal
     popular = db.popular_foods(limit=6) or db.foods()[:6]
 
     with theme.page_shell(_nice_date(day), active="home"), \
             ui.element("div").classes("ph-home w-full"):
         _notes_reminder(day_notes.days_with_notes(db, limit=NOTES_LISTED))
-        _week_link()
+        _week_link(db, all_goals)
         _experiment_links(db)
         _pattern_card(db, day)
         _notes_card(db, day)
@@ -251,6 +279,17 @@ def render(db: NutritionDB) -> None:
                         f"border-top:1px solid {theme.TRACK}"):
                     for k in ("protein_g", "carbs_g", "fat_g"):
                         _macro_pill(k, totals[k], goals.get(k))
+            with theme.link_card("/trends", pad=22, accent=theme.BLUE, mark="link-trends"):
+                ui.label("Trends").classes("ph-display text-xl")
+                ui.label(f"last {TREND_DAYS} full days · tap to explore").classes(
+                    "ph-muted text-xs")
+                _trends_preview(db)
+            with theme.link_card("/trends", pad=20, accent=theme.PRIMARY,
+                                 mark="link-week-delta"):
+                ui.label("This week vs last week").classes("ph-display text-lg")
+                ui.label("7-day averages · today not included").classes(
+                    "ph-muted text-xs")
+                _week_delta(db)
             with theme.link_card("/diary", pad=20, accent=theme.BLUE, mark="link-diary"):
                 ui.label("Diary").classes("ph-display text-xl")
                 ui.label("your eating history").classes("ph-muted text-xs")
@@ -280,17 +319,6 @@ def render(db: NutritionDB) -> None:
                 ui.label("Alcohol").classes("ph-display text-xl")
                 ui.label("grams, glasses & drinking days").classes("ph-muted text-xs")
                 _alcohol_teaser(db)
-            with theme.link_card("/trends", pad=22, accent=theme.BLUE, mark="link-trends"):
-                ui.label("Trends").classes("ph-display text-xl")
-                ui.label(f"last {TREND_DAYS} full days · tap to explore").classes(
-                    "ph-muted text-xs")
-                _trends_preview(db)
-            with theme.link_card("/trends", pad=20, accent=theme.PRIMARY,
-                                 mark="link-week-delta"):
-                ui.label("This week vs last week").classes("ph-display text-lg")
-                ui.label("7-day averages · today not included").classes(
-                    "ph-muted text-xs")
-                _week_delta(db)
             with theme.link_card("/library", pad=20, accent=theme.PRIMARY):
                 ui.label("Foods").classes("ph-display text-xl")
                 ui.label("your library").classes("ph-muted text-xs")
@@ -532,7 +560,7 @@ def _trends_preview(db: NutritionDB) -> None:
         ui.label("· squares: day grade").classes("text-xs ph-muted")
 
 
-_DELTA_KEYS = ["energy_kcal", "protein_g"]
+_DELTA_KEYS = ["energy_kcal", "protein_g", "sugar_g", "fiber_g"]
 _DELTA_FLAT = 1.0  # a change smaller than this % reads as "about the same"
 
 

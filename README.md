@@ -72,8 +72,8 @@ everything else.
 - **Home** — live, clickable panels: the **calorie ring** opens today's log
   (beside it today's **day grade** as ten segments, grey "so far" until 20:00
   like on Today, and the calories left; under it protein, carbs and fat),
-  the **trends card** opens Trends, the **food-photo mosaic** opens your
-  library, and so on. At the top: a row to the **weekly review**, and a
+  the **trends card** opens Trends and **This week vs last week** compares calories, protein, sugar and fiber (both right under Today), the **food-photo mosaic** opens your
+  library, and so on. At the top: a row to the **weekly review** with last week's grade and how it compares with the week before, a row per running experiment (day 9 of 14), and a
   reminder when a day still has a note to enter. It lists the newest four;
   tap its heading or **Show … more** to see every day with a note.
 - **Today** — what you ate, as a list (time, photo, name, amount and kcal on a
