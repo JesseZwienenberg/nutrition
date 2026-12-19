@@ -45,3 +45,17 @@ def test_nothing_timed_and_enough_days():
     many = mealtimes.summarize([_e(f"d{i}", "12:00", 100)
                                 for i in range(mealtimes.MIN_DAYS)])
     assert many.enough and many.window_hours == 0
+
+
+def test_a_day_in_the_order_it_was_eaten():
+    from nutrition import clock
+    rows = [{"id": 1, "eaten_at": "13:00"}, {"id": 2, "eaten_at": None},
+            {"id": 3, "eaten_at": "08:15"}, {"id": 4, "eaten_at": "13:00"},
+            {"id": 5}, {"id": 6, "eaten_at": "00:30"}]
+    assert [r["id"] for r in mealtimes.in_order(rows)] == [6, 3, 1, 4, 2, 5]
+    try:
+        clock.set_day_end("04:00")              # 00:30 still belongs to this day
+        assert [r["id"] for r in mealtimes.in_order(rows)] == [3, 1, 4, 6, 2, 5]
+    finally:
+        clock.set_day_end("00:00")
+    assert mealtimes.in_order([]) == []

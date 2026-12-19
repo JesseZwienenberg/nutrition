@@ -65,3 +65,21 @@ async def test_a_planned_row_is_marked_eaten_with_a_tap(seeded, user: User):
     await user.should_see("marked as eaten")
     assert not [r for r in db.entries_for_day(day(0), include_planned=True)
                 if r["planned"] and r["entry_id"] == planned[0]["entry_id"]]
+
+
+async def test_eaten_foods_are_listed_by_the_time_they_were_eaten(seeded, user: User):
+    db, ids = seeded
+    db.add_entry(day(0), ids["banana"], 120)
+    eaten = [r for r in db.entries_for_day(day(0)) if not r["planned"]]
+    assert len(eaten) >= 2
+    first, last = eaten[0]["entry_id"], eaten[-1]["entry_id"]
+    db.set_entry_time(first, "21:00")         # logged first, eaten last
+    db.set_entry_time(last, "07:30")          # logged last, eaten first
+    await user.open(f"/today/{day(0)}")
+    for view in ("list", "cards"):
+        user.find(marker=f"view-{view}").click()
+        await user.should_see(marker=f"entries-{view}")
+        box, = _marks(user, f"entries-{view}")
+        shown = [int(m[len("entry-"):]) for el in box.descendants()
+                 for m in el._markers if m.startswith("entry-")]
+        assert shown[0] == last and shown[-1] == first, view

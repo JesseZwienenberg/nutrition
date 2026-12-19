@@ -40,6 +40,16 @@ def part(eaten_at: str) -> str:
     return name
 
 
+def in_order(entries: list[dict]) -> list[dict]:
+    """A day's entries in the order they were eaten, as Today lists them: by
+    ``eaten_at``, with a time after midnight but before the day's end after
+    the evening (``clock.day_hours``). Entries with the same time keep the
+    order they came in; those without a time come last, in that order too."""
+    timed = [e for e in entries if e.get("eaten_at")]
+    untimed = [e for e in entries if not e.get("eaten_at")]
+    return sorted(timed, key=lambda e: day_clock.day_hours(e["eaten_at"])) + untimed
+
+
 @dataclass
 class Summary:
     days: int = 0                           # days with at least one timed entry
