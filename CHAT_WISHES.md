@@ -58,6 +58,9 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   kon zonder AI."): a word for the kind may be left out in English too.
   "plan Snickers" (his Candybar - Snickers) went to Claude on 19 December
   ("Waarom ging dit niet zonder AI?"): a variation's own name, written as a name.
+  Then: "Met kleine letter wil ik het ook zonder AI doen. In het geval van
+  paprika zou hij gewoon het product paprika moeten pakken, dit moet voorrang
+  hebben op een variatie van een product waarbij de variatienaam paprika is."
 - **The cost in sight.** Under each answer: what was looked up and what it
   cost; this month's total at the bottom; the app stops at its own monthly
   budget ($10 by default). (#10)
