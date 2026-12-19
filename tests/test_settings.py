@@ -13,7 +13,8 @@ def test_defaults_until_something_is_saved(db):
                                     "card_weekly": "on", "card_evening": "on",
                                     "card_notes": "on", "card_verdict": "on",
                                     "day_end": "00:00", "timing_logs": "on",
-                                    "auto_photo": "on", "today_view": "list"}
+                                    "auto_photo": "on", "today_view": "list",
+                                    "diary_view": "cards"}
 
 
 def test_saving_and_reading_back(db, reopen):

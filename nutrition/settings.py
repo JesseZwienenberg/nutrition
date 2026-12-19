@@ -41,6 +41,7 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     # Today's logged foods as a list (time, photo, name, kcal on a line) or as
     # photo cards; the switch is on Today itself.
     "today_view": ("list", ("list", "cards")),
+    "diary_view": ("cards", ("cards", "days")),
     # Timing logs: how long pages, the chat and database queries take, in the
     # server's log. For finding slow spots; see core/timing.py.
     "timing_logs": ("on", ("on", "off")),

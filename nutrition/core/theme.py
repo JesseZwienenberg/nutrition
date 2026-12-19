@@ -391,6 +391,7 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 .ph-tile:hover {{ transform:translateY(-2px); }}
 .ph-big .q-btn__content, .ph-tile .q-btn__content {{ width:100%; }}
 .q-btn {{ text-transform:none; }}
+.q-btn.q-btn--rectangle {{ border-radius:12px; }}
 /* Quasar writes white on its primary colour. On mint that can't be read, so
    what sits on primary takes the palette's on-primary. Quasar's own rule is
    !important in the last layer; only an earlier layer beats that. */
@@ -444,6 +445,13 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 /* a day in the Diary (pages/diary.py), on a card of its own. On a phone the
    card runs out to the sides, so its photos are as large as without a card. */
 .ph-diary-day {{ width:100%; padding:16px 18px 18px; }}
+.ph-goal-box .q-field__control {{ padding:0 4px; }}
+.ph-goal-box input {{ font-size:14px; -moz-appearance:textfield; }}
+.ph-goal-box input::-webkit-outer-spin-button,
+.ph-goal-box input::-webkit-inner-spin-button {{ -webkit-appearance:none; margin:0; }}
+.ph-diary-rows {{ padding:2px 16px; gap:0 !important; }}
+.ph-diary-rows > .ph-diary-row + .ph-diary-row {{ border-top:1px solid var(--ph-track); }}
+.ph-diary-row {{ width:100%; padding:13px 0; cursor:pointer; gap:10px; }}
 @media (max-width:599px) {{
   .ph-diary-day {{ width:calc(100% + 24px); margin:0 -12px; padding:13px 11px 15px;
     border-radius:22px; }}

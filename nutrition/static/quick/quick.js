@@ -347,7 +347,9 @@
     // the food's emoji when it has one, else its initial
     var box = el('div', 'q-letter' + (icon ? ' q-emoji' : '') + (extra ? ' ' + extra : ''),
                  icon || text.charAt(0).toUpperCase());
-    box.style.background = COLORS[sum % COLORS.length];
+    // a quiet tile with the letter in the colour, as ui.food_thumb draws it
+    box.style.background = COLORS[sum % COLORS.length] + '22';
+    box.style.color = COLORS[sum % COLORS.length];
     box.setAttribute('aria-hidden', 'true');
     return box;
   }
