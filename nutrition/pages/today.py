@@ -13,12 +13,12 @@ from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
-                         DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
+                         BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
 from ..photo_crop import open_crop_dialog
 from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, ingredient_rows, macro_line, meal_picks,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
-                  undo_bar, variation_picker, zone_color)
+                  undo_bar, variation_picker)
 from .library import (_abv_input, _food_form, _import_dialog, _nutrient_inputs,
                       _photo_picker, _upload_with_bytes, abv_grams, parse_decimal,
                       scan_flow)
@@ -403,12 +403,32 @@ def _week_strip(db: NutritionDB, day: str, all_goals: dict) -> None:
                     + (";opacity:.45" if on and dot != "transparent" else ""))
 
 
+def still_to_come(grade, totals: dict, goals: dict, *, most: int = 3) -> list[str]:
+    """What an early day is still short of, as "protein 28 g": the nutrients
+    the grade names as short (``DayGrade.short``), each with what is missing
+    up to the start of its healthy range. Calories are left out: the summary
+    has them as "left" already."""
+    by_label = {n.label: n for n in DISPLAY_NUTRIENTS}
+    out = []
+    for label in grade.short:
+        n = by_label.get(label)
+        goal = goals.get(n.key) if n else None
+        if not n or n.key == "energy_kcal" or not goal:
+            continue
+        missing = goal["healthy_low"] - totals[n.key]
+        if missing > 0:
+            amount = f"{missing:.0f}" if missing >= 10 else fmt(missing, n.unit)
+            out.append(f"{label.lower()} {amount} {n.unit}")
+    return out[:most]
+
+
 def _day_strip(db: NutritionDB, day: str, all_goals: dict | None = None) -> None:
-    """The numbers you log for, right under the date: calories left (or over),
-    protein, and the grade so far (with nothing logged yet, the grade of the
-    planned foods). On a phone the full summary sits below the whole list of
-    entries; this keeps the essentials on the first screen. Tapping it opens
-    the day's insights."""
+    """The numbers you log for, right under the date: calories eaten against
+    the goal, the grade so far (with nothing logged yet, the grade of the
+    planned foods), protein, carbs and fat as one bar and three numbers with
+    the calories left, and early in the day what is still to come. On a phone
+    the full summary sits below the whole list of entries; this keeps the
+    essentials on the first screen. Tapping it opens the day's insights."""
     totals = db.totals_for_day(day)
     rows = db.entries_for_day(day, include_planned=True)
     only_planned = bool(rows) and all(r["planned"] for r in rows)
@@ -416,45 +436,72 @@ def _day_strip(db: NutritionDB, day: str, all_goals: dict | None = None) -> None
                               totals)                 # relative goals: this day's kcal
     kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
     has_goal = bool(goal and goal["enabled"] and goal["ideal"])
+    early = ui_.day_is_early(day)
+    grade = (planner.day_grade(_with_planned(totals, rows), goals) if only_planned
+             else planner.day_grade(totals, goals) if kcal > 0 else None)
+    big = "font-size:30px;line-height:1;letter-spacing:-.02em"
     with theme.link_card(f"/today/{day}/insights" + ("/planned" if only_planned else ""),
-                         pad=14, cls="w-full", mark="day-strip"):
-        with ui.row().classes("items-center w-full no-wrap gap-3"):
-            with ui.column().classes("gap-1 grow").style("min-width:0"):
-                if has_goal:
-                    left = goal["ideal"] - kcal
-                    ui.label(f'{fmt(abs(left), "kcal")} kcal '
-                             f'{"left" if left >= 0 else "over"}').classes(
-                        "ph-display text-2xl leading-none")
-                    line = f'{fmt(kcal, "kcal")} of {fmt(goal["ideal"], "kcal")} kcal'
-                else:
-                    ui.label(f'{fmt(kcal, "kcal")} kcal').classes(
-                        "ph-display text-2xl leading-none")
-                    line = "eaten"
-                protein = goals.get("protein_g")
-                if protein and protein["enabled"] and protein["ideal"]:
-                    line += (f' · protein {fmt(totals["protein_g"], "g")} of '
-                             f'{fmt(protein["ideal"], "g")} g')
-                ui.label(line).classes("ph-muted text-xs ph-num")
-            grade = (planner.day_grade(_with_planned(totals, rows), goals) if only_planned
-                     else planner.day_grade(totals, goals) if kcal > 0 else None)
+                         pad=16, cls="w-full", mark="day-strip"):
+        with ui.row().classes("items-end justify-between w-full no-wrap gap-3").style(
+                "padding-right:14px"):
+            with ui.column().classes("gap-1").style("min-width:0"):
+                ui.label("Eaten so far" if early else "Eaten").classes("ph-muted text-xs")
+                with ui.row().classes("items-baseline gap-1 no-wrap"):
+                    ui.label(fmt(kcal, "kcal")).classes("ph-num").style(big).mark(
+                        "strip-kcal")
+                    ui.label(f'/ {fmt(goal["ideal"], "kcal")} kcal' if has_goal
+                             else "kcal").classes("ph-num ph-muted text-xs")
             if grade is not None:
-                early = ui_.day_is_early(day)
                 _, color = ui_.grade_look(grade, early)
-                with ui.column().classes("gap-0 items-end").style(
-                        "flex:0 0 auto;padding-right:18px"):
-                    ui.label(f"{grade.score:.1f}").classes(
-                        "ph-display text-2xl leading-none").style(
-                        f"color:{color}").mark("strip-grade")
+                with ui.column().classes("gap-1 items-end").style("flex:0 0 auto"):
                     ui.label("planned grade" if only_planned else
                              "grade so far" if early else "grade").classes(
                         "ph-muted text-xs").mark("strip-grade-word")
-        if has_goal:
-            with ui.element("div").classes("w-full").style(
-                    f"height:6px;border-radius:3px;background:{theme.LINE};"
-                    "overflow:hidden;margin-top:10px"):
-                ui.element("div").style(
-                    f'height:100%;width:{min(kcal / goal["ideal"], 1.0) * 100:.1f}%;'
-                    f"border-radius:3px;background:{zone_color(kcal, goal)}")
+                    ui.label(f"{grade.score:.1f}").classes("ph-num").style(
+                        f"{big};color:{color}").mark("strip-grade")
+        # protein, carbs and fat as their share of the day's calories, one bar
+        macros = [(BY_KEY[k], totals[k], per_gram) for k, per_gram in
+                  (("protein_g", 4), ("carbs_g", 4), ("fat_g", 9))]
+        whole = max(goal["ideal"] if has_goal else 0, kcal, 1)
+        with ui.element("div").classes("w-full").style(
+                f"display:flex;gap:2px;height:4px;margin-top:14px").props(
+                'aria-hidden="true"'):
+            for n, grams, per_gram in macros:
+                share = grams * per_gram / whole * 100
+                if share >= .5:
+                    ui.element("div").style(
+                        f"width:{share:.1f}%;border-radius:2px;background:{n.color}")
+            ui.element("div").style(
+                f"flex:1 1 0;border-radius:2px;background:{theme.TRACK}")
+        with ui.row().classes("items-baseline justify-between w-full no-wrap").style(
+                "margin-top:8px;gap:8px"):
+            for n, grams, _ in macros:
+                with ui.row().classes("items-baseline no-wrap").style("gap:4px"):
+                    ui.label(n.label).classes("ph-muted").style("font-size:11px")
+                    ui.label(f"{fmt(grams, n.unit)} {n.unit}").classes("ph-num").style(
+                        "font-size:11px")
+            if has_goal:
+                left = goal["ideal"] - kcal
+                with ui.row().classes("items-baseline no-wrap").style("gap:4px"):
+                    ui.label("Left" if left >= 0 else "Over").classes("ph-muted").style(
+                        "font-size:11px")
+                    ui.label(fmt(abs(left), "kcal")).classes("ph-num").style(
+                        "font-size:11px" + ("" if left >= 0 else f";color:{theme.ACCENT}")
+                        ).mark("strip-left")
+        to_come = (still_to_come(grade, totals, goals)
+                   if grade is not None and early and not only_planned else [])
+        with ui.row().classes("items-center justify-between w-full no-wrap").style(
+                f"margin-top:12px;padding-top:10px;gap:8px;"
+                f"border-top:1px solid {theme.TRACK}"):
+            with ui.row().classes("items-baseline").style("gap:0 5px;min-width:0"):
+                if to_come:
+                    ui.label("Still to come:").classes("ph-muted text-xs")
+                    ui.label(", ".join(to_come)).classes("ph-num text-xs").mark(
+                        "strip-to-come")
+            with ui.row().classes("items-center no-wrap").style(
+                    f"gap:0;flex:0 0 auto;color:{theme.PRIMARY}"):
+                ui.label("Totals").classes("text-xs font-medium")
+                ui.icon("chevron_right").style("font-size:16px")
 
 
 def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:

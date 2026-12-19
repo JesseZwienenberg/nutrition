@@ -393,3 +393,34 @@ async def test_each_nutrient_says_its_zone_and_lights_one_band(db, food, user: U
     fine = next(k for k, z in zones.items() if z == 2)
     assert _shown(user, f"value-{out}").style["color"] in (theme.WARN, theme.CAUTION)
     assert _shown(user, f"value-{fine}").style["color"] == theme.INK
+
+
+def test_still_to_come_names_what_is_short_with_how_much():
+    from nutrition.pages.today import still_to_come
+    goal = {"enabled": 1, "unhealthy_low": 50, "healthy_low": 80, "ideal": 100,
+            "healthy_high": 120, "unhealthy_high": 150}
+    grade = planner.DayGrade(score=6.0, reasons=[], short=["Calories", "Protein", "Fiber", "Fat"])
+    totals = {"energy_kcal": 500, "protein_g": 52, "fiber_g": 71.5, "fat_g": 90}
+    goals = {k: goal for k in totals}
+    # calories are "left" on the card already; fat is within its range by now
+    assert still_to_come(grade, totals, goals) == ["protein 28 g", "fiber 8.5 g"]
+    assert still_to_come(grade, totals, goals, most=1) == ["protein 28 g"]
+
+
+async def test_the_summary_on_today_has_kcal_macros_and_what_is_to_come(
+        db, food, user: User, at):
+    from nutrition.ui import fmt as ui_fmt
+    db.add_entry(TODAY, food, 300)
+    totals = db.totals_for_day(TODAY)
+    goals = planner.day_goals(db.goals(), totals)
+    at("10:00")
+    await user.open("/today")
+    assert _shown(user, "strip-kcal").text == ui_fmt(totals["energy_kcal"], "kcal")
+    left = goals["energy_kcal"]["ideal"] - totals["energy_kcal"]
+    assert _shown(user, "strip-left").text == ui_fmt(abs(left), "kcal")
+    from nutrition.pages.today import still_to_come
+    expected = still_to_come(planner.day_grade(totals, goals), totals, goals)
+    assert expected and _shown(user, "strip-to-come").text == ", ".join(expected)
+    at("20:00")                              # from then on it is no longer "to come"
+    await user.open("/today")
+    await user.should_not_see(marker="strip-to-come")
