@@ -187,6 +187,13 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   losse dingen." A card with two or more lines has an "As one product" switch,
   with a name the chat suggests; "als één product" in his question turns it
   on. (wrap with lettuce and tomato, 8 December, #65)
+- **As one product, only the whole gets a photo.** A photo of an orzo salad
+  became a card of nine parts, logged as one product. "If there are this
+  much ingredients, I don't really need an image for every ingredient. I
+  will probably end up using this as one product anyway." So while the card
+  is as one product, no photo is looked up for its parts, only for the whole
+  (or his own photo is its picture); switched off, the parts get theirs then.
+  (18 December)
 - **A photo of his plate:** each part named, with estimated grams (large
   portions are easily underestimated), on one card, and said to be estimates.
   (#30)

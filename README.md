@@ -576,7 +576,8 @@ product** logs the whole as one item just this once, with a name you can
 change (the chat suggests one, like "Wrap met sla en tomaat"). Its values per
 100 g are worked out from the parts and their grams on the card (an estimate
 when any part is one), and it gets a photo: yours from the chat, or one
-found online for its name. Say "als één product" in your question and the
+found online for its name. Its parts then get no photo of their own; they do
+when you switch it off. Say "als één product" in your question and the
 card starts that way. To keep such a combination for next time, make it a
 meal in Foods instead.
 
