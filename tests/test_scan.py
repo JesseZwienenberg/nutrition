@@ -43,3 +43,21 @@ async def test_an_unknown_barcode_opens_the_form_filled_in(seeded, user, monkeyp
     user.find(marker="scan-lookup").click()
     await user.should_see("Confirm scanned food")
     assert db.food_by_product_id("off", CODE) is None       # nothing saved before you confirm
+
+
+async def test_the_phone_has_a_scan_button_beside_add_product(seeded, user):
+    """Foods on a phone: scanning is one tap away, not only in the menu."""
+    await user.open("/library")
+    user.find(marker="foods-scan").click()
+    await user.should_see(marker="scan-typed")
+
+
+async def test_the_filter_chips_say_which_one_is_on(seeded, user):
+    await user.open("/library")
+    on, = user.find(marker="foods-only-all").elements
+    assert on.props["aria-pressed"] == "true"
+    user.find(marker="foods-only-meal").click()
+    await user.should_not_see("Banana")
+    on, = user.find(marker="foods-only-meal").elements
+    off, = user.find(marker="foods-only-all").elements
+    assert on.props["aria-pressed"] == "true" and off.props["aria-pressed"] == "false"

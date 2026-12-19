@@ -312,6 +312,12 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 @media (prefers-reduced-motion: reduce) {{
   .ph-just-added {{ animation:none; box-shadow:0 0 0 2px var(--ph-primary); }} }}
 
+/* Foods: the word on a tile's photo (MEAL, ESTIMATE) */
+.ph-food-tag {{ position:absolute; top:6px; left:6px; padding:2px 7px; border-radius:7px;
+  background:var(--ph-surface); border:1px solid var(--ph-line);
+  font-family:'Geist Mono',ui-monospace,Menlo,Consolas,monospace;
+  font-size:10px; font-weight:600; letter-spacing:.06em; }}
+
 /* Today's week strip (pages/today.py, _week_strip): seven days, a dot each */
 .ph-week {{ display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; }}
 .ph-week-day {{ display:flex; flex-direction:column; align-items:center; gap:4px;
@@ -971,12 +977,17 @@ def click_card(on_click, *, pad: int = 20, cls: str = "", accent: str = PRIMARY,
 
 
 def tile(title: str, icon: str, on_click, *, sub: str = "",
-         bg: str = PRIMARY, fg: str = ON_PRIMARY):
-    b = ui.button(on_click=on_click).props("unelevated no-caps").classes(
-        "ph-tile").style(f"background:{bg};color:{fg};min-height:150px")
+         bg: str = SURFACE, fg: str = INK, icon_color: str | None = None):
+    """A large action tile. By default a quiet card with the icon in the
+    primary colour; give ``bg``/``fg`` for the one action that leads."""
+    quiet = bg == SURFACE
+    b = ui.button(on_click=on_click, color=None).props("unelevated no-caps").classes(
+        "ph-tile").style(f"background:{bg};color:{fg};min-height:150px"
+                         + (f";border:1px solid {LINE}" if quiet else ""))
     with b:
         with ui.column().classes("items-start justify-between h-full w-full gap-3"):
-            ui.icon(icon).classes("text-4xl")
+            ui.icon(icon).classes("text-4xl").style(
+                f"color:{icon_color or (PRIMARY if quiet else fg)}")
             with ui.column().classes("gap-0 items-start"):
                 ui.label(title).classes("text-xl font-semibold leading-tight")
                 if sub:

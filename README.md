@@ -118,7 +118,8 @@ everything else.
   brings it to the top of the screen, so what it finds shows above the phone's
   keyboard). Add a food
   with its own picture and per-100 g values, or import from a supermarket.
-  **Scan barcode** (here, and at the bottom of the add sheet on Today) reads
+  **Scan barcode** (here, on a phone as the button beside **Add product**,
+  and at the bottom of the add sheet on Today) reads
   a product's barcode with your phone's camera and fills in what Open Food
   Facts knows about it; a product you scanned before is found in your library
   at once. The camera needs the online version (https) and Chrome on Android;
