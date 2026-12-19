@@ -35,3 +35,23 @@ def test_grams_that_are_not_a_round_number_of_portions_stay_as_typed():
     assert portions.step(250, 150, +1) == (2.67, 400.5)
     assert portions.portions_of(40, 0) == 0.0 and portions.portions_of(0, 25) == 0.0
     assert portions.step(10, 25, -1) == (0.0, 0.0)          # never below nothing
+
+
+def test_times_multiplies_what_is_there():
+    assert portions.times(400, 100, 3) == (12.0, 1200.0)    # 4 portions x 3 is 12
+    assert portions.times(250, 150, 2) == (3.33, 500.0)     # typed grams too
+    assert portions.times(150, 150, 0.5) == (0.5, 75.0)
+    assert portions.times(0, 150, 3) == (0.0, 0.0)
+    assert portions.times(80, 0, 2) == (0.0, 160.0)         # no portion known
+
+
+# (Under a gram a portion, the stored 0.1 g can't hold half of one: 0.45 g is 0.5.)
+@pytest.mark.parametrize("serving", [8.33, 12.46, 100.0, 33.3, 150.0, 7.0, 2.5, 62.5])
+def test_a_third_and_then_three_times_comes_back(serving):
+    grams = portions.grams_of(1, serving)
+    for down, up in ((1 / 3, 3), (0.5, 2), (1 / 3, 3)):
+        _, smaller = portions.times(grams, serving, down)
+        count, back = portions.times(smaller, serving, up)
+        assert (count, back) == (1.0, grams), serving        # never 99.9 for 100
+    _, five = portions.step(portions.grams_of(4, serving), serving, +1)
+    assert portions.times(five, serving, 2) == (10.0, portions.grams_of(10, serving))

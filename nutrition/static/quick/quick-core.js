@@ -11,6 +11,7 @@
   'use strict';
 
   var QUARTERS = 4;            // portions.QUARTERS
+  var SHARES = 24;             // portions.SHARES
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
@@ -49,6 +50,22 @@
   function step(grams, serving, by) {
     var portions = Math.max(0, round2(portionsOf(grams, serving) + by));
     return [portions, gramsOf(portions, serving)];
+  }
+
+  // The amount multiplied by factor (×⅓, ×½, ×2, ×3): [portions, grams]. A whole
+  // number of 24ths of a portion is multiplied as that count, so ×⅓ and then ×3
+  // comes back to where it was.
+  function times(grams, serving, factor) {
+    grams = Math.max(0, grams);
+    if (serving && serving > 0) {
+      var share = round(grams / serving * SHARES) / SHARES;
+      if (Math.abs(gramsOf(share, serving) - round1(grams)) < 0.05) {
+        var portions = share * factor;
+        return [round2(portions), gramsOf(portions, serving)];
+      }
+    }
+    var next = round1(grams * factor);
+    return [portionsOf(next, serving), next];
   }
 
   // --- clock.py ---------------------------------------------------------------
@@ -112,7 +129,7 @@
   }
 
   return {
-    gramsOf: gramsOf, portionsOf: portionsOf, step: step,
+    gramsOf: gramsOf, portionsOf: portionsOf, step: step, times: times,
     dayEndHours: dayEndHours, dayOf: dayOf, timeOf: timeOf, isoDate: isoDate,
     normalize: normalize, rank: rank, fmt: fmt, round: round
   };

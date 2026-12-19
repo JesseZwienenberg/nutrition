@@ -15,7 +15,7 @@ from nutrition import storage
 from nutrition.core import theme
 
 from . import clock, db as _db, foodsearch, mealchoice
-from .portions import portions_of
+from .portions import grams_of, portions_of, times
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
 
@@ -792,6 +792,37 @@ def portion_inputs(serving_grams, grams_value: float, on_grams) -> tuple:
     g.on_value_change(from_grams)
     p.on_value_change(from_portions)
     return g, p
+
+
+# The amount buttons under grams and portions (the add sheet, a logged line, the
+# meal builder; the quick page has its own copy in quick.js). 1× sets one
+# portion; the others multiply what is there: 4 portions and ×3 is 12 (Jesse,
+# 19 December). (factor, text, name for a screen reader, mark)
+AMOUNT_BUTTONS = [
+    (1 / 3, "×⅓", "A third of the amount", "amount-third"),
+    (0.5, "×½", "Half the amount", "amount-half"),
+    (None, "1×", "One portion", "amount-one"),
+    (2, "×2", "Twice the amount", "amount-double"),
+    (3, "×3", "Three times the amount", "amount-triple"),
+]
+
+
+def amount_buttons(grams, serving, set_grams, *, dense: bool = False) -> None:
+    """The row's buttons. ``grams()`` and ``serving()`` say what is there now;
+    the new grams go to ``set_grams(g)`` (``portions.times`` multiplies
+    without drift: ×⅓ and then ×3 comes back to the same grams)."""
+    def press(factor) -> None:
+        if factor is None:
+            set_grams(grams_of(1, serving()))
+        else:
+            set_grams(times(grams(), serving(), factor)[1])
+
+    for factor, text, name, mark in AMOUNT_BUTTONS:
+        ui.button(text, on_click=lambda f=factor: press(f)).props(
+            f'flat no-caps color=primary aria-label="{name}"'
+            + (" dense" if dense else "")).style(
+            f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
+            f"min-width:{48 if dense else 56}px").mark(mark)
 
 
 def base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:

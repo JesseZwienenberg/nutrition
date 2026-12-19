@@ -43,15 +43,18 @@ def run(calls: list) -> list:
 
 AMOUNTS = [(250, 150), (100, 8.33), (41.7, 8.33), (16.7, 8.33), (330, 330), (495, 330),
            (60, 60), (0, 100), (123.4, 100), (75, 30), (1000, 333.3), (12.5, 0)]
+FACTORS = (1 / 3, 0.5, 2, 3)                                 # the amount buttons
 
 
 def test_portions_match_portions_py():
     calls = [["portionsOf", [g, s]] for g, s in AMOUNTS]
     calls += [["gramsOf", [p, s]] for p in (0, 0.25, 1, 1.5, 2.01, 5) for s in (8.33, 150)]
     calls += [["step", [g, s, by]] for g, s in AMOUNTS if s for by in (1, -1)]
+    calls += [["times", [g, s, f]] for g, s in AMOUNTS for f in FACTORS]
     expected = [portions.portions_of(g, s) for g, s in AMOUNTS]
     expected += [portions.grams_of(p, s) for p in (0, 0.25, 1, 1.5, 2.01, 5) for s in (8.33, 150)]
     expected += [list(portions.step(g, s, by)) for g, s in AMOUNTS if s for by in (1, -1)]
+    expected += [list(portions.times(g, s, f)) for g, s in AMOUNTS for f in FACTORS]
     flat = [x for v in run(calls) for x in (v if isinstance(v, list) else [v])]
     assert flat == pytest.approx([x for v in expected
                                   for x in (v if isinstance(v, list) else [v])])

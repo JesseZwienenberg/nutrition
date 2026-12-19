@@ -253,7 +253,8 @@ waking up…", "Offline", or "Your sign-in has expired" with a **Sign in
 again** button). **Open the full app** takes you to Today.
 
 Tap a food to log it: the same "How much?" as in the add sheet (grams or
-portions, − and +, ⅓ to 3×), starting from the amount you had last time.
+portions, − and +, 1× for one portion and ×⅓ to ×3 to multiply what is
+there), starting from the amount you had last time.
 **Add** puts it in today's list straight away, with a clock while it hasn't
 reached the server; once the server has it, it gets a ✓. Without a
 connection your adds wait on the phone ("Offline: 2 adds waiting") and go

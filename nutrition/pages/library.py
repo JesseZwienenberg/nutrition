@@ -19,9 +19,9 @@ from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
                          CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
-from ..ui import (barcode_dialog, browser_copies, photo_from_browser, photo_in_background,
-                  confirm_dialog, fmt, fmt_price, food_picker_dialog, food_square,
-                  food_thumb, portion_inputs, room_below, to_top_on_focus)
+from ..ui import (amount_buttons, barcode_dialog, browser_copies, photo_from_browser,
+                  photo_in_background, confirm_dialog, fmt, fmt_price, food_picker_dialog,
+                  food_square, food_thumb, portion_inputs, room_below, to_top_on_focus)
 
 _IMPORT_TIMEOUT = 20  # seconds; a slow store can never freeze the app now
 
@@ -1201,12 +1201,8 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
             quick_row = ui.row().classes("gap-2 w-full").style(
                 "display:none;flex-wrap:wrap")
             with quick_row:
-                for mult, lbl in [(1 / 3, "⅓"), (0.5, "½"), (1, "1×"), (1.5, "1½"),
-                                  (2, "2×"), (3, "3×")]:
-                    ui.button(lbl, on_click=lambda m=mult: set_amount(p=m)).props(
-                        "flat no-caps dense color=primary").style(
-                        f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
-                        "min-width:48px")
+                amount_buttons(lambda: float(grams.value or 0), cur_serving,
+                               lambda g: set_amount(g=g), dense=True)
 
             def on_sel_change(e):
                 p = prod_by_id.get(e.value)
