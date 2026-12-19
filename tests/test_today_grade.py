@@ -146,6 +146,97 @@ async def test_a_previewed_food_on_an_empty_day_or_without_goals(db, food, user:
     await user.should_not_see(marker="preview-grade")
 
 
+def _grade_with(db, food: int, grams: float):
+    """Today's grade with ``grams`` of ``food`` on top of what is logged."""
+    rows, row = db.entries_for_day(TODAY), db.get_food(food)
+    totals = {k: sum(r[k] or 0 for r in rows) + row[k] * grams / 100 for k in NUTRIENT_KEYS}
+    return planner.day_grade(totals, db.goals())
+
+
+def _texts(element) -> list[str]:
+    return [e.text for e in element.descendants() if isinstance(e, ui.label)]
+
+
+def _grams_box(user: User):
+    return next(e for e in user.find(ui.number).elements if e.props.get("suffix") == "g")
+
+
+async def test_the_grade_card_shows_what_a_previewed_food_does(db, food, user: User, at):
+    # Jesse, 19 December: the card at the top stayed as it was, so a previewed
+    # food did not say which nutrients it would cost points on.
+    at("21:00")
+    db.add_entry(TODAY, food, 1000)                          # a whole day that is fine
+    chips = db.upsert_food({"name": "Chips", "serving_grams": 50, **nutrients(
+        energy_kcal=540, protein_g=6, carbs_g=50, sugar_g=1, fat_g=34, saturated_g=3,
+        fiber_g=4, salt_g=8, sodium_mg=3200)})
+    await user.open(f"/today/{TODAY}/insights")
+    own = _shown(user, "day-grade").text
+    await user.should_not_see(marker="card-preview")
+
+    _shown(user, "preview-food").set_value(chips)            # one portion, 50 g
+    after = _grade_with(db, chips, 50)
+    card = _shown(user, "card-preview")
+    assert _texts(card)[0] == "With 50 g Chips"
+    assert _shown(user, "grade-after").text == f"{after.score:.1f}"
+    assert _shown(user, "day-grade").text == own             # the day's own grade stays
+    rows = [_texts(r) for r in user.find(marker="preview-loss").elements]
+    assert rows == [[label, "0", "→", f"−{points:.1f}"] for label, points in after.losses
+                    if points >= 0.05]
+    assert "Salt" in [r[0] for r in rows]
+    worse = next(r for r in user.find(marker="preview-loss").elements
+                 if _texts(r)[0] == "Salt")
+    assert [e for e in worse.descendants() if isinstance(e, ui.label)][-1].style[
+        "color"] == theme.WARN
+
+    _grams_box(user).set_value(150)                          # it follows the amount
+    assert _texts(_shown(user, "card-preview"))[0] == "With 150 g Chips"
+    assert _shown(user, "grade-after").text == f"{_grade_with(db, chips, 150).score:.1f}"
+    _shown(user, "preview-food").set_value(None)
+    await user.should_not_see(marker="card-preview")
+    await user.should_not_see(marker="preview-loss")
+
+
+async def test_the_grade_card_with_a_preview_on_an_empty_day(db, food, user: User):
+    await user.open(f"/today/{TODAY}/insights")
+    _shown(user, "preview-food").set_value(food)
+    await user.should_see("Log some food to see your grade")
+    assert _texts(_shown(user, "card-preview"))[0] == "With 100 g Balanced"
+    await user.should_not_see(marker="grade-before")
+
+
+async def test_a_previewed_product_can_be_another_variation(db, food, user: User):
+    # Jesse, 19 December: the preview always took a product's default.
+    db.add_entry(TODAY, food, 300)
+    cola = db.upsert_food({"name": "Original", "serving_grams": 330, **nutrients(
+        energy_kcal=42, carbs_g=10.6, sugar_g=10.6)})
+    product = db.create_product("Cola", cola)
+    zero = db.add_variation(product, {"name": "Zero", "serving_grams": 250,
+                                      **nutrients(energy_kcal=0.3, salt_g=0.02)})
+    await user.open(f"/today/{TODAY}/insights")
+    picker = _shown(user, "preview-food")
+    assert cola in picker.options and zero not in picker.options   # the product, once
+    picker.set_value(food)                                   # a food of its own: no choice
+    await user.should_not_see(marker="preview-variation")
+
+    picker.set_value(cola)
+    variation = _shown(user, "preview-variation")
+    assert variation.options == {cola: "Original", zero: "Zero"}
+    assert variation.value == cola                           # the default first
+    assert _grams_box(user).value == 330
+    _grams_box(user).set_value(660)                          # two cans
+    assert _shown(user, "grade-after").text == f"{_grade_with(db, cola, 660).score:.1f}"
+
+    variation.set_value(zero)
+    assert _grams_box(user).value == 500                     # still two, of the other
+    assert _shown(user, "grade-after").text == f"{_grade_with(db, zero, 500).score:.1f}"
+    assert _texts(_shown(user, "card-preview"))[0] == "With 500 g Cola - Zero"
+    bars_after = [e.text for e in user.find(marker="grade-after").elements]
+    assert len(set(bars_after)) == 1                         # the card and the bars agree
+
+    picker.set_value(None)
+    await user.should_not_see(marker="preview-variation")
+
+
 async def test_planned_foods_have_a_grade_before_anything_is_logged(db, food, user: User, at):
     at("08:00")
     entry = db.add_entry(TODAY, food, 900, planned=True)

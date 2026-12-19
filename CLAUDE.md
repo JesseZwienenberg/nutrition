@@ -207,7 +207,11 @@ What the tests are:
   is short early in the day. `ui.threshold_bar(..., early=)` (totals pages,
   Plan a day, Patterns) draws the five bands and a dot; with `early` the low
   bands and a short value's dot are grey. `ui.grade_change` is "3.4 → 4.9 (+1.5)": the planned
-  foods on Today, a previewed food on the totals pages.
+  foods on Today, a previewed food on the totals pages. There the grade card
+  follows the preview too (`after=`, `ui.grade_preview`: the change, and each cost
+  row's points before → after, 19 December); the page loads every variation
+  (`foods(include_variations=True)`), so the preview's Variation choice costs no
+  query.
 - **Goals can be relative to energy.** `goals.unit` is "g" (per day, as always),
   "per_1000_kcal" or "pct_energy" (`nutrients.GOAL_UNITS`, `goal_units`, `goal_scale`).
   `db.goals()` always hands out thresholds in the nutrient's own unit: a relative goal
