@@ -202,7 +202,11 @@ What the tests are:
   `ui.grade_look` (a low grade early in the day is a grey "so far", unless
   `DayGrade.at_best` says there is already too much of something; the Diary's badge
   uses it too) and `ui.grade_summary`, which Today and the totals pages
-  (`pages/insights.py`) share. `ui.grade_change` is "3.4 → 4.9 (+1.5)": the planned
+  (`pages/insights.py`) share; the totals pages ask it for `costs=True`: a row
+  with a bar per nutrient that costs points, grey with "still to come" for what
+  is short early in the day. `ui.threshold_bar(..., early=)` (totals pages,
+  Plan a day, Patterns) draws the five bands and a dot; with `early` the low
+  bands and a short value's dot are grey. `ui.grade_change` is "3.4 → 4.9 (+1.5)": the planned
   foods on Today, a previewed food on the totals pages.
 - **Goals can be relative to energy.** `goals.unit` is "g" (per day, as always),
   "per_1000_kcal" or "pct_energy" (`nutrients.GOAL_UNITS`, `goal_units`, `goal_scale`).
