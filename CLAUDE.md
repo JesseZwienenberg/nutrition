@@ -469,7 +469,10 @@ What the tests are:
   a weekday is the coming one, and that word must then be around the foods); a plan
   next to a word of `_EATEN` ("gegeten", "log", "net") is Claude's, and so is what is
   still to come without "plan" ("vanavond" at noon, a page of tomorrow). A plan joins only
-  an open plan, and a card to log only words without "plan".
+  an open plan, and a card to log only words without "plan". A variation's one-word own
+  name names it only when he writes it with a capital where no sentence starts
+  (`_names`: "plan Snickers", 19 December) and it is the only food with that word, after
+  every other way of finding it (`_the_one`); "banaan" is still no Smoothie - Banaan.
   **The card right in one go (13 December).** `chat.ask(..., added=)` gets what the
   cards of this conversation put in his log (`ask.added_so_far`), and
   `chat_actions.drop_added` takes those off a new card (unless an item says `again`, or

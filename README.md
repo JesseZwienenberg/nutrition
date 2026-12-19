@@ -431,8 +431,11 @@ without AI* under it. You add it with **Add**, like any card.
 - **Which food.** By its name in your library, written together or apart
   ("krentenbiscuit", "krenten biscuits"). The shop, what is between
   brackets and a word like "halfvolle" or "green" can be left out when only one
-  food fits ("glas melk", "twee kiwi's" for Kiwi Green). Of a product with variations it takes the one you had last, and
-  says so.
+  food fits ("glas melk", "twee kiwi's" for Kiwi Green). Of a product with
+  variations it takes the one you had last, and says so. A variation's own name
+  alone is enough when you write it as a name, with a capital, and nothing else
+  in your library has that word: "plan Snickers" for Candybar - Snickers. With a
+  small letter it isn't, so "banaan" never becomes a Smoothie - Banaan.
 - **Which day.** Today, or the day whose page you are on. Or say it: gisteren,
   eergisteren, gisteravond, maandag (the last one before today).
 - **Planned.** With "plan" ("plan een banaan", "3 pannenkoeken inplannen") it is
