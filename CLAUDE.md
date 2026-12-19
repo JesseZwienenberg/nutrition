@@ -184,6 +184,11 @@ What the tests are:
   `theme.rgba(theme.LINE, .5)`. Charts are `ui.echart(...)`, which is `theme.Chart`: it
   swaps the variables for real colours, because a canvas cannot read them. Check a new
   page in both (`/settings` → Appearance).
+- **Today's summary card** (`today._day_strip`, phones, under the week strip): eaten
+  against the goal, the grade, protein/carbs/fat as one bar (their share of the day's
+  calories) and three numbers with the calories left, and early in the day
+  "Still to come" (`today.still_to_come`: the grade's `short` nutrients with what is
+  missing up to their healthy range, calories left out).
 - **Today's week strip** (`today._week_strip`, phones) costs one query
   (`daily_totals_range`) and shares `db.goals()` with the summary under it;
   `today.week_days` says which seven days. Days not fully logged get no dot.
