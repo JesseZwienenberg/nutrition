@@ -187,8 +187,11 @@ async def test_log_food_on_the_app_icon_opens_the_quick_page(db, user: User):
 
 # --- logging from the page (POST /api/quick/entries) ---------------------------------
 def _item(food_id, grams=120, n=1, **extra) -> dict:
+    # Added yesterday by the phone's clock: a time today at 07:05 UTC lies in
+    # the future until then, and the app rightly ignores a time ahead of its
+    # own, so the test failed every night before 08:05 Amsterdam (19 December).
     return {"client_id": f"phone-0000-{n:04d}", "food_id": food_id, "grams": grams,
-            "day": day(0), "eaten_at": "08:05", "added_at": f"{day(0)}T07:05:09.123Z",
+            "day": day(0), "eaten_at": "08:05", "added_at": f"{day(1)}T07:05:09.123Z",
             **extra}
 
 
@@ -202,7 +205,7 @@ def test_queued_adds_are_logged_with_the_phones_time(seeded):
     assert (banana["food_id"], banana["grams"], banana["eaten_at"]) == (ids["banana"], 120, "08:05")
     created = db.db.query_one("SELECT created_at, client_id, planned FROM log_entries "
                               "WHERE id = ?", (banana["entry_id"],))
-    assert created == {"created_at": f"{day(0)} 07:05:09", "client_id": "phone-0000-0001",
+    assert created == {"created_at": f"{day(1)} 07:05:09", "client_id": "phone-0000-0001",
                        "planned": 0}
     # the answer brings today as it is now, with both adds in it
     assert answer["today"]["day"] == day(0)
