@@ -41,7 +41,7 @@ from uuid import uuid4
 
 import requests
 
-from . import chat, shops
+from . import chat
 from .core import config
 from .db import NutritionDB
 from .photo_crop import crop_image, load_photo, parse_box
@@ -325,11 +325,13 @@ async def page_photo(db: NutritionDB, url: str, client=None) -> dict | None:
     """The photo on the page a food's values come from (``url``, which the
     chat's web search found: "read by Claude"), as a candidate for the pick,
     marked as that page's. Read through Claude's web fetch on Fast, like a
-    shop's page, and counted as "photos". Not for a supermarket's page: the
-    shop's photo is on the card already (``chat._from_pages``). None when
-    there is no such photo, or on any trouble. Never raises."""
+    shop's page, and counted as "photos". A supermarket's page too: when the
+    app read it itself the shop's photo is on the card and nothing is looked
+    up, so here the app could not, and Claude read the values (AH's zoute
+    stengels, 18 December: the card got a stock photo of zoute sticks). None
+    when there is no such photo, or on any trouble. Never raises."""
     url = str(url or "").strip()
-    if not url.startswith(("http://", "https://")) or shops.shop_of(url):
+    if not url.startswith(("http://", "https://")):
         return None
     if client is None and not chat.available():
         return None

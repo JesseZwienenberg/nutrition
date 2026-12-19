@@ -56,6 +56,9 @@ TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
+ESTIMATE_REQUESTS = 4     # a card's new foods are estimated in at most this many
+                          # requests side by side: quicker than one, and the photo
+                          # is not sent again for every one of nine parts
 HISTORY_TURNS = 6         # earlier questions sent along (text only)
 # Claude's own web search (a server tool: Anthropic runs it). A few searches per
 # question; results from the Netherlands. Billed per search on top of tokens.
@@ -94,6 +97,20 @@ def model_for(db: NutritionDB | None, photos) -> str:
             "NUTRITION_ASSISTANT_MODEL"):
         return MODELS["balanced"]
     return name
+
+
+def estimate_groups(foods: list) -> list[list]:
+    """``foods`` in order, split into at most ``ESTIMATE_REQUESTS`` groups as
+    even as can be (nine: 3, 2, 2, 2), one food each when there are no more
+    than that: each group is a request of its own."""
+    count = min(ESTIMATE_REQUESTS, len(foods))
+    size, extra = divmod(len(foods), count) if count else (0, 0)
+    out, start = [], 0
+    for n in range(count):
+        end = start + size + (1 if n < extra else 0)
+        out.append(foods[start:end])
+        start = end
+    return out
 
 
 def estimate_model(chat_model: str) -> str:
@@ -327,7 +344,9 @@ earlier): that page, without searching: source_url with his link, as he \
 gave it. A supermarket's product page needs nothing more: the app reads its \
 label, photo and price. Any other page: read it with web_fetch, and when it \
 shows the values per 100 g, per_100g with values_from "web" and source_url; \
-also when the app says it found no label on his supermarket page; \
+also when the app says it found no label on his supermarket page. When he \
+counts pieces of it and the page's portion is one piece, give that portion \
+as piece_g; \
 (1b) search_foods shows it under eaten_before (he logged the same \
 thing just once before): same_as with its once_id, so it gets the same \
 values again; (2) a packaged product (a brand or shop is named): \
@@ -392,7 +411,11 @@ library without logging it.
 of a baguette, half a pizza, two slices, a handful), work out the grams \
 yourself from what such a thing usually weighs, use web_search if you are \
 unsure, and say in the note which weight you assumed so he can correct it. Do not ask \
-him for a weight he does not know. A food's portion_g is one portion as he \
+him for a weight he does not know. When the page or label its values come \
+from gives the weight of one piece (its portion, when a portion is one \
+piece: 20 portions of 7.5 g in a pack of 150 g of zoute stengels), that \
+weight wins over your own: give it as piece_g with pieces, also when your \
+earlier card took another. A food's portion_g is one portion as he \
 stored it (portion_is says what it is, often a slice): use it only when it \
 is the same thing he names, never as the weight of the whole.
 - When he corrects something on a card that is still open (an amount, a \
@@ -589,12 +612,15 @@ def _as_called(call) -> dict:
     return arguments
 
 
-def _from_products(items, products: dict) -> str | None:
+def _from_products(items, products: dict, found_urls: set[str] = frozenset()) -> str | None:
     """Put what ``search_products`` found into the new foods that name a
     product by its barcode, so it comes from there and not from the model:
     the label values (of ``label_barcode`` when the shop's own product has
     none), and the page of a shop's product, which says the rest
-    (``_from_pages``). Returns what is wrong, or None."""
+    (``_from_pages``). Values the model read itself ("web") stay only when
+    that page is one of ``found_urls`` (his link, or found by web search): it
+    read them there (18 December, his link to a Jumbo cheese whose label the
+    app could not read). Returns what is wrong, or None."""
     for item in items if isinstance(items, list) else []:
         if not isinstance(item, dict):
             continue
@@ -617,8 +643,9 @@ def _from_products(items, products: dict) -> str | None:
             item["name"] = importer.shop_name(hit["name"])   # as the shop calls it
         if hit.get("page"):
             item.update(source_url=hit["page"], listed_as=hit["name"])
-            if item.get("per_100g") and item.get("values_from") == "him":
-                continue              # what he gave himself stays
+            if item.get("per_100g") and (item.get("values_from") == "him" or (
+                    item.get("values_from") == "web" and _found(hit["page"], found_urls))):
+                continue              # what he gave himself stays, and what was read on his page
             code = str(item.get("label_barcode") or "").strip()
             hit = products.get(code) or {}
             if not hit.get("per_100g"):
@@ -713,13 +740,16 @@ async def _from_pages(db: NutritionDB, items, found_urls: set[str], ask_shop) ->
                             "prepared (a cup of soup is about 175)")
         if item.get("per_100g") or item.get("description"):
             continue                  # with its values, or with what to estimate them from
+        # His link (or a page web search found): what the chat reads there comes
+        # first, before another search. With only his link, the chat once
+        # searched Open Food Facts, found nothing and gave up without a card.
+        read_there = ("per_100g with values_from 'web' if you read its values on that page "
+                      "yourself (web_fetch, when it is a link he gave); else "
+                      if _found(item["source_url"], found_urls) else "")
         return (f"{item.get('name')}: the app found no label on {item['source_url']}. "
-                "Give label_barcode too, the same product among those of Open Food Facts; "
-                "not there: " + ("" if item.get("listed_as") else
-                                 "per_100g with values_from 'web' if you read its values on "
-                                 "that page yourself (web_fetch, when it is a link he "
-                                 "gave), else ")
-                + "a description, so they are estimated")
+                f"Give {read_there}label_barcode too, the same product among those of "
+                "Open Food Facts; not there: a description, so they are estimated. Then "
+                "call the tool again, so he gets the card: do not ask him instead")
     return None
 
 
@@ -1158,31 +1188,55 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                                         MODEL_LABELS.get(estimator, ""))
         return fresh, result
 
-    async def finish(card: dict) -> tuple[str | None, float]:
+    async def finish(card: dict, progress=None) -> tuple[str | None, float]:
         """Estimate the new foods of a card that was shown without waiting
         for them (``estimating``): their values are filled in, in place.
-        Returns what went wrong (the card then keeps ``estimate_failed``) or
-        None, and what it cost. Never raises."""
+        They are split over at most ``ESTIMATE_REQUESTS`` requests side by
+        side (one food each when there are no more than that), and the
+        lines of a request are filled in as soon as it is in (then
+        ``progress()`` is called): nine parts of a salad no longer wait for
+        one answer that thinks about and writes out all nine (18 December),
+        and one that goes wrong is asked again with only its own group.
+        Returns what went wrong (the card then keeps ``estimate_failed``,
+        and those lines have no values) or None, and what it cost. Never
+        raises."""
         unknown = chat_actions.new_foods(card)
         if not unknown:
             card.pop("estimating", None)
             return None, 0.0
-        made = await estimates.refine(
-            db, [{"name": i["name"], "description": i["description"],
-                  "grams": i["grams"]} for i in unknown],
-            model=estimator, client=client, question=question, photos=photos)
-        dollars = cost(estimator, made.tokens_in, made.tokens_out)
-        if made.tokens_in or made.tokens_out:
-            _add_usage(db, made.tokens_in, made.tokens_out, dollars, "")
+        label = MODEL_LABELS.get(estimator, "")
+
+        async def group(items: list[dict]) -> estimates.Estimate:
+            made = await estimates.refine(
+                db, [{"name": i["name"], "description": i["description"],
+                      "grams": i["grams"]} for i in items],
+                model=estimator, client=client, question=question, photos=photos)
+            if made.values is not None:
+                for item, values in zip(items, made.values):
+                    # he may have taken the line off the card meanwhile
+                    if any(i is item for i in card["items"]):
+                        chat_actions.fill_estimate(card, item, values, label)
+                if progress is not None:
+                    try:
+                        progress()
+                    except Exception:  # noqa: BLE001 - the screen, never the values
+                        pass
+            return made
+
+        groups = estimate_groups(unknown)
+        made = await asyncio.gather(*(group(g) for g in groups))
+        tokens_in = sum(m.tokens_in for m in made)
+        tokens_out = sum(m.tokens_out for m in made)
+        dollars = cost(estimator, tokens_in, tokens_out)
+        if tokens_in or tokens_out:
+            _add_usage(db, tokens_in, tokens_out, dollars, "")
         card.pop("estimating", None)
-        if made.values is None:
-            card["estimate_failed"] = made.error or "no estimate came back"
-            return card["estimate_failed"], dollars
-        # he may have taken a line off the card while it was being estimated
-        left = {id(i) for i in chat_actions.new_foods(card)}
-        values = [v for i, v in zip(unknown, made.values) if id(i) in left]
-        chat_actions.fill_estimates(card, values, MODEL_LABELS.get(estimator, ""))
-        return None, dollars
+        wrong = next((", ".join(i["name"] for i in g) + ": "
+                      + (m.error or "no estimate came back")
+                      for g, m in zip(groups, made) if m.values is None), None)
+        if wrong:
+            card["estimate_failed"] = wrong
+        return wrong, dollars
 
     def tools_now(no_tools: bool) -> dict:
         """The tools of a request. On the last rounds none may run, but
@@ -1262,7 +1316,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     items = arguments.get("items")
                     _to_his_link(items, pasted, pasted_now)
-                    wrong = (_from_products(items, products) or await _from_pages(
+                    wrong = (_from_products(items, products, found_urls) or await _from_pages(
                         db, items, found_urls, ask_shop) or search_first(items))
                     if any(isinstance(i, dict) and i.get("app_values")
                            for i in (items if isinstance(items, list) else [])):
@@ -1295,7 +1349,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 elif call.name == chat_actions.PROPOSE_FOOD["name"]:
                     _to_his_link([arguments], pasted, pasted_now)
                     wrong = ((chat_actions.photo_unsaid([arguments]) if photos else None)
-                             or _from_products([arguments], products))
+                             or _from_products([arguments], products, found_urls))
                     page = str(arguments.get("source_url") or "").strip()
                     if not wrong and page and not _found(page, found_urls) and (
                             not arguments.get("listed_as")):

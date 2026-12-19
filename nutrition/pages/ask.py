@@ -533,8 +533,9 @@ BUSY_LABEL = "Ask the assistant: an answer is on its way"
 
 def _store() -> dict:
     """This tab's conversation: ``{"open": bool, "busy": bool, "messages":
-    [{"role", "text", "lookups", "cost", "error"}]}``, and ``"unread"`` while
-    an answer that came with the chat put away is still unseen."""
+    [{"role", "text", "lookups", "cost", "error"}]}``, ``"unread"`` while
+    an answer that came with the chat put away is still unseen, and
+    ``"estimating"``: how many answers' cards are still getting their values."""
     return app.storage.tab.setdefault("ask", {"open": False, "busy": False,
                                               "messages": []})
 
@@ -988,6 +989,9 @@ def install(db: NutritionDB) -> None:
                     if proposal["as_one"]:
                         background_tasks.create(find_whole_photo(proposal),
                                                 name="photo for the whole")
+                    else:                     # its parts are lines of their own now
+                        background_tasks.create(find_photos(proposal),
+                                                name="photos for the parts")
                 ui.switch("As one product", value=as_one, on_change=set_as_one).props(
                     "dense color=primary").classes("text-sm").mark("ask-as-one")
             if as_one:
@@ -1059,7 +1063,7 @@ def install(db: NutritionDB) -> None:
                         shown = (_small(item["photo"]) if item.get("photo") else
                                  item["web_photo"]["thumb"] if item.get("web_photo")
                                  else _shop_photo(item))
-                        if new and item.get("finding_photo") and is_open:
+                        if new and item.get("finding_photo") and is_open and not as_one:
                             ui.spinner(size="sm", color="primary").style(
                                 "flex:0 0 auto").props(
                                 'aria-label="Finding a photo"').mark(
@@ -1607,7 +1611,9 @@ def install(db: NutritionDB) -> None:
         """On the chat button: a spinner while an answer is on its way, then
         a dot while it is unseen. Takes the state, so it also works while the
         socket is away for a moment: the change goes out when it is back."""
-        busy, unread = bool(state.get("busy")), bool(state.get("unread"))
+        # a card's values still coming count as the answer still coming
+        busy = bool(state.get("busy") or state.get("estimating"))
+        unread = bool(state.get("unread"))
         busy_ring.set_visibility(busy)
         unread_dot.set_visibility(unread and not busy)
         label = BUSY_LABEL if busy else UNREAD_LABEL if unread else LAUNCHER_LABEL
@@ -1727,14 +1733,29 @@ def install(db: NutritionDB) -> None:
         state["busy"] = False
         if not state["open"]:
             state["unread"] = True      # put away while it answered: a dot on the button
-        if not panel.is_deleted:
-            show_status(state)
-        if tab is not None:             # he may be on another page of the app by now
-            for other in list(Client.instances.values()):
-                if other is not client and other.tab_id == tab:
-                    if tell := getattr(other, "ph_ask_answered", None):
-                        tell()
+        # The card's values may still be coming: the button keeps its
+        # spinner until they are in, and the dot comes then (18 December).
+        waiting = reply.finish is not None and any(
+            (m.get("proposal") or {}).get("estimating")
+            for m in state["messages"][answered:answered + 1 + len(reply.more)])
+        if waiting:
+            state["estimating"] = state.get("estimating", 0) + 1
+
+        def tell_the_tab() -> None:
+            """Show it on this page's button and on the other pages of this
+            tab: he may be on another page of the app by now."""
+            if not panel.is_deleted:
+                show_status(state)
+            if tab is not None:
+                for other in list(Client.instances.values()):
+                    if other is not client and other.tab_id == tab:
+                        if tell := getattr(other, "ph_ask_answered", None):
+                            tell()
+
+        tell_the_tab()
         if not client.has_socket_connection or panel.is_deleted:
+            if waiting:                 # no estimate will run from this page
+                state["estimating"] = max(0, state.get("estimating", 1) - 1)
             return
         with panel:
             draw()
@@ -1742,25 +1763,41 @@ def install(db: NutritionDB) -> None:
             # the stored copies: the tab's store keeps its own (observable) copy
             answer = state["messages"][answered]
 
+            def redraw() -> None:
+                if client.has_socket_connection and not panel.is_deleted:
+                    with panel:
+                        draw()
+
             async def estimate(stored: dict) -> None:
-                """The values of the card's new foods, after the card is up."""
+                """The values of the card's new foods, after the card is up:
+                each line as soon as its own values are in."""
                 if not (reply.finish and stored.get("estimating")):
                     return
                 try:
-                    _, dollars = await reply.finish(stored)
+                    _, dollars = await reply.finish(stored, progress=redraw)
                 except Exception as problem:      # finish should not raise; be sure
                     stored.pop("estimating", None)
                     stored["estimate_failed"] = str(problem)
                     dollars = 0.0
                 answer["cost"] = (answer.get("cost") or 0.0) + dollars
-                if client.has_socket_connection and not panel.is_deleted:
-                    with panel:
-                        draw()
+                redraw()
 
-            await asyncio.gather(*(
+            async def estimates_then_the_dot() -> None:
+                try:
+                    await asyncio.gather(*(
+                        estimate(message["proposal"]) for message in
+                        state["messages"][answered:answered + 1 + len(reply.more)]))
+                finally:
+                    if waiting:
+                        state["estimating"] = max(0, state.get("estimating", 1) - 1)
+                        if not state["open"]:
+                            state["unread"] = True   # put away meanwhile: now the dot
+                        tell_the_tab()
+
+            await asyncio.gather(estimates_then_the_dot(), *(
                 job(message["proposal"])
                 for message in state["messages"][answered:answered + 1 + len(reply.more)]
-                for job in (estimate, find_photos, find_whole_photo)))
+                for job in (find_photos, find_whole_photo)))
 
     async def find_whole_photo(proposal: dict) -> None:
         """A photo for the whole, when it is logged as one product and there
@@ -1789,10 +1826,17 @@ def install(db: NutritionDB) -> None:
         """A photo for each new food on the card that has none (not the chat's
         own photo, which it has only when that photo shows it): found online,
         Claude's pick, cropped as Claude suggests when it is used. The cross
-        on the card leaves it off."""
-        wanted = [i for i in proposal["items"] if not i.get("food_id")
-                  and not i.get("photo") and not _shop_photo(i)   # the shop's own
-                  and not i.get("image_path")][:CARD_PHOTOS]   # it has last time's
+        on the card leaves it off. Not while the card is as one product: then
+        only the whole gets a photo (find_whole_photo), and the parts get
+        theirs when he switches that off (18 December)."""
+        if proposal.get("as_one"):
+            return
+        wanted = [i for i in [i for i in proposal["items"] if not i.get("food_id")
+                              and not i.get("photo") and not _shop_photo(i)  # the shop's
+                              and not i.get("image_path")][:CARD_PHOTOS]   # last time's
+                  # switched off a second time: not again what has one or is coming
+                  if not (i.get("web_photo") or i.get("finding_photo")
+                          or i.get("no_photo"))]
         if not wanted or not chat.available():
             return
         for item in wanted:

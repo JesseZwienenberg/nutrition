@@ -103,6 +103,12 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   names, links or shows gets the log card at once (the amount as in "Don't
   ask how much"); `propose_food` only when he clearly asks for his library
   without logging. (18 December; bench `alleen-link`, `alleen-product`)
+  The bench then showed the link alone still gave no card: the app couldn't
+  read the cheese's label (Jumbo's own products write "kJ 1619 / kcal 390"),
+  and the chat, having taken the product from the shop's list, was only
+  offered Open Food Facts or an estimate, found nothing there and asked
+  instead. Now that label is read, and when a label can't be read on his
+  link, what the chat read on that page itself comes first. (18 December)
 - **A dish he names as one thing is one product.** A broodje kroket, a
   small roll with carpaccio, a salad in a restaurant: one new food with a
   description, not built from library foods; two such things on one card are
@@ -135,6 +141,16 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   should be 200 grams, meaning that if I add 120 grams, that the portion is
   0.6." (18 December; `pieces` below 1 on the card, `chat_actions.portion_of`;
   also for the same thing as once before, `same_as`)
+- **A piece weighs what his page says.** "Voeg vijf zoute stengels toe" got
+  2 g a stengel from the chat, and after the link of AH's page ("gebruik dit
+  als referentie") the card had that page's values but still 10 g, "terwijl
+  op de pagina die ik stuurde duidelijk staat portiegrootte 7,5 gram". When
+  the page or label the values come from gives the weight of one piece (its
+  portion, when a portion is one piece), the chat gives it as `piece_g` with
+  the count, and the app makes the grams the count times that: 37.5 g, and
+  one stengel is the portion. Not when a portion is several pieces (a handful
+  of sticks), or he gave the grams himself. (18 December;
+  `chat_actions._by_the_piece`; bench `stengels-link`)
 - **Je, not u.** And Dutch when he writes Dutch. (12 December: "uw
   Today-pagina"; in the instructions, and the app's own line is in his
   language)
@@ -159,6 +175,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   holds the card back while its values are estimated: the card comes first
   ("estimating its values…"), the kcal follow. Add waits for them if he is
   quicker. (13 December)
+- **And the values come quickly.** A photo of an orzo salad became a card of
+  nine parts, and "it is taking forever to estimate the nutrients for the
+  ingredients". One request had to think about and write out all nine
+  before any line showed. Now a card's new foods are split over at most four
+  requests side by side (one food each up to four), and each line is filled
+  in as soon as its own request is in; one that goes wrong is asked again on
+  its own. Not one request for each of nine parts, because each sends the
+  photo again. (18 December)
 - **Small, Normal, Large.** One tap on a new food's line for a smaller or
   larger portion than the chat took, because the amount of something eaten
   out is a guess. (13 December)
@@ -171,6 +195,13 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   losse dingen." A card with two or more lines has an "As one product" switch,
   with a name the chat suggests; "als één product" in his question turns it
   on. (wrap with lettuce and tomato, 8 December, #65)
+- **As one product, only the whole gets a photo.** A photo of an orzo salad
+  became a card of nine parts, logged as one product. "If there are this
+  much ingredients, I don't really need an image for every ingredient. I
+  will probably end up using this as one product anyway." So while the card
+  is as one product, no photo is looked up for its parts, only for the whole
+  (or his own photo is its picture); switched off, the parts get theirs then.
+  (18 December)
 - **A photo of his plate:** each part named, with estimated grams (large
   portions are easily underestimated), on one card, and said to be estimates.
   (#30)
@@ -365,6 +396,12 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   is passed over for the usual photo search. His own photo of the food still
   comes first, and a supermarket's page gives its photo as before. (18
   December; `photopick.page_photo`)
+- **Also a supermarket's page that Claude read.** The zoute stengels card
+  above got a stock photo of zoute sticks: AH's app did not answer, so the
+  chat read his AH link itself ("read by Claude"), and that page's photo was
+  skipped because a shop's page was taken to have put its photo on the card
+  already. Now such a page's own photo comes first too, like any other
+  page's. (18 December; `photopick.page_photo`)
 - **No photo rather than a photo of something else.** "What on earth is the
   image that is attached to the product? It is an image of a house." Claude's
   pick had to choose one of the photos it was shown, even when none showed
@@ -452,6 +489,11 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   And while it is still answering, a small spinner in the same spot, which
   becomes the dot when the answer is in. (a suggestion he said yes to the
   same evening)
+  The answer counts as in when its card's values are in too: "the message
+  already 'finished' kind of. So I don't think I get a notification badge when
+  the loading for each ingredient is done." The spinner stays while they are
+  being estimated, and the dot comes then, also when he looked at the answer
+  meanwhile and put the chat away again. (18 December)
 
 ## Context
 
@@ -612,7 +654,8 @@ These have only been tested with scripted answers:
 - one card for something that isn't in the library, never "save it first"
   (#58)
 - the card, not a question, when he only sends a link or a product's name
-  (18 December: bench `alleen-link`, `alleen-product`, not run yet)
+  (18 December: bench `alleen-link`, `alleen-product`; the name was right on
+  Fast at once, the link only after the fix for Jumbo's label)
 - Open Food Facts and web search on Fast, and weights estimated without asking
   (#59)
 - a name for the whole (`together_name`) and `as_one` (#65)

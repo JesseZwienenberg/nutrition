@@ -208,6 +208,37 @@ async def test_the_found_photo_can_be_left_off(seeded, user: User, monkeypatch):
     assert not db.get_food(db.entries_for_day(today_iso())[-1]["food_id"])["image_path"]
 
 
+async def test_as_one_product_only_the_whole_gets_a_photo(seeded, user: User, monkeypatch):
+    """Nine parts of a salad that he logs as one product: no photo looked up
+    for each part, only for the whole, until he switches it off (18 December)."""
+    db, _ = seeded
+    tomaat = {"name": "Tomaat", "grams": 50, "values_from": "him",
+              "per_100g": {"energy_kcal": 18, "protein_g": 1, "carbs_g": 3, "fat_g": 0}}
+    asked, _ = _chat(monkeypatch)
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(
+        response(use("propose_log", {"together_name": "Salade", "as_one": True,
+                                     "items": [CORNDOG, tomaat]}), stop="tool_use"),
+        response(text("Klaargezet."))))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Corndog van 100 g, 289 kcal per 100 g, en tomaat "
+                                     "van 50 g, 18 kcal per 100 g, als één product")
+    user.find(marker="ask-send").click()
+    await user.should_see(marker="ask-whole-photo", retries=40)
+    await asyncio.sleep(0.2)
+    assert asked == ["Salade"]                                   # not its parts
+    await user.should_not_see(marker="ask-finding-photo-0")
+    user.find(marker="ask-as-one").click()                       # its parts after all
+    await user.should_see(marker="ask-photo-1", retries=40)
+    assert sorted(asked) == ["Corndog", "Salade", "Tomaat"]
+    user.find(marker="ask-as-one").click()                       # and back, and off again
+    await user.should_see(marker="ask-whole-photo")
+    user.find(marker="ask-as-one").click()
+    await user.should_see(marker="ask-photo-1")
+    await asyncio.sleep(0.2)
+    assert sorted(asked) == ["Corndog", "Salade", "Tomaat"]      # nothing twice
+
+
 async def _send_with_photo(user, question: str) -> None:
     await user.open("/library")
     user.find(marker="ask-open").click()

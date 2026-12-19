@@ -258,6 +258,9 @@ _ABOUT = (("onverzadigd", None), ("trans", None), ("omega", None), ("toegevoegd"
 _UNIT = {"kilojoule": "kj", "kilocalorie": "kcal", "kc": "kcal", "gram": "g", "gr": "g",
          "milligram": "mg"}
 _AMOUNT = r"([\d.,]+)\s*(kj|kilojoule|kcal|kilocalorie|kc|mg|milligram|g|gr|gram)\b"
+# The energy with its unit in front: "kJ 1619 / kcal 390" (Jumbo's own products,
+# 18 December). Only where no amount is written the usual way.
+_ENERGY_FIRST = r"\b(kj|kilojoule|kcal|kilocalorie|kc)\s*([\d.,]+)"
 _PER_100 = r"per\s+100\s*(g|gr|gram|ml|milliliter)\b"
 
 
@@ -272,6 +275,9 @@ def _label(page: str, size: str = "") -> tuple[dict[str, float], bool, list[str]
         | Energie |  | 1612.0 kJ | 605.0 kJ |               100 gr
         |  |  | 383.0 kCal | 144.0 kCal |                   Eiwitten
         | Vetten |  | 9.1 g | 3.4 g |                       10 g
+
+    Jumbo's own products put the unit of the energy first: "| Energie | kJ
+    1619 / kcal 390 |".
     """
     start = re.search(r"^#+ *voedingswaarden?\b", page, re.I | re.M)
     if not start:
@@ -297,7 +303,8 @@ def _label(page: str, size: str = "") -> tuple[dict[str, float], bool, list[str]
             if re.fullmatch(_AMOUNT, line):
                 about = above
             above = line or above
-        for number, unit in re.findall(_AMOUNT, amount):
+        for number, unit in re.findall(_AMOUNT, amount) or [
+                (number, unit) for unit, number in re.findall(_ENERGY_FIRST, amount)]:
             grams, unit = _num(number) or 0.0, _UNIT.get(unit, unit)
             if unit == "kcal":
                 values.setdefault("energy_kcal", grams)

@@ -161,6 +161,14 @@ def test_jumbos_page_gives_the_photo_the_price_and_the_package():
      "| Eiwitten | 0.3 g |\n| 100 | |", "Bier.\n\nAlcohol Percentage: 4.5%.",
      {"energy_kcal": 42, "carbs_g": 4, "sugar_g": 0.2, "protein_g": 0.3,
       "alcohol_g": 3.55}),
+    # Jumbo's own cheese (18 December): the unit before the number, both in one cell
+    ("| Voedingswaarden | per 100 g |\n| --- | --- |\n| Energie | kJ 1619 / kcal 390 |\n"
+     "| Vetten | 32.0 g |\n| waarvan verzadigde vetzuren | 23.0 g |\n"
+     "| Koolhydraten | 0.0 g |\n| waarvan suikers | 0.0 g |\n| Vezels | 0.0 g |\n"
+     "| Eiwitten | 24.0 g |\n| Zout | 1.80 g |", "",
+     {"energy_kcal": 390, "fat_g": 32, "saturated_g": 23, "protein_g": 24, "salt_g": 1.8}),
+    ("| Voedingswaarden | per 100 g |\n| --- | --- |\n| Energie | kJ 1619 |\n"
+     "| Eiwitten | 24.0 g |", "", {"energy_kcal": 386.95, "protein_g": 24}),
     # kilojoules alone, and sodium instead of salt
     ("| Voedingswaarden | Per 38 g | Per 100 g |\n| --- | --- | --- |\n"
      "| Energie | 605 kJ | 1612 kJ |\n| Natrium | 40 mg | 104 mg |", "",
@@ -291,7 +299,7 @@ async def test_without_a_label_the_estimate_has_the_photo_and_the_price(seeded):
              "description": "krentenbol"}]}, "call_2"), stop="tool_use"),
         response(use("estimates", {"foods": [guess]}, "call_3"), stop="tool_use"))
     reply = await chat.ask(db, [], "een krentenbol van de Jumbo", client=client)
-    assert "else a description, so they are estimated" in str(client.sent[2]["messages"][-1])
+    assert "a description, so they are estimated" in str(client.sent[2]["messages"][-1])
     item, = reply.proposal["items"]
     new = item["new"]
     assert (item["image"], new["brand"], new["price"]) == (PHOTO, "Jumbo", 2.89)

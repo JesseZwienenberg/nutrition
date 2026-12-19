@@ -4,6 +4,7 @@ with the new lines in sight (17 December), lit up and with an Undo, and a photo
 for a food added quickly. Scripted client: no network, no key."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shutil
@@ -73,16 +74,16 @@ async def test_an_estimate_that_fails_is_said_on_the_card(seeded):
 async def test_a_line_taken_off_while_estimating_is_not_filled_in(seeded):
     db, _ = seeded
     two = {"items": [KAPSALON, {"name": "Frikandel", "grams": 80, "description": "one"}]}
-    both = response(use("estimates", {"foods": [
-        {"number": 1, "per_100g": ESTIMATE}, {"number": 2, "per_100g": ESTIMATE}]}),
-        stop="tool_use")
-    client = Scripted(response(use("propose_log", two), stop="tool_use"), both)
+    client = Scripted(response(use("propose_log", two), stop="tool_use"),
+                      _estimate(), _estimate())
     reply = await chat.ask(db, [], "Kapsalon en frikandel", client=client,
                            estimate_later=True)
     card = reply.proposal
+    kapsalon = card["items"][0]
 
     async def refine(*args, **kwargs):
-        card["items"].pop(0)                      # ✕ on the kapsalon meanwhile
+        if kapsalon in card["items"]:
+            card["items"].remove(kapsalon)        # ✕ on the kapsalon meanwhile
         return await real(*args, **kwargs)
     real, estimates.refine = estimates.refine, refine
     try:
@@ -91,6 +92,75 @@ async def test_a_line_taken_off_while_estimating_is_not_filled_in(seeded):
         estimates.refine = real
     assert wrong is None and [i["name"] for i in card["items"]] == ["Frikandel"]
     assert card["items"][0]["new"]["energy_kcal"] == 230
+    assert kapsalon["new"] is None
+
+
+class _Slow(Scripted):
+    """Estimates that take a moment each, and how many ran at once."""
+
+    def __init__(self, *replies):
+        super().__init__(*replies)
+        self.now = self.most = 0
+
+    async def create(self, **kwargs):
+        if kwargs.get("tools") and kwargs["tools"][0]["name"] == "estimates":
+            self.now += 1
+            self.most = max(self.most, self.now)
+            await asyncio.sleep(0.05)
+            self.now -= 1
+        return await super().create(**kwargs)
+
+
+def _estimates(count: int):
+    return response(use("estimates", {"foods": [
+        {"number": n, "per_100g": ESTIMATE} for n in range(1, count + 1)]}, "est_1"),
+        stop="tool_use")
+
+
+def test_new_foods_go_in_at_most_four_even_groups():
+    assert [len(g) for g in chat.estimate_groups(list(range(3)))] == [1, 1, 1]
+    assert [len(g) for g in chat.estimate_groups(list(range(9)))] == [3, 2, 2, 2]
+    assert chat.estimate_groups(list(range(6))) == [[0, 1], [2, 3], [4], [5]]
+    assert chat.estimate_groups([]) == []
+
+
+async def test_the_new_foods_are_estimated_side_by_side_and_filled_in_as_they_come(seeded):
+    """Nine parts of a salad took long: one request had to think about and
+    write out all of them before any line showed (18 December). Now they are
+    split over a few requests at once, and the lines of each are filled in
+    as soon as it is in."""
+    db, _ = seeded
+    parts = [{"name": f"Deel {n}", "grams": 50, "description": "groente"} for n in range(6)]
+    client = _Slow(response(use("propose_log", {"items": parts}), stop="tool_use"),
+                   _estimates(2), _estimates(2), _estimates(1), _estimates(1))
+    reply = await chat.ask(db, [], "Een salade", client=client, estimate_later=True)
+    card = reply.proposal
+    filled = []
+    wrong, dollars = await reply.finish(
+        card, progress=lambda: filled.append(sum(1 for i in card["items"] if i["new"])))
+    assert wrong is None and "estimating" not in card
+    assert filled == [2, 4, 5, 6]                               # group by group
+    asked = [json.loads(c["messages"][0]["content"][-1]["text"].split("\n")[1])
+             for c in client.sent[1:]]
+    assert [[f["name"] for f in a] for a in asked] == [
+        ["Deel 0", "Deel 1"], ["Deel 2", "Deel 3"], ["Deel 4"], ["Deel 5"]]
+    assert client.most == chat.ESTIMATE_REQUESTS                 # side by side
+    assert dollars == pytest.approx(chat.cost(chat.MODELS["balanced"], 4000, 400))
+    assert card["energy_kcal"] == sum(i["energy_kcal"] for i in card["items"])
+    assert all(i["new"]["energy_kcal"] == 230 for i in card["items"])
+
+
+async def test_one_food_that_cannot_be_estimated_leaves_the_others(seeded):
+    db, _ = seeded
+    two = {"items": [KAPSALON, {"name": "Frikandel", "grams": 80, "description": "one"}]}
+    client = Scripted(response(use("propose_log", two), stop="tool_use"),
+                      response(), _estimate())             # nothing for the kapsalon
+    reply = await chat.ask(db, [], "Kapsalon en frikandel", client=client,
+                           estimate_later=True)
+    wrong, _ = await reply.finish(reply.proposal)
+    kapsalon, frikandel = reply.proposal["items"]
+    assert wrong.startswith("Kapsalon") and reply.proposal["estimate_failed"] == wrong
+    assert kapsalon["new"] is None and frikandel["new"]["energy_kcal"] == 230
 
 
 # --- a range with an estimate ---------------------------------------------------------

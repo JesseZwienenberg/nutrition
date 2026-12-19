@@ -211,6 +211,22 @@ PROPOSE_LOG = {
                                                         "0.75). grams stays what he "
                                                         "had; one whole piece becomes "
                                                         "its portion."},
+                              "piece_g": {"type": "number",
+                                          "description": "With pieces (1 for one), for "
+                                                         "a food that is not in his "
+                                                         "library: the grams of one "
+                                                         "piece as the page or label "
+                                                         "its values come from gives "
+                                                         "them, when its portion is "
+                                                         "one piece (Portiegrootte "
+                                                         "7,5 g of zoute stengels, 20 "
+                                                         "in a pack of 150 g). Never "
+                                                         "your own guess. The app then "
+                                                         "takes pieces × piece_g as "
+                                                         "grams. Leave it out when a "
+                                                         "portion is several pieces "
+                                                         "(a handful of sticks) or "
+                                                         "he gave the grams himself."},
                               "day": {"type": "string",
                                       "description": "Only when this item belongs to "
                                                      "another day than the call's day "
@@ -400,6 +416,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                given and item.get("values_from") == "web") else {}),
                         "photo_number": photo_number(item.get("photo_number")),
                         "pieces": _pieces(item.get("pieces")),
+                        **_by_the_piece(item),
                         "variation_of": item.get("variation_of")},
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
@@ -411,6 +428,10 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             return {"error": f"there is no food with id {food_id} in the library; "
                              "look it up with search_foods"}
         label = food["name"] if new else variation_label(food)
+        if new and food.get("piece_g"):
+            # one piece as its page or label weighs it: the grams follow from
+            # the count (five zoute stengels of 7.5 g, 18 December)
+            grams = food["count"] * food["piece_g"]
         if not 0 < grams <= MAX_GRAMS:
             return {"error": f"grams for {label} must be above 0 "
                              f"and at most {MAX_GRAMS:.0f}"}
@@ -421,7 +442,11 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                         "kcal_per_100": 0, "energy_kcal": 0})
             if food["photo_number"]:          # this photo of his is its picture
                 out[-1]["photo_number"] = food["photo_number"]
-            if food.get("pieces") and grams / food["pieces"] <= MAX_GRAMS:
+            if food.get("piece_g"):
+                # the page's or the label's piece is the portion
+                out[-1].update(portion_g=round(food["piece_g"], 1),
+                               **({"pieces": food["pieces"]} if food.get("pieces") else {}))
+            elif food.get("pieces") and grams / food["pieces"] <= MAX_GRAMS:
                 # 2 cupcakes: one cupcake is the portion; 60% of a letter of
                 # 200 g: the whole letter is
                 out[-1].update(pieces=food["pieces"],
@@ -577,6 +602,19 @@ def photo_number(value) -> int | None:
 MIN_SHARE = 0.05       # a share of one whole thing below this is not believed
 
 
+def _by_the_piece(item: dict) -> dict:
+    """``{"count", "piece_g"}`` when a new food's call gives the grams of one
+    piece from the page or label its values come from (``piece_g``) and how
+    many he had (``pieces``, 1 too); else ``{}``, and its grams stay as given.
+    He asked for five zoute stengels with the link of AH's page, which says
+    "Portiegrootte 7,5 gram"; the card kept the chat's own 2 g a piece (18
+    December)."""
+    piece, count = _amount(item.get("piece_g")), _amount(item.get("pieces"))
+    if not ((count == 1 or _pieces(count)) and 0 < count * piece <= MAX_GRAMS):
+        return {}
+    return {"count": count, "piece_g": piece}
+
+
 def _pieces(value) -> float | None:
     """How many pieces he had, when that is a believable count above one or
     a share of one whole piece (0.6 of a chocolate letter). Exactly one says
@@ -720,14 +758,21 @@ def fill_estimates(proposal: dict, values: list[dict], estimated_by: str) -> Non
     """Put the estimated values (``check_food`` proposals, in the order of
     ``new_foods``) into the proposal's new foods, and count their energy."""
     for item, food in zip(new_foods(proposal), values, strict=True):
-        item["new"] = {**food, "name": item["name"], "is_estimate": 1,
-                       **_besides_values(item)}
-        item["kcal_per_100"] = food["energy_kcal"]
-        item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
-        item["estimated_by"] = estimated_by
-        if food.get("uncertainty_pct"):       # how far off the energy may be
-            item["range_pct"] = food["uncertainty_pct"]
-    proposal["energy_kcal"] = sum(i["energy_kcal"] for i in proposal["items"])
+        fill_estimate(proposal, item, food, estimated_by)
+
+
+def fill_estimate(proposal: dict, item: dict, food: dict, estimated_by: str) -> None:
+    """Put one new food's estimated values (a ``check_food`` proposal) on its
+    line of the proposal, and count the proposal's energy again: the lines
+    of a card are filled in one by one, as their estimates come in."""
+    item["new"] = {**food, "name": item["name"], "is_estimate": 1,
+                   **_besides_values(item)}
+    item["kcal_per_100"] = food["energy_kcal"]
+    item["energy_kcal"] = round(food["energy_kcal"] * item["grams"] / 100)
+    item["estimated_by"] = estimated_by
+    if food.get("uncertainty_pct"):       # how far off the energy may be
+        item["range_pct"] = food["uncertainty_pct"]
+    proposal["energy_kcal"] = sum(i.get("energy_kcal") or 0 for i in proposal["items"])
 
 
 def kcal_range(item: dict) -> tuple[int, int] | None:
