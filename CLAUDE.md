@@ -825,3 +825,7 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   `<card>` and `</card>` and shows only that (`cards._card`); no closed tag is a failed card.
 - **Cold starts.** Online, the first request after a quiet spell starts the app (a few
   seconds, plus Neon waking up). Import-time work in `main.py` makes that slower.
+  The `Dockerfile` compiles all Python (Python's own, the libraries, the app) when the
+  image is built: the base image has no compiled files and `PYTHONDONTWRITEBYTECODE`
+  stops Python from saving them, so without that step every start compiled some 6,000
+  files first (3.5 s to the first page instead of 1.0 s, measured 19 December). Keep it.
