@@ -424,3 +424,49 @@ async def test_the_summary_on_today_has_kcal_macros_and_what_is_to_come(
     at("20:00")                              # from then on it is no longer "to come"
     await user.open("/today")
     await user.should_not_see(marker="strip-to-come")
+
+
+def test_week_line_gives_the_grade_and_its_change():
+    from nutrition import review
+    from nutrition.pages.home import week_line
+
+    def r(whole, before):
+        return review.Review(start="2026-12-07", end="2026-12-13", days=7, days_before=7,
+                             grade=None, grade_before=None, whole=whole,
+                             whole_before=before)
+    assert week_line(r(7.8, 7.4)) == ("7.8", ", up 0.4")
+    assert week_line(r(6.1, 7.0)) == ("6.1", ", down 0.9")
+    assert week_line(r(7.82, 7.78)) == ("7.8", "")        # the same number as shown
+    assert week_line(r(7.8, None)) == ("7.8", "")
+    assert week_line(r(None, 7.0)) == ("", "")
+
+
+async def test_home_names_last_weeks_grade_on_the_review_row(db, food, user: User):
+    from datetime import date, timedelta
+    from nutrition import clock, review
+    from nutrition.pages.home import week_line
+    await user.open("/")                                   # nothing logged last week
+    await user.should_see("what changed and what to try")
+    await user.should_not_see(marker="week-grade")
+    start, end = review.last_full_week(clock.today())
+    first = review.week_before(start)[0]
+    monday = date.fromisoformat(first)
+    for i in range(14):                                    # two weeks, the later one fuller
+        db.add_entry((monday + timedelta(days=i)).isoformat(), food, 300 + 40 * (i // 7))
+    totals = {row["day"]: row for row in db.daily_totals_range(first, end)}
+    grade, change = week_line(review.build(totals, db.goals(), start, end))
+    assert grade and change
+    await user.open("/")
+    assert _shown(user, "week-grade").text == grade
+    assert _shown(user, "week-change").text == change
+
+
+async def test_home_shows_how_far_a_running_experiment_is(db, user: User):
+    from datetime import timedelta
+    from nutrition import clock
+    today = clock.today()
+    db.add_experiment("No cookies on weekdays", (today - timedelta(days=8)).isoformat(),
+                      (today + timedelta(days=5)).isoformat())
+    await user.open("/")
+    await user.should_see("Experiment · day 9 of 14")
+    await user.should_see("9/14")
