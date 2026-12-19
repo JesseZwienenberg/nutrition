@@ -8,7 +8,8 @@ from nicegui import run, ui
 
 from nutrition.core import theme
 
-from .. import clock
+from .. import clock, mealchoice, portions
+from .. import ui as ui_
 from ..db import (NutritionDB, cheapest_ordered, density_ordered,
                   price_per_100g, rank_of, value_ordered, variation_label)
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, MACRO_KCAL_PER_G, NUTRIENTS
@@ -550,10 +551,19 @@ def _variations_section(db, food: dict, food_id: int,
 def _log_today(db: NutritionDB, food: dict, on_added) -> None:
     """"Log today": how much (what you had of it last time, else one
     portion; grams and portions kept in step), then Add. Nothing is logged
-    before Add."""
-    serving = float(food["serving_grams"] or 100)
-    amount = {"grams": float(db.last_grams(food["id"]) or serving)}
-    kcal_100 = float(food["energy_kcal"] or 0)
+    before Add. A meal with choices first asks which kind of each ingredient
+    (last time's kinds to start with); a portion is then what those weigh."""
+    choice = ui_.meal_choice(db, food)
+    size = {"serving": (mealchoice.serving(choice["slots"], choice["picks"],
+                                           food["recipe_portions"] or 1)
+                        if choice else float(food["serving_grams"] or 100))}
+    amount = {"grams": float(db.last_grams(food["id"]) or size["serving"])}
+
+    def kcal_100() -> float:
+        if choice:
+            return float(mealchoice.per_100g(choice["slots"], choice["picks"])["energy_kcal"])
+        return float(food["energy_kcal"] or 0)
+
     with ui.dialog() as dialog, ui.card().style(
             "width:min(360px,92vw);border-radius:18px;padding:18px"):
         ui.label("Log today").classes("ph-display text-xl")
@@ -561,23 +571,44 @@ def _log_today(db: NutritionDB, food: dict, on_added) -> None:
             food_thumb(food, size=48)
             ui.label(variation_label(food)).classes("text-sm font-medium").style(
                 "overflow-wrap:anywhere")
+
+        def picked_kind() -> None:
+            """Another kind picked: as many portions as before, of the new
+            kinds (the grams follow, and the portions field with them)."""
+            count = portions.portions_of(amount["grams"], size["serving"])
+            size["serving"] = mealchoice.serving(choice["slots"], choice["picks"],
+                                                 food["recipe_portions"] or 1)
+            grams_input.value = portions.grams_of(count, size["serving"])
+            show()
+
+        if choice:
+            with ui.element("div").classes("w-full").style("margin-top:6px"):
+                ui_.meal_picks(choice["slots"], choice["picks"], picked_kind)
+
         with ui.row().classes("items-end gap-2").style("margin-top:6px"):
-            grams_input, _ = portion_inputs(serving, amount["grams"],
+            grams_input, _ = portion_inputs(lambda: size["serving"], amount["grams"],
                                             lambda g: (amount.update(grams=g), show()))
         grams_input.mark("log-today-grams")
         line = ui.label().classes("ph-num text-sm ph-muted")
 
         def show() -> None:
-            line.set_text(f'= {fmt(kcal_100 * amount["grams"] / 100, "kcal")} kcal')
+            line.set_text(f'= {fmt(kcal_100() * amount["grams"] / 100, "kcal")} kcal')
         show()
 
         def add() -> None:
             if problem := _amount_problem(amount["grams"]):
                 ui.notify(problem, type="warning")
                 return
-            db.add_entry(clock.today_iso(), food["id"], amount["grams"])
-            ui.notify(f'Added {fmt(amount["grams"], "g")} g of {variation_label(food)} '
-                      "to today", type="positive")
+            if choice and not mealchoice.is_recipe(choice["picks"]):
+                db.add_entry_with_components(
+                    clock.today_iso(), food["id"],
+                    mealchoice.components(choice["slots"], choice["picks"],
+                                          amount["grams"]))
+            else:
+                db.add_entry(clock.today_iso(), food["id"], amount["grams"])
+            kinds = f" ({ui_.picked_names(choice)})" if choice else ""
+            ui.notify(f'Added {fmt(amount["grams"], "g")} g of {variation_label(food)}'
+                      f"{kinds} to today", type="positive")
             dialog.close()
             on_added()
 

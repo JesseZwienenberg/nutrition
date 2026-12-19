@@ -7,8 +7,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, mealtimes,
-               newfood, planner, portions, settings)
+from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, mealchoice,
+               mealtimes, newfood, planner, portions, settings)
 from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
@@ -16,7 +16,7 @@ from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
                          DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
 from ..photo_crop import open_crop_dialog
 from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
-                  food_thumb, ingredient_rows, macro_line,
+                  food_thumb, ingredient_rows, macro_line, meal_picks,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
                   undo_bar, variation_picker, zone_color)
 from .library import (_abv_input, _food_form, _import_dialog, _nutrient_inputs,
@@ -1611,8 +1611,13 @@ def _add_ingredient_button(db, comps: list[dict], sync, on_added) -> None:
 
 def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     food = sheet_state["food"]
-    serving = float(food["serving_grams"] or 100)
     is_meal = bool(food["is_meal"])
+    # A meal with choices: which kind of each ingredient (last time's first).
+    # A portion is then what the picked kinds weigh, so it changes with them.
+    choice = ui_.meal_choice(db, food) if is_meal else None
+    size = {"serving": (mealchoice.serving(choice["slots"], choice["picks"],
+                                           food["recipe_portions"] or 1)
+                        if choice else float(food["serving_grams"] or 100))}
     custom = {"on": False, "comps": [], "refs": []}
     nutrients_custom = {"on": False, "per100": {}, "refs": {}, "basis_input": None,
                         "name_input": None, "abv_input": None}
@@ -1635,16 +1640,27 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                                     body.refresh())).props("flat round dense color=dark")
         ui.label("How much?").classes("ph-display text-2xl")
 
+    portion_line = None
     with ui.row().classes("items-center gap-3 w-full no-wrap").style("margin-top:4px"):
         food_thumb(food, size=80)
         with ui.column().classes("gap-0"):
             ui.label(variation_label(food)).classes("text-xl font-medium")
             if food["serving_label"]:
-                label_text = (f'One portion: {food["serving_label"]} '
+                portion_line = ui.label().classes("ph-muted text-sm")
+
+    def show_portion_line() -> None:
+        if portion_line is None:
+            return
+        serving = size["serving"]
+        portion_line.set_text(f'One portion: {food["serving_label"]} '
                               f'(≈ {fmt(serving, "g")} g)' if is_meal else
                               f'{portion_phrase(food["serving_label"])} '
                               f'≈ {fmt(serving, "g")} g')
-                ui.label(label_text).classes("ph-muted text-sm")
+    show_portion_line()
+
+    # which kind of each ingredient, for a meal with choices (drawn below)
+    picks_area = (ui.column().classes("w-full gap-0").style("margin-top:10px")
+                  if choice else None)
 
     with ui.row().classes("items-end justify-center gap-3 w-full no-wrap").style(
             "margin-top:10px"):
@@ -1653,20 +1669,23 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             "w-28 ph-num")
         portions_input = ui.number("Portions",
                                    value=portions.portions_of(sheet_state["grams"],
-                                                              serving),
+                                                              size["serving"]),
                                    min=0, step=0.25).props("outlined dense").classes(
             "w-28 ph-num")
 
     # What this amount comes to, updated as the amount changes (the food's
-    # standard values: a customized entry is totalled when it is saved).
+    # standard values, or the picked kinds': a customized entry is totalled
+    # when it is saved).
     amount_line = ui.label().classes("ph-num text-sm w-full text-center").style(
         "margin-top:6px").mark("amount-line")
 
     def show_amount_line() -> None:
         g = sheet_state["grams"] / 100.0
+        per100 = (mealchoice.per_100g(choice["slots"], choice["picks"]) if choice
+                  else food)
         amount_line.set_text(
-            f'{fmt((food["energy_kcal"] or 0) * g, "kcal")} kcal · '
-            f'protein {fmt((food["protein_g"] or 0) * g, "g")} g')
+            f'{fmt((per100["energy_kcal"] or 0) * g, "kcal")} kcal · '
+            f'protein {fmt((per100["protein_g"] or 0) * g, "g")} g')
     show_amount_line()
 
     # Guards against a rounding round-trip: setting portions_input.value
@@ -1683,7 +1702,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         sheet_state["grams"] = max(0.0, round(v, 1))
         grams_input.value = sheet_state["grams"]
         if sync_portions:
-            portions_input.value = portions.portions_of(sheet_state["grams"], serving)
+            portions_input.value = portions.portions_of(sheet_state["grams"], size["serving"])
         grams_guard["active"] = False
         show_amount_line()
 
@@ -1693,7 +1712,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         if grams_guard["active"]:
             return
         grams_guard["active"] = True
-        count, grams = portions.step(sheet_state["grams"], serving, by)
+        count, grams = portions.step(sheet_state["grams"], size["serving"], by)
         sheet_state["grams"] = grams
         grams_input.value = grams
         portions_input.value = count
@@ -1706,11 +1725,23 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
     # stale grams value.
     grams_input.on_value_change(lambda e: set_grams(float(e.value or 0)))
     portions_input.on_value_change(lambda e: set_grams(
-        float(e.value or 0) * serving, sync_portions=False))
+        float(e.value or 0) * size["serving"], sync_portions=False))
 
     def set_amount_enabled(enabled: bool) -> None:
         for inp in (grams_input, portions_input):
             inp.props(remove="disable") if enabled else inp.props(add="disable")
+
+    def picked_kind() -> None:
+        """Another kind picked: as many portions as before, of the new kinds."""
+        count = portions.portions_of(sheet_state["grams"], size["serving"])
+        size["serving"] = mealchoice.serving(choice["slots"], choice["picks"],
+                                             food["recipe_portions"] or 1)
+        show_portion_line()
+        set_grams(portions.grams_of(count, size["serving"]))
+
+    if choice:
+        with picks_area:
+            meal_picks(choice["slots"], choice["picks"], picked_kind)
 
     simple_controls = ui.column().classes("w-full gap-2")
     with simple_controls:
@@ -1726,7 +1757,7 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
                 "margin-top:6px;flex-wrap:wrap"):
             for mult, lbl in [(1 / 3, "⅓"), (0.5, "½"), (1, "1×"), (1.5, "1½"),
                               (2, "2×"), (3, "3×")]:
-                ui.button(lbl, on_click=lambda m=mult: set_grams(serving * m)).props(
+                ui.button(lbl, on_click=lambda m=mult: set_grams(size["serving"] * m)).props(
                     "flat no-caps color=primary").style(
                     f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
                     "min-width:56px")
@@ -1755,9 +1786,12 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
         custom["on"] = not custom["on"]
         simple_controls.set_visibility(not custom["on"])
         amount_line.set_visibility(not custom["on"])
+        if picks_area:                                  # the ingredients say it all
+            picks_area.set_visibility(not custom["on"])
         set_amount_enabled(not custom["on"])
         if custom["on"]:
-            custom["comps"] = base_comps_for(db, food["id"], sheet_state["grams"])
+            custom["comps"] = (ui_.picked_comps(choice, sheet_state["grams"]) if choice
+                               else base_comps_for(db, food["id"], sheet_state["grams"]))
             on_change(False)
         elif turning_off:
             sync_comps(custom["refs"])
@@ -1834,10 +1868,18 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
             db.add_entry_with_nutrients(state["day"], food["id"], sheet_state["grams"],
                                         nutrients_custom["per100"], entry_name,
                                         planned=planned_add)
+        elif choice and not mealchoice.is_recipe(choice["picks"]):
+            db.add_entry_with_components(
+                state["day"], food["id"],
+                mealchoice.components(choice["slots"], choice["picks"],
+                                      sheet_state["grams"]),
+                planned=planned_add)
         else:
             db.add_entry(state["day"], food["id"], sheet_state["grams"],
                         planned=planned_add)
-        ui.notify(f'Added {entry_name or variation_label(food)}'
+        kinds = (f' ({ui_.picked_names(choice)})' if choice and not custom["on"]
+                 else "")
+        ui.notify(f'Added {entry_name or variation_label(food)}{kinds}'
                  + (" as planned" if planned_add else ""), type="positive")
         dialog.close()
         refresh_all()

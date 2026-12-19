@@ -14,7 +14,7 @@ from nicegui import background_tasks, context, run, ui
 from nutrition import storage
 from nutrition.core import theme
 
-from . import clock, db as _db, foodsearch
+from . import clock, db as _db, foodsearch, mealchoice
 from .portions import portions_of
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
@@ -742,7 +742,7 @@ def food_square(food: dict, radius: int = 16) -> None:
                 f"color:{color};font-size:40px")
 
 
-def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
+def portion_inputs(serving_grams, grams_value: float, on_grams) -> tuple:
     """A grams + portions number-input pair kept in sync with each other —
     editing either one (typing, stepper arrows, ...) updates the other right
     away. ``on_grams(new_grams)`` fires whenever a field's value changes.
@@ -755,10 +755,14 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
     click's handler reads it. ``on_value_change`` updates the value live as
     it's edited, so it's already correct well before any later click.
     """
-    serving = serving_grams if serving_grams and serving_grams > 0 else 100.0
+    def serving() -> float:
+        """``serving_grams`` may be a function: a portion that changes (a
+        meal whose kinds are picked, see ``meal_picks``)."""
+        grams = serving_grams() if callable(serving_grams) else serving_grams
+        return grams if grams and grams > 0 else 100.0
     g = ui.number(value=grams_value, min=0, step=5).props(
         "dense outlined suffix=g").classes("w-24 ph-num")
-    p = ui.number(value=portions_of(grams_value, serving), min=0, step=0.25).props(
+    p = ui.number(value=portions_of(grams_value, serving()), min=0, step=0.25).props(
         "dense outlined suffix=×").classes("w-20 ph-num")
     # Setting one field's value to keep it in sync fires the OTHER field's
     # own on_value_change too — without this guard, that reverse handler
@@ -772,7 +776,7 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
             return
         guard["active"] = True
         gv = float(e.value or 0)
-        p.value = portions_of(gv, serving)
+        p.value = portions_of(gv, serving())
         guard["active"] = False
         on_grams(gv)
 
@@ -780,7 +784,7 @@ def portion_inputs(serving_grams: float, grams_value: float, on_grams) -> tuple:
         if guard["active"]:
             return
         guard["active"] = True
-        gv = round(float(e.value or 0) * serving, 1)
+        gv = round(float(e.value or 0) * serving(), 1)
         g.value = gv
         guard["active"] = False
         on_grams(gv)
@@ -800,6 +804,84 @@ def base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
     return [{"food_id": c["food_id"], "grams": round(c["grams"] * scale, 1),
              "name": c["name"], "group_name": c["group_name"],
              "image_path": c["image_path"]} for c in base]
+
+
+def meal_choice(db, food: dict) -> dict | None:
+    """What there is to pick from when this food is logged: for a meal with
+    choices ``{"slots", "picks"}`` (``db.meal_slots``), the picks starting at
+    what was eaten last time; None for a meal without choices and for any
+    other food. Three queries for a meal with choices, two without, none for
+    a food."""
+    if not food.get("is_meal"):
+        return None
+    slots = db.meal_slots(food["id"])
+    if not mealchoice.has_choices(slots):
+        return None
+    return {"slots": slots,
+            "picks": mealchoice.last_picks(slots, db.last_meal_parts(food["id"]))}
+
+
+def picked_names(choice: dict) -> str:
+    """The kinds picked, for the ingredients that have choices: "wit brood,
+    pindakaas"."""
+    return ", ".join(variation_label(o["food"]) for s, o in zip(
+        choice["slots"], mealchoice.picked(choice["slots"], choice["picks"]))
+        if s["choices"])
+
+
+def picked_comps(choice: dict, grams: float) -> list[dict]:
+    """The picked ingredients for ``grams`` of the meal, as rows for
+    ``ingredient_rows`` (customizing the amounts this time)."""
+    foods = {o["food"]["id"]: o["food"]
+             for o in mealchoice.picked(choice["slots"], choice["picks"])}
+    return [{**c, "name": foods[c["food_id"]]["name"],
+             "group_name": foods[c["food_id"]].get("group_name"),
+             "image_path": foods[c["food_id"]].get("image_path", "")}
+            for c in mealchoice.components(choice["slots"], choice["picks"], grams)]
+
+
+def meal_picks(slots: list[dict], picks: list[int], on_change) -> None:
+    """Pick a kind for each ingredient of a meal that has choices (see
+    ``mealchoice``): a row of buttons per such ingredient, the recipe's own
+    food first, the picked one filled. Tapping one changes ``picks`` in place,
+    fills that button (the others of its row go back) and calls
+    ``on_change()``. Ingredients without choices show nothing. The add sheet
+    on Today and "Log today" on a food's page share it."""
+    rows: dict[int, list] = {}
+
+    def look(button, on: bool) -> None:
+        button.props(f'aria-pressed={"true" if on else "false"}').style(
+            "border-radius:999px;padding:2px 12px;min-height:32px;font-size:13px;"
+            f"background:{theme.PRIMARY if on else theme.SURFACE};"
+            f"color:{theme.ON_PRIMARY if on else theme.INK};"
+            f"border:1px solid {theme.PRIMARY if on else theme.LINE}")
+
+    def pick(i: int, j: int) -> None:
+        if picks[i] == j:
+            return
+        picks[i] = j
+        for k, button in enumerate(rows[i]):
+            look(button, k == j)
+        on_change()
+
+    with ui.column().classes("w-full").style("gap:8px").mark("meal-picks"):
+        first = True
+        for i, slot in enumerate(slots):
+            if not slot["choices"]:
+                continue
+            # a hairline between ingredients: a row that wraps stays its own
+            divider = "" if first else f"border-top:1px solid {theme.LINE};padding-top:8px;"
+            first = False
+            with ui.row().classes("items-center w-full").style(
+                    f"gap:6px;flex-wrap:wrap;{divider}"):
+                rows[i] = []
+                for j, option in enumerate(mealchoice.options(slot)):
+                    button = ui.button(variation_label(option["food"]),
+                                       on_click=lambda i=i, j=j: pick(i, j),
+                                       color=None).props("unelevated no-caps dense").mark(
+                        f'pick-{i}-{option["food"]["id"]}')
+                    look(button, picks[i] == j)
+                    rows[i].append(button)
 
 
 def ingredient_rows(comps: list[dict], on_change) -> list[tuple[dict, object]]:

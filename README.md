@@ -334,6 +334,19 @@ in Today logs the whole thing at its default serving = the total recipe weight,
 and you can still adjust the amount). Editing a product updates the meals made
 with it straight away.
 
+**Choices: pick the kind when you log it.** An ingredient can have a list of
+choices, other foods it can be: one meal *Boterham* made of volkoren brood
+(or wit brood, or spelt) with kaas (or pindakaas, hagelslag, ham) covers every
+combination. In the meal builder, **Add a choice** under an ingredient adds
+one, with its own amount: it starts at as many of its portions as the
+ingredient has of its own (two slices stay two slices), and you can change it.
+When you log the meal (the add sheet on Today, or **Log today** on its page),
+each ingredient with choices shows a row of buttons, starting on what you had
+last time; tap another kind to switch. A portion is then what the picked kinds
+weigh, so two boterhammen with pindakaas are still two, just lighter. The
+meal's own values in the library, and everything that picks foods for you
+(the quick-log page, the chat, Plan a day), use the recipe as you made it. **Again from yesterday** copies what you picked.
+
 ### Changing a food or meal you have already logged
 
 When you save a change to the nutrients or price of a food, or to the

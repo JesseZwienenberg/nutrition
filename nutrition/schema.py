@@ -84,6 +84,17 @@ meal_components = sa.Table(
     sa.Index("idx_mc_meal", "meal_id"),
 )
 
+# Choices for a meal's ingredient: other foods that can take its place when
+# the meal is logged ("wit brood" for "volkoren"), each with its own grams for
+# the whole recipe. The recipe itself (meal_components) keeps the default.
+meal_choices = sa.Table(
+    "meal_choices", metadata,
+    _pk(), _fk("component_id", "meal_components.id", nullable=False),
+    _fk("food_id", "foods.id", nullable=False),
+    sa.Column("grams", sa.Float, nullable=False),
+    sa.Index("idx_meal_choices_component", "component_id"),
+)
+
 log_entries = sa.Table(
     "log_entries", metadata,
     _pk(),
@@ -263,7 +274,8 @@ chat_conversations = sa.Table(
 )
 
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
-COPY_ORDER = [products, foods, meal_components, log_entries, log_entry_components,
+COPY_ORDER = [products, foods, meal_components, meal_choices, log_entries,
+              log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
               settings, day_flags, body_log, experiments, ai_cards]
