@@ -11,12 +11,13 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock, planner
+from .. import clock, planner, settings
 from ..db import NutritionDB, variation_label
 from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import day_is_early, fmt, food_square, grade_look, open_day_picker
+from ..ui import day_is_early, fmt, food_square, food_thumb, grade_look, open_day_picker
 
 _PAGE_DAYS = 14  # days' worth of tiles loaded per scroll batch — see load_more()
+ROW_PHOTOS = 6   # small photos on a day's row; the rest is "+3"
 
 
 def _export_csv(db: NutritionDB) -> str:
@@ -37,14 +38,14 @@ def _export_csv(db: NutritionDB) -> str:
     return buf.getvalue()
 
 
-def _day_label(day: str) -> str:
+def _day_label(day: str, short: bool = False) -> str:
     d = date.fromisoformat(day)
     delta = (clock.today() - d).days
     if delta == 0:
         return "Today"
     if delta == 1:
         return "Yesterday"
-    return f"{d:%A · %d %b}"
+    return f"{d:%a · %d %b}" if short else f"{d:%A · %d %b}"
 
 
 def render(db: NutritionDB) -> None:
@@ -53,15 +54,17 @@ def render(db: NutritionDB) -> None:
     # empty diary and "scrolled past everything you've ever logged" don't
     # show the same message.
     state: dict = {"cursor": clock.today().isoformat(), "exhausted": False,
-                   "loading": False, "goals": None, "partial": set(), "any": False}
+                   "loading": False, "goals": None, "partial": set(), "any": False,
+                   "view": settings.get(db, "diary_view")}
 
     with theme.page_shell("Diary", subtitle="What you've eaten, day by day",
                           active="today"):
         def jump_to(day: str) -> None:
             """Restart the feed at ``day`` (newest first, as always): the way
             to a day months back without scrolling there."""
-            state.update(cursor=day, exhausted=False, loading=False, any=False)
+            state.update(cursor=day, start=day, exhausted=False, loading=False, any=False)
             holder.clear()
+            dress()
             jump_note.set_text(f"Showing {_day_label(day)} and earlier ·")
             jump_row.set_visibility(day < clock.today().isoformat())
             load_more()
@@ -81,7 +84,44 @@ def render(db: NutritionDB) -> None:
             jump_note = ui.label().classes("ph-muted text-sm")
             ui.button("back to today", on_click=lambda: jump_to(
                 clock.today().isoformat())).props("flat no-caps dense color=primary")
-        holder = ui.column().classes("w-full gap-4").style("margin-top:14px")
+
+        def set_view(view: str) -> None:
+            """Photo cards or one row per day; the choice is kept (the
+            ``diary_view`` setting). The feed starts again at the day it
+            started from."""
+            if view == state["view"]:
+                return
+            settings.set_value(db, "diary_view", view)
+            state["view"] = view
+            for key, button in buttons.items():
+                button.classes(remove="on", add="on" if key == view else "")
+                button.props(f'aria-pressed={"true" if key == view else "false"}')
+            state.update(cursor=state["start"], exhausted=False, loading=False, any=False)
+            holder.clear()
+            dress()
+            load_more()
+
+        buttons: dict = {}
+        with ui.row().classes("w-full justify-end").style("margin-top:6px"):
+            with ui.element("div").classes("ph-seg").props(
+                    'role="group" aria-label="Show as"'):
+                for key, icon, label in (("cards", "grid_view", "Cards"),
+                                         ("days", "view_agenda", "Days")):
+                    buttons[key] = ui.button(
+                        label, icon=icon, color=None,
+                        on_click=lambda k=key: set_view(k)).props(
+                        "flat no-caps dense "
+                        f'aria-pressed={"true" if key == state["view"] else "false"}'
+                        ).classes("ph-seg-btn" + (" on" if key == state["view"] else "")
+                                  ).mark(f"diary-view-{key}")
+        holder = ui.column().classes("w-full gap-4").style("margin-top:10px")
+
+        def dress() -> None:
+            """The days view is one card with a line per day."""
+            days = state["view"] == "days" and state["any"]
+            holder.classes(remove="ph-card ph-diary-rows",
+                           add="ph-card ph-diary-rows" if days else "")
+        state["start"] = state["cursor"]
         # A 1px marker at the end of the feed. An IntersectionObserver (set
         # up once below) watches it and loads the next batch of days
         # whenever it scrolls into view — the page never has to build more
@@ -105,6 +145,7 @@ def render(db: NutritionDB) -> None:
                             ui.label("Nothing logged yet").classes("ph-muted")
                 return
             state["any"] = True
+            dress()
             # recent_log_days skips calendar gaps where nothing was logged,
             # so entries_for_range's inclusive window between the oldest and
             # newest of this batch's days never pulls in a day outside it.
@@ -121,8 +162,9 @@ def render(db: NutritionDB) -> None:
                                timedelta(days=1)).isoformat()
             with holder:
                 for day in days:
-                    _draw_day(day, by_day[day], state["goals"],
-                              partial=day in state["partial"])
+                    (_draw_row if state["view"] == "days" else _draw_day)(
+                        day, by_day[day], state["goals"],
+                        partial=day in state["partial"])
             state["loading"] = False
 
         ui.on("diary_load_more", lambda _: load_more())
@@ -170,6 +212,39 @@ def _draw_day(day: str, rows: list[dict], goals: dict, partial: bool) -> None:
                 "repeat(auto-fill,minmax(96px,1fr))"):
             for e in rows:
                 _entry_tile(e)
+
+
+def _draw_row(day: str, rows: list[dict], goals: dict, partial: bool) -> None:
+    """A day on one row: the date, its grade and calories, and its foods as
+    a strip of small photos (most calories first, the rest as "+3"). A tap
+    opens the day."""
+    rows.sort(key=lambda r: r["energy_kcal"] or 0, reverse=True)
+    day_kcal = sum(r["energy_kcal"] or 0 for r in rows)
+    day_totals = {n.key: sum(r[n.key] or 0 for r in rows)
+                  for n in DISPLAY_NUTRIENTS}
+    grade = planner.day_grade(day_totals, goals)
+    with ui.column().classes("ph-diary-row").mark("diary-row").on(
+            "click", lambda d=day: ui.navigate.to(f"/today/{d}")):
+        with ui.row().classes("items-center justify-between w-full no-wrap"):
+            with ui.row().classes("items-baseline gap-x-2 gap-y-1"):
+                with ui.row().classes("items-baseline gap-2 no-wrap"):
+                    ui.label(_day_label(day, short=True)).classes("text-base").style(
+                        "font-weight:600")
+                    if grade is not None:
+                        _grade_badge(day, grade)
+                if partial:
+                    _partial_badge(day)
+            with ui.row().classes("items-center no-wrap").style("gap:2px;flex:0 0 auto"):
+                ui.label(f'{fmt(day_kcal, "kcal")} kcal').classes(
+                    "ph-num text-sm ph-muted").style("white-space:nowrap")
+                ui.icon("chevron_right").style(f"color:{theme.MUTED};font-size:18px")
+        with ui.row().classes("items-center no-wrap w-full").style(
+                "gap:6px;overflow:hidden"):
+            for e in rows[:ROW_PHOTOS]:
+                food_thumb(e, size=36, radius=10)
+            if len(rows) > ROW_PHOTOS:
+                ui.label(f"+{len(rows) - ROW_PHOTOS}").classes(
+                    "ph-num ph-muted text-xs").mark(f"more-{day}")
 
 
 def _entry_tile(e: dict) -> None:

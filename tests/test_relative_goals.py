@@ -194,3 +194,29 @@ async def test_calories_have_no_unit_choice(db, user: User):
     await user.open("/goals")
     await user.should_not_see(marker="goal-unit-energy_kcal")
     await user.should_see(marker="goal-unit-fiber_g")
+
+
+def test_range_stops_place_the_five_thresholds_on_the_bar():
+    from nutrition.pages.goals import range_stops
+    v = dict(unhealthy_low=40, healthy_low=80, ideal=120, healthy_high=180,
+             unhealthy_high=220)
+    stops = range_stops(v)
+    assert stops == sorted(stops) and 0 < stops[0] and stops[-1] < 100
+    assert stops[0] == round(100 - stops[-1], 1)          # the same piece beyond each end
+    assert range_stops({**v, "healthy_low": 130}) is None  # not in order: no bar
+    assert range_stops(dict.fromkeys(v, 0)) is None
+    # a limit that starts at zero (sugar) still has a bar
+    assert range_stops(dict(unhealthy_low=0, healthy_low=0, ideal=20, healthy_high=40,
+                            unhealthy_high=60)) is not None
+
+
+async def test_goals_show_a_bar_and_five_named_boxes_per_nutrient(seeded, user: User):
+    await user.open("/goals")
+    for key in ("energy_kcal", "protein_g", "fiber_g"):
+        await user.should_see(marker=f"goal-bar-{key}")
+        for threshold in ("unhealthy_low", "healthy_low", "ideal", "healthy_high",
+                          "unhealthy_high"):
+            box, = user.find(marker=f"goal-{key}-{threshold}").elements
+            assert threshold.replace("_", " ") in box.props["aria-label"]
+    bar, = user.find(marker="goal-bar-protein_g").elements
+    assert "linear-gradient" in bar.style["background"]

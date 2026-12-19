@@ -196,6 +196,14 @@ What the tests are:
   switch on the page; list is the default). `entry_row` and `entry_tile` in
   `pages/today.py` must stay each other's equal: same taps, same marks (`entry-<id>`,
   `just-added`, `add-planned`), so a feature added to one goes into the other.
+- **The Diary has the same kind of switch** (`diary_view`: "cards", the default, or
+  "days"): `diary._draw_day` is a card of photo tiles, `diary._draw_row` one row per
+  day (grade badge, kcal, `ROW_PHOTOS` small photos and "+3"; a tap opens the day).
+  Switching clears the feed and loads it again from where it started.
+- **Goals** (`pages/goals.py`): per nutrient a range bar (`range_stops`, pure; hidden
+  when the five numbers are not in order) over the five boxes in one row. The boxes
+  have no label inside (too narrow): the word is under each, the full name in its
+  `aria-label`. The unit choice ("Set in") and the grams line stay.
 - **Settings** are key/value text in the `settings` table, read through `settings.get` /
   `get_all` (cached 30 s) and declared in `settings.CHOICES`. The page wrapper in `main.py`
   applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.

@@ -224,8 +224,13 @@ everything else.
   intake minus what your weight says you stored or lost), with its uncertainty.
 - **Diary** — everything you ate, a card per day with its grade, newest first
   (until 20:00 today's grade has the same calm look as on Today); a day marked
-  not fully logged says so with its date. **Go to a date** jumps back.
-- **Goals** — switch a goal on for *any* nutrient and set its five thresholds.
+  not fully logged says so with its date. **Go to a date** jumps back. The
+  **Cards / Days** switch chooses between a photo tile per food and one row
+  per day (date, grade, calories and a strip of small photos; tap to open the
+  day); your choice is kept.
+- **Goals** — switch a goal on for *any* nutrient and set its five thresholds
+  (too low, low, ideal, high, too high) in one row; the bar above them shows
+  the range you set.
   Track everything; set goals only for what matters. A goal can be set per day
   (grams), per 1,000 kcal, or as a share of the day's calories (for nutrients
   that carry calories themselves). The last two grow and shrink with how much

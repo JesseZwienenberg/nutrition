@@ -5,7 +5,7 @@
 html, body { margin: 0; padding: 0; }
 body {
   background: var(--ph-paper); color: var(--ph-ink);
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: Geist, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 15px; line-height: 1.35; -webkit-text-size-adjust: 100%;
 }
 .q-page {
@@ -14,14 +14,13 @@ body {
 }
 .q-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .q-title, .q-day, .q-sheet-title {
-  font-family: Fraunces, Georgia, "Noto Serif", serif; letter-spacing: -.02em;
-  font-weight: 600; margin: 0;
+  letter-spacing: -.02em; font-weight: 600; margin: 0;
 }
 .q-title { font-size: 28px; }
 .q-full { color: var(--ph-primary); font-weight: 600; text-decoration: none; font-size: 14px; }
 .q-muted { color: var(--ph-muted); }
 .q-small { font-size: 13px; }
-.q-num { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.q-num { font-family: "Geist Mono", ui-monospace, "Roboto Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
 
 .q-card {
   background: var(--ph-surface); border: 1px solid var(--ph-line); border-radius: 18px;
@@ -29,17 +28,17 @@ body {
 }
 .q-day { font-size: 17px; }
 .q-kcal { margin-top: 6px; font-size: 15px; }
-.q-kcal .q-num { font-size: 30px; font-weight: 600; }
+.q-kcal .q-num { font-size: 30px; font-weight: 500; letter-spacing: -.02em; }
 .q-unit { color: var(--ph-muted); }
-.q-bar { height: 8px; border-radius: 4px; background: var(--ph-track); margin: 8px 0 6px; overflow: hidden; }
-.q-bar > div { height: 100%; width: 0; background: var(--ph-primary); border-radius: 4px; transition: width .3s; }
+.q-bar { height: 4px; border-radius: 2px; background: var(--ph-track); margin: 8px 0 6px; overflow: hidden; }
+.q-bar > div { height: 100%; width: 0; background: var(--ph-primary); border-radius: 2px; transition: width .3s; }
 .q-bar.over > div { background: var(--ph-warn); }
 
 .q-entries { list-style: none; margin: 10px 0 0; padding: 0; }
 .q-entries:empty { display: none; }
 .q-entries li {
   display: flex; align-items: center; gap: 8px; padding: 7px 0;
-  border-top: 1px solid var(--ph-line); font-size: 14px;
+  border-top: 1px solid var(--ph-track); font-size: 14px;
 }
 .q-entry-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .q-entry-amount { color: var(--ph-muted); white-space: nowrap; }
@@ -66,7 +65,7 @@ body {
 .q-search {
   width: 100%; margin-top: 12px; padding: 11px 16px; font: inherit; font-size: 16px;
   color: var(--ph-ink); background: var(--ph-surface);
-  border: 1px solid var(--ph-line); border-radius: 22px; outline: none;
+  border: 1px solid var(--ph-line); border-radius: 14px; outline: none;
 }
 .q-search:focus { border-color: var(--ph-primary); }
 /* Tapped, the search comes to the top of the screen (toTop in quick.js), below
@@ -88,12 +87,12 @@ body {
 button.q-tile { cursor: pointer; }
 button.q-tile:active .q-photo { transform: scale(.96); }
 .q-photo {
-  width: 100%; aspect-ratio: 1; border-radius: 18px; object-fit: cover; display: block;
+  width: 100%; aspect-ratio: 1; border-radius: 14px; object-fit: cover; display: block;
   background: var(--ph-primary-soft);
 }
 .q-letter {
-  width: 100%; aspect-ratio: 1; border-radius: 18px; display: flex; align-items: center;
-  justify-content: center; color: white; font-size: 30px; font-weight: 600;
+  width: 100%; aspect-ratio: 1; border-radius: 14px; display: flex; align-items: center;
+  justify-content: center; font-size: 30px; font-weight: 600;
 }
 .q-emoji { font-size: 40px; font-weight: 400; }
 .q-thumb.q-emoji { font-size: 26px; }
@@ -143,7 +142,7 @@ body.q-locked { overflow: hidden; }
 .q-steps { display: flex; justify-content: center; gap: 24px; margin-top: 12px; }
 .q-round {
   width: 56px; height: 56px; border-radius: 28px; font-size: 28px; line-height: 1;
-  color: var(--ph-primary); background: none; border: 2px solid var(--ph-primary); cursor: pointer;
+  color: var(--ph-primary); background: none; border: 1px solid var(--ph-primary); cursor: pointer;
 }
 .q-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
 .q-chip {

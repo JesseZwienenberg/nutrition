@@ -14,29 +14,56 @@ from ..db import NutritionDB
 from ..nutrients import DISPLAY_NUTRIENTS, REFERENCE_KCAL, goal_scale, goal_units
 from ..ui import fmt
 
+# key, what the box is called for a screen reader, the word under it (the
+# same words as the chips on the totals pages, ui.ZONE_WORDS)
 _THRESHOLDS = [
-    ("unhealthy_low", "Unhealthy low"),
-    ("healthy_low", "Healthy low"),
-    ("ideal", "Ideal"),
-    ("healthy_high", "Healthy high"),
-    ("unhealthy_high", "Unhealthy high"),
+    ("unhealthy_low", "Unhealthy low", "Too low"),
+    ("healthy_low", "Healthy low", "Low"),
+    ("ideal", "Ideal", "Ideal"),
+    ("healthy_high", "Healthy high", "High"),
+    ("unhealthy_high", "Unhealthy high", "Too high"),
 ]
+_KEYS = [k for k, _, _ in _THRESHOLDS]
+_BAR_MARGIN = 0.12   # of the span between the outer two, shown beyond each of them
+
+
+def range_stops(values: dict[str, float]) -> list[float] | None:
+    """Where the five thresholds sit on the range bar, in percent from the
+    left: the outer two a little in from the ends, so "too low" and "too
+    high" have a piece of bar as well. None when they are not in order or
+    all the same: then there is no range to draw."""
+    v = [float(values.get(k) or 0) for k in _KEYS]
+    if any(a > b for a, b in zip(v, v[1:])) or v[4] <= v[0]:
+        return None
+    span = v[4] - v[0]
+    low = v[0] - span * _BAR_MARGIN
+    return [round((x - low) / (span * (1 + 2 * _BAR_MARGIN)) * 100, 1) for x in v]
+
+
+def _bar_style(values: dict[str, float]) -> str:
+    """The bar's bands as one gradient: too low, low, the healthy range, high,
+    too high, in the colours of the totals pages' bars."""
+    stops = range_stops(values)
+    if stops is None:
+        return "display:none"
+    a, b, _, d, e = stops
+    soft = lambda color, alpha=.45: theme.rgba(color, alpha)
+    bands = [(soft(theme.WARN), 0, a), (soft(theme.CAUTION), a, b),
+             (soft(theme.GOOD, .7), b, d), (soft(theme.ACCENT), d, e),
+             (soft(theme.WARN), e, 100)]
+    gradient = ",".join(f"{c} {x}% {y}%" for c, x, y in bands)
+    return ("display:block;position:relative;height:8px;border-radius:4px;"
+            f"margin-top:14px;background:linear-gradient(90deg,{gradient})")
 
 _UNIT_TEXT = {"g": "{unit} per day", "per_1000_kcal": "{unit} per 1,000 kcal",
               "pct_energy": "% of the day's kcal"}
 
 
-def _suffix(unit_of_nutrient: str, unit: str) -> str:
-    """Short enough for the number boxes; the choice above them says it in full."""
-    return {"per_1000_kcal": f"{unit_of_nutrient}/1000", "pct_energy": "%"}.get(
-        unit, unit_of_nutrient)
-
-
 def render(db: NutritionDB) -> None:
     with theme.page_shell("Goals", subtitle="What to aim for", active="goals"):
-        ui.label("For each nutrient, set the range from unhealthy-low through "
-                 "ideal to unhealthy-high. Switch on only what you want to "
-                 "track.").classes("ph-muted text-sm")
+        ui.label("For each nutrient, set the range from too low through "
+                 "ideal to too high; the bar shows it. Switch on only what you "
+                 "want to track.").classes("ph-muted text-sm")
         ui.label("A goal can also be set per 1,000 kcal or as a share of your "
                  "calories. Then it grows and shrinks with how much you eat "
                  "that day, so a big training day is not over its limits by "
@@ -50,7 +77,7 @@ def render(db: NutritionDB) -> None:
         grid = ui.element("div").classes("ph-grid w-full").style(
             "grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))")
         for n in DISPLAY_NUTRIENTS:
-            default = dict(zip((k for k, _ in _THRESHOLDS),
+            default = dict(zip(_KEYS,
                                n.default_thresholds or (0, 0, 0, 0, 0)))
             g = goals.get(n.key, {"enabled": 0, **default})
             unit = g.get("unit", "g")
@@ -78,16 +105,32 @@ def render(db: NutritionDB) -> None:
                                 f'aria-label="{n.label} goal set in"').classes(
                                 "grow").mark(f"goal-unit-{n.key}")
 
+                    else:
+                        ui.label(f"{n.unit} per day").classes(
+                            "ph-muted text-xs ph-num").style("margin-top:2px")
+
+                    bar = ui.element("div").classes("w-full").props(
+                        'aria-hidden="true"').mark(f"goal-bar-{n.key}")
+                    with bar:
+                        notch = ui.element("div").style("display:none")
+
                     inputs = {}
-                    with ui.row().classes("gap-2 w-full").style(
-                            "flex-wrap:wrap;margin-top:8px"):
-                        for key, label in _THRESHOLDS:
-                            inputs[key] = ui.number(
-                                label, value=as_set.get(key, 0) or 0,
-                                step=1 if unit == "g" else 0.5).props(
-                                f'outlined dense suffix="{_suffix(n.unit, unit)}"'
-                                ).classes("ph-num").style("flex:1 1 118px").mark(
-                                f"goal-{n.key}-{key}")
+                    with ui.element("div").classes("w-full").style(
+                            "display:grid;grid-template-columns:repeat(5,minmax(0,1fr));"
+                            "gap:6px;margin-top:10px"):
+                        for key, name, word in _THRESHOLDS:
+                            with ui.column().classes("gap-0 items-center").style(
+                                    "min-width:0"):
+                                inputs[key] = ui.number(
+                                    value=as_set.get(key, 0) or 0,
+                                    step=1 if unit == "g" else 0.5).props(
+                                    "outlined dense hide-bottom-space "
+                                    'input-class="text-center" '
+                                    f'aria-label="{n.label}: {name.lower()}"'
+                                    ).classes("ph-num ph-goal-box w-full").mark(
+                                    f"goal-{n.key}-{key}")
+                                ui.label(word).classes("ph-muted").style(
+                                    "font-size:10px;margin-top:3px;white-space:nowrap")
 
                     in_grams = ui.label("").classes("ph-muted text-xs").style(
                         "margin-top:6px").mark(f"goal-grams-{n.key}")
@@ -115,8 +158,16 @@ def render(db: NutritionDB) -> None:
                                        "bigger days, less on smaller ones.")
                         label.set_visibility(True)
 
-                    def refresh_warning(inputs=inputs, warning=warning) -> None:
+                    def refresh_warning(inputs=inputs, warning=warning, bar=bar,
+                                        notch=notch) -> None:
                         v = values(inputs)
+                        stops = range_stops(v)
+                        bar.style(replace=_bar_style(v))
+                        if stops:
+                            notch.style(
+                                replace=f"position:absolute;left:{stops[2]}%;top:-3px;"
+                                "width:2px;height:14px;margin-left:-1px;"
+                                f"border-radius:1px;background:{theme.INK}")
                         ordered = (v["unhealthy_low"] <= v["healthy_low"] <=
                                   v["ideal"] <= v["healthy_high"] <=
                                   v["unhealthy_high"])
@@ -141,8 +192,7 @@ def render(db: NutritionDB) -> None:
                             # two decimals in a relative unit, or 25 g comes back as 24.8
                             inp.value = round(float(inp.value or 0) * rate,
                                               1 if new == "g" else 2)
-                            inp.props(f'suffix="{_suffix(own, new)}" '
-                                      f'step={1 if new == "g" else 0.5}')
+                            inp.props(f'step={1 if new == "g" else 0.5}')
                         state["unit"] = new
                         save()
 
