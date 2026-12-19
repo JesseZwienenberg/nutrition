@@ -148,6 +148,83 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
   names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)
 
+## 6. Garmin, sleep and the monthly review
+
+From the brainstorm of 19 December 2026. Jesse is getting a Garmin Forerunner
+570 and will record padel, running, swimming, CrossFit, HYROX, fitness and
+walking (not the short bike rides to the supermarket). Each step is its own PR.
+
+1. **Month in review** (needs no watch). Once a month a strong model (Best)
+   looks at the month against the month before: what got better, what got
+   worse, what could improve, and how last month's suggestions went.
+   - A page of its own under More, one review per month. Written the first
+     time the page is opened after a month ends; an earlier month with a
+     button. Filed like the experiment verdict (a card kind with the month as
+     its subject), so each month is paid for once.
+   - The app does the sums; Claude gets finished numbers, never raw entries to
+     add up. For the month and the month before: each nutrient's mean, spread
+     and days per goal band, with the difference and its 95% interval; the
+     grade; weekdays against weekends; kinds of day; when he eats (first and
+     last bite, window); top foods and what came and went; what moves the
+     grade; alcohol (drinking days, glasses, the heaviest days); the weight
+     trend and energy estimate; experiments and their verdicts; how complete
+     the log is (days not fully logged, entries without a time); day notes;
+     About you and the goals. The watch's numbers come in step 5.
+   - It calls a difference real only when its interval says so, and says
+     "too small to tell" otherwise. Every number in its text must be one of
+     the facts; the app checks that before showing it.
+   - Cost (estimate): about 30,000 tokens in and 8,000 out (thinking
+     included) on Best, so about $0.30 a month at `chat.PRICES`.
+   - First tried by hand on the months already logged, from a backup, to see
+     which facts make a good analysis before building it.
+2. **The Weight page's interval.** From 16 December: in simulations its 95%
+   interval held the true energy use only 60–80% of the time, because the
+   day-to-day water swings in weight are not independent. Fix it before the
+   monthly review leans on it.
+3. **Garmin sync** (once the watch is there). Garmin's free Personal API, with
+   a key Jesse makes himself in Garmin Connect on the web (Settings →
+   Personal API Key), kept as a Cloud Run secret; Garmin's own Python client
+   (`garmin-connect-personal-api-python`). The app fetches a few times a day:
+   the daily summary (active and resting calories, steps), workouts (type,
+   start, duration, calories, average heart rate), sleep, overnight HRV and
+   resting heart rate, into new tables (an additive migration). A workout's
+   calories are shown, never added on top of the daily total, which already
+   holds them. A key lasts a year at most: the app warns before it runs out,
+   and when fetching fails.
+4. **The last seven days**: sleep, HRV, resting heart rate, training per sport
+   and steps next to what he ate (calories, carbs, protein, alcohol, last
+   bite), each against his own normal of the 30 days before. Rolling, not a
+   week that ends on Sunday. Where it lives (Home, the weekly review or a
+   page of its own) is still open.
+5. **The watch in the monthly review**: sleep, HRV, resting heart rate,
+   training per sport and steps join the facts.
+6. **Analyses, later, each its own PR:**
+   - Alcohol curve: overnight HRV and resting heart rate per glass, from his
+     own nights.
+   - Caffeine as a nutrient (a migration), then the hour after which coffee
+     costs him sleep.
+   - Late dinners: the last bite and the size of dinner against the night's
+     heart rate.
+   - Eating back workouts: what share of a hard day's burn shows up in the
+     next day's food.
+   - Moving less after hard days: steps and everyday movement the day after.
+   - Short nights against the next day's food.
+   - Fuel before a session: carbs and hours since the last meal before each
+     workout, against how it went (running pace at the same heart rate,
+     HYROX time, padel results).
+   - Running fitness: pace at a fixed heart rate on easy runs, against weight
+     and protein.
+   - Experiments with the watch's outcomes (HRV, resting heart rate, sleep,
+     running fitness), and coin-flip days: the app picks which days get the
+     change, so training blocks and seasons don't get mixed in.
+   - Per-sport calorie correction: does the watch overestimate padel more
+     than running?
+   - Scale jumps explained: salt, carbs and training load, water against fat.
+
+   With one person most patterns are noise. Big effects (alcohol on HRV)
+   should show within weeks; eating back and the per-sport correction take
+   months. The views show intervals and say "too early to tell".
+
 ## Done
 
 - **Home on desktop:** the cards sit in balanced columns at their own height, so none is stretched half empty; Goals shows every goal that is on (not calories: the Today ring has them). Phones look as before.
