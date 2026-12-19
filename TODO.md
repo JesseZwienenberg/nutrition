@@ -150,9 +150,9 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
 
 ## 6. Garmin, sleep and the monthly review
 
-From the brainstorm of 19 December 2026. Jesse is getting a Garmin Forerunner
-570 and will record padel, running, swimming, CrossFit, HYROX, fitness and
-walking (not the short bike rides to the supermarket). Each step is its own PR.
+From the brainstorm of 19 December 2026. Jesse has a Garmin Venu 4 and will
+record padel, running, swimming, CrossFit, HYROX, fitness and walking (not the
+short bike rides to the supermarket). Each step is its own PR.
 
 1. **Month in review** (needs no watch). Once a month a strong model (Best)
    looks at the month against the month before: what got better, what got
@@ -190,7 +190,10 @@ walking (not the short bike rides to the supermarket). Each step is its own PR.
    resting heart rate, into new tables (an additive migration). A workout's
    calories are shown, never added on top of the daily total, which already
    holds them. A key lasts a year at most: the app warns before it runs out,
-   and when fetching fails.
+   and when fetching fails. The Venu 4 has no HYROX profile; its Mixed
+   Session records runs and gym parts as one activity, so the sync keeps such
+   a session as one workout with its parts (check what the API returns for
+   it with his first real session).
 4. **The last seven days**: sleep, HRV, resting heart rate, training per sport
    and steps next to what he ate (calories, carbs, protein, alcohol, last
    bite), each against his own normal of the 30 days before. Rolling, not a
