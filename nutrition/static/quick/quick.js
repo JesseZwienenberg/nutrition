@@ -519,10 +519,13 @@
     steps.appendChild(button('q-round', '+', 'One portion more', function () { step(1); }));
     box.appendChild(steps);
 
+    // 1× sets one portion; the others multiply what is there (ui.AMOUNT_BUTTONS)
     var chips = el('div', 'q-chips');
-    [[1 / 3, '⅓'], [0.5, '½'], [1, '1×'], [1.5, '1½'], [2, '2×'], [3, '3×']].forEach(function (m) {
-      chips.appendChild(button('q-chip', m[1], null, function () {
-        s.grams = C.round(serving * m[0], 1);
+    [[1 / 3, '×⅓', 'A third of the amount'], [0.5, '×½', 'Half the amount'],
+     [null, '1×', 'One portion'], [2, '×2', 'Twice the amount'],
+     [3, '×3', 'Three times the amount']].forEach(function (m) {
+      chips.appendChild(button('q-chip', m[1], m[2], function () {
+        s.grams = m[0] === null ? C.gramsOf(1, serving) : C.times(s.grams, serving, m[0])[1];
         show(true, true);
       }));
     });

@@ -1755,12 +1755,8 @@ def _sheet_amount(db, state, sheet_state, body, dialog, refresh_all) -> None:
 
         with ui.row().classes("justify-center gap-2 w-full").style(
                 "margin-top:6px;flex-wrap:wrap"):
-            for mult, lbl in [(1 / 3, "⅓"), (0.5, "½"), (1, "1×"), (1.5, "1½"),
-                              (2, "2×"), (3, "3×")]:
-                ui.button(lbl, on_click=lambda m=mult: set_grams(size["serving"] * m)).props(
-                    "flat no-caps color=primary").style(
-                    f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
-                    "min-width:56px")
+            ui_.amount_buttons(lambda: sheet_state["grams"], lambda: size["serving"],
+                               set_grams)
 
     customize_area = ui.column().classes("w-full gap-1")
 
@@ -2036,12 +2032,8 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
 
                 with ui.row().classes("justify-center gap-2 w-full").style(
                         "margin-top:6px;flex-wrap:wrap"):
-                    for mult, lbl in [(1 / 3, "⅓"), (0.5, "½"), (1, "1×"),
-                                      (1.5, "1½"), (2, "2×"), (3, "3×")]:
-                        ui.button(lbl, on_click=lambda m=mult: set_grams(
-                            serving * m)).props("flat no-caps color=primary").style(
-                            f"background:{theme.PRIMARY_SOFT};border-radius:12px;"
-                            "min-width:56px")
+                    ui_.amount_buttons(lambda: state["grams"], lambda: serving,
+                                       set_grams)
 
                 if is_meal:
                     ui.button("Customize ingredients", on_click=to_customize).props(
