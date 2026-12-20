@@ -217,11 +217,14 @@ short bike rides to the supermarket). Each step is its own PR.
    keeps a session with parts as one workout, but whether the Venu's Mixed
    Session comes from the API that way is to be checked with his first real
    one (on hold, his call).
-4. **The last seven days**: sleep, HRV, resting heart rate, training per sport
-   and steps next to what he ate (calories, carbs, protein, alcohol, last
-   bite), each against his own normal of the 30 days before. Rolling, not a
-   week that ends on Sunday. Where it lives (Home, the weekly review or a
-   page of its own) is still open.
+4. **The last seven days.** Built (20 December) as the **Body** page (`/body`,
+   under More and on Home): sleep, HRV, resting heart rate, training, steps
+   and calories burned next to what he ate (calories, carbs, protein, alcohol,
+   last bite), each against his own normal of the 30 days before; rolling
+   (nights up to this morning, days up to yesterday). The normal shows after
+   14 days with a number. Also on the page: training per sport, burned and
+   eaten per day, the workouts of two weeks and the last seven nights. One
+   page for now; sleep or training get their own when there is more to show.
 5. **The watch in the monthly review**: sleep, HRV, resting heart rate,
    training per sport and steps join the facts.
 6. **Analyses, later, each its own PR:**

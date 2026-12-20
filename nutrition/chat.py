@@ -254,7 +254,7 @@ _PAGES = {"": "Home", "today": "Today", "library": "his food library (Foods)",
           "food": "the page of one food", "trends": "Trends", "goals": "Goals",
           "leaderboards": "Leaderboards", "compare": "Compare", "patterns": "Patterns",
           "plan": "Plan a day", "diary": "the Diary", "alcohol": "Alcohol",
-          "experiments": "Experiments", "week": "the Weekly review", "weight": "Weight",
+          "experiments": "Experiments", "week": "the Weekly review", "weight": "Weight", "body": "Body (the watch: sleep, training, calories burned)",
           "settings": "Settings"}
 
 

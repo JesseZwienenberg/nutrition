@@ -2419,6 +2419,58 @@ class NutritionDB:
                 top.append(row)
         return top
 
+    def garmin_range(self, start: str, end: str) -> dict:
+        """What the watch recorded from ``start`` to ``end``, in four queries
+        and without the raw records: ``days`` (the daily summaries), ``sleep``
+        and ``hrv`` (a night is filed under the day it ended on), each oldest
+        first, and ``workouts``: whole workouts that started in those days,
+        each with its ``parts`` (as ``garmin_workouts``)."""
+        between = (start, end)
+        rows = self.db.query(
+            "SELECT activity_id, parent_id, day, start_local, type_key, name, "
+            "duration_s, kcal, avg_hr FROM garmin_workouts WHERE day BETWEEN ? AND ? "
+            "OR parent_id IN (SELECT activity_id FROM garmin_workouts "
+            "WHERE day BETWEEN ? AND ?) "
+            "OR activity_id IN (SELECT parent_id FROM garmin_workouts "
+            "WHERE day BETWEEN ? AND ?) "
+            "ORDER BY start_local, activity_id", between * 3)
+        by_id = {r["activity_id"]: {**r, "parts": []} for r in rows}
+        workouts = []
+        for row in by_id.values():
+            parent = by_id.get(row["parent_id"])
+            if parent is not None:
+                parent["parts"].append(row)
+            elif start <= row["day"] <= end:
+                workouts.append(row)
+        return {
+            "days": self.db.query(
+                "SELECT day, active_kcal, resting_kcal, steps, resting_hr "
+                "FROM garmin_days WHERE day BETWEEN ? AND ? ORDER BY day", between),
+            "sleep": self.db.query(
+                "SELECT day, sleep_s, deep_s, light_s, rem_s, awake_s "
+                "FROM garmin_sleep WHERE day BETWEEN ? AND ? ORDER BY day", between),
+            "hrv": self.db.query(
+                "SELECT day, last_night_avg, status FROM garmin_hrv "
+                "WHERE day BETWEEN ? AND ? ORDER BY day", between),
+            "workouts": workouts,
+        }
+
+    def last_bites(self, start: str, end: str) -> dict[str, str]:
+        """Per day the time ("HH:MM") of the last thing eaten, for the days
+        that have a time on an entry; a time after midnight but before the
+        day's end is later than the evening. Days marked "not fully logged"
+        are left out: their last bite may be the one not logged."""
+        out: dict[str, str] = {}
+        for row in self.db.query(
+                "SELECT DISTINCT day, eaten_at FROM log_entries "
+                "WHERE day BETWEEN ? AND ? AND planned = 0 AND eaten_at IS NOT NULL "
+                "AND day NOT IN (SELECT day FROM day_flags WHERE partial = 1)",
+                (start, end)):
+            best = out.get(row["day"])
+            if best is None or clock.day_hours(row["eaten_at"]) > clock.day_hours(best):
+                out[row["day"]] = row["eaten_at"]
+        return out
+
     def garmin_stored(self) -> dict:
         """What is stored from the watch, in one query: ``days`` (days with a
         daily summary), their ``first`` and ``last`` day (None when there are
