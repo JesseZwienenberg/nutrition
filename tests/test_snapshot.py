@@ -105,6 +105,7 @@ def collect(db, ids) -> dict:
     out["log_summary_narrow"] = db.log_summary(day(3), day(2))
     out["logging_streak"] = db.logging_streak()
     out["alcohol_streaks"] = db.alcohol_streaks(start, end)
+    out["drinking_evenings"] = db.drinking_evenings()
     out["consumption_counts"] = db.consumption_counts(start, end)
     out["expanded_entries"] = [
         {"food": x["food"]["name"], "day": x["day"], "meal": x["meal"] and x["meal"]["name"],

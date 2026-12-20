@@ -223,6 +223,13 @@ short bike rides to the supermarket). Each step is its own PR.
 5. **The watch in the monthly review**: sleep, HRV, resting heart rate,
    training per sport and steps join the facts.
 6. **Analyses, later, each its own PR:**
+   - ~~Blood alcohol in promille through a night, from the drinks' own times,
+     the food around them and his body.~~ Done (20 December): "In your blood"
+     on the Alcohol page (`nutrition/bloodalcohol.py`); height, date of birth
+     and sex are his to fill in under Settings. Still open: it has no
+     measured number of his own to check against, so the band is as honest
+     as it gets; a breath or blood reading he types in one evening would pin
+     his own elimination rate.
    - ~~Alcohol curve: overnight HRV and resting heart rate per glass, from his
      own nights.~~ Done (20 December): "The night after" on the Alcohol page,
      over every night the watch has. It says "too early to tell" until there

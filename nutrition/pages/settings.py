@@ -7,7 +7,8 @@ from nicegui import run, ui
 
 from nutrition.core import theme, timing
 
-from .. import backlog, cards, chat, clock, daytypes, garmin_sync, planner, settings
+from .. import (backlog, bloodalcohol, cards, chat, clock, daytypes,
+                garmin_sync, planner, settings)
 from .. import ui as ui_
 from ..db import NutritionDB
 
@@ -278,6 +279,71 @@ def _garmin_card(db: NutritionDB) -> None:
             body()
 
 
+_SEX_TEXT = {
+    "male": ("Man", ""),
+    "female": ("Woman", ""),
+}
+
+
+def _body_card(db: NutritionDB) -> None:
+    """Height, date of birth and sex. Only the blood-alcohol estimate on the
+    Alcohol page uses them: it needs how much water your body holds, which
+    takes all four of weight (from your weigh-ins), height, age and sex."""
+    with theme.card(pad=20, cls="w-full"):
+        ui.label("Your body").classes("ph-display text-xl")
+        ui.label("Your height and date of birth. The app uses them in one "
+                 "place: the blood-alcohol estimate on the Alcohol page, "
+                 "which works out how much water your body holds from your "
+                 "weight, height, age and sex. Your weight it already has "
+                 "from your weigh-ins.").classes(
+            "ph-muted text-sm").style("margin-bottom:10px")
+
+        @ui.refreshable
+        def rows() -> None:
+            height = settings.height_cm(db)
+            born = settings.birth_date(db)
+            ui.label("Height in cm").classes("text-sm")
+            # Not ui.number with min/max: that clamps a typo without saying so
+            # (804 kg became 400 once). It is validated in Python instead.
+            height_box = ui.input(
+                value=("" if height is None else f"{height:g}")).props(
+                'outlined dense inputmode=decimal aria-label="Height in cm"'
+                ).style("width:160px").mark("height-box")
+            ui.label("Date of birth").classes("text-sm").style("margin-top:10px")
+            born_box = ui.input(value=born or "", placeholder="1997-04-23").props(
+                'outlined dense aria-label="Date of birth"').style(
+                "width:200px").mark("birth-box")
+
+            def save() -> None:
+                try:
+                    settings.set_height_cm(db, height_box.value)
+                    settings.set_birth_date(db, born_box.value)
+                except ValueError as problem:
+                    ui.notify(str(problem), type="negative")
+                    return
+                rows.refresh()
+                ui.notify("Saved", type="positive")
+
+            ui.button("Save", on_click=save).props(
+                "flat no-caps dense color=primary").style(
+                "margin:8px 0 2px -6px").mark("body-save")
+            if height is not None and born is not None:
+                age = bloodalcohol.age_on(born, clock.today_iso())
+                ui.label(f"That makes you {age:.0f}.").classes(
+                    "ph-muted text-sm").mark("body-summary")
+            else:
+                ui.label("Both are needed before the estimate can be "
+                         "shown.").classes("ph-muted text-sm").mark(
+                    "body-summary")
+
+        rows()
+        ui.label("Sex").classes("text-sm").style("margin-top:14px")
+        ui.label("Which of the two body-water equations to use. They were "
+                 "fitted on men and on women separately.").classes(
+            "ph-muted text-sm")
+        _choice(db, "sex", _SEX_TEXT)
+
+
 def render(db: NutritionDB) -> None:
     with theme.page_shell("Settings", subtitle="How the app behaves",
                           active="settings"):
@@ -319,6 +385,7 @@ def render(db: NutritionDB) -> None:
                           on_change=save_day_end).props(
                     'outlined dense aria-label="When your day ends"').style(
                     "width:160px").mark("setting-day_end")
+            _body_card(db)
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Kinds of day").classes("ph-display text-xl")
                 ui.label("The labels you can give a day on Today, to compare "

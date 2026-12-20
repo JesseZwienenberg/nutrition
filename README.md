@@ -251,6 +251,21 @@ everything else.
   training per sport, burned and eaten per day, your workouts and your nights.
   The watch's calories are its own estimate; the page shows them and draws no
   conclusion.
+- **Alcohol** — kept out of the way of everything else: grams and glasses
+  over time, drinking days, alcohol-free streaks, by weekday, and which
+  drinks it came from. **The night after** compares your watch's night with
+  the glasses of the evening before. **In your blood** estimates how much
+  alcohol was still in your blood through a night, in promille (a gram per
+  litre of blood, the way Dutch law measures it), from the drinks you logged
+  *with a time*, what you ate around them and your own body: your weight
+  from your weigh-ins, and your height, date of birth and sex from Settings.
+  Step back through your nights with the arrows; the curve shows the peak,
+  where you are now if it is tonight, and when it is back to nothing, with a
+  band for how much a faster or slower liver would change it. Drinks logged
+  without a time cannot be placed on a curve and are named under it rather
+  than given a time they never had. **How this is worked out** spells out
+  every number it used. It is a model, not a breathalyser: it is for looking
+  back at a night, and the band is wide for a reason.
 - **Diary** — everything you ate, a card per day with its grade, newest first
   (until 20:00 today's grade has the same calm look as on Today); a day marked
   not fully logged says so with its date. **Go to a date** jumps back. The
@@ -273,6 +288,10 @@ everything else.
   **Day grade**: the classic formula or the new one (a miss far past the
   unhealthy edge counts less and less). Both are saved with your data, so they
   are the same on every device, and you can switch back at any time.
+  **Your body**: your height, date of birth and sex. Only the blood-alcohol
+  estimate on the Alcohol page uses them — it works out how much water your
+  body holds, which takes your weight (it has that from your weigh-ins),
+  height, age and sex.
 
 ### On your phone
 

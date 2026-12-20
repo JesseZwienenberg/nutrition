@@ -37,6 +37,9 @@ nutrition/review.py      the weekly review                                      
 nutrition/body.py        weight trend and energy-use estimate                       pure
 nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/alcoholcurve.py  the night after a drink: the watch's HRV and resting heart rate per glass  pure
+nutrition/bloodalcohol.py  how much alcohol is still in his blood, in promille: Watson body water ->
+                         Widmark r, a stomach that food slows, a liver with Michaelis-Menten
+                         kinetics (so first-pass metabolism falls out), a band   pure
 nutrition/assistant.py   read-only look-ups the assistant may call                 uses db
 nutrition/chat.py        the conversation with Claude (tool loop, monthly budget)   uses db, no UI
 nutrition/chat_simple.py   a simple message ("nog banaan", "3 pannenkoeken gisteren") read without AI: a card, or None and then Claude answers  uses db, no UI
@@ -133,7 +136,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, in groups side by side, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers and its card's values are estimated, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_ingredient_portions.py` (Customize ingredients: each one in grams or its own portions, the rows not drawn again while he types), `test_alcoholcurve.py` (the night after a drink: which evening a night belongs to, the groups, the intervals, the Alcohol page with and without a watch), `test_monthly.py` (the month in review: the facts, every number one of them, once a month by Best, the page), `test_body_page.py` (the Body page: the last seven days against the 30 before, what the watch recorded in a range, the last bite, burned and eaten per day), `test_garmin.py` (the watch: key and token, the endpoints, the parsers, the tables, when it syncs, the Settings card, workouts on Today), `test_meal_choices.py` (a meal with choices per ingredient: the builder, picking a kind on Today and a food's page, last time's kinds, one or more, what comes along, merging a meal into another), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, in groups side by side, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers and its card's values are estimated, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_ingredient_portions.py` (Customize ingredients: each one in grams or its own portions, the rows not drawn again while he types), `test_alcoholcurve.py` (the night after a drink: which evening a night belongs to, the groups, the intervals, the Alcohol page with and without a watch), `test_bloodalcohol.py` (the promille in his blood: Watson and r, the curve against what the drinking experiments measured, that the body loses beta an hour, food lowering and delaying the peak, the band, drinks without a time, the nights with times, the page), `test_monthly.py` (the month in review: the facts, every number one of them, once a month by Best, the page), `test_body_page.py` (the Body page: the last seven days against the 30 before, what the watch recorded in a range, the last bite, burned and eaten per day), `test_garmin.py` (the watch: key and token, the endpoints, the parsers, the tables, when it syncs, the Settings card, workouts on Today), `test_meal_choices.py` (a meal with choices per ingredient: the builder, picking a kind on Today and a food's page, last time's kinds, one or more, what comes along, merging a meal into another), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -668,6 +671,39 @@ What the tests are:
   numbers changed a little (the repo is public; keep it that way for new samples). How
   they differ from the examples is in `garmin.py`'s docstring. Not seen yet: a Mixed
   Session (his HYROX), i.e. whether its parts come as activities with `parentId`.
+- **Blood alcohol (20 December).** `bloodalcohol.py` (pure) estimates the
+  promille in his blood through a night, for "In your blood" on the Alcohol
+  page. Built to be right rather than careful: it comes out **below** a plain
+  Widmark number, which is the cautious one, and the page says in so many
+  words that it is for looking back at a night and not for deciding anything.
+  The model is one compartment with a stomach in front and a liver on the way
+  out, a minute at a time: a drink leaves the stomach at `ka`, which food in
+  the stomach slows (`KA_FASTED` to `KA_FED`, from what he logged with a
+  time, draining at `STOMACH_KCAL_PER_H`); what leaves it reaches the liver
+  with the portal blood, so the liver sees `C + flux / LIVER_FLOW` and a
+  well-stirred Michaelis-Menten liver (`_liver_out`) takes its share before
+  the body does. First-pass metabolism is therefore not a fudge factor:
+  slow absorption means a small flux the liver can take most of (about half
+  of one beer with a meal, a few per cent of the same beer on an empty
+  stomach, which is what the drinking experiments measured). `_vmax` is
+  solved so the whole body loses exactly `BETA` (0.15 g/L/h) at
+  `REFERENCE_BAC`, because `BETA` was measured on whole people and `Vmax`
+  belongs to a liver that sees less than they do: `Vmax = BETA x volume`
+  made the body a tenth too slow (`test_the_body_loses_about_beta_an_hour`).
+  `r` is Watson's total body water over `BLOOD_WATER x weight`, so it needs
+  weight (the `body.trend` value for that day, not one morning's reading),
+  height, age and sex. The band is `BETA_LOW`/`BETA_HIGH` with Watson's own
+  scatter, and `curve` never draws it narrower than the middle line.
+  A promille is a gram per litre of blood (Dutch law); `per_mille_by_mass`
+  gives the g/kg reading. Height and date of birth are free-text settings
+  (`settings.height_cm`, `birth_date`, `body_for`; no migration) with a
+  `sex` choice, entered under Settings → Your body and validated in Python,
+  never with `ui.number`'s silent clamp. `db.drinking_evenings` lists the
+  nights that have a drink *with a time*; an entry without one is never
+  given one (see `log_entries.eaten_at`) and the page says how much it is
+  leaving out. The evening before always comes along, because a drink at
+  23:30 is still in the blood after midnight and sits on the day before.
+  Tests: `tests/test_bloodalcohol.py`.
 - **The Body page (20 December)** (`pages/body.py`, `/body`): the watch next to the
   food, in seven queries (`db.garmin_range`: four, no raw records; `daily_totals_range`
   with partial days, `partial_days`, `db.last_bites`). "The last seven days" compares a

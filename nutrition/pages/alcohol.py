@@ -12,7 +12,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import alcoholcurve, clock
+from .. import alcoholcurve, bloodalcohol, body as body_maths, clock, settings
+from .. import db as _db
 from ..db import NutritionDB
 from ..nutrients import (ALCOHOL_KCAL_PER_G, BY_KEY, DRINKING_DAY_MIN_G,
                          STANDARD_GLASS_G)
@@ -25,6 +26,8 @@ _DAILY_CHART_MAX_DAYS = 90  # beyond this, chart by week instead — a year of
                             # daily bars is unreadable
 
 _ALCOHOL = BY_KEY["alcohol_g"]
+_EVENINGS = 90            # how far back the night-by-night chooser goes
+_CHART_MINUTES = 5        # one point per this many minutes on the curve
 _GLASS = SimpleNamespace(unit="glasses")
 _WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -49,6 +52,217 @@ def _relative_day(day: str) -> str:
     if delta < 7:
         return f"{delta} days ago"
     return f"{d:%d %b %Y}"
+
+
+def _evening_label(day: str) -> str:
+    d = date.fromisoformat(day)
+    delta = (clock.today() - d).days
+    if delta == 0:
+        return "Tonight"
+    if delta == 1:
+        return "Last night"
+    return f"{d:%a %d %b}"
+
+
+def _blood_curve(db: NutritionDB, day: str,
+                 person: bloodalcohol.Body) -> bloodalcohol.Curve:
+    """The modelled blood alcohol for the night of ``day``. One query.
+
+    The evening before comes along: a drink at 23:30 is still in the blood
+    after midnight, and with the day ending at midnight that drink sits on
+    the day before this one."""
+    before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    entries = db.entries_for_range(before, day)
+    drinks, meals, untimed_g, untimed = bloodalcohol.from_entries(
+        entries, day, before)
+    now = (clock.day_hours(_db._clock())
+           if day == clock.today_iso() else None)
+    return bloodalcohol.curve(drinks, meals, person, now_hours=now,
+                              untimed_g=untimed_g, untimed_count=untimed,
+                              every_minutes=_CHART_MINUTES)
+
+
+def _promille(value: float) -> str:
+    return f"{value:.2f}"
+
+
+def _blood_chart(curve: bloodalcohol.Curve) -> None:
+    """The night's curve with the band around it: the middle line is the
+    model's best guess, the band what a slower or faster liver in a slightly
+    different body would have given."""
+    labels = [bloodalcohol.clock_label(h) for h in curve.hours]
+    low = [round(v, 3) for v in curve.low]
+    span = [round(h - l, 3) for h, l in zip(curve.high, curve.low)]
+    band = {"type": "line", "stack": "band", "symbol": "none",
+            "lineStyle": {"width": 0}, "silent": True, "tooltip": {"show": False}}
+    marks: list[dict] = [{"yAxis": bloodalcohol.DRIVING_LIMIT,
+              "label": {"formatter": f"{bloodalcohol.DRIVING_LIMIT:.1f}",
+                        "fontSize": 10, "color": theme.MUTED,
+                        "position": "insideEndTop"},
+              "lineStyle": {"color": theme.rgba(theme.MUTED, .55),
+                            "type": "dashed", "width": 1}}]
+    if (curve.now_at is not None and curve.hours
+            and curve.hours[0] <= curve.now_at <= curve.hours[-1]):
+        closest = min(range(len(curve.hours)),
+                      key=lambda i: abs(curve.hours[i] - curve.now_at))
+        marks.append({"xAxis": labels[closest],
+                      "label": {"formatter": "now", "fontSize": 10,
+                                "color": theme.MUTED},
+                      "lineStyle": {"color": theme.rgba(theme.PRIMARY, .7),
+                                    "width": 1.5}})
+    ui.echart({
+        # {c2} is the middle line: the two series before it are the band,
+        # which is drawn as a stack and must not be what the tooltip reads
+        "tooltip": {"trigger": "axis", "formatter": "{b}<br/>{c2} \u2030"},
+        "grid": {"left": 6, "right": 14, "top": 18, "bottom": 24,
+                 "containLabel": True},
+        "xAxis": {"type": "category", "data": labels, "boundaryGap": False,
+                  "axisLabel": {"fontSize": 10, "color": theme.MUTED,
+                                "hideOverlap": True},
+                  "axisTick": {"show": False}},
+        "yAxis": {"type": "value", "min": 0,
+                  "axisLabel": {"fontSize": 10},
+                  "splitLine": {"lineStyle": {"color": theme.LINE}}},
+        "series": [
+            {**band, "data": low, "areaStyle": {"opacity": 0}},
+            {**band, "data": span,
+             "areaStyle": {"color": theme.rgba(_ALCOHOL.color, .16)}},
+            {"type": "line", "name": "Blood alcohol", "symbol": "none",
+             "smooth": True, "data": [round(v, 3) for v in curve.level],
+             "lineStyle": {"color": _ALCOHOL.color, "width": 2.5},
+             "itemStyle": {"color": _ALCOHOL.color},
+             "markLine": {"silent": True, "symbol": "none", "data": marks}},
+        ],
+    }).classes("w-full").style("height:260px")
+
+
+def _blood_stats(curve: bloodalcohol.Curve) -> None:
+    with stat_grid():
+        if curve.now is not None:
+            stat("Right now", _promille(curve.now), "\u2030")
+        stat("Peak", _promille(curve.peak), "\u2030")
+        if curve.peak_at is not None:
+            stat("Peak at", bloodalcohol.clock_label(curve.peak_at), "")
+        if curve.clears_at is not None:
+            stat("Back to nothing", bloodalcohol.clock_label(curve.clears_at), "")
+        stat("Alcohol in", fmt(curve.alcohol_g, "g"), "g")
+        stat("Glasses", fmt(_glasses(curve.alcohol_g), "glass"), "glasses")
+
+
+def _how_it_works(curve: bloodalcohol.Curve,
+                  person: bloodalcohol.Body) -> None:
+    """What the model used, so a number on the page can be checked against
+    it rather than believed."""
+    with ui.expansion("How this is worked out").classes("w-full").props(
+            "dense"):
+        lines = [
+            f"Your body that day: {curve.weight_kg:.1f} kg (the weight "
+            f"trend, not one morning), {person.height_cm:.0f} cm, "
+            f"{person.age:.0f} years. Total body water "
+            f"{bloodalcohol.total_body_water(curve.weight_kg, person.height_cm, person.age, person.sex):.1f} L "
+            f"(Watson), so a distribution factor of {curve.r:.3f} L/kg and "
+            f"{person.volume():.1f} L for the alcohol to spread through.",
+            "Each drink waits in your stomach and is taken up the slower "
+            "the more food is in there; what you logged with a time feeds "
+            "that. On the way out it passes the liver, which takes its share "
+            "before the rest of you sees it, so a drink with dinner gives a "
+            "lower peak than the same drink on an empty stomach.",
+            f"Removal is {bloodalcohol.BETA:.2f} g/L per hour once the "
+            f"liver is saturated. Nobody has measured yours, and across "
+            f"people it runs {bloodalcohol.BETA_LOW:.2f} to "
+            f"{bloodalcohol.BETA_HIGH:.2f}: that, with the scatter in the "
+            f"body-water equation, is the band around the line.",
+            "A promille here is a gram of alcohol per litre of blood, the "
+            "way Dutch law measures it. Read as grams per kilogram of "
+            f"blood the peak would be "
+            f"{bloodalcohol.per_mille_by_mass(curve.peak):.2f} instead.",
+        ]
+        for line in lines:
+            ui.label(line).classes("text-sm ph-muted").style("margin-top:6px")
+
+
+def _in_your_blood(db: NutritionDB) -> None:
+    """The night's blood-alcohol curve, with the arrows to step back through
+    the nights. Four queries at build (the nights with a time, the weigh-ins,
+    his height and his date of birth) and one for each night drawn."""
+    evenings = db.drinking_evenings(_EVENINGS)
+    trend = body_maths.trend(db.weights())
+    height, born = settings.height_cm(db), settings.birth_date(db)
+    sex = settings.get(db, "sex")
+    state = {"at": 0}
+
+    def person_on(day: str) -> bloodalcohol.Body | None:
+        return bloodalcohol.body_from(height, born, sex,
+                                      bloodalcohol.weight_on(trend, day), day)
+
+    ui.label("In your blood").classes("ph-display text-xl").style(
+        "margin-top:22px")
+    with theme.card(pad=20, cls="w-full"):
+        ui.label("What the drinks you logged with a time, the food around "
+                 "them and your own body add up to, in promille (a gram of "
+                 "alcohol per litre of blood). An estimate from a model, not "
+                 "a breathalyser: for looking back at a night, never for "
+                 "deciding whether to drive.").classes("text-sm ph-muted")
+        if height is None or not born:
+            with ui.column().classes("w-full gap-1").style("margin-top:14px"):
+                ui.label("It needs your height and date of birth (and a "
+                         "weigh-in) to work out how much water your body "
+                         "holds.").classes("text-sm")
+                ui.link("Fill them in under Settings", "/settings").classes(
+                    "text-sm").mark("blood-settings-link")
+            return
+        if not evenings:
+            ui.label("No drink logged with a time yet. What you log on the "
+                     "day itself keeps its time; a drink added to an "
+                     "earlier day has none, and the app never invents "
+                     "one.").classes("text-sm").style("margin-top:14px")
+            return
+
+        holder = ui.column().classes("w-full gap-0").style("margin-top:10px")
+
+        def draw() -> None:
+            holder.clear()
+            day = evenings[state["at"]]
+            person = person_on(day)
+            with holder:
+                with ui.row().classes("items-center w-full no-wrap").style(
+                        "gap:8px"):
+                    ui.button(icon="chevron_left", color=None,
+                              on_click=lambda: step(1)).props(
+                        'flat dense aria-label="An earlier night"').set_enabled(
+                        state["at"] < len(evenings) - 1)
+                    ui.label(_evening_label(day)).classes(
+                        "font-semibold").mark("blood-day")
+                    ui.button(icon="chevron_right", color=None,
+                              on_click=lambda: step(-1)).props(
+                        'flat dense aria-label="A later night"').set_enabled(
+                        state["at"] > 0)
+                if person is None:
+                    ui.label("No weigh-in to go with that night yet.").classes(
+                        "text-sm ph-muted").mark("blood-no-weight")
+                    return
+                curve = _blood_curve(db, day, person)
+                if not curve.any_drinks:
+                    ui.label("Nothing with a time to go on for that "
+                             "night.").classes("text-sm ph-muted")
+                    return
+                _blood_chart(curve)
+                _blood_stats(curve)
+                if curve.untimed_count:
+                    ui.label(
+                        f'{curve.untimed_count} drink'
+                        f'{"" if curve.untimed_count == 1 else "s"} that day '
+                        f'({fmt(_glasses(curve.untimed_g), "glass")} glasses) '
+                        "had no time on them, so they are not on this "
+                        "curve.").classes("text-sm ph-muted").style(
+                        "margin-top:10px").mark("blood-untimed")
+                _how_it_works(curve, person)
+
+        def step(by: int) -> None:
+            state["at"] = min(max(state["at"] + by, 0), len(evenings) - 1)
+            draw()
+
+        draw()
 
 
 def _night_after(db: NutritionDB) -> None:
@@ -95,6 +309,8 @@ def render(db: NutritionDB) -> None:
                           "days over time", active="alcohol"):
         range_row = ui.row().classes("w-full")
         stats_holder = stat_grid().style("margin-top:18px")
+
+        _in_your_blood(db)
 
         ui.label("Over time").classes("ph-display text-xl").style(
             "margin-top:22px")
