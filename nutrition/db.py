@@ -759,7 +759,7 @@ class NutritionDB:
     def meal_components(self, meal_id: int) -> list[dict]:
         return self.db.query(
             """SELECT mc.food_id, mc.grams, f.name, f.image_path,
-                      p.name AS group_name
+                      f.serving_grams, f.serving_label, p.name AS group_name
                FROM meal_components mc JOIN foods f ON f.id = mc.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE mc.meal_id = ? ORDER BY mc.id""", (meal_id,))
@@ -1234,7 +1234,7 @@ class NutritionDB:
     def entry_components(self, entry_id: int) -> list[dict]:
         return self.db.query(
             """SELECT lec.food_id, lec.grams, f.name, f.image_path,
-                      p.name AS group_name
+                      f.serving_grams, f.serving_label, p.name AS group_name
                FROM log_entry_components lec JOIN foods f ON f.id = lec.food_id
                LEFT JOIN products p ON p.id = f.group_id
                WHERE lec.entry_id = ? ORDER BY lec.id""", (entry_id,))
@@ -2287,7 +2287,7 @@ class NutritionDB:
     def saved_plan_item_components(self, item_id: int) -> list[dict]:
         return self.db.query(
             """SELECT spic.food_id, spic.grams, f.name, f.image_path,
-                      p.name AS group_name
+                      f.serving_grams, f.serving_label, p.name AS group_name
                FROM saved_plan_item_components spic
                JOIN foods f ON f.id = spic.food_id
                LEFT JOIN products p ON p.id = f.group_id

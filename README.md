@@ -89,7 +89,8 @@ everything else.
   the amount you used last time; type to search your whole library, or pick
   **Again from yesterday** to tick several of yesterday's foods at once. Tap a
   logged item to see its nutrients, change the grams, move, copy or remove it;
-  after removing, **Undo** stays on screen for a few seconds. What you log
+  for a meal, **Customize ingredients** sets each ingredient in grams or in
+  its own portions ("3 × 35 g"), whichever is easier. After removing, **Undo** stays on screen for a few seconds. What you log
   on the day itself gets the time you logged it; tap an entry to correct or
   clear its **Eaten at** time. The **day grade** is for what you have logged
   so far, as if you ate nothing more that day, so it starts low and climbs as

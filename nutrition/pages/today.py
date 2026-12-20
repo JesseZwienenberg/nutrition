@@ -1645,7 +1645,9 @@ def _add_ingredient_button(db, comps: list[dict], sync, on_added) -> None:
         comps.append({"food_id": food["id"],
                       "grams": float(food["serving_grams"] or 100),
                       "name": food["name"], "group_name": food["group_name"],
-                      "image_path": food["image_path"]})
+                      "image_path": food["image_path"],
+                      "serving_grams": food["serving_grams"],
+                      "serving_label": food["serving_label"]})
         on_added()
 
     ui.button("Add ingredient", icon="add",
@@ -2162,8 +2164,11 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                     "flat no-caps dense color=primary").classes("w-full").style(
                     "margin-top:6px")
 
-        def on_change(_rebuild: bool) -> None:
-            draw_customize()
+        def on_change(rebuild: bool) -> None:
+            # an amount follows what is typed (``comps`` is already up to
+            # date): redrawing then would take the field away mid-typing
+            if rebuild:
+                draw_customize()
 
         def to_customize() -> None:
             state["customize"] = True
@@ -2283,5 +2288,5 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                          on_click=lambda: move_or_copy("copy")).props(
                     "flat no-caps dense color=dark").tooltip("Copy to another day")
             ui.button("Save", icon="check", on_click=save).props(
-                "unelevated no-caps color=primary")
+                "unelevated no-caps color=primary").mark("entry-save")
     dialog.open()
