@@ -85,6 +85,8 @@ LIVER_FLOW = 81.0            # litres of blood through the liver per hour
 REFERENCE_BAC = 0.8          # g/L: where beta is calibrated (see _vmax)
 STEP_MINUTES = 1.0
 CLEAR_BELOW = 0.02           # g/L: below this, call it nothing
+NIGHT_FROM = 6.0             # a day whose drinking stops before this hour was
+                             # the small hours of the night before, not a night
 ENDS_BELOW = 0.002           # g/L: and below this, stop running the model
 AFTER_CLEAR = 0.5            # hours of chart to keep past "back to nothing"
 BEFORE_FIRST = 0.25          # and to keep before the night's first drink
@@ -126,6 +128,7 @@ class Drink:
     hours: float                  # when, in hours from the start of the day
     alcohol_g: float
     name: str = ""
+    on_day: bool = True           # logged on the day itself, not a neighbour's
 
 
 @dataclass
@@ -167,6 +170,7 @@ class Curve:
     r: float = 0.0
     weight_kg: float = 0.0
     began: float = 0.0                # the night's first drink
+    until: float = math.inf           # and where the next night starts
     peak: float = 0.0
     peak_at: float | None = None
     clears_at: float | None = None        # middle line back under CLEAR_BELOW
@@ -295,18 +299,24 @@ def _at(hours: list[float], level: list[float], when: float) -> float | None:
     return 0.0
 
 
-def _clears(hours: list[float], level: list[float],
-            after: float) -> float | None:
-    """When the blood comes back under ``CLEAR_BELOW`` for good, or None
-    while it never does inside the run.
+def _clears(hours: list[float], level: list[float], after: float,
+            began: float = -math.inf, until: float = math.inf) -> float | None:
+    """When the blood comes back under ``CLEAR_BELOW`` for good within the
+    night ``began``..``until``, or None while it never does.
 
-    Counted from the peak, never from the last drink: for the hour before
-    the first glass has worked through, the level is under that mark on the
-    way up, which is not the same thing at all."""
-    if not hours:
+    Counted from that night's own peak, never from the last drink: for
+    the hour before the first glass has worked through, the level is
+    under that mark on the way up, which is not the same thing at all.
+    And never from the peak of the whole run, which can belong to the
+    night before: on 16 December that put "back to nothing" at 22:30,
+    three quarters of an hour *before* the peak it reported, and cut the
+    chart off while the line was still climbing (Jesse, 20 December).
+    """
+    window = [(t, v) for t, v in zip(hours, level) if began - 1e-9 <= t < until]
+    if not window:
         return None
-    top = max(range(len(level)), key=lambda i: level[i])
-    for t, value in zip(hours[top:], level[top:]):
+    top = max(range(len(window)), key=lambda i: window[i][1])
+    for t, value in window[top:]:
         if t >= after and value < CLEAR_BELOW:
             return t
     return None
@@ -338,12 +348,10 @@ def curve(drinks: list[Drink], meals: list[Meal], body: Body, *,
     # which of them are this night's: the evening before is simulated so that
     # a drink at 23:30 carries over, but an afternoon that had worn off long
     # before is another night (``_night_from``)
-    on_the_day = [d.hours for d in every if d.hours >= 0]
-    began = _night_from(hours, level, every,
-                        on_the_day[0] if on_the_day else every[-1].hours)
-    out.drinks = [d for d in every if d.hours >= began - 1e-9]
+    began, until = the_night(hours, level, every)
+    out.drinks = [d for d in every if began - 1e-9 <= d.hours < until]
     out.alcohol_g = sum(d.alcohol_g for d in out.drinks)
-    out.began = began
+    out.began, out.until = began, until
     # the band: the slowest liver in the smallest body is the highest curve.
     # Each run ends when its own blood is empty, so each keeps its own hours.
     high_hours, high = run(drinks, meals, body, beta=BETA_LOW,
@@ -357,45 +365,63 @@ def curve(drinks: list[Drink], meals: list[Meal], body: Body, *,
                for t, value in zip(out.hours, out.level)]
     out.high = [max(_at(high_hours, high, t) or 0.0, value)
                 for t, value in zip(out.hours, out.level)]
-    # the peak of this night, not of anything the day before held
-    night = [i for i, t in enumerate(hours) if t >= began - 1e-9] or [0]
+    # the peak of this night, not of anything the days around it held
+    night = [i for i, t in enumerate(hours)
+             if began - 1e-9 <= t < until] or [0]
     top = max(night, key=lambda i: level[i])
     out.peak, out.peak_at = level[top], hours[top]
     last_drink = out.drinks[-1].hours
-    out.clears_at = _clears(hours, level, last_drink)
-    out.clears_at_high = _clears(high_hours, high, last_drink)
+    out.clears_at = _clears(hours, level, last_drink, began, until)
+    out.clears_at_high = _clears(high_hours, high, last_drink, began, until)
     if now_hours is not None:
         out.now_at = now_hours
         out.now = _at(hours, level, now_hours)
         out.now_low = _at(low_hours, low, now_hours)
         out.now_high = _at(high_hours, high, now_hours)
-    _trim(out, hours[-1], began)
+    _trim(out, hours[-1], began, until)
     return out
 
 
-def _night_from(hours: list[float], level: list[float],
-                drinks: list[Drink], from_hours: float) -> float:
-    """The first drink of the drinking that ``from_hours`` belongs to.
+def _stretches(hours: list[float], level: list[float],
+               drinks: list[Drink]) -> list[tuple[float, float]]:
+    """Each stretch of drinking as (its first drink, the next stretch's
+    first drink), the last one open-ended.
 
-    The previous evening is always simulated, because a drink at 23:30 is
-    still in the blood after midnight. But a session the *afternoon*
-    before, long worn off, is a different night, and putting it on this
-    one stretched the chart over thirty empty hours and reported its peak
-    as tonight's (Jesse, 20 December). So a drink taken while the blood
-    was already clear starts a new night, and the curve shows the one
-    ``from_hours`` is part of.
+    A drink taken while the blood was already clear starts a new stretch.
     """
-    start = drinks[0].hours
-    for drink in drinks:
-        if drink.hours > from_hours + 1e-9:
-            break
+    firsts = []
+    for i, drink in enumerate(drinks):
         before = _at(hours, level, drink.hours - 1.0 / 60)
-        if drink.hours > drinks[0].hours and before is not None and before < CLEAR_BELOW:
-            start = drink.hours
-    return start
+        if i == 0 or (before is not None and before < CLEAR_BELOW):
+            firsts.append(drink.hours)
+    return [(first, firsts[i + 1] if i + 1 < len(firsts) else math.inf)
+            for i, first in enumerate(firsts)]
 
 
-def _trim(out: Curve, ends: float, began: float) -> None:
+def the_night(hours: list[float], level: list[float],
+              drinks: list[Drink]) -> tuple[float, float]:
+    """The stretch of drinking the day's own drinks belong to: from its
+    first drink until the next stretch's (``inf`` when there is none).
+
+    The day before and after are both simulated, because a night that
+    starts at 23:30 and goes on past midnight is one night and has to be
+    whole. What is shown is the stretch the day's *last* drink is part
+    of: on a day that opens with the small hours of the night before and
+    has an evening of its own, the evening is the night, and the small
+    hours belong to the day before, where they are shown (Jesse,
+    20 December: one chart held both, nineteen empty hours apart, and
+    added their alcohol together).
+    """
+    stretches = _stretches(hours, level, drinks)
+    own = [d.hours for d in drinks if d.on_day]
+    last = own[-1] if own else drinks[-1].hours
+    for first, until in stretches:
+        if first - 1e-9 <= last < until:
+            return first, until
+    return stretches[-1]
+
+
+def _trim(out: Curve, ends: float, began: float, until: float) -> None:
     """Cut the drawn curve a little after the blood is back to nothing.
 
     The model runs on down to a level too small to see (``ENDS_BELOW``),
@@ -404,9 +430,10 @@ def _trim(out: Curve, ends: float, began: float) -> None:
     where he is now) is worked out first, on the whole run, so trimming it
     costs nothing.
     """
-    end = ends if out.clears_at is None else min(out.clears_at + AFTER_CLEAR, ends)
-    if out.now_at is not None:
-        end = max(end, min(out.now_at, ends))
+    stop = min(ends, until - 1e-9)       # never into the next night
+    end = stop if out.clears_at is None else min(out.clears_at + AFTER_CLEAR, stop)
+    if out.now_at is not None and out.now_at < until:
+        end = max(end, min(out.now_at, stop))
     first = began - BEFORE_FIRST
     keep = [i for i, t in enumerate(out.hours) if first - 1e-9 <= t <= end + 1e-9]
     if len(keep) < 2:
@@ -443,35 +470,44 @@ def weight_on(trend: list[dict], day: str) -> float | None:
 
 
 def from_entries(entries: list[dict], day: str,
-                 previous_day: str | None = None) -> tuple[
+                 previous_day: str | None = None,
+                 next_day: str | None = None) -> tuple[
                      list[Drink], list[Meal], float, int]:
     """Pick the drinks and the food out of log rows (``entries_for_range``
-    over ``previous_day`` and ``day``) for the night of ``day``:
+    over ``previous_day``..``next_day``) around the night of ``day``:
     ``(drinks, meals, untimed alcohol in grams, how many such entries)``.
 
     Hours are counted from the start of ``day``, so the evening before is
-    negative and after midnight goes past 24 (``clock.day_hours``). An
-    entry without a time cannot be placed on the curve at all and is never
-    given one (see ``log_entries.eaten_at``): its alcohol is counted
-    separately so the page can say what it is leaving out."""
+    negative and the small hours after it go past 24. Both neighbours are
+    taken because a night does not stop at midnight: it has to be whole
+    at either end before ``the_night`` can pick out the one to show.
+
+    An entry without a time cannot be placed on the curve at all and is
+    never given one (see ``log_entries.eaten_at``): the day's own are
+    counted separately so the page can say what it is leaving out. A
+    neighbour's are not his day's business and are left alone.
+    """
     drinks: list[Drink] = []
     meals: list[Meal] = []
     untimed_g = 0.0
     untimed = 0
     for row in entries:
-        if row["day"] not in (day, previous_day):
+        if row["day"] not in (day, previous_day, next_day):
             continue
         alcohol = row.get("alcohol_g") or 0.0
         if not row.get("eaten_at"):
-            if alcohol > 0:
+            if alcohol > 0 and row["day"] == day:
                 untimed_g += alcohol
                 untimed += 1
             continue
         hours = clock.day_hours(row["eaten_at"])
         if row["day"] == previous_day:
             hours -= 24.0
+        elif row["day"] == next_day:
+            hours += 24.0
         if alcohol > 0:
-            drinks.append(Drink(hours, alcohol, row.get("name") or ""))
+            drinks.append(Drink(hours, alcohol, row.get("name") or "",
+                                row["day"] == day))
         kcal = row.get("energy_kcal") or 0.0
         if kcal > 0:
             meals.append(Meal(hours, kcal))

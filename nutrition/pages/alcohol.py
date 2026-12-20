@@ -68,13 +68,15 @@ def _blood_curve(db: NutritionDB, day: str,
                  person: bloodalcohol.Body) -> bloodalcohol.Curve:
     """The modelled blood alcohol for the night of ``day``. One query.
 
-    The evening before comes along: a drink at 23:30 is still in the blood
-    after midnight, and with the day ending at midnight that drink sits on
-    the day before this one."""
+    The days either side come along: a night does not stop at midnight, so a
+    drink at 23:30 belongs to this day's night and one at 00:30 the next
+    morning does too. ``bloodalcohol.the_night`` then picks out the stretch
+    of drinking this day is about."""
     before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
-    entries = db.entries_for_range(before, day)
+    after = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+    entries = db.entries_for_range(before, after)
     drinks, meals, untimed_g, untimed = bloodalcohol.from_entries(
-        entries, day, before)
+        entries, day, before, after)
     now = (clock.day_hours(_db._clock())
            if day == clock.today_iso() else None)
     return bloodalcohol.curve(drinks, meals, person, now_hours=now,

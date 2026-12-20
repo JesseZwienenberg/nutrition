@@ -703,12 +703,25 @@ What the tests are:
   given one (see `log_entries.eaten_at`) and the page says how much it is
   leaving out. The evening before always comes along, because a drink at
   23:30 is still in the blood after midnight and sits on the day before.
-  **But only the night itself is shown** (`_night_from`, 20 December): a
-  drink taken while the blood was already clear starts a new night, and the
-  curve, its peak and its "Alcohol in" are that night's. Jesse's first look
-  had a session from the afternoon before on the same chart: thirty hours
-  wide, with the day before's 0.36 reported as tonight's peak. `_trim` cuts
-  the front (`BEFORE_FIRST`) as well as the tail.
+  **A night, not a day** (`the_night`, 20 December). Both neighbouring days
+  are loaded (`from_entries(..., previous_day, next_day)`, one query over
+  three days), because a night that starts at 23:30 and goes on past
+  midnight is one night and has to be whole at either end. `_stretches`
+  then cuts the drinks into stretches — a drink taken while the blood was
+  already clear starts a new one — and the night shown is the stretch the
+  day's *last own* drink belongs to, from its first drink `until` the next
+  stretch's. The peak, "Back to nothing" (`_clears`), "Alcohol in" and the
+  chart (`_trim`, front and tail) are all read inside that window. Three
+  bugs came of not having one, all on Jesse's first evening with it
+  (20 December): a session from the afternoon before shared the chart
+  (thirty hours wide, its 0.36 reported as tonight's peak); Friday held
+  both the small hours of Thursday night and its own evening, nineteen
+  empty hours apart, with their alcohol added together; and on 16 December
+  "back to nothing" was read from the whole run's peak, which was the night
+  before's, so it landed at 22:30 against a peak at 23:17 and cut the chart
+  off while the line still climbed. `db.drinking_evenings` leaves out a day
+  whose drinking is over before `NIGHT_FROM` and that follows a day with
+  drinks, so the small hours are not a second entry for the same night.
   Tests: `tests/test_bloodalcohol.py`.
 - **The Body page (20 December)** (`pages/body.py`, `/body`): the watch next to the
   food, in seven queries (`db.garmin_range`: four, no raw records; `daily_totals_range`

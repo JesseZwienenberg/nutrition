@@ -259,6 +259,9 @@ everything else.
   litre of blood, the way Dutch law measures it), from the drinks you logged
   *with a time*, what you ate around them and your own body: your weight
   from your weigh-ins, and your height, date of birth and sex from Settings.
+  A night is a night, not a calendar day: it runs from its first drink to
+  wherever it ends, past midnight if that is where it goes, and a session
+  on another day never shares the chart with it.
   Step back through your nights with the arrows; the curve shows the peak,
   where you are now if it is tonight, and when it is back to nothing, with a
   band for how much a faster or slower liver would change it. Drinks logged
