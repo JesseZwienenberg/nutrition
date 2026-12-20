@@ -129,6 +129,34 @@ def test_the_band_holds_the_line_and_is_wider_than_it():
     assert out.clears_at_high > out.clears_at
 
 
+def test_the_night_before_last_is_not_this_night():
+    """The evening before is always simulated, so a drink at 23:30 carries
+    over; an afternoon the day before that had worn off hours earlier is a
+    different night and belongs on neither the chart nor the peak (Jesse,
+    20 December: a chart over thirty hours with the wrong peak on it)."""
+    out = ba.curve(drinks_at((-10.0, 28.0), (-9.0, 14.0),      # yesterday noon
+                             (19.0, 14.0), (19.75, 14.0)),     # tonight
+                   [], body(), now_hours=20.5)
+    assert [d.hours for d in out.drinks] == [19.0, 19.75]
+    assert out.alcohol_g == 28.0
+    assert out.peak_at > 19.0                    # tonight's peak, not yesterday's
+    assert out.hours[0] >= 19.0 - ba.BEFORE_FIRST - 0.1
+    assert out.hours[-1] < 30.0
+
+
+def test_a_drink_before_midnight_is_part_of_this_night():
+    out = ba.curve(drinks_at((-0.5, 28.0), (0.5, 14.0)), [], body())
+    assert [d.hours for d in out.drinks] == [-0.5, 0.5]
+    assert out.began == -0.5
+    assert out.hours[0] < 0
+
+
+def test_a_night_that_never_cleared_stays_one_night():
+    """Drinks an hour apart all evening are one stretch, however many."""
+    out = ba.curve(drinks_at(*[(19.0 + i, 14.0) for i in range(5)]), [], body())
+    assert len(out.drinks) == 5 and out.began == 19.0
+
+
 def test_the_drawn_curve_stops_soon_after_it_clears():
     """The model runs on past what can be seen; the chart should not."""
     out = ba.curve(drinks_at((20.0, 28.0)), [], body())

@@ -703,6 +703,12 @@ What the tests are:
   given one (see `log_entries.eaten_at`) and the page says how much it is
   leaving out. The evening before always comes along, because a drink at
   23:30 is still in the blood after midnight and sits on the day before.
+  **But only the night itself is shown** (`_night_from`, 20 December): a
+  drink taken while the blood was already clear starts a new night, and the
+  curve, its peak and its "Alcohol in" are that night's. Jesse's first look
+  had a session from the afternoon before on the same chart: thirty hours
+  wide, with the day before's 0.36 reported as tonight's peak. `_trim` cuts
+  the front (`BEFORE_FIRST`) as well as the tail.
   Tests: `tests/test_bloodalcohol.py`.
 - **The Body page (20 December)** (`pages/body.py`, `/body`): the watch next to the
   food, in seven queries (`db.garmin_range`: four, no raw records; `daily_totals_range`
@@ -889,6 +895,13 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   December it made every photo pick and its search terms fail, unseen, because those
   errors are caught and the tests' stand-in took any option. `tests/test_chat.Scripted`
   now refuses them too: use it, not a stand-in of your own.
+- **A silent chart series is not in the tooltip's params.** With
+  `tooltip.trigger: "axis"`, ECharts fills `{c0}`, `{c1}` … from the series it
+  hands the tooltip, and a series with `"silent": True` (the two that draw a
+  band around a line) is not one of them. So `"{c2}"` for the third series
+  reached Jesse's phone as those four characters (20 December). Give such a
+  chart a `":formatter"` that picks its line out by `seriesName`, as
+  `pages/alcohol.py` does.
 - **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
 - **The clock is pinned in tests** (`conftest.fixed_clock`: `db._clock` returns "12:00"),
   because entries logged "today" store the time and the snapshot would otherwise change
