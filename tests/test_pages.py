@@ -320,8 +320,9 @@ async def test_a_line_of_the_plan_goes_alone(seeded, user: User):
     db, ids = seeded
     _two_beers(db, ids, day(9))
     await user.open(f"/plan/{day(9)}")
-    label = next(iter(user.find("Bier - Hollandse pilsener").elements))
-    line = next(a for a in label.ancestors() if "ph-plan-item" in a.classes)
+    # the name is on the pie chart too: take the plan's line
+    (line,) = {a for el in user.find("Bier - Hollandse pilsener").elements
+               for a in el.ancestors() if "ph-plan-item" in a.classes}
     cross = [b for b in line.descendants()
              if isinstance(b, ui.button) and b.props.get("icon") == "close"]
     UserInteraction(user, set(cross), None).click()
