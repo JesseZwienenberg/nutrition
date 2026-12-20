@@ -151,6 +151,47 @@ def test_a_drink_before_midnight_is_part_of_this_night():
     assert out.hours[0] < 0
 
 
+def test_a_day_with_last_night_s_small_hours_and_an_evening_shows_the_evening():
+    """Friday 18 December: the small hours of Thursday night came first,
+    then a Friday evening. One chart held both, nineteen empty hours
+    apart, and added their alcohol together (Jesse, 20 December).
+    """
+    out = ba.curve([ba.Drink(-0.2, 12.0, "", False),     # Thursday, before midnight
+                    ba.Drink(0.05, 12.0),                # its small hours
+                    ba.Drink(19.9, 12.8)],               # Friday evening
+                   [], body())
+    assert [d.hours for d in out.drinks] == [19.9]
+    assert out.alcohol_g == 12.8                  # not 36.8
+    assert out.hours[0] > 18.0 and out.hours[-1] < 30.0
+    assert out.peak_at > 19.9
+
+
+def test_a_night_that_runs_past_midnight_is_whole():
+    """Thursday's night: a drink before midnight and another after it. The
+    one after is logged on Friday, and the night is shown on Thursday, so
+    the day after has to be loaded or the curve stops climbing early.
+    """
+    out = ba.curve([ba.Drink(23.8, 12.0), ba.Drink(24.05, 12.0, "", False)],
+                   [], body())
+    assert [d.hours for d in out.drinks] == [23.8, 24.05]
+    assert out.alcohol_g == 24.0
+    assert out.peak_at > 24.0                     # the peak is after midnight
+    assert out.hours[-1] > out.peak_at + 1.0      # and the fall is on the chart
+
+
+def test_back_to_nothing_is_never_before_the_peak():
+    """16 December: a big night before and a small one of its own. "Back to
+    nothing" was read from the whole run's peak, which belonged to the
+    night before, so it came out at 22:30 against a peak at 23:17 and the
+    chart was cut off while the line was still climbing.
+    """
+    out = ba.curve([ba.Drink(-4.0, 60.0), ba.Drink(22.3, 11.6)], [], body())
+    assert out.clears_at > out.peak_at
+    assert out.hours[-1] > out.peak_at            # the top is on the chart
+    assert out.level[-1] < out.peak                # and it is falling at the end
+    assert out.peak < 0.2                          # its own night, not the big one
+
+
 def test_a_night_that_never_cleared_stays_one_night():
     """Drinks an hour apart all evening are one stretch, however many."""
     out = ba.curve(drinks_at(*[(19.0 + i, 14.0) for i in range(5)]), [], body())
@@ -223,6 +264,23 @@ def test_the_evening_before_sits_on_negative_hours():
              ("2026-12-19", "00:30", 14.0, 140.0)),
         "2026-12-19", "2026-12-18")
     assert sorted(d.hours for d in drinks) == [-1.0, 0.5]
+
+
+def test_only_the_day_s_own_untimed_drinks_are_counted():
+    """A neighbouring day's are not this day's business."""
+    rows_ = rows(("2026-12-18", None, 14.0, 140.0),
+                 ("2026-12-19", None, 14.0, 140.0),
+                 ("2026-12-19", "21:00", 14.0, 140.0))
+    _, _, untimed_g, untimed = ba.from_entries(
+        rows_, "2026-12-19", "2026-12-18", "2026-12-20")
+    assert (untimed_g, untimed) == (14.0, 1)
+
+
+def test_the_day_after_comes_along_too():
+    drinks, _, _, _ = ba.from_entries(
+        rows(("2026-12-20", "00:30", 14.0, 140.0)),
+        "2026-12-19", "2026-12-18", "2026-12-20")
+    assert [(d.hours, d.on_day) for d in drinks] == [(24.5, False)]
 
 
 def test_a_drink_without_a_time_is_counted_apart_never_placed():
@@ -304,6 +362,30 @@ def test_a_trace_of_alcohol_is_no_evening(db):
                                "alcohol_g": 0.03})
     db.set_entry_time(db.add_entry("2026-12-18", kombucha, 330), "20:00")
     assert db.drinking_evenings() == []
+
+
+def test_the_small_hours_of_a_night_are_not_a_night_of_their_own(db):
+    """A day whose drinking is over before NIGHT_FROM, after a day that had
+    drinks, is the tail of that night: it is shown there, not twice."""
+    beer = db.upsert_food({"name": "Bier", "energy_kcal": 43, "alcohol_g": 4.0})
+    db.set_entry_time(db.add_entry("2026-12-17", beer, 300), "23:40")
+    db.set_entry_time(db.add_entry("2026-12-18", beer, 300), "00:20")
+    assert db.drinking_evenings() == ["2026-12-17"]
+
+
+def test_the_small_hours_alone_are_still_a_night(db):
+    """With no drink the day before, there is no night to show them on."""
+    beer = db.upsert_food({"name": "Bier", "energy_kcal": 43, "alcohol_g": 4.0})
+    db.set_entry_time(db.add_entry("2026-12-18", beer, 300), "01:30")
+    assert db.drinking_evenings() == ["2026-12-18"]
+
+
+def test_a_day_with_an_evening_of_its_own_is_listed(db):
+    beer = db.upsert_food({"name": "Bier", "energy_kcal": 43, "alcohol_g": 4.0})
+    db.set_entry_time(db.add_entry("2026-12-17", beer, 300), "23:40")
+    db.set_entry_time(db.add_entry("2026-12-18", beer, 300), "00:20")
+    db.set_entry_time(db.add_entry("2026-12-18", beer, 300), "21:00")
+    assert db.drinking_evenings() == ["2026-12-18", "2026-12-17"]
 
 
 async def test_the_page_asks_for_his_body_first(db, user):

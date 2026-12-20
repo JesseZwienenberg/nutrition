@@ -2008,27 +2008,46 @@ class NutritionDB:
             "ORDER BY x.day")
 
     def drinking_evenings(self, limit: int = 90) -> list[str]:
-        """The most recent days (newest first, at most ``limit``) on which he
-        logged a drink *with a time*, so there is something to model a blood
-        level from (see ``bloodalcohol``). A day whose drinks all went in
-        without a time is left out: they cannot be placed on a curve and the
-        app never invents an ``eaten_at``. One query.
+        """The most recent nights (newest first, at most ``limit``) he logged a
+        drink on *with a time*, so there is something to model a blood level
+        from (see ``bloodalcohol``). A day whose drinks all went in without a
+        time is left out: they cannot be placed on a curve and the app never
+        invents an ``eaten_at``. One query.
+
+        A day whose drinking is over before ``NIGHT_FROM`` and that follows a
+        day with drinks of its own is the small hours of that night, not a
+        night: it is shown under the day the night began (``the_night``) and
+        would otherwise be in the list twice.
 
         Partial days count here, unlike every statistic: a night out is
-        often exactly the day he did not log his food."""
+        often exactly the day he did not log his food.
+        """
+        alcohol = ("COALESCE(ct.alcohol_g, nt.alcohol_g, "
+                   "f.alcohol_g * e.grams / 100.0)")
         rows = self.db.query(
             f"""{self._override_ctes()}
-                SELECT e.day,
-                       SUM(COALESCE(ct.alcohol_g, nt.alcohol_g,
-                                    f.alcohol_g * e.grams / 100.0)) AS alcohol_g
+                SELECT e.day, e.eaten_at, {alcohol} AS alcohol_g
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
                 WHERE e.planned = 0 AND e.eaten_at IS NOT NULL
-                GROUP BY e.day ORDER BY e.day DESC""")
-        days = [r["day"] for r in rows
-                if (r["alcohol_g"] or 0) >= bloodalcohol.SOBER_BELOW_G]
-        return days[:limit]
+                  AND {alcohol} > 0
+                ORDER BY e.day DESC""")
+        drank: dict[str, float] = {}
+        latest: dict[str, float] = {}
+        for row in rows:
+            day, when = row["day"], clock.day_hours(row["eaten_at"])
+            drank[day] = drank.get(day, 0.0) + (row["alcohol_g"] or 0.0)
+            latest[day] = max(latest.get(day, when), when)
+        nights = []
+        for day in sorted(drank, reverse=True):
+            if drank[day] < bloodalcohol.SOBER_BELOW_G:
+                continue
+            before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+            if latest[day] < bloodalcohol.NIGHT_FROM and before in drank:
+                continue                      # the small hours of that night
+            nights.append(day)
+        return nights[:limit]
 
     def alcohol_streaks(self, start: str, end: str) -> dict:
         """Like ``logging_streak``, but a day only extends the run if it was
