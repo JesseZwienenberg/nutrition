@@ -84,8 +84,9 @@ nutrition/pages/*.py     one page each, exposing render(db, ...)
 nutrition/trends/        the Trends page, split into sections; data.py loads TrendData once
 scripts/migrate_to_cloud.py   local SQLite + photos -> another database (thin: nutrition/backup.py)
 Dockerfile, .dockerignore     the Cloud Run container (python -m nutrition.serve, port 8080)
-.github/workflows/deploy.yml  PR: tests (SQLite + Postgres). Merge to main: deploy (tests again only when main is
-                         not exactly what its PR was tested on). Text alone (*.md) runs nothing
+.github/workflows/deploy.yml  PR: tests, as two jobs side by side (SQLite: every test; Postgres: those that
+                         open a database), each over the runner's cores. Merge to main: deploy (tests again only
+                         when main is not exactly what its PR was tested on). Text alone (*.md) runs nothing
 .github/workflows/chat-bench.yml  the chat bench in Actions (secret CHAT_BENCH_API_KEY): by hand only, never by itself
 bench/                   the chat bench: situations from CHAT_WISHES.md sent to the REAL model and scored by code
                          (library.py: a made-up Dutch library; cases.py; run.py: `python -m bench.run --model fast`).
@@ -99,12 +100,16 @@ tests/                   see "Run and test"
 ```bat
 pip install -e .[dev]
 python -m nutrition.main    :: http://localhost:8080  (NUTRITION_PORT)
-pytest                      :: all tests, about a minute
+pytest -n auto              :: all tests, over every core (pytest-xdist); plain pytest: one by one
 ```
 
 `set TEST_POSTGRES_URL=postgresql://…/scratch_db` then `pytest` runs **every** test on Postgres
 as well (the `data_dir` fixture is parametrised; the scratch database is wiped before each
-test). Do this for any change to `db.py`, `schema.py` or a migration. Tests never touch `data/`
+test; with `-n` each worker wipes its own, `scratch_db_gw0` …, made next to it).
+`set TEST_BACKEND=postgres` runs only the Postgres half (the tests that use `data_dir`),
+`sqlite` only the SQLite half; CI runs the two as separate jobs. A new test that opens a
+database must do so through `data_dir` (or `db`, `seeded`, `reopen`), or the Postgres job
+skips it. Do this for any change to `db.py`, `schema.py` or a migration. Tests never touch `data/`
 and never use the network (`conftest.py` blocks `requests`; mock it per test).
 
 What the tests are:
@@ -917,13 +922,15 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
 - **Merging to `main` deploys.** The workflow puts every merge online (after the tests pass on
   SQLite and Postgres). Work on a branch; a pull request only runs the tests.
 - **GitHub Actions minutes are limited.** On 13 December the month's free minutes ran out
-  (each test run is about 10 minutes, ~150 runs that month) and GitHub stopped starting
+  (each test run was about 10 minutes, ~150 runs that month) and GitHub stopped starting
   jobs, deploys too. Since 14 December the repo is public (Actions free on public repos),
   and the workflow is frugal: `*.md` alone runs nothing, a newer push to a pull request
   cancels the older run, and after a merge job `tested` skips a second test run when
   main's tree equals the pull request's head that was tested green. So: run the tests
   locally first, push a pull request when it is ready (not every small fix), and rebase
-  it on `main` just before merging, so main is not tested again.
+  it on `main` just before merging, so main is not tested again. One run of the tests took
+  16 minutes by 20 December; since then SQLite and Postgres are two jobs side by side, each
+  spread over the runner's cores with pytest-xdist.
 - **Online, the server's disk is temporary.** Each Cloud Run start begins from the image, so
   nothing written under `data/` survives a restart: keep everything that matters in the
   database (that is why `NUTRITION_PHOTOS=database` is set there). The online database is

@@ -6,6 +6,7 @@ touched. The test files only use the fixtures below (``data_dir``, ``db``,
 """
 from __future__ import annotations
 
+import functools
 import os
 import sys
 import tempfile
@@ -88,13 +89,58 @@ def no_browser_copies(request, monkeypatch):
                                             "failed": set()})
 
 
+@functools.cache
 def _postgres_url() -> str | None:
-    """TEST_POSTGRES_URL: an empty scratch database to also run every test on."""
-    return os.environ.get("TEST_POSTGRES_URL")
+    """TEST_POSTGRES_URL: an empty scratch database to also run every test on.
+
+    With pytest-xdist (``-n auto``) each worker wipes a database of its own,
+    made next to it at its first test: nutrition_test_gw0, nutrition_test_gw1, …"""
+    url = os.environ.get("TEST_POSTGRES_URL") or None
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if not url or not worker:
+        return url
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+
+    from nutrition.core.db import make_engine
+    base = make_url(url)
+    name = f"{base.database}_{worker}"
+    engine = make_engine(url, autocommit=True)
+    with engine.connect() as conn:
+        if not conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :name"),
+                            {"name": name}).scalar():
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+    engine.dispose()
+    return base.set(database=name).render_as_string(hide_password=False)
 
 
-BACKENDS = ["sqlite"] + (["postgres"] if _postgres_url() else [])
+# TEST_BACKEND=postgres runs only the Postgres half: the tests that open a
+# database, on Postgres alone (CI runs it next to a SQLite job, which runs
+# everything else). Unset: SQLite, and Postgres too when TEST_POSTGRES_URL is set.
+ONLY = os.environ.get("TEST_BACKEND", "")
+if ONLY == "postgres":
+    if not os.environ.get("TEST_POSTGRES_URL"):
+        raise RuntimeError("TEST_BACKEND=postgres needs TEST_POSTGRES_URL")
+    BACKENDS = ["postgres"]
+elif ONLY in ("", "sqlite"):
+    BACKENDS = ["sqlite"] + (["postgres"] if os.environ.get("TEST_POSTGRES_URL")
+                             and ONLY != "sqlite" else [])
+else:
+    raise RuntimeError(f"TEST_BACKEND is sqlite or postgres, not {ONLY!r}")
 _opened: list = []
+
+
+def pytest_collection_modifyitems(config, items):
+    """With TEST_BACKEND=postgres, a test that opens no database is the
+    SQLite job's: leave it out here."""
+    if ONLY != "postgres":
+        return
+    opens = [("data_dir" in getattr(item, "fixturenames", ()), item) for item in items]
+    keep = [item for yes, item in opens if yes]
+    gone = [item for yes, item in opens if not yes]
+    if gone:
+        config.hook.pytest_deselected(items=gone)
+        items[:] = keep
 
 
 @pytest.fixture(params=BACKENDS)
