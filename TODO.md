@@ -3,6 +3,58 @@
 Ideas and planned features for the nutrition app. Newest ideas at the bottom.
 Finished items move to **Done** at the end.
 
+## To check on your phone
+
+Everything that is built but not yet tried in real use, in one place. Tick an
+item when it works; if it doesn't, say so in a chat. A PR that builds something
+to be checked on the phone adds its item here, not under its own section.
+
+### The chat: logging, new products, photos
+
+- [ ] Logging by chat with real answers from Claude (only tested with scripted answers).
+- [ ] Creating a product by chat with real answers: type a label, check the form, save. Also ask for an estimate once and see that it says so.
+- [ ] **A photo of your plate** in the chat, with real meals: how close the amounts are (weigh a few plates to compare), and whether Fast recognises your food well enough or the chat should use Balanced for photos. The values of foods that aren't in the library always come from Balanced (Best when the chat is on Best): check that they look right and what one estimate costs.
+- [ ] **Read a label** with real labels, on the Fast model first (Settings → Assistant → Reading a label). Watch for kJ taken as kcal, the per-portion column taken for per 100 g, and sugar or saturated fat mixed up. If Fast gets them wrong, try Balanced.
+
+### AI cards
+
+- [ ] Weekly advice on the Weekly review, once a week has ended with enough logged days.
+- [ ] The evening top-up on Today after 17:00, and its Add buttons.
+- [ ] Yesterday's note on Home, the morning after a day with a note: Add and Not now.
+
+### The chat, round two
+
+- [ ] Ask "what should I eat tonight to reach my protein?" and "plan tomorrow"
+  with real answers: the foods should be the planner's, and Add should put
+  the plan in as planned foods.
+- [ ] Search for something that isn't in your foods, tap **Let Claude fill it
+  in**, once with and once without a photo: are the values and the portion
+  believable, does the emoji show on Today, in Foods and on the quick-log
+  page?
+- [ ] Ask the chat to change something you logged ("the rice was 200 g"), move
+  something to yesterday, take something out: the card should show exactly
+  that, and Apply should do it.
+- [ ] Give the chat a recipe (typed, and once as a photo): are the ingredients
+  matched to the right foods, and the grams believable?
+- [ ] **Choose photo** on the Toblerone's page: are the photos there, is
+  Claude's pick the nicest, does the crop sit around the bar?
+- [ ] The microphone in the chat, in Dutch and in English: does it keep listening
+  through short pauses and only stop after 4 quiet seconds (or a tap), do
+  the words come into the box while you speak and wait there until you tap
+  Send, does "log banaan" come out as "log banaan", and does it hear food
+  names right? (Only the
+  page's side is tested here; the speech recognition itself needs Chrome.)
+
+### The quick-log page, offline
+
+- [ ] Open `/quick/` once online, then again in flight mode, and after the app has been quiet for a while (cold start).
+- [ ] Does it still open after the Google sign-in has expired?
+- [ ] Log something in flight mode, then open the page again with a connection: it gets its ✓ and appears on Today in the full app, once.
+
+### Meal history
+
+- [ ] Edit a logged food, pick "The product changed", and see that yesterday's numbers stay put.
+
 ## 1. AI chat assistant
 
 A chat inside the app that can talk to you and do things for you. It calls a Claude model through the API, with tools that use the app's own functions.
@@ -40,12 +92,6 @@ A chat inside the app that can talk to you and do things for you. It calls a Cla
 3. ~~Creating products.~~ Done, from typed labels in the chat and from a photo of a label in the food form (**Read a label**).
 4. ~~Day notes to entries~~ Done (as a card on Home). ~~Photos of a label and of a plate~~ Done (Read a label in the food form; the camera button in the chat).
 
-### Still to check on your phone
-- Logging by chat with real answers from Claude (only tested with scripted answers).
-- Creating a product by chat with real answers: type a label, check the form, save. Also ask for an estimate once and see that it says so.
-- **A photo of your plate** in the chat, with real meals: how close the amounts are (weigh a few plates to compare), and whether Fast recognises your food well enough or the chat should use Balanced for photos. The values of foods that aren't in the library always come from Balanced (Best when the chat is on Best): check that they look right and what one estimate costs.
-- **Read a label** with real labels, on the Fast model first (Settings → Assistant → Reading a label). Watch for kJ taken as kcal, the per-portion column taken for per 100 g, and sugar or saturated fat mixed up. If Fast gets them wrong, try Balanced.
-
 ## 2. Barcode scanning
 
 Done: **Scan barcode** on Foods and in the add sheet. Works on your phone.
@@ -57,8 +103,8 @@ Done: a barcode that Open Food Facts doesn't know now says so plainly ("Open Foo
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:
 
 - ~~**An offline quick-log page** (N4, large part): open instantly, queue adds.~~ Done, in two steps:
-  1. Done: `/quick/` (long-press the app icon → **Log food**) opens from the phone's copy and shows today and your foods, offline too. To check on your phone: open it once online, then again in flight mode, and after the app has been quiet for a while (cold start). Also whether it still opens after the Google sign-in has expired.
-  2. Done: logging from it, with a queue on the phone that is sent when the server answers, each add once. To check on your phone: log something in flight mode, then open the page again with a connection and see it get its ✓ (and appear on Today in the full app, once).
+  1. Done: `/quick/` (long-press the app icon → **Log food**) opens from the phone's copy and shows today and your foods, offline too.
+  2. Done: logging from it, with a queue on the phone that is sent when the server answers, each add once.
 - ~~Smaller: the Home grid on desktop is still uneven; a "day ends at 04:00" setting.~~ Done.
 
 ## 4. AI cards, at most once a day each
@@ -77,11 +123,6 @@ Short pieces Claude writes without being asked, each on the page where it belong
 - **Pattern of the day** on Home.
 - **Weekly advice** on the Weekly review, and the **evening top-up** on Today (from 17:00, with Add buttons). Both use the fast model, not the balanced one planned below: the planner picks the foods, Claude only words them.
 - **Yesterday's note into entries** on Home, with Add and Not now (step 4 of the chat plan).
-
-### Still to check on your phone
-- Weekly advice on the Weekly review, once a week has ended with enough logged days.
-- The evening top-up on Today after 17:00, and its Add buttons.
-- Yesterday's note on Home, the morning after a day with a note: Add and Not now.
 
 ### How
 - Made the first time you open the page that day, not on a schedule. Days you don't open the app cost nothing.
@@ -125,28 +166,6 @@ From the brainstorm of 7 December 2026, in this order; each step is its own PR.
    arithmetic is exact and free. The card on the Weight page was left out:
    that page already says what your calorie goal means against the energy
    estimate, and the chat can now answer it (`energy_use`).
-
-### Still to check on your phone
-- Ask "what should I eat tonight to reach my protein?" and "plan tomorrow"
-  with real answers: the foods should be the planner's, and Add should put
-  the plan in as planned foods.
-- Search for something that isn't in your foods, tap **Let Claude fill it
-  in**, once with and once without a photo: are the values and the portion
-  believable, does the emoji show on Today, in Foods and on the quick-log
-  page?
-- Ask the chat to change something you logged ("the rice was 200 g"), move
-  something to yesterday, take something out: the card should show exactly
-  that, and Apply should do it.
-- Give the chat a recipe (typed, and once as a photo): are the ingredients
-  matched to the right foods, and the grams believable?
-- **Choose photo** on the Toblerone's page: are the photos there, is
-  Claude's pick the nicest, does the crop sit around the bar?
-- The microphone in the chat, in Dutch and in English: does it keep listening
-  through short pauses and only stop after 4 quiet seconds (or a tap), do
-  the words come into the box while you speak and wait there until you tap
-  Send, does "log banaan" come out as "log banaan", and does it hear food
-  names right? (Only the
-  page's side is tested here; the speech recognition itself needs Chrome.)
 
 ## 6. Garmin, sleep and the monthly review
 
@@ -238,5 +257,5 @@ short bike rides to the supermarket). Each step is its own PR.
 - **Patterns page:** long food names are cut with an ellipsis and the page no longer scrolls sideways.
 - **App logo:** an icon and the name side by side. The same icon is the home-screen icon.
 - **Goals relative to energy** (review I3): a goal per 1,000 kcal or as a share of the day's calories, used by the grade and every view of a single day.
-- **Meal history** (review F5): when you change a food or meal that is already logged on earlier days, the app asks: fix a mistake (every day changes) or it changed (from today on, earlier days keep their values). Meals also follow a changed ingredient straight away now, instead of waiting for "recompute". Still to check on your phone: edit a logged food, pick "The product changed", and see that yesterday's numbers stay put.
+- **Meal history** (review F5): when you change a food or meal that is already logged on earlier days, the app asks: fix a mistake (every day changes) or it changed (from today on, earlier days keep their values). Meals also follow a changed ingredient straight away now, instead of waiting for "recompute".
 - **No scroll snapping:** the Insights page no longer settles on a chart by itself while you scroll. It was only softened before; now it is gone, and a test keeps it out of every page.
