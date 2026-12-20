@@ -459,6 +459,13 @@ def cases() -> list[Case]:
              [Turn("Proteïnereep van de Lidl gegeten, 60 gram. Per 100 g: 372 kcal, "
                    "33 g eiwit, 30 g koolhydraten, 12 g vet")],
              [card(), has_new("reep|bar", 60, 60, "him", 372), lines(1)], "#58"),
+        Case("deel-van-pak", "Zijn grammen en wat het hele pak weegt: het hele pak is de "
+             "portie",
+             [Turn("Add to library and log 150g for today. The entire cup contains "
+                   "200g.", photos=("product", "label"))],
+             [card(), has_new("pudding", 150, 150, "him", 76), portion("pudding", 0.75),
+              lines(1)],
+             "20 dec: 200 g van een zak Doritos van 272 g, portie werd 200 g"),
         Case("etiketfoto", "Waarden van het etiket; etiket is geen productfoto",
              [Turn("Dit heb ik net gegeten: proteïnepudding chocolade, de hele beker "
                    "van 200 gram", photos=("label",))],
