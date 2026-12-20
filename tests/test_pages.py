@@ -270,3 +270,19 @@ async def test_a_food_picker_finds_a_variation_by_its_own_name(seeded, user: Use
     user.find(marker=f'pickertile-{ids["wit"]}').click()
     await user.should_not_see("Which Bier?")
     await user.should_see("Bier - Inedit (Wit)")
+
+
+async def test_leaderboards_what_you_ate_has_all_time(seeded, user: User):
+    # 7, 30 and 90 days were all there was. All time has no period before it,
+    # so no arrows and no "Left the top".
+    await user.open("/leaderboards")
+    await user.should_see("last 30 days")
+    await user.should_see("places against the 30 days before")
+    user.find("All time").click()
+    await user.should_see("all time")
+    await user.should_not_see("last 30 days")
+    await user.should_not_see("places against")
+    await user.should_not_see("Left the top")
+    user.find("7 days").click()                              # and back again
+    await user.should_see("last 7 days")
+    await user.should_see("places against the 7 days before")
