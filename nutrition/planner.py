@@ -281,6 +281,26 @@ def day_grade(totals: dict[str, float], goals: dict[str, dict]) -> DayGrade | No
                     _score(too_much))
 
 
+def short_of(totals: dict[str, float], goals: dict[str, dict]) -> list[tuple[Nutrient, float]]:
+    """What ``totals`` are still short of: every enabled nutrient under the
+    start of its healthy range whose shortfall costs the grade (``low_weight``),
+    with how much is missing, the costliest first. ``goals`` are used as given,
+    not converted to this day's kcal: Today's summary passes ``db.goals()``, in
+    which a goal set relative to energy is at the calorie goal, so what is
+    missing is what a whole day at that goal needs (Jesse, 20 December)."""
+    out = []
+    for n in DISPLAY_NUTRIENTS:
+        goal = goals.get(n.key)
+        if not goal or not goal["enabled"] or not n.low_weight:
+            continue
+        value = totals.get(n.key, 0.0)
+        missing = goal["healthy_low"] - value
+        if missing > 0:
+            out.append((_cost(n, value, goal), n, missing))
+    out.sort(key=lambda t: -t[0])
+    return [(n, missing) for _, n, missing in out]
+
+
 def plan_totals(items: list[tuple[dict, float]]) -> dict[str, float]:
     """Summed nutrients for a list of (food, grams) pairs."""
     totals = {n.key: 0.0 for n in NUTRIENTS}
