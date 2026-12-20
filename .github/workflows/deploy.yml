@@ -71,6 +71,15 @@ jobs:
     if: ${{ !cancelled() && needs.tested.outputs.already != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Two jobs side by side (20 December: one job took 16 minutes): "sqlite"
+    # runs every test on SQLite, "postgres" the tests that open a database on
+    # Postgres (TEST_BACKEND, tests/conftest.py). Each spreads its tests over
+    # the runner's cores (pytest-xdist). Both show their result, also when
+    # the other fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite, postgres]
     permissions:
       contents: read
     services:
@@ -84,7 +93,8 @@ jobs:
           --health-cmd pg_isready --health-interval 5s
           --health-timeout 5s --health-retries 10
     env:
-      # Also run every test on Postgres, the database the online version uses.
+      # Postgres is the database the online version uses.
+      TEST_BACKEND: ${{ matrix.backend }}
       TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/nutrition_test
     steps:
       - uses: actions/checkout@v5
@@ -94,7 +104,8 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]"
-      - run: pytest -q
+      - run: echo "cores $(nproc)"
+      - run: pytest -q -n auto --dist worksteal
 
   deploy:
     needs: [tested, test]

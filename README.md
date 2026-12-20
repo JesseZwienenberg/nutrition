@@ -46,22 +46,27 @@ None of these need to be set for normal local use.
 ## Tests
 
 ```bat
-pytest
+pytest -n auto
 ```
 
-About 100 tests, half a minute: the data layer (food library, logging, meals,
-goals, trends queries), the database migrations, photo storage, the store
-importers, the cloud migration script, and a smoke test that opens every page
-(NiceGUI's `user` fixture, no browser needed). They never touch your `data/`
-folder and never use the internet.
+About 1,700 tests: the data layer (food library, logging, meals, goals, trends
+queries), the database migrations, photo storage, the store importers, the
+cloud migration script, and a smoke test that opens every page (NiceGUI's
+`user` fixture, no browser needed). They never touch your `data/` folder and
+never use the internet. `-n auto` spreads them over your processor's cores;
+plain `pytest` runs them one after another (handy with a debugger).
 
 To run everything on Postgres as well, point `TEST_POSTGRES_URL` at an **empty
-scratch database** (it is wiped before every test):
+scratch database** (it is wiped before every test; with `-n auto` each core
+gets a database of its own next to it, `nutrition_test_gw0` and so on):
 
 ```bat
 set TEST_POSTGRES_URL=postgresql://user:password@localhost:5432/nutrition_test
-pytest
+pytest -n auto
 ```
+
+`set TEST_BACKEND=postgres` runs only the tests that open a database, on
+Postgres alone; GitHub runs that next to the SQLite half.
 
 ---
 
