@@ -59,6 +59,8 @@ nutrition/day_notes.py   the note per day
 nutrition/logo.py        the logo: three hearts, the last half full, mint on the dark tile; svg() for
                          the header badge (theme.logo). scripts/make_icons.py draws static/'s icons
                          from it: change the logo there, run the script, commit the PNGs   pure
+nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
+nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
 nutrition/static/quick/  the quick-log page (/quick/): html, css, js, service worker   no NiceGUI
 nutrition/quick.py       the quick page's data and logging (/api/quick/...)       uses db, no UI
@@ -67,7 +69,8 @@ nutrition/backlog.py     the back gesture's log from the phone, as text (Setting
 nutrition/ui.py          shared widgets (food_thumb, pickers, bars) and formatters
 nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRITION_PHOTOS)
                          (main.py also reads NUTRITION_PORT and NUTRITION_RECONNECT_SECONDS; chat.py reads
-                         ANTHROPIC_API_KEY, NUTRITION_ASSISTANT_MODEL, NUTRITION_ASSISTANT_BUDGET)
+                         ANTHROPIC_API_KEY, NUTRITION_ASSISTANT_MODEL, NUTRITION_ASSISTANT_BUDGET;
+                         garmin.py reads GARMIN_PERSONAL_API_KEY)
 nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
 nutrition/core/timing.py timing logs (setting timing_logs, Settings -> Diagnostics): page, chat,
@@ -119,7 +122,7 @@ What the tests are:
   `test_accessibility.py` (button names, alt text), `test_install.py` (manifest, icons),
   `test_today_grade.py` (the grade on Today, the totals pages and in the Diary: the same at any time, planned foods, its look early in the day, a previewed food),
   `test_quick.py` (the quick page's routes and data), `test_quick_js.py` (its JS, with node), `test_back_home.py` (the back gesture's way Home and its log, with node), `test_chat_enter.py` (the chat box's Enter key, with node), `test_chat_voice.py` (the microphone's
-  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, in groups side by side, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers and its card's values are estimated, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_ingredient_portions.py` (Customize ingredients: each one in grams or its own portions, the rows not drawn again while he types), `test_meal_choices.py` (a meal with choices per ingredient: the builder, picking a kind on Today and a food's page, last time's kinds, one or more, what comes along, merging a meal into another), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
+  words in the box while he speaks, "log" heard as "nog", 4 quiet seconds, 8 before the first word, Android's repeated results, a stuck Chrome; with node and a fake speech recognition), `test_voice.py` (tidying what was heard), `test_chat_history.py` (conversations kept for a day), `test_photo_search.py` (photos online: Openverse/Commons, search terms, `find`, the chat card's photo), `test_page_photo.py` (values read on a web page: that page's own photo first for the pick), `test_bench.py` (the chat bench's plumbing, scripted), `test_chat_cheaper.py` (the prompt cache, one search, the card as the answer, the same values twice), `test_chat_card.py` (vandaag, already added, a card per day, pieces, a line to remember, the line above a card saying what the card says), `test_chat_after_add.py` (the card before its estimate, in groups side by side, the range, sizes, after Add, the day scrolled to the new lines, a photo afterwards), `test_chat_getting_in.py` (the box on Today, shortcuts, change with the chat, a card instead of an entry), `test_chat_keyboard.py` (the panel above the phone's keyboard, with node), `test_chat_unread.py` (the chat button while the chat is put away: a spinner while it answers and its card's values are estimated, then a dot, also on the page he moved to), `test_chat_simple.py` (simple messages without AI, also every situation of the chat bench), `test_chat_shop.py` (a new food from a shop's page: its photo, price and package size), `test_chat_ah.py` (AH's nutrient codes, Import product, AH's range first when he names AH), `test_chat_jumbo.py` (Jumbo's page when web search found it: label, photo, price and package; the brand; names without the shop), `test_shops.py` (the open list, every shop's page in its own shape, a shop's product in the chat without a search), `test_chat_photos.py` (a product and its label, a photo after the card, Send waiting for uploads), `test_chat_variation.py` (a new food from the chat as a variation of one of his products), `test_join_product.py` ("Make it a variation of…" on a food's page), `test_ingredient_portions.py` (Customize ingredients: each one in grams or its own portions, the rows not drawn again while he types), `test_garmin.py` (the watch: key and token, the endpoints, the parsers, the tables, when it syncs, the Settings card, workouts on Today), `test_meal_choices.py` (a meal with choices per ingredient: the builder, picking a kind on Today and a food's page, last time's kinds, one or more, what comes along, merging a meal into another), `test_photo_crop.py` (cropping, turning, a web photo the server can't download), `test_web_photos.py` (photos still on the web: the form and every page keep the app's own copy through the browser).
 
 ## Conventions
 
@@ -601,6 +604,25 @@ What the tests are:
   `subject=True` on its `Kind`) gets that thing as `subject` in `key`, `facts`,
   `make`, `retry` and `ui.ai_card`; the verdict is filed under
   `"<last day>/<experiment id>"`.
+- **The watch (Garmin, 20 December).** `garmin.py` calls Garmin's Personal API with
+  `requests` (Garmin's own client needs Python 3.12; this is the same calls): the key
+  (`GARMIN_PERSONAL_API_KEY`, only ever in the environment, never in the database or a
+  log) goes to the token endpoint, the token (24 hours, kept in memory) to the rest.
+  `garmin_sync.sync` fetches `CHUNK_DAYS` at a time from the last synced day (and
+  `OVERLAP_DAYS` before it) to `clock.calendar_today()` and stores each range as it
+  comes (`db.save_garmin`: an upsert per record into `garmin_days`, `garmin_workouts`,
+  `garmin_sleep`, `garmin_hrv`, migration 0019). Each row has a few parsed columns and
+  `raw`, the whole record: to read another field later, parse it from `raw`, no
+  migration and no new fetch. The parsers (`garmin.day_row` …) read only fields
+  Garmin's Swagger page shows, and anything of an unexpected type becomes None:
+  never guess a field. When: the page wrapper calls `ui.garmin_in_background`
+  (`garmin_sync.may_be_due()` costs no query; the task itself checks the last try in
+  the `garmin_sync` text setting, at most once an hour, failures too), and Settings
+  has "Sync now" (`force`). Never raises: an error is text in the state, shown on the
+  Settings card. A workout's calories are inside the day's and a part's inside its
+  parent's (`parent_id`; `db.garmin_workouts(day)` hands parts out under their
+  parent): show them, never add them up. Tests: `tests/test_garmin.py`, whose `Garmin`
+  stands in for `requests` with records shaped like the Swagger examples.
 - **A food's tile** is its photo, else its emoji (`foods.icon`, `db.clean_icon`: one
   emoji or ""), else its initial: `ui.food_thumb` / `food_square` and the quick page's
   `placeholder`. `upsert_food` keeps the icon on an update whose data has no `icon`
@@ -696,7 +718,7 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`,
 0014 `log_entries.client_id` (unique), 0015 `foods.icon`, 0016 `chat_conversations`
 (deletes its own rows after a day), 0017 `meal_choices`, 0018 `meal_components.multi`
-+ `meal_extras`. All additive.
++ `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`. All additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

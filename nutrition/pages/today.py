@@ -836,6 +836,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 entry_tile(r, planned=True)
                             _add_planned_tile(db, state, refresh_all)
                 eaten()
+                _workouts(db, state["day"])
 
                 def from_the_chat() -> None:
                     """What a chat card just did on this day (then the chat
@@ -930,6 +931,45 @@ def render(db: NutritionDB, day: str | None = None) -> None:
         # No note yet: the "Add note" card sits at the very bottom of the page.
         note_bottom = ui.column().classes("w-full gap-0")
         _day_note(db, state, note_top, note_bottom)
+
+
+def _workouts(db: NutritionDB, day: str) -> None:
+    """The day's workouts from the watch (garmin_sync), under the foods:
+    nothing when there are none. A workout with parts (a Mixed Session) is one
+    row with its parts under it. Calories are shown only: they are part of
+    what the watch counts for the whole day, never something on top."""
+    workouts = db.garmin_workouts(day)
+    if not workouts:
+        return
+
+    def row(workout: dict, *, part: bool = False) -> None:
+        with ui.row().classes("items-center w-full no-wrap gap-3").style(
+                "padding:10px 16px" + (" 10px 44px;min-height:0" if part else "")).mark(
+                f'workout-{workout["activity_id"]}'):
+            if not part:
+                ui.icon("fitness_center").style(f"font-size:22px;color:{theme.PRIMARY}")
+            with ui.column().classes("gap-0").style("flex:1;min-width:0"):
+                ui.label(ui_.workout_name(workout)).classes(
+                    "text-sm" if part else "text-base font-medium")
+                line = ui_.workout_line(workout)
+                if line:
+                    ui.label(line).classes("ph-muted text-xs")
+            if workout.get("kcal") is not None:
+                ui.label(f'{workout["kcal"]:.0f} kcal').classes(
+                    "ph-num " + ("ph-muted text-xs" if part else "text-sm")).style(
+                    "white-space:nowrap")
+
+    with ui.column().classes("w-full gap-2").mark("workouts"):
+        ui.label("Workouts").classes("ph-muted text-xs font-medium").style(
+            "margin-left:4px")
+        with ui.element("div").classes("ph-card w-full").style("padding:6px 0"):
+            for workout in workouts:
+                with ui.column().classes("w-full gap-0"):
+                    row(workout)
+                    for part in workout["parts"]:
+                        row(part, part=True)
+        ui.label("From your watch. A workout's calories are part of the day's "
+                 "burn, not extra.").classes("ph-muted text-xs").style("margin-left:4px")
 
 
 def _relative_label(d: date) -> str:
