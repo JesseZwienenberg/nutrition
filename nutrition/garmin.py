@@ -21,6 +21,17 @@ Only fields the Swagger examples show are read into columns (``day_row``,
 them. Where the example and the real answer may differ, the parser takes
 neither on trust: a value of another type than expected becomes None, and the
 raw record still has it.
+
+Real answers from Jesse's Venu 4 (19 and 20 December 2026,
+tests/garmin_samples.json) differ from the examples in these ways:
+``movement`` is an object, not text; sleep's start and end are epoch
+milliseconds; a day without sleep is a record with every field null,
+``calendarDate`` too (skipped); HRV has no ``baseline`` or ``weeklyAvg`` in
+the first weeks; an activity on its own has no ``parentId`` at all. A
+workout's ``calories`` include ``bmrCalories`` (the resting burn during it:
+73 of the swim's 441), and the day's ``burnedActive`` (354 that day) was
+less than the swim alone: so never add a workout to the day, nor treat all
+of its calories as extra.
 """
 from __future__ import annotations
 

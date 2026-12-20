@@ -1,8 +1,11 @@
 """The Garmin sync: the key and its token, the four endpoints, what is read
 from their answers, the tables, when it runs, and what Settings and Today
 show. Garmin is never called: ``Garmin`` below answers in its place, with
-records shaped like the examples on Garmin's Swagger page (20 December 2026).
-Real output from the watch comes later; nothing here knows more than the docs.
+records shaped like the examples on Garmin's Swagger page, and
+``garmin_samples.json`` holds real answers from Jesse's Venu 4 (19 and 20
+December 2026, through Garmin's gc-personal tool): the same shapes, without
+his name, ids or profile photos, and with the health numbers changed by a few
+percent, because the repo is public.
 """
 from __future__ import annotations
 
@@ -10,6 +13,7 @@ import asyncio
 import base64
 import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 import requests
@@ -556,3 +560,71 @@ async def test_today_shows_the_days_workouts(db, user: User):
     await user.should_see("300 kcal")
     await user.open("/today/2026-12-19")
     await user.should_not_see("Workouts")
+
+
+# --- real answers (garmin_samples.json) ----------------------------------------------
+SAMPLES = json.loads((Path(__file__).parent / "garmin_samples.json").read_text("utf-8"))
+
+
+def answer_with_samples(monkeypatch) -> list[str]:
+    """Garmin answering every request with the real answers; returns the URLs asked."""
+    asked: list[str] = []
+
+    def request(session, method, url, **kwargs):
+        asked.append(url)
+        if url.endswith(garmin.TOKEN_PATH):
+            return Garmin._answer(200, text=jwt())
+        for fragment, name in (("dailysummaries", "daily"), ("search/activities", "activities"),
+                               ("dailySleepSummariesByDate", "sleep"), ("/hrv-service/", "hrv")):
+            if fragment in url:
+                return Garmin._answer(200, SAMPLES[name])
+        raise AssertionError(url)
+    monkeypatch.setattr(requests.sessions.Session, "request", request)
+    return asked
+
+
+def test_real_answers_are_read():
+    days = [garmin.day_row(r) for r in SAMPLES["daily"]["data"]]
+    assert days[1] == {"day": "2026-12-20", "active_kcal": 379.0, "resting_kcal": 1258.0,
+                       "steps": 1894, "resting_hr": 52}        # movement is an object here
+    swim, cardio = (garmin.workout_row(r) for r in SAMPLES["activities"])
+    assert swim == {"activity_id": 25000000001, "parent_id": None, "day": "2026-12-20",
+                    "start_local": "2026-12-20 09:42:48", "type_key": "lap_swimming",
+                    "name": "Pool Swim", "duration_s": 2977.626, "kcal": 471.87,
+                    "avg_hr": 125.19}                          # no parentId on its own
+    assert (cardio["day"], cardio["type_key"]) == ("2026-12-19", "indoor_cardio")
+    # a day before the watch: a record with every field null, calendarDate too
+    empty, last_night = SAMPLES["sleep"]
+    assert garmin.sleep_row(empty) is None
+    assert garmin.sleep_row(last_night) == {"day": "2026-12-20", "sleep_s": 22021,
+                                            "deep_s": 5457, "light_s": 13610,
+                                            "rem_s": 2953, "awake_s": 5008}
+    # the first weeks: no baseline and no weekly average yet
+    assert garmin.hrv_row(SAMPLES["hrv"]["hrvSummaries"][0]) == {
+        "day": "2026-12-20", "last_night_avg": 79.0, "status": "NONE"}
+
+
+def test_a_sync_on_real_answers(db, key, monkeypatch):
+    asked = answer_with_samples(monkeypatch)
+    garmin_sync.set_first_day(db, "2026-12-19")
+    assert garmin_sync.sync(db) == "ok"
+    assert len(asked) == 5                                      # a token, four endpoints
+    status = garmin_sync.status(db)
+    assert (status["days"], status["workouts"], status["nights"], status["hrv"]) == (2, 2, 1, 1)
+    raw = json.loads(db.db.query_one("SELECT raw FROM garmin_sleep")["raw"])
+    assert raw["sleepScores"]["overall"]["value"] == 56         # kept for later
+    assert [w["type_key"] for w in db.garmin_workouts("2026-12-20")] == ["lap_swimming"]
+
+
+async def test_today_with_real_answers(db, key, monkeypatch, user: User):
+    answer_with_samples(monkeypatch)
+    monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
+    garmin_sync.set_first_day(db, "2026-12-19")
+    garmin_sync.sync(db, force=True)
+    await user.open("/today/2026-12-20")
+    await user.should_see("Lap swimming")
+    await user.should_see("09:42 · 50 min · avg 125 bpm")
+    await user.should_see("472 kcal")
+    await user.should_not_see("Indoor cardio")                  # that was the 19th
+    await user.open("/settings")
+    await user.should_see("2 days stored (19 Dec 2026 to 20 Dec 2026), 2 workouts.")

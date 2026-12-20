@@ -621,8 +621,13 @@ What the tests are:
   has "Sync now" (`force`). Never raises: an error is text in the state, shown on the
   Settings card. A workout's calories are inside the day's and a part's inside its
   parent's (`parent_id`; `db.garmin_workouts(day)` hands parts out under their
-  parent): show them, never add them up. Tests: `tests/test_garmin.py`, whose `Garmin`
-  stands in for `requests` with records shaped like the Swagger examples.
+  parent): show them, never add them up (a workout's `calories` include its
+  `bmrCalories`). Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`
+  with records shaped like the Swagger examples, and `tests/garmin_samples.json`: real
+  answers from his Venu 4 (20 December), without his name and ids and with the health
+  numbers changed a little (the repo is public; keep it that way for new samples). How
+  they differ from the examples is in `garmin.py`'s docstring. Not seen yet: a Mixed
+  Session (his HYROX), i.e. whether its parts come as activities with `parentId`.
 - **A food's tile** is its photo, else its emoji (`foods.icon`, `db.clean_icon`: one
   emoji or ""), else its initial: `ui.food_thumb` / `food_square` and the quick page's
   `placeholder`. `upsert_food` keeps the icon on an update whose data has no `icon`
