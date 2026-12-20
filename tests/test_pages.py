@@ -9,6 +9,7 @@ import re
 
 import pytest
 from nicegui.testing import User
+from nicegui.testing.user_interaction import UserInteraction
 
 from tests.scenario import day
 
@@ -287,3 +288,42 @@ async def test_leaderboards_what_you_ate_has_all_time(seeded, user: User):
     user.find("7 days").click()                              # and back again
     await user.should_see("last 7 days")
     await user.should_see("places against the 7 days before")
+
+
+def _two_beers(db, ids, on: str) -> None:
+    """Two beers logged as one product, each with its own values and name, as
+    Jesse logs them (20 December: the plan lost the second)."""
+    from tests.scenario import nutrients
+    db.add_entry_with_nutrients(on, ids["pils"], 330, nutrients(energy_kcal=40, alcohol_g=5),
+                                name="Pindapils")
+    db.add_entry_with_nutrients(on, ids["pils"], 500, nutrients(energy_kcal=40, alcohol_g=5),
+                                name="Hollandse pilsener")
+
+
+async def test_plan_a_day_loads_every_entry_of_a_food(seeded, user: User):
+    db, ids = seeded
+    _two_beers(db, ids, day(9))
+    await user.open(f"/plan/{day(9)}")
+    await user.should_see("Bier - Pindapils")
+    await user.should_see("Bier - Hollandse pilsener")
+    # put on another day, each comes along with its values and name
+    user.find("Add this plan to Today").click()
+    beers = sorted((r["name"], r["grams"], r["energy_kcal"], r["planned"])
+                   for r in db.entries_for_day(day(0), include_planned=True)
+                   if r["base_id"] == ids["pils"])
+    assert beers == [("Hollandse pilsener", 500, 200, 1), ("Pindapils", 330, 132, 1)]
+
+
+async def test_a_line_of_the_plan_goes_alone(seeded, user: User):
+    # Two lines of one food: the cross takes out the one it is on.
+    from nicegui import ui
+    db, ids = seeded
+    _two_beers(db, ids, day(9))
+    await user.open(f"/plan/{day(9)}")
+    label = next(iter(user.find("Bier - Hollandse pilsener").elements))
+    line = next(a for a in label.ancestors() if "ph-plan-item" in a.classes)
+    cross = [b for b in line.descendants()
+             if isinstance(b, ui.button) and b.props.get("icon") == "close"]
+    UserInteraction(user, set(cross), None).click()
+    await user.should_not_see("Bier - Hollandse pilsener")
+    await user.should_see("Bier - Pindapils")

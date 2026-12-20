@@ -310,6 +310,54 @@ def plan_totals(items: list[tuple[dict, float]]) -> dict[str, float]:
     return totals
 
 
+def items_from_log(entries: list[dict], in_plan: set[int]) -> list[dict]:
+    """What loading a day's log (``db.entries_for_day`` rows) puts into Plan
+    a day: ``[{food_id, grams, planned, entry_id}]``, ``entry_id`` None for a
+    plain item. Plain entries of one food become one item with their grams
+    added up (an entry of an earlier version counts as the food). An entry
+    with its own ingredients or values (``customized``,
+    ``nutrients_customized``) is an item of its own, also when its food is
+    on the day more than once or as a plain entry too: two beers logged as
+    one product, each with its own values and name, were one line before and
+    the second was lost (20 December). A food in ``in_plan`` is left out
+    altogether, as it is in the plan already. A plain item is planned only
+    when every one of its entries is."""
+    merged: dict[int, dict] = {}
+    tweaked = []
+    for e in entries:
+        fid = e["base_id"]
+        if fid in in_plan:
+            continue
+        if e["customized"] or e["nutrients_customized"]:
+            tweaked.append({"food_id": fid, "grams": e["grams"],
+                            "planned": bool(e["planned"]),
+                            "entry_id": e["entry_id"]})
+        else:
+            m = merged.setdefault(fid, {"food_id": fid, "grams": 0.0,
+                                        "planned": True, "entry_id": None})
+            m["grams"] += e["grams"]
+            m["planned"] = m["planned"] and bool(e["planned"])
+    return list(merged.values()) + tweaked
+
+
+def missing_from_day(items: list[dict], logged: dict[int, float]
+                     ) -> list[tuple[dict, float]]:
+    """``(item, grams)`` for each plan item (``{food_id, grams}``) that a
+    day's log (``logged``: grams per food) does not cover yet, with the grams
+    it is short. What the day has of a food covers that food's items in
+    order, each gram once, so two items of one food (two beers, each with its
+    own values) are not both covered by the same grams."""
+    left = dict(logged)
+    out = []
+    for p in items:
+        have = left.get(p["food_id"], 0.0)
+        left[p["food_id"]] = max(0.0, have - p["grams"])
+        short = p["grams"] - have
+        if short > 0.01:
+            out.append((p, short))
+    return out
+
+
 def _totals_with(totals: dict[str, float], food: dict, grams: float) -> dict[str, float]:
     return {n.key: totals.get(n.key, 0.0) + (food[n.key] or 0) * grams / 100.0
            for n in NUTRIENTS}
