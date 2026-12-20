@@ -203,7 +203,9 @@ def test_the_drawn_curve_stops_soon_after_it_clears():
     out = ba.curve(drinks_at((20.0, 28.0)), [], body())
     assert out.hours[-1] <= out.clears_at + ba.AFTER_CLEAR + 0.1
     assert out.hours[-1] > out.peak_at           # the fall is still on it
-    assert max(out.level) == pytest.approx(out.peak)    # and so is the peak
+    # and so is the peak, give or take where the clock's grid falls: the
+    # drawn points are on whole five minutes, the peak is wherever it is
+    assert max(out.level) == pytest.approx(out.peak, abs=0.001)
 
 
 def test_the_curve_is_drawn_up_to_now_even_so():
@@ -233,6 +235,35 @@ def test_hours_past_midnight_keep_counting():
     out = ba.curve(drinks_at((23.5, 28.0)), [], body())
     assert out.peak_at > 24.0
     assert ba.clock_label(out.peak_at).startswith("00:")
+
+
+def test_the_drawn_points_sit_on_the_clock():
+    """Whole five minutes past midnight, whenever the first drink was, so
+    the axis can label the round half hours and nothing else.
+    """
+    out = ba.curve(drinks_at((20.31, 28.0)), [], body())
+    for hour in out.hours:
+        assert round(hour * 60) % 5 == 0
+    assert "22:30" in [ba.clock_label(h) for h in out.hours]
+
+
+def test_how_often_the_hours_are_labelled():
+    """Always a whole number of half hours, and few enough to read."""
+    for span in (0.5, 2.0, 3.5, 5.0, 9.0, 14.0, 30.0):
+        step = ba.tick_minutes(span)
+        assert step % 30 == 0
+        assert 1440 % step == 0                  # so it holds across midnight
+        assert span * 60 / step <= ba.MOST_TICKS or step == ba.TICK_MINUTES[-1]
+    assert ba.tick_minutes(3.4) == 30            # a short night: every half hour
+    assert ba.tick_minutes(5.0) == 60
+    assert ba.tick_minutes(12.0) == 120
+
+
+def test_which_midnight_a_night_runs_through():
+    assert ba.midnight_in([20.0, 23.0]) is None          # an evening, no more
+    assert ba.midnight_in([22.0, 26.0]) == 24.0          # into the next day
+    assert ba.midnight_in([-1.5, 3.0]) == 0.0            # out of the one before
+    assert ba.midnight_in([]) is None
 
 
 def test_clock_label_wraps_the_day():

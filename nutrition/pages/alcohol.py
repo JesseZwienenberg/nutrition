@@ -88,10 +88,45 @@ def _promille(value: float) -> str:
     return f"{value:.2f}"
 
 
-def _blood_chart(curve: bloodalcohol.Curve) -> None:
+def _hour_axis(curve: bloodalcohol.Curve, day: str) -> dict:
+    """The axis under the night: a label every whole half hour, as often as
+    the night is long (``tick_minutes``), and the date instead of
+    "00:00" where it runs through midnight.
+
+    The points are on the clock's own grid (``_sample``), so showing a
+    label only where the time is a whole multiple of the step is enough.
+    Every step divides a day, so that holds on both sides of midnight.
+    """
+    labels = [bloodalcohol.clock_label(h) for h in curve.hours]
+    span = (curve.hours[-1] - curve.hours[0]) if curve.hours else 0.0
+    step = bloodalcohol.tick_minutes(span)
+    crossing = bloodalcohol.midnight_in(curve.hours)
+    # Every point is offered as a label (``interval`` 0) and the ones that are
+    # not on the step come back empty, rather than picking them with an
+    # ``interval`` function: with one of those, ``showMinLabel`` and
+    # ``showMaxLabel`` False ate the first and last of the labels it chose
+    # (an eleven-hour night showed three of its five).
+    shown = "v"
+    if crossing is not None:
+        # the day the night runs into (or out of, when it began the evening
+        # before): the hours alone would not say which side of midnight is
+        # which, and the heading names only one of the two days
+        over = date.fromisoformat(day) + timedelta(days=0 if crossing == 0 else 1)
+        shown = f"(v === '00:00' ? '{over:%a} {over.day}' : v)"
+    return {
+        "type": "category", "data": labels, "boundaryGap": False,
+        "axisTick": {"show": False},
+        "axisLabel": {
+            "fontSize": 10, "color": theme.MUTED, "interval": 0,
+            ":formatter": f"v => (+v.slice(0,2) * 60 + +v.slice(3,5)) "
+                          f"% {step} ? '' : {shown}"}}
+
+
+def _blood_chart(curve: bloodalcohol.Curve, day: str) -> None:
     """The night's curve with the band around it: the middle line is the
-    model's best guess, the band what a slower or faster liver in a slightly
-    different body would have given."""
+    model's best guess, the band what a slower or faster liver in a
+    slightly different body would have given.
+    """
     labels = [bloodalcohol.clock_label(h) for h in curve.hours]
     low = [round(v, 3) for v in curve.low]
     span = [round(h - l, 3) for h, l in zip(curve.high, curve.low)]
@@ -104,6 +139,12 @@ def _blood_chart(curve: bloodalcohol.Curve) -> None:
                         "position": "insideStartTop"},
               "lineStyle": {"color": theme.rgba(theme.MUTED, .55),
                             "type": "dashed", "width": 1}}]
+    if bloodalcohol.midnight_in(curve.hours) is not None:
+        # a hairline of its own: the grid lines are theme.LINE and the
+        # driving limit is dashed, so midnight is neither
+        marks.append({"xAxis": "00:00", "label": {"show": False},
+                      "lineStyle": {"color": theme.rgba(theme.MUTED, .45),
+                                    "width": 1}})
     if (curve.now_at is not None and curve.hours
             and curve.hours[0] <= curve.now_at <= curve.hours[-1]):
         closest = min(range(len(curve.hours)),
@@ -123,10 +164,7 @@ def _blood_chart(curve: bloodalcohol.Curve) -> None:
                     "Number(l.data).toFixed(2) + ' \u2030';}"},
         "grid": {"left": 6, "right": 14, "top": 18, "bottom": 24,
                  "containLabel": True},
-        "xAxis": {"type": "category", "data": labels, "boundaryGap": False,
-                  "axisLabel": {"fontSize": 10, "color": theme.MUTED,
-                                "hideOverlap": True},
-                  "axisTick": {"show": False}},
+        "xAxis": _hour_axis(curve, day),
         "yAxis": {"type": "value", "min": 0,
                   "axisLabel": {"fontSize": 10},
                   "splitLine": {"lineStyle": {"color": theme.LINE}}},
@@ -253,7 +291,7 @@ def _in_your_blood(db: NutritionDB) -> None:
                     ui.label("Nothing with a time to go on for that "
                              "night.").classes("text-sm ph-muted")
                     return
-                _blood_chart(curve)
+                _blood_chart(curve, day)
                 _blood_stats(curve)
                 if curve.untimed_count:
                     ui.label(

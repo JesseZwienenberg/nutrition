@@ -324,13 +324,57 @@ def _clears(hours: list[float], level: list[float], after: float,
 
 def _sample(hours: list[float], level: list[float],
             every_minutes: float) -> tuple[list[float], list[float]]:
-    """Thin the minute-by-minute run down for a chart, keeping the peak."""
+    """The minute-by-minute run thinned down for a chart, on times that are
+    whole multiples of ``every_minutes`` past midnight.
+
+    Taking every nth step instead would put the points wherever the
+    first drink happened to fall, and the axis then reads 22:18, 22:28,
+    22:38 (Jesse, 20 December). On the clock's own grid every half hour
+    is a point, so the axis can label the round ones and nothing else.
+    """
     if not hours:
         return [], []
-    keep = max(1, int(round(every_minutes / STEP_MINUTES)))
-    top = max(range(len(level)), key=lambda i: level[i])
-    wanted = sorted(set(list(range(0, len(hours), keep)) + [top, len(hours) - 1]))
-    return [hours[i] for i in wanted], [level[i] for i in wanted]
+    step = every_minutes / 60.0
+    first = math.ceil((hours[0] - 1e-9) / step) * step
+    out: list[float] = []
+    t = first
+    while t <= hours[-1] + 1e-9:
+        out.append(round(t, 6))
+        t = first + len(out) * step          # from `first`, so no drift adds up
+    if len(out) < 2:
+        return list(hours), list(level)      # too short for a grid: as it is
+    return out, [_at(hours, level, t) or 0.0 for t in out]
+
+
+TICK_MINUTES = (30, 60, 90, 120, 180, 240, 360, 720)
+MOST_TICKS = 7               # a phone is about seven "22:30"s wide
+
+
+def tick_minutes(span_hours: float) -> int:
+    """How often to label the hours of a chart that long: the shortest step
+    in ``TICK_MINUTES`` that fits in ``MOST_TICKS`` labels.
+
+    Every one of them is a whole number of half hours and divides a day,
+    so the labels stay on the clock across midnight.
+    """
+    minutes = max(span_hours, 0.0) * 60
+    for step in TICK_MINUTES:
+        if minutes / step <= MOST_TICKS:
+            return step
+    return TICK_MINUTES[-1]
+
+
+def midnight_in(hours: list[float]) -> float | None:
+    """The midnight a chart runs through, as hours from the start of the
+    day it is about (0 or 24), or None when it holds none. A night is
+    never long enough to hold two.
+    """
+    if not hours:
+        return None
+    for crossing in (0.0, 24.0):
+        if hours[0] < crossing <= hours[-1]:
+            return crossing
+    return None
 
 
 def curve(drinks: list[Drink], meals: list[Meal], body: Body, *,

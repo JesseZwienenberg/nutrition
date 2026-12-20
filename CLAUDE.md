@@ -722,6 +722,16 @@ What the tests are:
   off while the line still climbed. `db.drinking_evenings` leaves out a day
   whose drinking is over before `NIGHT_FROM` and that follows a day with
   drinks, so the small hours are not a second entry for the same night.
+  **The hours under it** (`_hour_axis`, 20 December): `_sample` puts the
+  drawn points on whole multiples of `every_minutes` *past midnight*, not
+  every nth step of a run that starts wherever the first drink fell (the
+  axis read 22:18, 22:28, 22:38), so every half hour is a point.
+  `tick_minutes` then picks the step from the night's length —
+  `TICK_MINUTES`, all whole half hours that divide a day, the shortest that
+  fits `MOST_TICKS` labels — and the rest come back empty. Where the night
+  runs through midnight (`midnight_in`, 0 or 24 hours in) a hairline marks
+  it and that label is the date ("Thu 17") instead of "00:00", because the
+  heading names only one of the two days.
   Tests: `tests/test_bloodalcohol.py`.
 - **The Body page (20 December)** (`pages/body.py`, `/body`): the watch next to the
   food, in seven queries (`db.garmin_range`: four, no raw records; `daily_totals_range`
