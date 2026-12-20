@@ -848,6 +848,32 @@ A card is written on the server, not in the open page: once it has started,
 closing the app does not stop it, and it is there the next time you open
 the page.
 
+## Your Garmin watch
+
+The app can read what your Garmin watch recorded, through Garmin's own
+Personal API: workouts, the day's active and resting calories and steps,
+sleep, overnight HRV and resting heart rate.
+
+- **The key.** Make one in Garmin Connect on the web (Settings → Personal API
+  Key); it is shown once and lasts a year at most. The app reads it from the
+  environment variable `GARMIN_PERSONAL_API_KEY` (online: the Google Cloud
+  secret `nutrition-garmin-key`). It is never stored with your data, so a
+  backup does not hold it. Without a key, Settings says "Garmin not
+  connected" and everything else works as before.
+- **When it fetches.** In the background when you open the app, at most once
+  an hour, and when you tap **Sync now** in Settings. Each time it fetches
+  every day since the last time. Set your **first watch day** in Settings
+  once, so the first sync starts there.
+- **What you see for now.** The day's workouts on Today, under your foods
+  (type, start, duration, average heart rate, calories). A workout with parts
+  is one workout with its parts under it. A workout's calories are shown
+  only: they are already part of what the watch counts for the day, so they
+  are never added on top. Settings → Garmin shows the last sync, how many
+  days are stored and, when a sync failed, why (a key that expired or was
+  refused, for instance).
+- **What is kept.** Every record as Garmin sent it, next to the few numbers
+  the app reads from it, in your database and so in your backups.
+
 ## Backups
 
 **Settings → Download backup** gives you one file, `nutrition-backup-<date>.db`,
@@ -972,6 +998,7 @@ nutrition/
 │  │  chat_simple.py (simple messages without AI),
 │  │  chat_history.py (conversations kept for a day)
 │  ├─ cards.py       Pattern of the day: written by Claude at most once a day
+│  ├─ garmin.py (Garmin's Personal API), garmin_sync.py (fetching and storing the watch's records)
 │  ├─ daytypes.py, experiments.py, mealtimes.py, backup.py, clock.py (what "today" is)
 │  ├─ highlights.py, nutrients.py, ui.py
 │  ├─ quick.py       the data for the quick-log page (/quick/), and logging from it

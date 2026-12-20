@@ -287,10 +287,74 @@ chat_conversations = sa.Table(
     sa.Column("updated_at", sa.Text, nullable=False),   # UTC, with microseconds
 )
 
+# --- the watch (Garmin's Personal API; see garmin.py and garmin_sync.py) ------
+# One row per record as Garmin gave it. A few fields are read into columns;
+# ``raw`` keeps the whole record as JSON text, so another field can be read
+# later without a migration or a new fetch. A second fetch of the same record
+# replaces the row. The API key is never stored here (it is the environment
+# variable GARMIN_PERSONAL_API_KEY), so a backup does not hold it.
+def _garmin_raw() -> list[sa.Column]:
+    return [sa.Column("raw", sa.Text, nullable=False),
+            sa.Column("fetched_at", sa.Text, nullable=False)]       # UTC
+
+
+# The daily summary: calories burned, steps and the resting heart rate.
+garmin_days = sa.Table(
+    "garmin_days", metadata,
+    sa.Column("day", sa.Text, primary_key=True),                 # ISO date
+    sa.Column("active_kcal", sa.Float),
+    sa.Column("resting_kcal", sa.Float),
+    sa.Column("steps", sa.Integer),
+    sa.Column("resting_hr", sa.Integer),                         # beats a minute
+    *_garmin_raw(),
+)
+
+# A recorded activity. One with parts (a multisport activity; how the Venu's
+# Mixed Session comes is to be seen in real data) is a parent row, and each
+# part a row of its own with ``parent_id``. A part's calories are inside its
+# parent's, and a workout's inside the day's: shown, never added up.
+garmin_workouts = sa.Table(
+    "garmin_workouts", metadata,
+    # Garmin's activityId. Not called "id": the app does not hand these out.
+    sa.Column("activity_id", sa.BigInteger, primary_key=True, autoincrement=False),
+    sa.Column("parent_id", sa.BigInteger),
+    sa.Column("day", sa.Text, nullable=False),                   # local start date
+    sa.Column("start_local", sa.Text, nullable=False),           # 'YYYY-MM-DD HH:MM:SS'
+    sa.Column("type_key", sa.Text),                              # "running", ...
+    sa.Column("name", sa.Text),
+    sa.Column("duration_s", sa.Float),
+    sa.Column("kcal", sa.Float),
+    sa.Column("avg_hr", sa.Float),
+    *_garmin_raw(),
+    sa.Index("ix_garmin_workouts_day", "day"),
+)
+
+# A night, filed under the day it ended on (Garmin's calendarDate).
+garmin_sleep = sa.Table(
+    "garmin_sleep", metadata,
+    sa.Column("day", sa.Text, primary_key=True),
+    sa.Column("sleep_s", sa.Integer),
+    sa.Column("deep_s", sa.Integer),
+    sa.Column("light_s", sa.Integer),
+    sa.Column("rem_s", sa.Integer),
+    sa.Column("awake_s", sa.Integer),
+    *_garmin_raw(),
+)
+
+# Heart rate variability over the night before ``day``.
+garmin_hrv = sa.Table(
+    "garmin_hrv", metadata,
+    sa.Column("day", sa.Text, primary_key=True),
+    sa.Column("last_night_avg", sa.Float),                       # ms
+    sa.Column("status", sa.Text),
+    *_garmin_raw(),
+)
+
 # Copy order for scripts/migrate_to_cloud.py: a table after the ones it refers to.
 COPY_ORDER = [products, foods, meal_components, meal_choices, meal_extras, log_entries,
               log_entry_components,
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
-              settings, day_flags, body_log, experiments, ai_cards]
+              settings, day_flags, body_log, experiments, ai_cards,
+              garmin_days, garmin_workouts, garmin_sleep, garmin_hrv]
 # Not copied: chat_conversations (kept for a day only; its id is text).

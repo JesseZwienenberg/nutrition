@@ -90,7 +90,8 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
 # --- free text ----------------------------------------------------------------
 # A few facts the app keeps for itself, in the same table. Not choices, so
 # ``get_all`` leaves them out.
-TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me")
+TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me",
+             "garmin_sync")      # garmin_sync.py: when it last ran, any error
 ABOUT_ME_MAX = 1000       # characters of "About you" the assistant gets
 
 

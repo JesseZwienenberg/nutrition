@@ -45,6 +45,12 @@ def today_iso() -> str:
     return today().isoformat()
 
 
+def calendar_today() -> date:
+    """The date on the calendar, whatever the "day ends at" setting says: the
+    watch's days end at midnight (garmin_sync)."""
+    return _now().date()
+
+
 def day_hours(hhmm: str) -> float:
     """A clock time ("HH:MM") as hours since the start of its day: a time
     after midnight but before the day's end counts on from 24 ("00:30" is

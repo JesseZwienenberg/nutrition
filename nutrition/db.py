@@ -2359,6 +2359,69 @@ class NutritionDB:
                                  "FROM chat_conversations WHERE id = ? AND updated_at >= ?",
                                  (conversation_id, self._chat_cutoff()))
 
+    # ---- the watch: what garmin_sync fetched (schema.py: garmin_*) -------------
+    _GARMIN = {
+        "garmin_days": ("day", ("active_kcal", "resting_kcal", "steps", "resting_hr")),
+        "garmin_workouts": ("activity_id", ("parent_id", "day", "start_local", "type_key",
+                                            "name", "duration_s", "kcal", "avg_hr")),
+        "garmin_sleep": ("day", ("sleep_s", "deep_s", "light_s", "rem_s", "awake_s")),
+        "garmin_hrv": ("day", ("last_night_avg", "status")),
+    }
+
+    @_atomic
+    def save_garmin(self, table: str, rows: list[dict]) -> int:
+        """Store records of one kind (``table``: a key of ``_GARMIN``), each a
+        dict with the table's columns and ``raw`` (the record as JSON text). A
+        record that is there already (same day, same activity) is replaced by
+        the new fetch. Returns how many were stored."""
+        key, columns = self._GARMIN[table]
+        names = (key, *columns, "raw", "fetched_at")
+        sql = (f"INSERT INTO {table}({', '.join(names)}) "
+               f"VALUES({', '.join('?' * len(names))}) "
+               f"ON CONFLICT({key}) DO UPDATE SET "
+               + ", ".join(f"{c} = excluded.{c}" for c in names[1:]))
+        now = _now()
+        for row in rows:
+            self.db.execute(sql, (row[key], *(row.get(c) for c in columns),
+                                  row["raw"], now))
+        return len(rows)
+
+    def garmin_workouts(self, day: str) -> list[dict]:
+        """The workouts that started on ``day``, in the order they started,
+        without their raw records. A workout with parts has them as ``parts``
+        (in order too), also a part that started after midnight; a part whose
+        parent is not stored stands on its own."""
+        rows = self.db.query(
+            "SELECT activity_id, parent_id, day, start_local, type_key, name, "
+            "duration_s, kcal, avg_hr FROM garmin_workouts WHERE day = ? "
+            "OR parent_id IN (SELECT activity_id FROM garmin_workouts WHERE day = ?) "
+            "OR activity_id IN (SELECT parent_id FROM garmin_workouts WHERE day = ?) "
+            "ORDER BY start_local, activity_id", (day, day, day))
+        by_id = {r["activity_id"]: {**r, "parts": []} for r in rows}
+        top = []
+        for row in by_id.values():
+            parent = by_id.get(row["parent_id"])
+            if parent is not None:
+                parent["parts"].append(row)
+            elif row["day"] == day:
+                top.append(row)
+        return top
+
+    def garmin_stored(self) -> dict:
+        """What is stored from the watch, in one query: ``days`` (days with a
+        daily summary), their ``first`` and ``last`` day (None when there are
+        none), and how many ``workouts`` (a stored workout's parts not counted), ``nights`` of
+        sleep and nights with ``hrv``."""
+        row = self.db.query_one(
+            "SELECT (SELECT COUNT(*) FROM garmin_days) AS days, "
+            "(SELECT MIN(day) FROM garmin_days) AS first, "
+            "(SELECT MAX(day) FROM garmin_days) AS last, "
+            "(SELECT COUNT(*) FROM garmin_workouts WHERE parent_id IS NULL OR parent_id "
+            "NOT IN (SELECT activity_id FROM garmin_workouts)) AS workouts, "
+            "(SELECT COUNT(*) FROM garmin_sleep) AS nights, "
+            "(SELECT COUNT(*) FROM garmin_hrv) AS hrv")
+        return dict(row)
+
 
 def today_iso() -> str:
     """Today's date: see ``clock.today`` (the day may end after midnight)."""

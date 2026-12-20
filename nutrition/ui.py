@@ -196,6 +196,38 @@ async def _keep_web_photos(db, client) -> None:
         _web_photos["running"] = False
 
 
+def garmin_in_background(db) -> None:
+    """Fetch what the watch recorded since the last time, in a task of its own
+    (at most once an hour, see garmin_sync): the page never waits for it and
+    shows what was stored before. Called for every page; costs no query."""
+    from nutrition import garmin_sync
+    if garmin_sync.may_be_due():
+        background_tasks.create(run.io_bound(garmin_sync.sync, db), name="garmin sync")
+
+
+def workout_name(workout: dict) -> str:
+    """What a workout is called on the page: Garmin's type ("strength_training"
+    -> "Strength training"), else the name it was saved under."""
+    key = (workout.get("type_key") or "").replace("_", " ").strip()
+    return (key[:1].upper() + key[1:]) or workout.get("name") or "Workout"
+
+
+def workout_duration(seconds: float | None) -> str:
+    """ "42 min", "1 h 05"; "" when not known."""
+    if seconds is None:
+        return ""
+    minutes = int(round(seconds / 60))
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d}"
+
+
+def workout_line(workout: dict) -> str:
+    """ "18:04 · 42 min · avg 148 bpm": only what is known."""
+    bits = [(workout.get("start_local") or "")[11:16],
+            workout_duration(workout.get("duration_s")),
+            f'avg {workout["avg_hr"]:.0f} bpm' if workout.get("avg_hr") else ""]
+    return " · ".join(b for b in bits if b)
+
+
 # --- pie-slice photos (used by any per-nutrient breakdown donut) -------------
 _MAX_ICON_BYTES = 6_000_000  # a full-res phone photo is easily 2-5MB; don't skip those
 _FETCH_TIMEOUT = 2.5

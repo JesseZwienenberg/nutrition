@@ -1,13 +1,13 @@
 """Settings: the few choices that change how the whole app behaves."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
-from nicegui import ui
+from nicegui import run, ui
 
 from nutrition.core import theme, timing
 
-from .. import backlog, cards, chat, clock, daytypes, planner, settings
+from .. import backlog, cards, chat, clock, daytypes, garmin_sync, planner, settings
 from .. import ui as ui_
 from ..db import NutritionDB
 
@@ -135,6 +135,119 @@ def _last_backup(day: str) -> str:
         return "No backup downloaded yet."
     when = "today" if age == 0 else "yesterday" if age == 1 else f"{age} days ago"
     return f"Last backup: {when}."
+
+
+def _when(stamp: str) -> str:
+    """A UTC 'YYYY-MM-DD HH:MM:SS' as local words: "today 07:46",
+    "yesterday 21:03", "18 Dec 21:03"."""
+    try:
+        local = datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=timezone.utc).astimezone()
+    except ValueError:
+        return ""
+    age = (clock.calendar_today() - local.date()).days
+    day = ("today" if age == 0 else "yesterday" if age == 1
+           else f"{local.day} {local:%b}")
+    return f"{day} {local:%H:%M}"
+
+
+def _stored_text(status: dict) -> str:
+    """ "12 days stored (9 to 20 Dec), 7 workouts." """
+    days = status["days"]
+    if not days:
+        return "Nothing stored yet."
+    first, last = (date.fromisoformat(status[k]) for k in ("first", "last"))
+    span = (f"{first.day} {first:%b %Y}" if first == last else
+            f"{first.day} {first:%b %Y} to {last.day} {last:%b %Y}")
+    workouts = status["workouts"]
+    return (f'{days} {"day" if days == 1 else "days"} stored ({span}), '
+            f'{workouts} {"workout" if workouts == 1 else "workouts"}.')
+
+
+def _garmin_card(db: NutritionDB) -> None:
+    """The watch: whether a key is set, the last sync, what is stored, the
+    last error, the first watch day and "Sync now"."""
+    busy = {"on": False}
+
+    async def sync_now() -> None:
+        if busy["on"]:
+            return
+        busy["on"] = True
+        body.refresh()
+        try:
+            result = await run.io_bound(garmin_sync.sync, db, force=True)
+        finally:
+            busy["on"] = False
+        body.refresh()
+        with holder:           # the button that was tapped is gone with the refresh
+            if result == "ok":
+                ui.notify("Synced", type="positive")
+            elif result == "running":
+                ui.notify("A sync is already running.")
+
+    async def save_first(value: str) -> None:
+        try:
+            garmin_sync.set_first_day(db, value)
+        except ValueError as problem:
+            ui.notify(str(problem), type="negative")
+            return
+        await sync_now()
+
+    @ui.refreshable
+    def body() -> None:
+        status = garmin_sync.status(db)
+        if not status["connected"]:
+            ui.label("Garmin not connected").classes("text-base font-medium").style(
+                "margin-top:10px").mark("garmin-not-connected")
+            ui.label("The app reads the watch with a Personal API key from "
+                     "Garmin Connect on the web (Settings, Personal API Key), "
+                     "given to it as GARMIN_PERSONAL_API_KEY. The key is never "
+                     "stored with your data.").classes("ph-muted text-sm")
+            if status["days"]:
+                ui.label(_stored_text(status)).classes("text-sm").style(
+                    "margin-top:8px").mark("garmin-stored")
+            return
+        last = _when(status["last_ok"])
+        ui.label(f"Last sync: {last}." if last else "Not synced yet.").classes(
+            "text-sm").style("margin-top:10px").mark("garmin-last-sync")
+        ui.label(_stored_text(status)).classes("text-sm").mark("garmin-stored")
+        if status["error"]:
+            tried = _when(status["last_try"])
+            with ui.row().classes("items-start gap-2 no-wrap w-full").style(
+                    "margin-top:8px").mark("garmin-error"):
+                ui.icon("error_outline").style(f"font-size:20px;color:{theme.WARN}")
+                ui.label(status["error"] + (f" (tried {tried})" if tried else "")
+                         ).classes("text-sm").style(f"color:{theme.WARN};min-width:0")
+        ui.label("First watch day").classes("text-sm").style(
+            "font-weight:600;margin-top:14px")
+        ui.label("The first sync fetches every day from here on. Changing it "
+                 "fetches again from that day."
+                 if status["first_day"] else
+                 "Not set, so only today is fetched. Set the first day you wore "
+                 "the watch to fetch the days since.").classes("ph-muted text-xs")
+        with ui.row().classes("items-center gap-2").style("margin-top:6px"):
+            first = ui.input(value=status["first_day"]).props(
+                'outlined dense type=date aria-label="First watch day"').style(
+                "width:170px").mark("garmin-first-day")
+            ui.button("Save", on_click=lambda: save_first(first.value)).props(
+                "flat no-caps dense color=primary").mark("garmin-first-save")
+        button = ui.button("Syncing…" if busy["on"] else "Sync now", icon="sync",
+                           on_click=sync_now, color=None).props(
+            "unelevated no-caps").style(
+            f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:14px;"
+            "padding:8px 18px;margin-top:14px").mark("garmin-sync-now")
+        if busy["on"]:
+            button.disable()
+
+    with theme.card(pad=20, cls="w-full"):
+        ui.label("Garmin").classes("ph-display text-xl")
+        ui.label("Workouts, daily calories and steps, sleep, overnight HRV and "
+                 "resting heart rate from your watch. Fetched in the background "
+                 "when you open the app, at most once an hour.").classes(
+            "ph-muted text-sm")
+        holder = ui.column().classes("w-full gap-0")
+        with holder:
+            body()
 
 
 def render(db: NutritionDB) -> None:
@@ -280,6 +393,7 @@ def render(db: NutritionDB) -> None:
                 _choice(db, "auto_photo", {
                     "on": ("On", "Well under a cent per food (an estimate)."),
                     "off": ("Off", "No photo unless you choose one.")})
+            _garmin_card(db)
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Diagnostics").classes("ph-display text-xl")
                 ui.label("For finding out why something is slow or doesn't "
