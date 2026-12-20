@@ -63,6 +63,53 @@ def test_a_backup_holds_every_row_and_photo_and_can_be_put_back(seeded, tmp_path
         restored.db.dispose()
 
 
+def test_photos_in_the_database_are_copied_as_stored_a_batch_at_a_time(seeded, tmp_path,
+                                                                        monkeypatch):
+    """Online every photo is in food_photos, shrunk when it was stored. The
+    backup copies those byte for byte and asks for them a batch at a time;
+    asking twice per photo and shrinking each again took 2 minutes of the
+    server's CPU (19 December). A photo only in the local folder is still
+    shrunk on the way."""
+    db, ids = seeded
+    in_db = storage.DatabasePhotos(db.db)
+    monkeypatch.setattr(storage, "photos", in_db)
+    monkeypatch.setattr(backup, "PHOTO_BATCH", 2)
+    foods = ["chicken", "oats", "milk", "banana", "yoghurt"]
+    stored = {}
+    for key in foods:
+        name = in_db.save(picture((300, 200)))
+        stored[name] = in_db.read(name)
+        db.db.execute("UPDATE foods SET image_path = ? WHERE id = ?", (name, ids[key]))
+    only_local = storage.LocalPhotos().save(picture((900, 600)))     # in the folder only
+    db.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
+                  (only_local, ids["wrap"]))
+
+    shrunk = []
+    real_shrink = storage.shrink
+    monkeypatch.setattr(storage, "shrink",
+                        lambda data, *a, **k: shrunk.append(1) or real_shrink(data, *a, **k))
+    photo_queries = []
+    listen = lambda conn, cursor, statement, *rest: (  # noqa: E731
+        photo_queries.append(statement) if "food_photos" in statement else None)
+    sa.event.listen(db.db.engine, "before_cursor_execute", listen)
+    try:
+        summary = backup.export_file(db.db, tmp_path / "backup.db")
+    finally:
+        sa.event.remove(db.db.engine, "before_cursor_execute", listen)
+
+    assert summary["photos_copied"] == 6 and summary["photos_missing"] == []
+    assert len(shrunk) == 1                          # only the photo from the folder
+    assert len(photo_queries) == 3 + 3               # names, then photos: 5 in batches of 2
+    copy = Database(config.sqlite_url(tmp_path / "backup.db"))
+    try:
+        kept = storage.DatabasePhotos(copy)
+        for name, (data, mime) in stored.items():
+            assert kept.read(name) == (data, mime)   # byte for byte, as stored
+        assert kept.exists(only_local)
+    finally:
+        copy.dispose()
+
+
 def test_text_settings_are_kept_apart_from_choices(db):
     assert settings.get_text(db, "last_backup") == ""
     settings.set_text(db, "last_backup", "2026-11-21")
