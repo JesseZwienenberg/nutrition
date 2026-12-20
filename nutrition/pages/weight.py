@@ -212,8 +212,9 @@ def _energy(db: NutritionDB, weights: list[dict]) -> None:
                 ui.label(line).classes("ph-muted text-sm")
         ui.label("This assumes everything you ate was logged; food you did not "
                  "log makes the number too low by exactly that amount. Water "
-                 f"and salt move the scale more than fat does within a week, and "
-                 f"a kilogram is counted as {body.KCAL_PER_KG:,.0f} kcal."
+                 f"and salt move the scale more than fat does within a week, for "
+                 f"days at a time: the interval allows for that. "
+                 f"A kilogram is counted as {body.KCAL_PER_KG:,.0f} kcal."
                  ).classes("ph-muted text-xs").style("margin-top:10px")
 
 

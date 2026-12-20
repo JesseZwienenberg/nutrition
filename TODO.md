@@ -177,10 +177,12 @@ short bike rides to the supermarket). Each step is its own PR.
      included) on Best, so about $0.30 a month at `chat.PRICES`.
    - First tried by hand on the months already logged, from a backup, to see
      which facts make a good analysis before building it.
-2. **The Weight page's interval.** From 16 December: in simulations its 95%
-   interval held the true energy use only 60–80% of the time, because the
-   day-to-day water swings in weight are not independent. Fix it before the
-   monthly review leans on it.
+2. **The Weight page's interval.** Done (20 December): the interval now
+   allows for water swings that last for days (`body.slope_interval`). In
+   simulations it holds the true weight change 94–100% of the time for
+   swings that fade within a few days and about 90% for very slow ones; the
+   old one held it 43–96%. The estimate itself is unchanged. Still open: the
+   logged intake is taken as exact (days not logged, food not logged).
 3. **Garmin sync** (once the watch is there). Garmin's free Personal API, with
    a key Jesse makes himself in Garmin Connect on the web (Settings →
    Personal API Key), kept as a Cloud Run secret; Garmin's own Python client

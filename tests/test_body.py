@@ -1,6 +1,8 @@
 """Body weight: storage (db) and the trend / energy-use maths (body.py)."""
 from __future__ import annotations
 
+import math
+import random
 from datetime import date, timedelta
 
 import pytest
@@ -78,3 +80,51 @@ def test_valid_weight_and_t_values():
     assert body.valid_weight(81.5) and not body.valid_weight(815)
     assert not body.valid_weight(None) and not body.valid_weight(0)
     assert body.t95(4) == 2.78 and body.t95(11) == 2.23 and body.t95(500) == 1.96
+
+
+def _weigh_ins(days: list[int], lasts: float, rng: random.Random,
+               kg_per_day: float = -0.05) -> list[dict]:
+    """Weigh-ins on a falling line with water swings of 0.6 kg that fade to
+    ``lasts`` of themselves a day, and a scale that is 0.15 kg off."""
+    water, swings = rng.gauss(0, 0.6), {}
+    for day in range(days[0], days[-1] + 1):
+        if day > days[0]:
+            water = lasts * water + rng.gauss(0, 0.6 * math.sqrt(1 - lasts ** 2))
+        swings[day] = water
+    return [{"day": _day(d), "weight_kg": 80 + kg_per_day * d + swings[d] + rng.gauss(0, 0.15)}
+            for d in days]
+
+
+@pytest.mark.parametrize("days,lasts,plain_at_most,at_least", [
+    (list(range(43)), 0.7, 0.75, 0.90),          # every day for six weeks
+    (list(range(0, 43, 2)), 0.5, 0.93, 0.93),    # every other day
+    (list(range(22)), 0.7, 0.78, 0.90),          # every day for three weeks
+    (list(range(43)), 0.0, 1.0, 0.93),           # no lasting swings: still holds
+])
+def test_the_interval_holds_the_true_slope_when_swings_last(days, lasts, plain_at_most,
+                                                           at_least):
+    # the plain fit's interval (independent weigh-ins) against slope_interval's
+    rng = random.Random(16122026)
+    runs, plain, ours = 300, 0, 0
+    for _ in range(runs):
+        weights = _weigh_ins(days, lasts, rng)
+        b, se = body.slope(weights)
+        plain += abs(b + 0.05) <= body.t95(len(weights) - 2) * se
+        same_b, margin = body.slope_interval(weights)
+        assert same_b == b                          # the estimate itself is unchanged
+        ours += abs(b + 0.05) <= margin
+    assert plain / runs <= plain_at_most
+    assert ours / runs >= at_least
+
+
+def test_swings_that_last_widen_the_interval():
+    rng = random.Random(3)
+    weights = _weigh_ins(list(range(43)), 0.7, rng)
+    b, se = body.slope(weights)
+    _, margin = body.slope_interval(weights)
+    assert margin > 1.5 * body.t95(len(weights) - 2) * se
+    assert body.slope_interval(weights[:2]) is None
+    line = [{"day": _day(i), "weight_kg": 80 - 0.1 * i} for i in range(10)]
+    assert body.slope_interval(line) == (pytest.approx(-0.1), 0.0)
+    est = body.energy_estimate(weights, {_day(i): 2800.0 for i in range(43)})
+    assert est["high"] - est["expenditure"] == pytest.approx(margin * body.KCAL_PER_KG)

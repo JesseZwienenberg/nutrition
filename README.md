@@ -226,7 +226,9 @@ everything else.
   levers.
 - **Weight** — type your weight; see the trend and, after six weigh-ins across
   two weeks, an estimate of how much energy you use per day (your logged
-  intake minus what your weight says you stored or lost), with its uncertainty.
+  intake minus what your weight says you stored or lost), with its uncertainty. The interval allows for water
+  swings that stay on the scale for days, so it is wider than a plain
+  straight-line fit would give.
 - **Diary** — everything you ate, a card per day with its grade, newest first
   (until 20:00 today's grade has the same calm look as on Today); a day marked
   not fully logged says so with its date. **Go to a date** jumps back. The
