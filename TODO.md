@@ -45,6 +45,10 @@ to be checked on the phone adds its item here, not under its own section.
   names right? (Only the
   page's side is tested here; the speech recognition itself needs Chrome.)
 
+### The watch
+
+- [ ] **The night after** on the Alcohol page, once the watch has a few nights: do the nights and glasses per group look right against what you remember, and does it say "too early to tell" while there are few?
+
 ### The quick-log page, offline
 
 - [ ] Open `/quick/` once online, then again in flight mode, and after the app has been quiet for a while (cold start).
@@ -221,8 +225,10 @@ short bike rides to the supermarket). Each step is its own PR.
 5. **The watch in the monthly review**: sleep, HRV, resting heart rate,
    training per sport and steps join the facts.
 6. **Analyses, later, each its own PR:**
-   - Alcohol curve: overnight HRV and resting heart rate per glass, from his
-     own nights.
+   - ~~Alcohol curve: overnight HRV and resting heart rate per glass, from his
+     own nights.~~ Done (20 December): "The night after" on the Alcohol page,
+     over every night the watch has. It says "too early to tell" until there
+     are 3 nights after a drink and 3 after none.
    - Caffeine as a nutrient (a migration), then the hour after which coffee
      costs him sleep.
    - Late dinners: the last bite and the size of dinner against the night's

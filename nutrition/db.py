@@ -1989,6 +1989,18 @@ class NutritionDB:
             best = max(best, run)
         return {"current": current, "logged_today": logged_today, "best": best}
 
+    def watch_nights(self) -> list[dict]:
+        """Every day the watch has a night's HRV or a resting heart rate of,
+        oldest first: ``day`` (the day he woke up), ``hrv`` (ms, last night's
+        average) and ``resting_hr``; either can be None. One query."""
+        return self.db.query(
+            "SELECT x.day, h.last_night_avg AS hrv, d.resting_hr "
+            "FROM (SELECT day FROM garmin_hrv UNION SELECT day FROM garmin_days) x "
+            "LEFT JOIN garmin_hrv h ON h.day = x.day "
+            "LEFT JOIN garmin_days d ON d.day = x.day "
+            "WHERE h.last_night_avg IS NOT NULL OR d.resting_hr IS NOT NULL "
+            "ORDER BY x.day")
+
     def alcohol_streaks(self, start: str, end: str) -> dict:
         """Like ``logging_streak``, but a day only extends the run if it was
         both logged AND alcohol-free — an unlogged day breaks the streak
