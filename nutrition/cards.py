@@ -28,7 +28,7 @@ import statistics
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from . import chat, clock, settings
@@ -395,9 +395,10 @@ async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
         shown = {key_: v for key_, v in data.items() if key_ not in ("offer", "enough")}
         message = k.message(shown, earlier(db, kind, today) if k.earlier else [])
         client = client or await asyncio.to_thread(chat._client)
+        options = {} if k.thinking is None else {"thinking": k.thinking}
         response = await client.messages.create(
-            model=MODEL, max_tokens=k.max_tokens, system=k.system, thinking=THINKING,
-            messages=[{"role": "user", "content": message}])
+            model=k.model, max_tokens=k.max_tokens, system=k.system,
+            messages=[{"role": "user", "content": message}], **options)
         stop = getattr(response, "stop_reason", None) or "unknown"
         tokens_in = getattr(response.usage, "input_tokens", 0) or 0
         tokens_out = getattr(response.usage, "output_tokens", 0) or 0
@@ -408,23 +409,23 @@ async def _write(db: NutritionDB, kind: str, day: str, token: str, today: date,
         else:
             text = k.clean(raw)
     except Exception as problem:  # noqa: BLE001  network, key, a bug in an analysis
-        dollars = chat.cost(MODEL, tokens_in, tokens_out)
+        dollars = chat.cost(k.model, tokens_in, tokens_out)
         if tokens_in or tokens_out:
             chat._add_usage(db, tokens_in, tokens_out, dollars, what="cards")
         detail = str(getattr(problem, "message", "") or problem)[:200]
         _finish(db, kind, day, token, "failed",
-                f"{type(problem).__name__}: {detail}", MODEL, dollars)
+                f"{type(problem).__name__}: {detail}", k.model, dollars)
         return get(db, kind, day)
-    dollars = chat.cost(MODEL, tokens_in, tokens_out)
+    dollars = chat.cost(k.model, tokens_in, tokens_out)
     chat._add_usage(db, tokens_in, tokens_out, dollars, what="cards")
     if text:
-        _finish(db, kind, day, token, "done", text, MODEL, dollars, keep)
+        _finish(db, kind, day, token, "done", text, k.model, dollars, keep)
     elif raw.strip():
         _finish(db, kind, day, token, "failed",
-                f"Claude's reply held no card; it stopped with {stop}", MODEL, dollars)
+                f"Claude's reply held no card; it stopped with {stop}", k.model, dollars)
     else:
         _finish(db, kind, day, token, "failed",
-                f"Claude gave no text; its reply stopped with {stop}", MODEL, dollars)
+                f"Claude gave no text; its reply stopped with {stop}", k.model, dollars)
     return get(db, kind, day)
 
 
@@ -853,6 +854,84 @@ how noisy the comparison is, never proof.
 - No medical advice, no praise or scolding, no greeting."""
 
 
+# --- the month in review ------------------------------------------------------------
+MONTH_MODEL = chat.MODELS["best"]
+MONTH_MAX_TOKENS = 12_000     # thinking counts toward it; the review itself is about 600 words
+MONTH_MAX_CHARS = 6_000
+MONTH_HEADINGS = ("Better", "Worse", "Could improve", "Last month's suggestions")
+
+
+def month_key(_today: date, subject: dict) -> str:
+    """Filed under the month itself ("2026-11"), so each month is paid for once."""
+    return subject["month"]
+
+
+def month_facts(db: NutritionDB, today: date, subject: dict) -> dict:
+    from . import monthly
+    return monthly.facts(db, today, subject)
+
+
+MONTH_SYSTEM = """You write the month in review in Jesse's personal nutrition \
+tracker: once a month, a careful look at the month that just ended against the \
+month before. The app has done all the sums (JSON in the message): for both \
+months each nutrient's mean per fully logged day, its spread and the days per \
+goal band, the daily grade (1 to 10), weekdays against the weekend, kinds of \
+day, when he eats, the foods, alcohol, his weight, experiments, how complete \
+the log is, his day notes, his goals and what he wrote about himself. \
+"change_from_the_month_before" gives each difference with its 95% interval and \
+"clear": true when that interval leaves out zero.
+
+Write these sections, each starting with its heading on a line of its own, \
+then two to five lines that each start with "• " (at most 45 words a line):
+## Better
+## Worse
+## Could improve
+## Last month's suggestions
+
+- Better and Worse: what moved towards or away from his goals. Lead with what \
+is clear; name the foods or days behind it when the facts show them.
+- Could improve: two or three concrete changes for the coming month, each tied \
+to a food, a day of the week or a habit that is in the facts.
+- Last month's suggestions: only when "last_months_review" is there: how each \
+of its suggestions went, by this month's numbers. Otherwise leave the section out.
+
+Rules:
+- Every number you write must be one of the numbers in the facts; you may \
+round it. Never work out a new one (no sums, shares or differences of your \
+own), and write small counts that are not in the facts as words.
+- Call a difference real only when "clear" is true. Otherwise say it is too \
+small to tell from day-to-day noise, or leave it out.
+- Days are not independent (weekends, leftovers): an interval is a guide to \
+the noise, never proof. "with_and_without" is company, not cause.
+- Say so when the log limits a conclusion: few fully logged days, a large \
+share of calories from estimated foods, few entries with a time.
+- Plain words, no praise or scolding, no medical advice, no greeting, no closing."""
+
+
+def month_parse(_db: NutritionDB, raw: str, facts_: dict) -> tuple[str, dict | None]:
+    """The review tidied to its headings and bullet lines, and the numbers in
+    it that are none of the facts (``unchecked``): the page names those under
+    the review, so a number the app cannot vouch for is never shown as if it
+    could."""
+    from . import monthly
+    lines = []
+    for line in (raw or "").splitlines():
+        line = re.sub(r"\s+", " ", line).strip()
+        if line.startswith("#"):
+            lines.append("## " + line.lstrip("# ").strip().strip("*"))
+        elif line[:1] in "•-*":
+            lines.append("• " + line.lstrip("•-* ").strip())
+        elif line and lines:
+            lines.append(line)
+    text = "\n".join(lines)
+    if not any(line.startswith("• ") for line in lines):
+        return "", None                    # no review in the reply: stored as failed
+    if len(text) > MONTH_MAX_CHARS:
+        text = text[:MONTH_MAX_CHARS].rsplit("\n", 1)[0]
+    unchecked = monthly.unknown_numbers(text, facts_)
+    return text, ({"unchecked": unchecked} if unchecked else None)
+
+
 @dataclass(frozen=True)
 class Kind:
     setting: str                                  # the on/off in settings.CHOICES
@@ -870,6 +949,10 @@ class Kind:
     # A card about one thing rather than a day (an experiment's verdict):
     # ``key(today, subject)`` and ``facts(db, today, subject)``.
     subject: bool = False
+    # The month in review is the one card that is not a quick note: a strong
+    # model that thinks (``thinking`` None: the model's own default).
+    model: str = MODEL
+    thinking: dict | None = field(default_factory=lambda: THINKING)
 
 
 KINDS: dict[str, Kind] = {
@@ -883,4 +966,7 @@ KINDS: dict[str, Kind] = {
                   max_tokens=900, parse=notes_parse),
     "verdict": Kind("card_verdict", verdict_facts, VERDICT_SYSTEM, _plain_message,
                     clean=_clean_lines, key=verdict_key, subject=True),
+    "month": Kind("card_month", month_facts, MONTH_SYSTEM, _plain_message,
+                  key=month_key, subject=True, max_tokens=MONTH_MAX_TOKENS,
+                  parse=month_parse, model=MONTH_MODEL, thinking=None),
 }

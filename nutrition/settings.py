@@ -32,6 +32,8 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     "card_notes": ("on", ("on", "off")),
     # Claude's read of an experiment's result, once it has ended.
     "card_verdict": ("on", ("on", "off")),
+    # The month in review, once a month by the Best model; see monthly.py.
+    "card_month": ("on", ("on", "off")),
     # A new food saved without a photo gets Claude's pick from online photos,
     # in the background; see photopick.auto_photo.
     "auto_photo": ("on", ("on", "off")),

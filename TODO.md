@@ -177,29 +177,22 @@ From the brainstorm of 19 December 2026. Jesse has a Garmin Venu 4 and will
 record padel, running, swimming, CrossFit, HYROX, fitness and walking (not the
 short bike rides to the supermarket). Each step is its own PR.
 
-1. **Month in review** (needs no watch). Once a month a strong model (Best)
-   looks at the month against the month before: what got better, what got
-   worse, what could improve, and how last month's suggestions went.
-   - A page of its own under More, one review per month. Written the first
-     time the page is opened after a month ends; an earlier month with a
-     button. Filed like the experiment verdict (a card kind with the month as
-     its subject), so each month is paid for once.
-   - The app does the sums; Claude gets finished numbers, never raw entries to
-     add up. For the month and the month before: each nutrient's mean, spread
-     and days per goal band, with the difference and its 95% interval; the
-     grade; weekdays against weekends; kinds of day; when he eats (first and
-     last bite, window); top foods and what came and went; what moves the
-     grade; alcohol (drinking days, glasses, the heaviest days); the weight
-     trend and energy estimate; experiments and their verdicts; how complete
-     the log is (days not fully logged, entries without a time); day notes;
-     About you and the goals. The watch's numbers come in step 5.
-   - It calls a difference real only when its interval says so, and says
-     "too small to tell" otherwise. Every number in its text must be one of
-     the facts; the app checks that before showing it.
-   - Cost (estimate): about 30,000 tokens in and 8,000 out (thinking
-     included) on Best, so about $0.30 a month at `chat.PRICES`.
-   - First tried by hand on the months already logged, from a backup, to see
-     which facts make a good analysis before building it.
+1. **Month in review.** Built (20 December): the page `/month` (under More and
+   on Home), one review per ended month by the Best model, filed under the
+   month so each is paid for once (about $0.28, an estimate). The latest
+   month is written when the page is first opened, an earlier one at a tap.
+   The app does the sums (`monthly.facts`): for the month and the month
+   before each nutrient's mean, spread and days per goal band, with the
+   difference and its 95% interval; the grade; weekdays against the weekend;
+   kinds of day; when he eats; top foods and what came and went; what moves
+   the grade; alcohol; the weight trend and energy estimate; experiments and
+   their verdicts; how complete the log is; day notes; About you and the
+   goals; and last month's review. A number in the review that is not one of
+   the facts is named under it (shown with a warning, not held back: a held
+   review would cost another 28 cents to try again). Tried by hand on August
+   to December from a backup on 19 December. **Not yet seen:** a review
+   written by the real model in the app; the first is November's, at the
+   first visit. The watch's numbers come in step 5.
 2. **The Weight page's interval.** Done (20 December): the interval now
    allows for water swings that last for days (`body.slope_interval`). In
    simulations it holds the true weight change 94–100% of the time for

@@ -1913,7 +1913,11 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
                     with ui.column().classes("gap-1").style("margin-top:2px").mark(
                             f"{kind}-text"):
                         for line in (current["text"] or "").splitlines():
-                            ui.label(line).classes("text-sm")
+                            if line.startswith("## "):     # a section (month in review)
+                                ui.label(line[3:]).classes("text-sm").style(
+                                    "font-weight:600;margin-top:10px")
+                            else:
+                                ui.label(line).classes("text-sm")
                     if extra is not None:
                         extra(current, lambda: holder.set_visibility(False))
                     ui.label(footnote).classes("ph-muted text-xs").style(

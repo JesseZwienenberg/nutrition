@@ -385,7 +385,8 @@ def render(db: NutritionDB) -> None:
                 ui.label("Claude's cards").classes("ph-display text-xl")
                 ui.label("Short cards Claude writes by itself from the app's own "
                          "numbers, each at most once a day (the weekly advice once a "
-                         "week), always with the Fast model. They count toward the "
+                         "week) with the Fast model; the month in review is once a "
+                         "month with the Best one. They count toward the "
                          "assistant's monthly budget. A card that offers food never "
                          "adds it without your tap.").classes(
                     "ph-muted text-sm").style("margin-bottom:10px")
@@ -404,7 +405,12 @@ def render(db: NutritionDB) -> None:
                         ("card_verdict", "Experiment verdict",
                          "On Experiments, once an experiment has ended: what it "
                          "did, and what is too small to tell from noise. Once per "
-                         "experiment.")):
+                         "experiment."),
+                        ("card_month", "Month in review",
+                         "On Month in review, once a month has ended: the month "
+                         "against the one before. Written by the Best model, about "
+                         f"${chat.cost(cards.MONTH_MODEL, 30_000, 8_000):.2f} a month "
+                         "(an estimate).")):
                     ui.label(name).classes("text-sm").style(
                         "font-weight:600;margin-top:8px")
                     ui.label(where).classes("ph-muted text-xs")

@@ -891,6 +891,7 @@ _NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
 # else (also the pages that are not in the top row) under "More".
 _TABS = ["today", "foods", "patterns", "trends"]
 _MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
+         ("calendar_month", "Month in review", "/month"),
          ("menu_book", "Diary", "/diary"),
          ("edit_calendar", "Plan a day", "/plan"),
          ("leaderboard", "Leaderboards", "/leaderboards"),

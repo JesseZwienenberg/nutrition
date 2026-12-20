@@ -11,7 +11,7 @@ def test_defaults_until_something_is_saved(db):
                                     "assistant_model": "fast", "label_model": "fast",
                                     "card_pattern": "on",
                                     "card_weekly": "on", "card_evening": "on",
-                                    "card_notes": "on", "card_verdict": "on",
+                                    "card_notes": "on", "card_verdict": "on", "card_month": "on",
                                     "day_end": "00:00", "timing_logs": "on",
                                     "auto_photo": "on", "today_view": "list",
                                     "diary_view": "cards"}
