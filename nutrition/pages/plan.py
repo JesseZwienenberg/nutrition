@@ -280,8 +280,10 @@ def render(db: NutritionDB, day: str | None = None,
                 def redraw() -> None:
                     rows_area.clear()
                     with rows_area:
+                        # redraw only when a row went: an amount is kept
+                        # as it is typed, and a redraw would end the typing
                         refs[:] = ingredient_rows(
-                            comps, lambda _rebuild: redraw())
+                            comps, lambda rebuild: redraw() if rebuild else None)
                 redraw()
 
                 def do_reset() -> None:

@@ -834,7 +834,8 @@ def base_comps_for(db, meal_id: int, total_grams: float) -> list[dict]:
     scale = total_grams / total_base
     return [{"food_id": c["food_id"], "grams": round(c["grams"] * scale, 1),
              "name": c["name"], "group_name": c["group_name"],
-             "image_path": c["image_path"]} for c in base]
+             "image_path": c["image_path"], "serving_grams": c["serving_grams"],
+             "serving_label": c["serving_label"]} for c in base]
 
 
 def meal_choice(db, food: dict) -> dict | None:
@@ -872,7 +873,9 @@ def picked_comps(choice: dict, grams: float) -> list[dict]:
              for o in mealchoice.picked(choice["slots"], choice["picks"])}
     return [{**c, "name": foods[c["food_id"]]["name"],
              "group_name": foods[c["food_id"]].get("group_name"),
-             "image_path": foods[c["food_id"]].get("image_path", "")}
+             "image_path": foods[c["food_id"]].get("image_path", ""),
+             "serving_grams": foods[c["food_id"]].get("serving_grams"),
+             "serving_label": foods[c["food_id"]].get("serving_label")}
             for c in mealchoice.components(choice["slots"], choice["picks"], grams)]
 
 
@@ -927,28 +930,55 @@ def meal_picks(slots: list[dict], picks: list[list[int]], on_change) -> None:
 
 
 def ingredient_rows(comps: list[dict], on_change) -> list[tuple[dict, object]]:
-    """Editable rows for a list of {food_id, grams, name, image_path}.
+    """Editable rows for a list of {food_id, grams, name, image_path,
+    serving_grams, serving_label} (Customize ingredients: the add sheet, a
+    logged meal, Plan a day).
 
-    Returns [(comp, input_element), ...] — the blur handler below keeps the
-    display in sync as a nicety, but callers should do a final read from
-    these input elements at save time rather than trust it: a click on a
-    Save/Add button elsewhere in the dialog can race ahead of this field's
-    blur event, so relying on blur alone can silently drop the last edit.
+    Each ingredient is two lines beside its photo, so it fits a phone: its
+    name and a cross; under that its amount in grams and in its own portions
+    ("3 × 35 g"; ``portion_inputs``: either one moves the other; Jesse,
+    20 December). ``on_change(False)`` follows every amount as it is
+    typed, so it must not redraw the rows (that would take the field away
+    while he types); ``on_change(True)`` after a row is removed: redraw.
+
+    Returns [(comp, grams_input), ...]. Callers still read those inputs at
+    save time (``sync_comps``) rather than trust ``comps`` alone.
     """
     refs: list[tuple[dict, object]] = []
     for i, c in enumerate(comps):
-        with ui.row().classes("items-center gap-2 w-full no-wrap").style(
-                "border-top:1px solid var(--ph-line);padding:6px 0"):
-            food_thumb(c, size=36)
-            ui.label(variation_label(c)).classes("text-sm grow")
-            g = ui.number(value=c["grams"], min=0, step=5).props(
-                "dense outlined suffix=g").classes("w-24")
+        def on_grams(gv: float, idx=i) -> None:
+            comps[idx]["grams"] = gv
+            on_change(False)
+
+        serving = float(c.get("serving_grams") or 100)
+        with ui.row().classes("items-start gap-2 w-full no-wrap").style(
+                "border-top:1px solid var(--ph-line);padding:8px 0").mark(
+                "ingredient-row"):
+            food_thumb(c, size=36, radius=10)
+            with ui.column().classes("grow").style("gap:4px;min-width:0"):
+                with ui.row().classes("items-center w-full no-wrap").style(
+                        "gap:4px;min-height:28px"):
+                    ui.label(variation_label(c)).classes("text-sm grow").style(
+                        "min-width:0;line-height:1.25")
+                    ui.button(icon="close", on_click=lambda idx=i: (
+                        comps.pop(idx), on_change(True))).props(
+                        'flat round dense size=sm color=grey-6 '
+                        'aria-label="Remove this ingredient"')
+                # 220 px on a phone: fits one of 360 px (the column is 226
+                # there), wraps only on a narrower one; wider on a computer,
+                # where the number's arrows take room
+                with ui.row().classes("items-center w-full justify-end").style(
+                        "gap:6px;flex-wrap:wrap"):
+                    g, p = portion_inputs(serving, c["grams"], on_grams)
+                # the portions field says what one is: "1.75 × 100 g" fits
+                per = f'× {fmt(serving, "g")} g'
+                g.classes(remove="w-24").style("width:clamp(86px, 30%, 104px)")
+                p.props(f'suffix="{per}" aria-label="Portions of {fmt(serving, "g")} g"'
+                        ).classes(remove="w-20").style("width:clamp(128px, 42%, 146px)")
+                g.props('aria-label="Grams"').mark(
+                    "ingredient-grams", f'ingredient-grams-{c["food_id"]}')
+                p.mark("ingredient-portions", f'ingredient-portions-{c["food_id"]}')
             refs.append((c, g))
-            g.on("blur", lambda e, idx=i, inp=g: (
-                comps[idx].update(grams=float(inp.value or 0)), on_change(False)))
-            ui.button(icon="close", on_click=lambda idx=i: (
-                comps.pop(idx), on_change(True))).props(
-                "flat round dense color=grey-6")
     if not comps:
         ui.label("No ingredients left — remove the whole food instead if "
                  "you didn't plan to eat any of it.").classes(
