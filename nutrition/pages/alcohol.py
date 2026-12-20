@@ -16,7 +16,8 @@ from .. import clock
 from ..db import NutritionDB
 from ..nutrients import (ALCOHOL_KCAL_PER_G, BY_KEY, DRINKING_DAY_MIN_G,
                          STANDARD_GLASS_G)
-from ..ui import chart_day_label, fmt, jitter, nutrient_breakdown, nutrient_pie_chart
+from ..ui import (chart_day_label, fmt, jitter, nutrient_breakdown, nutrient_pie_chart,
+                  range_picker, stat, stat_grid)
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -50,21 +51,13 @@ def _relative_day(day: str) -> str:
     return f"{d:%d %b %Y}"
 
 
-def _stat_tile(label: str, value: str) -> None:
-    with ui.column().classes("items-center gap-0").style(
-            "flex:1 1 140px;padding:8px 4px"):
-        ui.label(value).classes("ph-num text-2xl font-medium")
-        ui.label(label).classes("ph-muted text-xs text-center")
-
-
 def render(db: NutritionDB) -> None:
     state = {"days": 30, "start": "", "end": ""}
 
     with theme.page_shell("Alcohol", subtitle="Grams, glasses & drinking "
                           "days over time", active="alcohol"):
-        range_chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
-        stats_holder = ui.row().classes("w-full gap-1").style(
-            "flex-wrap:wrap;margin-top:10px")
+        range_row = ui.row().classes("w-full")
+        stats_holder = stat_grid().style("margin-top:18px")
 
         ui.label("Over time").classes("ph-display text-xl").style(
             "margin-top:22px")
@@ -101,23 +94,19 @@ def render(db: NutritionDB) -> None:
             avg_drinking = drinking_g / len(drinking_days) if drinking_days else 0
             avg_per_day = total_g / summary["days"] if summary["days"] else 0
             streaks = db.alcohol_streaks(state["start"], state["end"])
+            days = lambda n: "day" if n == 1 else "days"
             with stats_holder:
-                _stat_tile("Total alcohol",
-                          f'{fmt(_glasses(total_g), "glass")} glasses')
-                _stat_tile("Drinking days",
-                          f'{len(drinking_days)} / {summary["days"]}')
-                _stat_tile("Avg per drinking day",
-                          f'{fmt(_glasses(avg_drinking), "glass")} glasses')
-                _stat_tile("Avg per day",
-                          f'{fmt(_glasses(avg_per_day), "glass")} glasses')
-                _stat_tile("From alcohol",
-                          f'{fmt(total_g * ALCOHOL_KCAL_PER_G, "kcal")} kcal')
-                _stat_tile("Current alcohol-free streak",
-                          f'{streaks["current"]} day'
-                          f'{"s" if streaks["current"] != 1 else ""}')
-                _stat_tile("Longest alcohol-free streak",
-                          f'{streaks["best"]} day'
-                          f'{"s" if streaks["best"] != 1 else ""}')
+                stat("Total alcohol", fmt(_glasses(total_g), "glass"), "glasses")
+                stat("Drinking days", str(len(drinking_days)),
+                     f'of {summary["days"]}')
+                stat("Avg per drinking day", fmt(_glasses(avg_drinking), "glass"),
+                     "glasses")
+                stat("Avg per day", fmt(_glasses(avg_per_day), "glass"), "glasses")
+                stat("Alcohol-free now", str(streaks["current"]),
+                     days(streaks["current"]))
+                stat("Longest alcohol-free", str(streaks["best"]),
+                     days(streaks["best"]))
+                stat("From alcohol", fmt(total_g * ALCOHOL_KCAL_PER_G, "kcal"), "kcal")
 
         def draw_chart() -> None:
             chart_holder.clear()
@@ -268,19 +257,7 @@ def render(db: NutritionDB) -> None:
             draw_distribution()
             draw_pie()
 
-        def draw_range_chips() -> None:
-            range_chips.clear()
-            with range_chips:
-                for days, label in _RANGES:
-                    on = days == state["days"]
-                    ui.button(label, color=None, on_click=lambda d=days: (
-                        state.update(days=d), draw_range_chips(),
-                        draw_all())).props("unelevated no-caps").style(
-                        "border-radius:14px;padding:8px 14px;"
-                        f'background:{theme.PRIMARY if on else theme.SURFACE};'
-                        f'color:{theme.ON_PRIMARY if on else theme.MUTED};'
-                        f'border:1px solid {theme.LINE if not on else theme.PRIMARY};'
-                        f'{"font-weight:600;" if on else ""}')
-
-        draw_range_chips()
+        with range_row:
+            range_picker(_RANGES, state["days"],
+                         lambda d: (state.update(days=d), draw_all()))
         draw_all()

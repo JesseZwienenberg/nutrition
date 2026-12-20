@@ -18,7 +18,7 @@ from ..db import NutritionDB, display_name, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS
 from ..ui import (fmt, food_thumb, grade_band, jitter, pie_responsive,
                   pie_slice_label, pie_tooltip, threshold_bar, nutrient_menu,
-                  PIE_HEIGHT, pie_legend_list)
+                  PIE_HEIGHT, pie_legend_list, range_picker, stat, stat_grid)
 
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
@@ -87,13 +87,6 @@ def _dedupe_meal_products(counts: list[dict],
     return result
 
 
-def _stat_tile(label: str, value: str) -> None:
-    with ui.column().classes("items-center gap-0").style(
-            "flex:1 1 120px;padding:8px 4px"):
-        ui.label(value).classes("ph-num text-2xl font-medium")
-        ui.label(label).classes("ph-muted text-xs text-center")
-
-
 def render(db: NutritionDB) -> None:
     state = {"days": None, "nutrient": "protein_g", "dist_nutrient": "protein_g",
              "start": "", "end": "", "by_product": True, "group_variations": True}
@@ -102,9 +95,8 @@ def render(db: NutritionDB) -> None:
 
     with theme.page_shell("Patterns", subtitle="Your eating habits, zoomed out",
                           active="patterns"):
-        range_chips = ui.row().classes("gap-2 w-full").style("flex-wrap:wrap")
-        stats_holder = ui.row().classes("w-full gap-1").style(
-            "flex-wrap:wrap;margin-top:10px")
+        range_row = ui.row().classes("w-full")
+        stats_holder = stat_grid().style("margin-top:18px")
 
         ui.label("Did you know?").classes("ph-display text-xl").style(
             "margin-top:22px")
@@ -181,10 +173,10 @@ def render(db: NutritionDB) -> None:
             avg_kcal = (sum(r["energy_kcal"] for r in avg_rows) / len(avg_rows)
                        if avg_rows else 0)
             with stats_holder:
-                _stat_tile("Entries logged", str(summary["entries"]))
-                _stat_tile("Days logged", str(summary["days"]))
-                _stat_tile("Distinct foods", str(len(counts)))
-                _stat_tile("Avg kcal / logged day", fmt(avg_kcal, "kcal"))
+                stat("Entries logged", fmt(summary["entries"], "count"))
+                stat("Days logged", fmt(summary["days"], "count"))
+                stat("Distinct foods", fmt(len(counts), "count"))
+                stat("Avg per logged day", fmt(avg_kcal, "kcal"), "kcal")
 
         def draw_highlights() -> None:
             highlights_holder.clear()
@@ -801,20 +793,6 @@ def render(db: NutritionDB) -> None:
             draw_kinds()
             draw_when()
 
-        def draw_range_chips() -> None:
-            range_chips.clear()
-            with range_chips:
-                for days, label in _RANGES:
-                    on = days == state["days"]
-                    ui.button(label, color=None, on_click=lambda d=days: (
-                        state.update(days=d), draw_range_chips(),
-                        draw_all())).props("unelevated no-caps").style(
-                        "border-radius:14px;padding:8px 14px;"
-                        f'background:{theme.PRIMARY if on else theme.SURFACE};'
-                        f'color:{theme.ON_PRIMARY if on else theme.MUTED};'
-                        f'border:1px solid {theme.LINE if not on else theme.PRIMARY};'
-                        f'{"font-weight:600;" if on else ""}')
-
         def toggle_by_product(e) -> None:
             state["by_product"] = e.value
             draw_pie()
@@ -825,7 +803,9 @@ def render(db: NutritionDB) -> None:
             draw_pie()
         group_checkbox.on_value_change(toggle_group_variations)
 
-        draw_range_chips()
+        with range_row:
+            range_picker(_RANGES, state["days"],
+                         lambda d: (state.update(days=d), draw_all()))
         draw_nutrient_list()
         draw_dist_nutrient_list()
         draw_all()

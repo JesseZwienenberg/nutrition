@@ -347,6 +347,19 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 .ph-seg-btn.on {{ color:var(--ph-ink); background:var(--ph-primary-soft);
   border-color:var(--ph-primary); }}
 .ph-seg-btn .q-icon {{ font-size:18px; }}
+/* one row across the page (ui.range_picker): equal parts, never wrapping */
+.ph-seg-full {{ display:flex; width:100%; }}
+.ph-seg-full .ph-seg-btn {{ flex:1 1 0; min-width:0; padding:0 4px !important;
+  white-space:nowrap; }}
+/* a page's headline numbers (ui.stat_grid, ui.stat) */
+.ph-stats {{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:20px 16px; padding:4px 2px; }}
+@media (min-width:600px) {{ .ph-stats {{ grid-template-columns:repeat(4,minmax(0,1fr)); }} }}
+.ph-stat {{ min-width:0; }}
+.ph-stat-value {{ font-size:26px; line-height:1.1; font-weight:500;
+  letter-spacing:-.02em; white-space:nowrap; }}
+.ph-stat-unit {{ font-size:13px; white-space:nowrap; }}
+.ph-stat-label {{ font-size:12px; line-height:1.3; margin-top:5px; }}
 
 /* a box brought to the top of the screen when it gets the focus (ui.to_top_on_focus) */
 .ph-to-top {{ scroll-margin-top:8px; }}
