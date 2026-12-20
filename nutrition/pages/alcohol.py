@@ -12,7 +12,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock
+from .. import alcoholcurve, clock
 from ..db import NutritionDB
 from ..nutrients import (ALCOHOL_KCAL_PER_G, BY_KEY, DRINKING_DAY_MIN_G,
                          STANDARD_GLASS_G)
@@ -51,6 +51,43 @@ def _relative_day(day: str) -> str:
     return f"{d:%d %b %Y}"
 
 
+def _night_after(db: NutritionDB) -> None:
+    """The watch's nights against the glasses of the evening before, over
+    every night it has (not the range above: a week says nothing here).
+    Nothing without a watch; one query then, two with one."""
+    watch = db.watch_nights()
+    if not watch:
+        return
+    rows = db.daily_totals_range("2000-01-01", clock.today().isoformat())
+    found = alcoholcurve.curves(
+        {r["day"]: _glasses(r["alcohol_g"] or 0) for r in rows}, watch)
+    if not found:
+        return
+    ui.label("The night after").classes("ph-display text-xl").style(
+        "margin-top:22px")
+    with theme.card(pad=20, cls="w-full"):
+        ui.label("Your watch's night against the glasses of the evening before, "
+                 "over every night it has. A link in your own nights, not proof: "
+                 "a drinking night is often a late night too.").classes(
+            "text-sm ph-muted")
+        for curve in found:
+            with ui.column().classes("w-full gap-1").style("margin-top:16px"):
+                ui.label(curve.label).classes("font-semibold")
+                ui.label(alcoholcurve.verdict(curve)).classes("text-sm")
+                with ui.row().classes("w-full").style("gap:6px 22px;margin-top:4px"):
+                    for group in curve.groups:
+                        if not group.nights:
+                            continue
+                        with ui.column().classes("gap-0"):
+                            with ui.row().classes("items-baseline no-wrap").style("gap:4px"):
+                                ui.label(f"{group.mean:.0f}").classes("ph-num text-lg")
+                                ui.label(curve.unit).classes("text-xs ph-muted")
+                            what = ("No drink" if group.label == "None"
+                                    else f"{group.label} glasses")
+                            ui.label(f"{what} · {group.nights}×").classes(
+                                "text-xs ph-muted")
+
+
 def render(db: NutritionDB) -> None:
     state = {"days": 30, "start": "", "end": ""}
 
@@ -78,6 +115,8 @@ def render(db: NutritionDB) -> None:
             "ph-display text-xl").style("margin-top:22px")
         with theme.card(pad=20, cls="w-full"):
             pie_holder = ui.column().classes("items-center w-full")
+
+        _night_after(db)
 
         def draw_stats() -> None:
             stats_holder.clear()
