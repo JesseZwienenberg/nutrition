@@ -399,12 +399,11 @@ def test_still_to_come_names_what_is_short_with_how_much():
     from nutrition.pages.today import still_to_come
     goal = {"enabled": 1, "unhealthy_low": 50, "healthy_low": 80, "ideal": 100,
             "healthy_high": 120, "unhealthy_high": 150}
-    grade = planner.DayGrade(score=6.0, reasons=[], short=["Calories", "Protein", "Fiber", "Fat"])
     totals = {"energy_kcal": 500, "protein_g": 52, "fiber_g": 71.5, "fat_g": 90}
     goals = {k: goal for k in totals}
     # calories are "left" on the card already; fat is within its range by now
-    assert still_to_come(grade, totals, goals) == ["protein 28 g", "fiber 8.5 g"]
-    assert still_to_come(grade, totals, goals, most=1) == ["protein 28 g"]
+    assert still_to_come(totals, goals) == ["protein 28 g", "fiber 8.5 g"]
+    assert still_to_come(totals, goals, most=1) == ["protein 28 g"]
 
 
 async def test_the_summary_on_today_has_kcal_macros_and_what_is_to_come(
@@ -423,12 +422,35 @@ async def test_the_summary_on_today_has_kcal_macros_and_what_is_to_come(
         assert _shown(user, f"strip-{key}").text == ui_fmt(totals[key], "g")
         assert _shown(user, f"strip-{key}-goal").text == f'/{ui_fmt(goals[key]["ideal"], "g")} g'
     from nutrition.pages.today import still_to_come
-    expected = still_to_come(planner.day_grade(totals, goals), totals, goals)
+    expected = still_to_come(totals, goals)
     assert expected and _shown(user, "strip-to-come").text == ", ".join(expected)
     at("20:00")                              # from then on it is no longer "to come"
     await user.open("/today")
     await user.should_not_see(marker="strip-to-come")
 
+
+
+async def test_the_summary_counts_a_goal_in_percent_at_the_calorie_goal(
+        db, food, user: User, at):
+    """A protein goal of 15-20 % of calories: on the bar and under "Still to
+    come" it is grams at the calorie goal, not at what was eaten so far."""
+    from nutrition.ui import fmt as ui_fmt
+    from nutrition.nutrients import goal_scale
+    db.set_goal("protein_g", unhealthy_low=10, healthy_low=15, ideal=20,
+                healthy_high=30, unhealthy_high=35, enabled=True, unit="pct_energy")
+    db.add_entry(TODAY, food, 300)
+    totals = db.totals_for_day(TODAY)
+    kcal_goal = db.goals()["energy_kcal"]["ideal"]
+    assert totals["energy_kcal"] < kcal_goal
+    per_pct = goal_scale("protein_g", "pct_energy", kcal_goal)   # grams per 1 %
+    ideal, healthy_low = 20 * per_pct, 15 * per_pct
+    at_this_day = planner.day_goals(db.goals(), totals)["protein_g"]
+    assert at_this_day["healthy_low"] <= totals["protein_g"] < healthy_low
+    at("10:00")
+    await user.open("/today")
+    assert _shown(user, "strip-protein_g-goal").text == f'/{ui_fmt(ideal, "g")} g'
+    missing = healthy_low - totals["protein_g"]
+    assert f"protein {missing:.0f} g" in _shown(user, "strip-to-come").text
 
 
 async def test_the_summary_says_how_far_over_and_a_macro_without_a_goal(

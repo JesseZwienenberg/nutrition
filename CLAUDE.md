@@ -213,8 +213,11 @@ What the tests are:
   against the goal with the calories left or over under it, the grade, protein/carbs/fat
   each with grams against its goal and a bar filled towards it (`_strip_macro`; full at
   or past the goal; Jesse found one bar of calorie shares confusing, 20 December), and early in the day
-  "Still to come" (`today.still_to_come`: the grade's `short` nutrients with what is
-  missing up to their healthy range, calories left out).
+  "Still to come" (`today.still_to_come` -> `planner.short_of`: what is under its healthy
+  range with what is missing up to it, costliest first, calories left out). The bars and
+  "Still to come" take `db.goals()` as they are, so a goal set as a share of calories
+  counts at the calorie goal; only the grade converts it at the day's kcal (Jesse,
+  20 December: a goal that moved with what he ate made the bars meaningless).
 - **Today's week strip** (`today._week_strip`, phones) costs one query
   (`daily_totals_range`) and shares `db.goals()` with the summary under it;
   `today.week_days` says which seven days. Days not fully logged get no dot.
@@ -266,7 +269,8 @@ What the tests are:
   one day (or an average day) is judged, pass the goals through
   `planner.day_goals(goals, totals)` or `planner.goals_for(goals, kcal)`; Trends has
   `td.goal_on(key, day)` and `td.goal_at(key, kcal)`. `day_grade`, `nutrient_penalties`
-  and `total_penalty` do it themselves. Goals in "g" come back as the same dicts, so
+  and `total_penalty` do it themselves. Today's summary card is the exception: its bars
+  and "Still to come" are at the calorie goal (see above). Goals in "g" come back as the same dicts, so
   nothing changes for them.
 - **`log_entries.eaten_at`** is the local time of day ("HH:MM") an entry was eaten, or
   NULL when not known. `add_entry` fills it in only for something logged on today's

@@ -403,22 +403,19 @@ def _week_strip(db: NutritionDB, day: str, all_goals: dict) -> None:
                     + (";opacity:.45" if on and dot != "transparent" else ""))
 
 
-def still_to_come(grade, totals: dict, goals: dict, *, most: int = 3) -> list[str]:
-    """What an early day is still short of, as "protein 28 g": the nutrients
-    the grade names as short (``DayGrade.short``), each with what is missing
-    up to the start of its healthy range. Calories are left out: the summary
-    has them as "left" already."""
-    by_label = {n.label: n for n in DISPLAY_NUTRIENTS}
+def still_to_come(totals: dict, goals: dict, *, most: int = 3) -> list[str]:
+    """What an early day is still short of, as "protein 28 g": each nutrient
+    under its healthy range with what is missing up to its start
+    (``planner.short_of``), the costliest first. Pass ``db.goals()`` as they
+    are: a goal set as a share of calories then counts at the calorie goal,
+    like the bars above it, not at what has been eaten so far. Calories are
+    left out: the summary has them as "left" already."""
     out = []
-    for label in grade.short:
-        n = by_label.get(label)
-        goal = goals.get(n.key) if n else None
-        if not n or n.key == "energy_kcal" or not goal:
+    for n, missing in planner.short_of(totals, goals):
+        if n.key == "energy_kcal":
             continue
-        missing = goal["healthy_low"] - totals[n.key]
-        if missing > 0:
-            amount = f"{missing:.0f}" if missing >= 10 else fmt(missing, n.unit)
-            out.append(f"{label.lower()} {amount} {n.unit}")
+        amount = f"{missing:.0f}" if missing >= 10 else fmt(missing, n.unit)
+        out.append(f"{n.label.lower()} {amount} {n.unit}")
     return out[:most]
 
 
@@ -433,8 +430,11 @@ def _day_strip(db: NutritionDB, day: str, all_goals: dict | None = None) -> None
     totals = db.totals_for_day(day)
     rows = db.entries_for_day(day, include_planned=True)
     only_planned = bool(rows) and all(r["planned"] for r in rows)
-    goals = planner.day_goals(all_goals if all_goals is not None else db.goals(),
-                              totals)                 # relative goals: this day's kcal
+    # A goal set relative to energy: for the grade at this day's kcal, for the
+    # bars and "Still to come" at the calorie goal (as db.goals() hands them
+    # out), so they don't move with what has been eaten (Jesse, 20 December).
+    at_goal = all_goals if all_goals is not None else db.goals()
+    goals = planner.day_goals(at_goal, totals)
     kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
     has_goal = bool(goal and goal["enabled"] and goal["ideal"])
     early = ui_.day_is_early(day)
@@ -475,8 +475,8 @@ def _day_strip(db: NutritionDB, day: str, all_goals: dict | None = None) -> None
                 "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));"
                 "gap:16px;margin-top:16px"):
             for key in ("protein_g", "carbs_g", "fat_g"):
-                _strip_macro(BY_KEY[key], totals[key], goals.get(key))
-        to_come = (still_to_come(grade, totals, goals)
+                _strip_macro(BY_KEY[key], totals[key], at_goal.get(key))
+        to_come = (still_to_come(totals, at_goal)
                    if grade is not None and early and not only_planned else [])
         with ui.row().classes("items-center justify-between w-full no-wrap").style(
                 f"margin-top:12px;padding-top:10px;gap:8px;"

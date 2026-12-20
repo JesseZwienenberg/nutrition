@@ -86,7 +86,8 @@ everything else.
   (none for a day without a log or one marked not fully logged); tap one to
   open that day. Under them a summary: calories eaten against your goal with
   the calories left (or over), the grade, protein, carbs and fat each with their
-  grams against their goal and a bar that fills up towards it, and until 20:00 what is **still to come** (how much protein, fiber, …
+  grams against their goal and a bar that fills up towards it (a goal set as a %
+  of calories counts at your calorie goal there), and until 20:00 what is **still to come** (how much protein, fiber, …
   is missing up to its healthy range); tap it for the totals. **Add food** (or the round **+**
   on a phone) opens a sheet with the foods you logged most recently, each with
   the amount you used last time; type to search your whole library, or pick

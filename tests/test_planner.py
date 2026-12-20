@@ -126,3 +126,16 @@ def test_a_day_far_under_the_calorie_floor_looks_partial():
     assert not planner.looks_partial({"energy_kcal": 900}, {})        # no goal, no guess
     off = {"energy_kcal": {"enabled": 0, "unhealthy_low": 2000}}
     assert not planner.looks_partial({"energy_kcal": 900}, off)
+
+
+def test_short_of_uses_the_goals_as_given_costliest_first():
+    goal = {"enabled": 1, "unhealthy_low": 50, "healthy_low": 80, "ideal": 100,
+            "healthy_high": 120, "unhealthy_high": 150}
+    totals = {"energy_kcal": 500, "protein_g": 52, "fiber_g": 71.5, "fat_g": 90,
+              "saturated_g": 0}
+    goals = {k: dict(goal) for k in totals}
+    goals["protein_g"].update(unit="pct_energy", stored=dict(goal))  # not converted here
+    goals["energy_kcal"]["enabled"] = 0
+    short = [(n.key, missing) for n, missing in planner.short_of(totals, goals)]
+    # saturated fat is under its range but too little of it costs nothing
+    assert short == [("protein_g", 28), ("fiber_g", 8.5)]
