@@ -102,6 +102,8 @@ Done: **Scan barcode** on Foods and in the add sheet. Works on your phone.
 
 Done: a barcode that Open Food Facts doesn't know now says so plainly ("Open Food Facts has no product with barcode …"), and the food form opens so you can fill it in by hand.
 
+Done (20 December): no values at Open Food Facts → Albert Heijn's label for the same barcode → Claude's estimate, marked as one.
+
 ## 3. From the review (still open)
 
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:

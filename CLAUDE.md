@@ -44,6 +44,8 @@ nutrition/chat_actions.py  what the assistant may propose (log foods, a new food
 nutrition/labels.py      a photo of a label -> food values, one call (Read a label)  uses db, no UI
 nutrition/estimates.py   values of a food not in the library, from Balanced/Best     uses db, no UI
 nutrition/newfood.py     the add sheet's "Let Claude fill it in": fill_in (no writes), add  uses db, no UI
+nutrition/scan.py        a scanned barcode -> the form's values: Open Food Facts, else AH's label by that
+                         barcode (importer.ah_by_barcode), else Claude's estimate (newfood.fill_in)  uses db, no UI
 nutrition/chat_history.py  the chat's conversations kept for a day: as JSON without photos  pure
 nutrition/chat_photos.py   the photos in a conversation: which go along, numbered, which food gets which  pure
 nutrition/voice.py       a spoken question tidied (misheard words, punctuation) by Fast; never raises  uses db, no UI
@@ -824,7 +826,11 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   `BarcodeDetector` and the camera: Chrome on Android over https only. Desktop Chrome and
   the test browser take the "type the number" path, which is what the tests cover
   (`tests/test_scan.py`). A food is recognised later by `foods.source = 'off'` and
-  `foods.product_id` = the barcode (`db.food_by_product_id`).
+  `foods.product_id` = the barcode (`db.food_by_product_id`), also when its values came
+  from AH or Claude (`scan.look_up`, 20 December). AH is asked only by that exact
+  barcode (its scanner's GTIN look-up), never by name: a name can find the 0.0 of the
+  same beer. The importer reads no alcohol from AH's label (`_GS1`); `scan.alcohol_unsaid`
+  asks for the % when the energy points to it.
 - **Store importers get blocked**, especially from hosted servers. `importer.search` /
   `import_product` must never raise; return the reason via `_describe`. Open Food Facts is the
   dependable source. AH's app API did answer Cloud Run on 15 December (Import product

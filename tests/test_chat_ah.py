@@ -368,3 +368,63 @@ async def test_the_card_shows_ahs_photo_and_into_my_library_keeps_it_all(
     await user.should_see("Added")
     row, = db.entries_for_day(today_iso())[before:]
     assert (row["food_id"], row["grams"]) == (food["id"], 30)
+
+
+# --- a scanned barcode at AH (20 December) --------------------------------------------
+class ScanAH(FakeAH):
+    """AH's scanner look-up: the product with a barcode, or a 404."""
+
+    def __init__(self, products=None, **kw):
+        super().__init__(**kw)
+        self.products = {"8714800000003": {"webshopId": 4711,
+                                           "title": "Katjes Sour Alpaca cola"}} \
+            if products is None else products
+        self.scanned = []
+
+    def get_product_by_barcode(self, code):
+        self.scanned.append(code)
+        if self.refuse:
+            raise self.refuse
+        if code not in self.products:
+            raise requests.HTTPError("404 Client Error", response=NS(status_code=404))
+        return self.products[code]
+
+
+def test_a_barcode_at_ah_gives_that_products_label(monkeypatch):
+    fake = ScanAH()
+    monkeypatch.setitem(importer._CONNECTORS, "ah", fake)
+    got = importer.ah_by_barcode("8714800000003")
+    assert fake.scanned == ["8714800000003"] and fake.asked == ["4711"]
+    assert (got.name, got.brand, got.product_id) == ("Katjes Sour Alpaca cola", "Katjes", "4711")
+    assert got.values["energy_kcal"] == 340 and got.values["protein_g"] == 6.1
+    assert got.image.endswith("800x800_JPG") and got.missing == [] and got.warnings == []
+
+
+def test_ahs_answer_may_be_a_list(monkeypatch):
+    fake = ScanAH(products={"8714800000003": {"products": [
+        {"title": "no id"}, {"webshopId": 4711, "title": "Katjes Sour Alpaca cola"}]}})
+    monkeypatch.setitem(importer._CONNECTORS, "ah", fake)
+    assert importer.ah_by_barcode("8714800000003").values["energy_kcal"] == 340
+
+
+def test_a_barcode_ah_does_not_sell_is_empty_and_quiet(monkeypatch):
+    fake = ScanAH()
+    monkeypatch.setitem(importer._CONNECTORS, "ah", fake)
+    got = importer.ah_by_barcode("96385074")
+    assert got.name == "" and not any(got.values.values()) and got.warnings == []
+    assert importer._CONNECTORS["ah"] is fake               # a 404 is no broken connector
+
+
+def test_a_product_without_a_label_at_ah_keeps_its_name(monkeypatch):
+    fake = ScanAH(products={"1": {"webshopId": 4712, "title": "Katjes 3-pack"}})
+    monkeypatch.setitem(importer._CONNECTORS, "ah", fake)
+    got = importer.ah_by_barcode("1")
+    assert got.name == "Katjes 3-pack" and not any(got.values.values())
+
+
+def test_a_refusal_at_ah_is_a_warning_never_an_error(monkeypatch):
+    refused = requests.HTTPError("403", response=NS(status_code=403))
+    monkeypatch.setitem(importer._CONNECTORS, "ah", ScanAH(refuse=refused))
+    got = importer.ah_by_barcode("8714800000003")
+    assert got.name == "" and "Albert Heijn could not be asked" in got.warnings[0]
+    assert "ah" not in importer._CONNECTORS                 # built again next time
