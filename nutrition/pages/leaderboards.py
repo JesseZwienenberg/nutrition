@@ -1,12 +1,13 @@
 """Leaderboards. "What you ate" ranks the foods that supplied the most of a
-nutrient in the last 7, 30 or 90 days, with how each moved against the period
-before (``movers.py``). The other two modes rank the library itself: by
+nutrient in the last 7, 30 or 90 days, or all time, with how each moved against
+the period before (``movers.py``; all time has no period before, so no arrows).
+The other two modes rank the library itself: by
 nutrient density, nutrient-per-euro value and price, or (in "Nutrient mix")
 by a custom weighted combination of nutrients. Pure reads — nothing here is
 stored, including the mix weights, which reset each time the page loads."""
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from nicegui import ui
 
@@ -27,7 +28,8 @@ _SCOPES = [("all", "All"), ("product", "Products"), ("meal", "Meals"),
 
 _MODES = [("eaten", "What you ate"), ("nutrient", "By nutrient"),
           ("mix", "Nutrient mix")]
-_PERIODS = [(7, "7 days"), (30, "30 days"), (90, "90 days")]
+_PERIODS = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (None, "All time")]
+_ALL_TIME_START = date(2000, 1, 1)  # as on the Alcohol page
 _WEIGHT_MIN, _WEIGHT_MAX = -3, 3
 _MIX_TARGET = 100.0  # the mix board scales each food so its positively-
                      # weighted nutrients sum to this, then ranks by what's
@@ -269,18 +271,26 @@ def render(db: NutritionDB) -> None:
             each moved against the same number of days before."""
             days, key = state["eaten_days"], state["eaten_nutrient"]
             n = BY_KEY[key]
+            all_time = days is None         # nothing before it to compare with
             end = clock.today()
-            start = end - timedelta(days=days - 1)
-            prev_end = start - timedelta(days=1)
-            prev_start = prev_end - timedelta(days=days - 1)
+            start = (_ALL_TIME_START if all_time
+                     else end - timedelta(days=days - 1))
             cache = state.setdefault("eaten_cache", {})
             if days not in cache:           # two reads per period, kept while
                 keys = [x.key for x in DISPLAY_NUTRIENTS]      # the page is open
-                cache[days] = (
-                    db.product_nutrient_breakdowns(
-                        start.isoformat(), end.isoformat(), keys),
-                    db.product_nutrient_breakdowns(
-                        prev_start.isoformat(), prev_end.isoformat(), keys))
+                if all_time:                # (one for all time)
+                    cache[days] = (
+                        db.product_nutrient_breakdowns(
+                            start.isoformat(), end.isoformat(), keys),
+                        {k: {} for k in keys})
+                else:
+                    prev_end = start - timedelta(days=1)
+                    prev_start = prev_end - timedelta(days=days - 1)
+                    cache[days] = (
+                        db.product_nutrient_breakdowns(
+                            start.isoformat(), end.isoformat(), keys),
+                        db.product_nutrient_breakdowns(
+                            prev_start.isoformat(), prev_end.isoformat(), keys))
             now, before = cache[days]
             # every food of both periods, read once, to add variations together
             foods = cache.setdefault(("foods", days), None) or db.get_foods(
@@ -302,17 +312,21 @@ def render(db: NutritionDB) -> None:
             eaten_holder.clear()
             with eaten_holder:
                 with theme.card(pad=16, cls="w-full"):
-                    ui.label(f"Most {n.label.lower()}, last {days} days").classes(
+                    ui.label(f"Most {n.label.lower()}, "
+                             + ("all time" if all_time
+                                else f"last {days} days")).classes(
                         "ph-display text-lg")
-                    ui.label(f"meals split into their ingredients · arrows: "
-                             f"places against the {days} days before").classes(
-                        "ph-muted text-xs")
+                    ui.label("meals split into their ingredients"
+                             + ("" if all_time else
+                                f" · arrows: places against the {days} days "
+                                "before")).classes("ph-muted text-xs")
                     if not top:
                         ui.label("Nothing logged in this period.").classes(
                             "ph-muted text-sm").style("padding:18px 0")
                     for m in top:
                         if m.food_id in foods:
-                            _mover_row(m, foods[m.food_id], n)
+                            _mover_row(m, foods[m.food_id], n,
+                                       compared=not all_time)
                 if dropped:
                     with theme.card(pad=16, cls="w-full"):
                         ui.label(f"Left the top {_LIMIT}").classes(
@@ -408,9 +422,12 @@ def _row(rank: int, food: dict, value_text: str, value_color: str, *,
             ).style(f"color:{value_color};white-space:nowrap")
 
 
-def _mover_row(m: movers.Mover, food: dict, n) -> None:
-    """One row of "What you ate": place, movement, food, amount and share."""
-    if m.previous_rank is None:
+def _mover_row(m: movers.Mover, food: dict, n, *, compared: bool = True) -> None:
+    """One row of "What you ate": place, movement, food, amount and share.
+    ``compared`` False (all time): no movement, there is no period before."""
+    if not compared:
+        move, color = "", theme.MUTED
+    elif m.previous_rank is None:
         move, color = "NEW", theme.BLUE
     elif m.climbed > 0:
         move, color = f"▲{m.climbed}", theme.GOOD
@@ -423,8 +440,9 @@ def _mover_row(m: movers.Mover, food: dict, n) -> None:
             ).on("click", lambda: ui.navigate.to(f'/food/{food["id"]}')):
         ui.label(f"{m.rank}").classes("ph-num text-sm ph-muted").style(
             "width:20px;flex:0 0 auto")
-        ui.label(move).classes("ph-num text-xs font-semibold").style(
-            f"color:{color};width:30px;flex:0 0 auto")
+        if compared:
+            ui.label(move).classes("ph-num text-xs font-semibold").style(
+                f"color:{color};width:30px;flex:0 0 auto")
         food_thumb(food, size=36)
         ui.label(display_name(food)).classes("text-sm grow").style(
             "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0")
