@@ -5,6 +5,8 @@ from pathlib import Path
 
 from nicegui.testing import User
 
+from nutrition.core import theme
+
 STATIC = Path(__file__).parent.parent / "nutrition" / "static"
 
 
@@ -29,3 +31,12 @@ async def test_the_manifest_lists_icons_that_exist_in_the_stated_size(db, user: 
     paths = {getattr(r, "path", None) for r in main.app.routes}
     assert "/manifest.webmanifest" in paths
     assert main.manifest().media_type == "application/manifest+json"
+
+
+async def test_the_startup_screen_is_dark(db, user: User):
+    """The phone paints the manifest's background_color while the app starts;
+    white was too bright in the dark (20 December)."""
+    await user.open("/today")
+    from nutrition import main
+    assert main.MANIFEST["background_color"] == theme.DARK["back-1"]
+    assert main.MANIFEST["theme_color"] == theme.DARK["back-1"]

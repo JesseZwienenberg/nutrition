@@ -48,9 +48,11 @@ MANIFEST = {
     "name": "Nutrition", "short_name": "Nutrition",
     "description": "Food log, goals and trends",
     "start_url": "/today", "scope": "/", "display": "standalone",
-    # the light page background; the page itself sets the colour of the
-    # status bar per theme (see theme.apply_theme)
-    "background_color": theme.LIGHT["back-1"], "theme_color": theme.LIGHT["back-1"],
+    # the startup screen of the installed app: the dark page background, as
+    # that is the theme it is mostly used in (a white flash was too bright,
+    # 20 December). The page itself sets the colour of the status bar per
+    # theme (see theme.apply_theme).
+    "background_color": theme.DARK["back-1"], "theme_color": theme.DARK["back-1"],
     "icons": [
         {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
         {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
