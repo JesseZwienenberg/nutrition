@@ -75,6 +75,7 @@ class ImportResult:
     warnings: list[str] = field(default_factory=list)
     price: float = 0.0              # euros, for price_grams (a shop's usual price)
     price_grams: float = 0.0
+    missing: list[str] = field(default_factory=list)   # what its label does not say
 
 
 # Jumbo periodically bumps its mobile API version and retires old ones (v15 now
@@ -971,4 +972,51 @@ def barcode_lookup(code: str) -> ImportResult:
         # One plain message: "no nutrition on file" would only repeat it.
         result.warnings = [f"Open Food Facts has no product with barcode {code}. "
                            "Fill it in by hand."]
+    return result
+
+
+def _ah_hit(raw) -> dict | None:
+    """The product in AH's answer to a barcode: the product itself, or the
+    first of a list of them, whichever way it comes; None when there is none."""
+    if isinstance(raw, dict) and raw.get("webshopId"):
+        return raw
+    listed = raw.get("products") if isinstance(raw, dict) else raw
+    if isinstance(listed, list):
+        return next((p for p in listed if isinstance(p, dict) and p.get("webshopId")),
+                    None)
+    return None
+
+
+def ah_by_barcode(code: str) -> ImportResult:
+    """The product behind a barcode at Albert Heijn, from its app API: the
+    exact product with that barcode (AH's own scanner look-up), never one
+    found by its name. ``values`` are its label per 100 g (``missing``: what
+    that label does not say, 0 in ``values``), all 0 when AH has no label for
+    it; ``name`` empty when AH does not sell it. Never raises: a refusal or a
+    time-out is a warning, and the result is empty."""
+    result = ImportResult(source="ah")
+    try:
+        conn = _connector("ah")
+        hit = _ah_hit(conn.get_product_by_barcode(code))
+        details = conn.get_product_details(hit["webshopId"]) if hit else None
+    except Exception as exc:  # noqa: BLE001
+        if getattr(getattr(exc, "response", None), "status_code", None) == 404:
+            return result                  # how AH says "not in our range"
+        _CONNECTORS.pop("ah", None)
+        reason = _describe(exc)
+        print(f"[import] ah barcode {code} failed: {reason}")
+        result.warnings.append(f"Albert Heijn could not be asked ({reason}).")
+        return result
+    if not hit:
+        return result
+    shop = shop_details(details or {})
+    card = (details or {}).get("productCard") or {}
+    result.product_id = str(hit["webshopId"])
+    result.name = shop["name"] or shop_name(str(hit.get("title") or ""))
+    result.brand = str(card.get("brand") or hit.get("brand") or shop["brand"] or "")
+    result.image = shop["image"] or _first_image(hit)
+    result.price, result.price_grams = shop["price"], shop["price_grams"]
+    if shop["values"]:
+        result.values.update(shop["values"])
+        result.missing = list(shop["missing"])
     return result

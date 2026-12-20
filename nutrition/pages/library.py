@@ -13,7 +13,7 @@ from nutrition import storage
 from nutrition.core import config, theme
 
 from .. import (chat, checkup, clock, foodsearch, importer, labels, mealchoice,
-               photopick)
+               photopick, scan)
 from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
@@ -1394,7 +1394,8 @@ def _meal_dialog(db, meal_id, on_saved, *, group_id: int | None = None,
 def scan_flow(db, on_food, on_saved=None) -> None:
     """Scan (or type) a barcode and end up with a food: ``on_food(food)`` gets
     the food from your library when the code is already there, or the new one
-    after you confirmed what Open Food Facts knows about it. ``on_saved`` is
+    after you confirmed what was found about it (``scan.look_up``: Open Food
+    Facts, else Albert Heijn's label, else Claude's estimate). ``on_saved`` is
     called when a food was added."""
     async def found(code: str) -> None:
         existing = db.food_by_product_id("off", code)
@@ -1402,18 +1403,16 @@ def scan_flow(db, on_food, on_saved=None) -> None:
             on_food(existing)
             return
         note = ui.notification(f"Looking up {code}…", spinner=True, timeout=None)
+
+        def progress(text: str) -> None:
+            note.message = text
         try:
-            res = await asyncio.wait_for(
-                run.io_bound(importer.barcode_lookup, code), timeout=_IMPORT_TIMEOUT)
-        except (asyncio.TimeoutError, Exception):  # noqa: BLE001
-            res = importer.ImportResult(source="off", product_id=code)
-            res.warnings.append("Open Food Facts did not answer. Fill it in by hand.")
-        note.dismiss()
-        for w in res.warnings:
-            ui.notify(w, type="warning")
-        prefill = {"name": res.name, "brand": res.brand, "source": "off",
-                   "product_id": code, "serving_grams": 100, "serving_label": "",
-                   "image_path": res.image, **res.values}
+            got = await scan.look_up(db, code, progress=progress)
+        finally:
+            note.dismiss()
+        for text, kind in got.notes:
+            ui.notify(text, type=kind, multi_line=True, timeout=12000, close_button=True)
+        prefill = got.prefill
 
         def saved() -> None:
             if on_saved:
@@ -1423,7 +1422,8 @@ def scan_flow(db, on_food, on_saved=None) -> None:
                 on_food(new)
 
         with ui.dialog().props("persistent") as form:
-            _food_form(db, form, None, prefill, saved, "Confirm scanned food")
+            _food_form(db, form, None, prefill, saved, "Confirm scanned food",
+                       kind="estimate" if got.estimate else "product")
         form.open()
 
     barcode_dialog(found)

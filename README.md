@@ -140,8 +140,11 @@ everything else.
   **Scan barcode** (here, on a phone as the button beside **Add product**,
   and at the bottom of the add sheet on Today) reads
   a product's barcode with your phone's camera and fills in what Open Food
-  Facts knows about it; a product you scanned before is found in your library
-  at once. The camera needs the online version (https) and Chrome on Android;
+  Facts knows about it. When Open Food Facts has no values for it (often so for
+  beer), it takes them from **Albert Heijn's** label for the same barcode; when
+  AH has none either, **Claude estimates** them and the form opens with "This
+  is just an estimate" ticked. A note says where the values came from. A
+  product you scanned before is found in your library at once. The camera needs the online version (https) and Chrome on Android;
   anywhere else you can type the number under the barcode.
   Tap a food for its own page; **Log today** there asks how much (what you
   had last time, else one portion) and adds it to today. Under
