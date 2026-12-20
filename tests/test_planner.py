@@ -139,3 +139,42 @@ def test_short_of_uses_the_goals_as_given_costliest_first():
     short = [(n.key, missing) for n, missing in planner.short_of(totals, goals)]
     # saturated fat is under its range but too little of it costs nothing
     assert short == [("protein_g", 28), ("fiber_g", 8.5)]
+
+
+def _entry(entry_id, food, grams, *, planned=0, customized=0, nutrients_customized=0):
+    return {"entry_id": entry_id, "base_id": food, "grams": grams, "planned": planned,
+            "customized": customized, "nutrients_customized": nutrients_customized}
+
+
+def test_a_logged_day_comes_into_a_plan_whole():
+    # 20 December: two beers logged as one product, each with its own values
+    # and name; the plan had the first and lost the second.
+    entries = [_entry(1, 7, 330, nutrients_customized=1),
+               _entry(2, 7, 500, nutrients_customized=1),
+               _entry(3, 5, 100), _entry(4, 5, 50, planned=1),
+               _entry(5, 7, 200),                         # the same food, plain
+               _entry(6, 9, 300, customized=1, planned=1)]
+    items = planner.items_from_log(entries, in_plan=set())
+    assert [(i["food_id"], i["grams"], i["entry_id"]) for i in items] == [
+        (5, 150, None), (7, 200, None), (7, 330, 1), (7, 500, 2), (9, 300, 6)]
+    assert [i["planned"] for i in items] == [False, False, False, False, True]
+    assert sum(i["grams"] for i in items) == sum(e["grams"] for e in entries)
+
+
+def test_a_food_already_in_the_plan_is_not_loaded_again():
+    entries = [_entry(1, 7, 330, nutrients_customized=1), _entry(2, 7, 500,
+               nutrients_customized=1), _entry(3, 5, 100)]
+    assert planner.items_from_log(entries, in_plan={7, 5}) == []
+    assert [i["entry_id"] for i in planner.items_from_log(entries, in_plan={5})] == [1, 2]
+
+
+def test_what_a_day_misses_counts_each_logged_gram_once():
+    beers = [{"food_id": 7, "grams": 330}, {"food_id": 7, "grams": 500}]
+    assert planner.missing_from_day(beers, {7: 830}) == []           # both logged
+    assert planner.missing_from_day(beers, {}) == [(beers[0], 330), (beers[1], 500)]
+    # one bottle there: the first line is covered, the second not at all
+    assert planner.missing_from_day(beers, {7: 330}) == [(beers[1], 500)]
+    # one food on one line, as before: only what is short
+    assert planner.missing_from_day([{"food_id": 5, "grams": 150}], {5: 100}) == [
+        ({"food_id": 5, "grams": 150}, 50)]
+    assert planner.missing_from_day([{"food_id": 5, "grams": 150}], {5: 149.995}) == []
