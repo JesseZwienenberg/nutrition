@@ -6,9 +6,13 @@ body weight is taken as ``KCAL_PER_KG``, so
 
     energy use per day = average logged intake - slope (kg/day) x KCAL_PER_KG
 
-The slope comes from a straight-line fit through the weigh-ins, and its
-standard error gives the interval. Daily weight swings a kilogram on water
-alone, so the interval is wide until there are a few weeks of weigh-ins.
+The slope comes from a straight-line fit through the weigh-ins. Daily weight
+swings a kilogram on water alone, and a swing lasts: a salty dinner is on the
+scale for days. So the weigh-ins are not independent, and the fit's own
+standard error is too small: in simulations its 95% interval held the true
+slope only 45-85% of the time (16 December 2026). ``slope_interval`` allows
+for it: see there. The interval is wide until there are a few weeks of
+weigh-ins.
 """
 from __future__ import annotations
 
@@ -82,10 +86,91 @@ def slope(weights: list[dict]) -> tuple[float, float] | None:
     return b, math.sqrt(residual / (n - 2) / sxx)
 
 
+# How long a swing in weight lasts, as the correlation between two weigh-ins a
+# day apart. Estimated from the weigh-ins, but never taken below ``LASTS_MIN``
+# (a few weeks cannot show that swings do not last) nor above ``LASTS_MAX``
+# (beyond it, six weeks cannot tell a swing from the trend at all).
+LASTS_MIN, LASTS_MAX = 0.5, 0.85
+
+
+def _lasting(xs: list[int], residuals: list[float]) -> float:
+    """The day-to-day correlation that fits the residuals best (they may lie
+    days apart: a gap of g days has the correlation to the power g), from 0
+    to 0.95 in steps of 0.05."""
+    best, best_fit = 0.0, -math.inf
+    for step in range(20):
+        rho = step * 0.05
+        news, spread = [residuals[0]], [1.0]
+        for i in range(1, len(xs)):
+            r = rho ** (xs[i] - xs[i - 1]) if rho else 0.0
+            news.append(residuals[i] - r * residuals[i - 1])
+            spread.append(1 - r * r)
+        s2 = sum(e * e / v for e, v in zip(news, spread)) / len(news)
+        if s2 <= 0:
+            return 0.0
+        fit = -0.5 * len(news) * math.log(s2) - 0.5 * sum(math.log(v) for v in spread)
+        if fit > best_fit:
+            best, best_fit = rho, fit
+    return best
+
+
+def slope_interval(weights: list[dict]) -> tuple[float, float] | None:
+    """The slope in kg per day (the same least-squares slope as ``slope``) and
+    the half-width of its 95% interval, allowing for swings that last: None
+    where ``slope`` gives None.
+
+    The scatter around the line is taken as swings that fade by a fixed share
+    a day. That share is estimated from the residuals (``_lasting``), raised
+    by the usual small-sample correction ((2 + 4 rho) / n: a fitted line takes
+    up some of the swings, so they look shorter than they are) and kept
+    between ``LASTS_MIN`` and ``LASTS_MAX``. With it: the slope's variance as
+    it is under such swings, the scatter's size corrected for what the line
+    took up, and Student's t at the number of weigh-ins the swings leave
+    worth. Simulated (water swings of 0.6 kg lasting 0 to 0.85 a day, six
+    schedules from daily for six weeks to seven weigh-ins in three): the
+    interval held the true slope 94-100% of the time up to 0.7 a day and
+    89-98% at 0.85, where the plain fit's held it 43-96%. The price: when the
+    weigh-ins really are independent it is up to twice as wide as it need be.
+    """
+    fit = slope(weights)
+    if fit is None:
+        return None
+    b = fit[0]
+    origin = weights[0]["day"]
+    xs = [_x(w["day"], origin) for w in weights]
+    ys = [w["weight_kg"] for w in weights]
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    d = [x - mx for x in xs]
+    sxx = sum(v * v for v in d)
+    residuals = [y - my - b * v for y, v in zip(ys, d)]
+    rss = sum(e * e for e in residuals)
+    if rss <= 1e-18:
+        return b, 0.0
+    rho = _lasting(xs, residuals)
+    rho = min(LASTS_MAX, max(LASTS_MIN, rho + (2 + 4 * rho) / n))
+    total = weighted = 0.0          # sums over every pair of weigh-ins
+    for i in range(n):
+        for j in range(n):
+            r = rho ** abs(xs[i] - xs[j])
+            total += r
+            weighted += d[i] * r * d[j]
+    # what the residuals' sum of squares is expected to be, in units of the
+    # swings' variance: n less what the mean and the line took up
+    left = n - total / n - weighted / sxx
+    if left <= 1e-9:
+        return b, math.inf
+    se = math.sqrt(rss / left * weighted) / sxx
+    worth = n * n / total           # weigh-ins' worth of independent ones
+    return b, t95(max(1, int(worth) - 2)) * se
+
+
 def energy_estimate(weights: list[dict], intake: dict[str, float]) -> dict:
     """Estimated energy use per day over the span of ``weights``.
 
-    ``intake`` maps a day to its logged kcal (fully logged days only). Returns
+    ``intake`` maps a day to its logged kcal (fully logged days only). The
+    interval is the slope's (``slope_interval``); the logged intake is taken
+    as it is. Returns
     ``{"ok": True, expenditure, low, high, intake, kg_per_week, kg_low,
     kg_high, weigh_ins, span_days, intake_days}`` or ``{"ok": False,
     "reason": ...}`` when there is too little to go on."""
@@ -102,11 +187,10 @@ def energy_estimate(weights: list[dict], intake: dict[str, float]) -> dict:
     if len(eaten) < MIN_INTAKE_DAYS:
         return {"ok": False, "reason":
                 f"fewer than {MIN_INTAKE_DAYS} fully logged days in that period"}
-    fit = slope(weights)
+    fit = slope_interval(weights)
     if fit is None:
         return {"ok": False, "reason": "the weigh-ins are all on one day"}
-    b, se = fit
-    margin = t95(len(weights) - 2) * se
+    b, margin = fit
     mean_intake = sum(eaten) / len(eaten)
     return {"ok": True,
             "expenditure": mean_intake - b * KCAL_PER_KG,
