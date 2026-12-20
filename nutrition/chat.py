@@ -432,7 +432,9 @@ When he names a share of one whole thing that is not in his library (60% of \
 a chocolate letter of 200 g, half a pizza, three quarters of a baguette), \
 give that share as pieces (0.6, 0.5, 0.75) and as grams what he had (120): \
 the whole thing then becomes the food's portion. Without a count or a \
-share, leave pieces out.
+share, leave pieces out. When he gives the grams he had and what the whole \
+package or piece weighs (200 g of a bag of 272 g), give that weight as \
+whole_g and those grams as grams: the whole then becomes its portion.
 - When he corrects how you understood him in a way that will come back, or \
 tells you something lasting about how he eats, also call propose_remember \
 with one short line, in the same turn as the card.

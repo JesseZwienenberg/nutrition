@@ -194,6 +194,48 @@ def test_a_piece_its_page_weighs_sets_the_grams_and_the_portion(seeded):
     assert (part["grams"], part["pieces"], part["portion_g"]) == (120, 0.6, 200)
 
 
+DORITOS = {"name": "Chips - Doritos Sweet Chilli Pepper", "grams": 200, "whole_g": 272,
+           "per_100g": {"energy_kcal": 477, "protein_g": 6.5, "carbs_g": 60, "fat_g": 23}}
+
+
+def test_a_whole_package_he_names_is_the_portion(seeded):
+    """"Log 200g. The entire bag contains 272g.": 200 g on the card, and the
+    bag is the portion, also in the food form of Into my library; the card
+    had 200 g as its portion (20 December)."""
+    db, _ = seeded
+    card = chat_actions.check(db, {"items": [DORITOS]})["proposal"]
+    item, = card["items"]
+    assert (item["grams"], item["portion_g"], item["energy_kcal"]) == (200, 272, 954)
+    assert chat_actions.portion_of(item) == 272
+    item["grams"] = 150                     # Small / Normal / Large: still the bag
+    assert chat_actions.portion_of(item) == 272
+    item["grams"], item["choice"] = 200, "once"
+    chat_actions.apply(db, card)
+    entry = db.entries_for_day(today_iso())[-1]
+    food = db.get_food(entry["food_id"])
+    assert (entry["grams"], food["serving_grams"]) == (200, 272)
+    assert portions.portions_of(entry["grams"], food["serving_grams"]) == 0.74
+    # two bags: one bag a portion; the whole bag: the bag
+    two, = chat_actions.check(db, {"items": [{**DORITOS, "grams": 544}]}
+                              )["proposal"]["items"]
+    assert (two["pieces"], chat_actions.portion_of(two)) == (2, 272)
+    bag, = chat_actions.check(db, {"items": [{**DORITOS, "grams": 272}]}
+                              )["proposal"]["items"]
+    assert chat_actions.portion_of(bag) == 272 and "pieces" not in bag
+    # a count he named wins
+    count, = chat_actions.check(db, {"items": [{**DORITOS, "pieces": 4}]}
+                                )["proposal"]["items"]
+    assert count["portion_g"] == 50
+
+
+@pytest.mark.parametrize("odd", [0, "x", -272, 6000, None, 20000])
+def test_without_a_believable_whole_all_he_had_is_the_portion(seeded, odd):
+    db, _ = seeded
+    item, = chat_actions.check(db, {"items": [{**DORITOS, "whole_g": odd}]}
+                               )["proposal"]["items"]
+    assert "portion_g" not in item and chat_actions.portion_of(item) == 200
+
+
 @pytest.mark.parametrize("odd", [
     {"piece_g": 0}, {"piece_g": "x"}, {"piece_g": -7.5}, {"piece_g": 6000},
     {"pieces": None}, {"pieces": 0}, {"pieces": 500}])

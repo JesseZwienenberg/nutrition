@@ -146,6 +146,11 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   should be 200 grams, meaning that if I add 120 grams, that the portion is
   0.6." (18 December; `pieces` below 1 on the card, `chat_actions.portion_of`;
   also for the same thing as once before, `same_as`)
+  Also when he gives grams and the whole's weight: "Add to library and log
+  200g for today. The entire bag contains 272g." with photos of a bag of
+  Doritos and its label gave a portion of 200 g in the food form. The bag is
+  the portion: 0.74 of it. (20 December; `whole_g` on the item,
+  `chat_actions._of_whole`; bench `deel-van-pak`)
 - **A piece weighs what his page says.** "Voeg vijf zoute stengels toe" got
   2 g a stengel from the chat, and after the link of AH's page ("gebruik dit
   als referentie") the card had that page's values but still 10 g, "terwijl
