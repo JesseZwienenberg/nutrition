@@ -1952,6 +1952,12 @@ class NutritionDB:
             "total_grams": total_grams, "avg_grams": avg_grams,
         }
 
+    def logged_months(self) -> list[str]:
+        """The months ("YYYY-MM") with something logged, newest first."""
+        return [r["month"] for r in self.db.query(
+            "SELECT DISTINCT substr(day, 1, 7) AS month FROM log_entries "
+            "WHERE planned = 0 ORDER BY month DESC")]
+
     def log_summary(self, start: str, end: str) -> dict:
         """Entry count and number of distinct days with at least one entry,
         for the log within a day range (inclusive)."""

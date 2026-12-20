@@ -332,6 +332,9 @@ def render(db: NutritionDB) -> None:
                 ui.label("Weight").classes("ph-display text-xl")
                 ui.label("trend & energy use").classes("ph-muted text-xs")
                 _weight_teaser(db)
+            with theme.link_card("/month", pad=20, accent=theme.PRIMARY, mark="link-month"):
+                ui.label("Month in review").classes("ph-display text-xl")
+                ui.label("the month against the one before").classes("ph-muted text-xs")
             with theme.link_card("/body", pad=20, accent=theme.PRIMARY, mark="link-body"):
                 ui.label("Body").classes("ph-display text-xl")
                 ui.label("sleep, training & what you burned").classes("ph-muted text-xs")
