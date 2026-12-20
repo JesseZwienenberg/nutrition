@@ -207,8 +207,9 @@ What the tests are:
   swaps the variables for real colours, because a canvas cannot read them. Check a new
   page in both (`/settings` → Appearance).
 - **Today's summary card** (`today._day_strip`, phones, under the week strip): eaten
-  against the goal, the grade, protein/carbs/fat as one bar (their share of the day's
-  calories) and three numbers with the calories left, and early in the day
+  against the goal with the calories left or over under it, the grade, protein/carbs/fat
+  each with grams against its goal and a bar filled towards it (`_strip_macro`; full at
+  or past the goal; Jesse found one bar of calorie shares confusing, 20 December), and early in the day
   "Still to come" (`today.still_to_come`: the grade's `short` nutrients with what is
   missing up to their healthy range, calories left out).
 - **Today's week strip** (`today._week_strip`, phones) costs one query
