@@ -623,7 +623,12 @@ What the tests are:
   (`garmin_sync.may_be_due()` costs no query; the task itself checks the last try in
   the `garmin_sync` text setting, at most once an hour, failures too), and Settings
   has "Sync now" (`force`). Never raises: an error is text in the state, shown on the
-  Settings card. A workout's calories are inside the day's and a part's inside its
+  Settings card. **Warnings** (`garmin_sync.notices`, one query, none without a key; Home
+  draws them, `home._garmin_notices`): the key's last day, which Garmin's API does not
+  give, so Jesse enters it in Settings (`set_key_expiry`; from `KEY_WARN_DAYS` before
+  it), a refused key at once (`error_kind` "key"), any other error only when nothing
+  has synced for `FAILING_HOURS` (one failed try is not news).
+  A workout's calories are inside the day's and a part's inside its
   parent's (`parent_id`; `db.garmin_workouts(day)` hands parts out under their
   parent): show them, never add them up (a workout's `calories` include its
   `bmrCalories`). Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`

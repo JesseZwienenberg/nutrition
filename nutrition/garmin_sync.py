@@ -14,8 +14,14 @@ keeps what was fetched and the next sync goes on from there. The very first
 sync starts at the first watch day (``set_first_day``, Settings); without
 one it fetches today only.
 
-The state (first day, synced through, last try, last success, the error) is
-JSON in the ``garmin_sync`` text setting. The key is not in it: that is only
+Warnings: Garmin's API does not say when a key runs out (a year at most),
+so Jesse enters that date in Settings (``set_key_expiry``) and ``notices``
+warns from ``KEY_WARN_DAYS`` before it. It also says when the key was refused
+or nothing has synced for ``FAILING_HOURS``; a single failed try (Garmin
+down for a moment) is only on the Settings card. Home shows the notices.
+
+The state (first day, synced through, last try, last success, the error and
+its kind, the key's last day) is JSON in the ``garmin_sync`` text setting. The key is not in it: that is only
 ever the environment variable (``garmin.KEY_ENV``).
 """
 from __future__ import annotations
@@ -30,6 +36,8 @@ from .db import NutritionDB
 
 SYNC_EVERY_SECONDS = 60 * 60
 OVERLAP_DAYS = 2
+KEY_WARN_DAYS = 14        # warn this long before the key's last day
+FAILING_HOURS = 24        # no sync for this long, with an error: say so on Home
 
 _running = threading.Lock()
 _look_again = {"at": 0.0}      # time.monotonic(): no need to look before this
@@ -106,6 +114,72 @@ def set_first_day(db: NutritionDB, day: str) -> str:
     return state["first_day"]
 
 
+def set_key_expiry(db: NutritionDB, day: str) -> str:
+    """Save the key's last day (an ISO date; "" for not known). ``ValueError``
+    when it is not a date. A day that has gone by is kept: then the key has
+    run out, and ``notices`` says so."""
+    day = (day or "").strip()
+    state = _read(db)
+    if not day:
+        state.pop("key_expires", None)
+    else:
+        try:
+            state["key_expires"] = date.fromisoformat(day).isoformat()
+        except ValueError:
+            raise ValueError("That is not a date.") from None
+    _write(db, state)
+    return state.get("key_expires", "")
+
+
+def _nice(day: date) -> str:
+    return f"{day.day} {day:%B %Y}"
+
+
+def key_notice(expires: str, today: date) -> str:
+    """What to say about the key's last day: "" while it is more than
+    ``KEY_WARN_DAYS`` off, not known or not a date."""
+    try:
+        last = date.fromisoformat(expires or "")
+    except ValueError:
+        return ""
+    left = (last - today).days
+    if left > KEY_WARN_DAYS:
+        return ""
+    how = ("Make a new one in Garmin Connect on the web (Settings, Personal API "
+           "Key) and put it in the secret.")
+    if left < 0:
+        return f"Your Garmin key ran out on {_nice(last)}. {how}"
+    when = "today" if left == 0 else "tomorrow" if left == 1 else f"in {left} days"
+    return f"Your Garmin key runs out {when}, on {_nice(last)}. {how}"
+
+
+def _notices(state: dict, today: date) -> list[str]:
+    out = []
+    error = state.get("error") or ""
+    if error and state.get("error_kind") == "key":
+        out.append("The watch is not syncing. " + error)
+    elif error:
+        since = _seconds_since(state.get("last_ok"))
+        if since is None or since >= FAILING_HOURS * 3600:
+            ago = ("yet" if since is None else
+                   f"for {int(since // 86400)} days" if since >= 2 * 86400 else "for a day")
+            out.append(f"The watch has not synced {ago}. {error}")
+    about_key = key_notice(state.get("key_expires") or "", today)
+    if about_key and not (error and state.get("error_kind") == "key"):
+        out.append(about_key)
+    return out
+
+
+def notices(db: NutritionDB) -> list[str]:
+    """What Jesse should know without opening Settings (Home shows it): the
+    key is about to run out or has, Garmin refused it, or nothing has synced
+    for a day. Empty without a key, and then without a query; one query
+    otherwise."""
+    if not garmin.connected():
+        return []
+    return _notices(_read(db), clock.calendar_today())
+
+
 def _start(state: dict, today: date) -> date:
     first = state.get("first_day")
     through = state.get("through")
@@ -174,12 +248,13 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
                 state["through"] = last.isoformat()
                 _write(db, state)
             state["last_ok"] = _stamp(_utc_now())
-            state["error"] = ""
+            state["error"] = state["error_kind"] = ""
         except garmin.GarminError as problem:
-            state["error"] = str(problem)
+            state["error"], state["error_kind"] = str(problem), problem.kind
         except Exception as problem:  # noqa: BLE001 - a sync must never break a page
             print(f"[nutrition] garmin sync failed: {problem!r}")
             state["error"] = f"The sync stopped on an error of the app ({type(problem).__name__})."
+            state["error_kind"] = "app"
         _write(db, state)
         return "failed" if state["error"] else "ok"
     finally:
@@ -188,11 +263,16 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
 
 def status(db: NutritionDB) -> dict:
     """For the Settings card: ``connected`` (a key is set), ``first_day``,
+    ``key_expires`` (the key's last day, "" when not entered) and
+    ``key_notice`` (what to say about it, "" while it is far off),
     ``last_ok`` and ``last_try`` (UTC, "" when never), ``error`` ("" when the
     last sync worked) and what is stored (``db.garmin_stored``)."""
     state = _read(db)
     return {"connected": garmin.connected(),
             "first_day": state.get("first_day") or "",
+            "key_expires": state.get("key_expires") or "",
+            "key_notice": key_notice(state.get("key_expires") or "",
+                                     clock.calendar_today()),
             "last_ok": state.get("last_ok") or "",
             "last_try": state.get("last_try") or "",
             "error": state.get("error") or "",

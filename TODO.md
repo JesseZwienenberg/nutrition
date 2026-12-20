@@ -183,19 +183,17 @@ short bike rides to the supermarket). Each step is its own PR.
    swings that fade within a few days and about 90% for very slow ones; the
    old one held it 43–96%. The estimate itself is unchanged. Still open: the
    logged intake is taken as exact (days not logged, food not logged).
-3. **Garmin sync** (once the watch is there). Garmin's free Personal API, with
-   a key Jesse makes himself in Garmin Connect on the web (Settings →
-   Personal API Key), kept as a Cloud Run secret; Garmin's own Python client
-   (`garmin-connect-personal-api-python`). The app fetches a few times a day:
-   the daily summary (active and resting calories, steps), workouts (type,
-   start, duration, calories, average heart rate), sleep, overnight HRV and
-   resting heart rate, into new tables (an additive migration). A workout's
-   calories are shown, never added on top of the daily total, which already
-   holds them. A key lasts a year at most: the app warns before it runs out,
-   and when fetching fails. The Venu 4 has no HYROX profile; its Mixed
-   Session records runs and gym parts as one activity, so the sync keeps such
-   a session as one workout with its parts (check what the API returns for
-   it with his first real session).
+3. **Garmin sync.** Built (20 December): the key as a Cloud Run secret, a
+   sync in the background when the app is opened (at most once an hour) and
+   "Sync now", the daily summary, workouts, sleep, overnight HRV and resting
+   heart rate in their own tables with each record's raw JSON, workouts on
+   Today, the Garmin card in Settings, and warnings on Home (the key's last
+   day, which Jesse enters himself because Garmin's API does not give it; a
+   refused key; no sync for a day). Checked against real answers from his
+   Venu 4. **Still open:** the Mixed Session (how he records HYROX). The app
+   keeps a session with parts as one workout, but whether the Venu's Mixed
+   Session comes from the API that way is to be checked with his first real
+   one (on hold, his call).
 4. **The last seven days**: sleep, HRV, resting heart rate, training per sport
    and steps next to what he ate (calories, carbs, protein, alcohol, last
    bite), each against his own normal of the 30 days before. Rolling, not a
