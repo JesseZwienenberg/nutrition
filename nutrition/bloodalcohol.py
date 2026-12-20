@@ -87,6 +87,7 @@ STEP_MINUTES = 1.0
 CLEAR_BELOW = 0.02           # g/L: below this, call it nothing
 ENDS_BELOW = 0.002           # g/L: and below this, stop running the model
 AFTER_CLEAR = 0.5            # hours of chart to keep past "back to nothing"
+BEFORE_FIRST = 0.25          # and to keep before the night's first drink
 SOBER_BELOW_G = 0.5          # grams of alcohol in a day that are no drink
 DRIVING_LIMIT = 0.5          # g/L, the Dutch limit, drawn as a line
 
@@ -165,6 +166,7 @@ class Curve:
     untimed_count: int = 0
     r: float = 0.0
     weight_kg: float = 0.0
+    began: float = 0.0                # the night's first drink
     peak: float = 0.0
     peak_at: float | None = None
     clears_at: float | None = None        # middle line back under CLEAR_BELOW
@@ -327,13 +329,21 @@ def curve(drinks: list[Drink], meals: list[Meal], body: Body, *,
     """One night with its band. ``now_hours`` is the time of day it is now,
     when the night is today's, so the curve can say where he is on it."""
     r = body.r
-    out = Curve(drinks=sorted(drinks, key=lambda d: d.hours),
-                alcohol_g=sum(d.alcohol_g for d in drinks),
-                untimed_g=untimed_g, untimed_count=untimed_count,
+    every = sorted(drinks, key=lambda d: d.hours)
+    out = Curve(drinks=every, untimed_g=untimed_g, untimed_count=untimed_count,
                 r=r, weight_kg=body.weight_kg)
     if not drinks:
         return out
     hours, level = run(drinks, meals, body)
+    # which of them are this night's: the evening before is simulated so that
+    # a drink at 23:30 carries over, but an afternoon that had worn off long
+    # before is another night (``_night_from``)
+    on_the_day = [d.hours for d in every if d.hours >= 0]
+    began = _night_from(hours, level, every,
+                        on_the_day[0] if on_the_day else every[-1].hours)
+    out.drinks = [d for d in every if d.hours >= began - 1e-9]
+    out.alcohol_g = sum(d.alcohol_g for d in out.drinks)
+    out.began = began
     # the band: the slowest liver in the smallest body is the highest curve.
     # Each run ends when its own blood is empty, so each keeps its own hours.
     high_hours, high = run(drinks, meals, body, beta=BETA_LOW,
@@ -347,7 +357,9 @@ def curve(drinks: list[Drink], meals: list[Meal], body: Body, *,
                for t, value in zip(out.hours, out.level)]
     out.high = [max(_at(high_hours, high, t) or 0.0, value)
                 for t, value in zip(out.hours, out.level)]
-    top = max(range(len(level)), key=lambda i: level[i])
+    # the peak of this night, not of anything the day before held
+    night = [i for i, t in enumerate(hours) if t >= began - 1e-9] or [0]
+    top = max(night, key=lambda i: level[i])
     out.peak, out.peak_at = level[top], hours[top]
     last_drink = out.drinks[-1].hours
     out.clears_at = _clears(hours, level, last_drink)
@@ -357,11 +369,33 @@ def curve(drinks: list[Drink], meals: list[Meal], body: Body, *,
         out.now = _at(hours, level, now_hours)
         out.now_low = _at(low_hours, low, now_hours)
         out.now_high = _at(high_hours, high, now_hours)
-    _trim(out, hours[-1])
+    _trim(out, hours[-1], began)
     return out
 
 
-def _trim(out: Curve, ends: float) -> None:
+def _night_from(hours: list[float], level: list[float],
+                drinks: list[Drink], from_hours: float) -> float:
+    """The first drink of the drinking that ``from_hours`` belongs to.
+
+    The previous evening is always simulated, because a drink at 23:30 is
+    still in the blood after midnight. But a session the *afternoon*
+    before, long worn off, is a different night, and putting it on this
+    one stretched the chart over thirty empty hours and reported its peak
+    as tonight's (Jesse, 20 December). So a drink taken while the blood
+    was already clear starts a new night, and the curve shows the one
+    ``from_hours`` is part of.
+    """
+    start = drinks[0].hours
+    for drink in drinks:
+        if drink.hours > from_hours + 1e-9:
+            break
+        before = _at(hours, level, drink.hours - 1.0 / 60)
+        if drink.hours > drinks[0].hours and before is not None and before < CLEAR_BELOW:
+            start = drink.hours
+    return start
+
+
+def _trim(out: Curve, ends: float, began: float) -> None:
     """Cut the drawn curve a little after the blood is back to nothing.
 
     The model runs on down to a level too small to see (``ENDS_BELOW``),
@@ -373,7 +407,8 @@ def _trim(out: Curve, ends: float) -> None:
     end = ends if out.clears_at is None else min(out.clears_at + AFTER_CLEAR, ends)
     if out.now_at is not None:
         end = max(end, min(out.now_at, ends))
-    keep = [i for i, t in enumerate(out.hours) if t <= end + 1e-9]
+    first = began - BEFORE_FIRST
+    keep = [i for i, t in enumerate(out.hours) if first - 1e-9 <= t <= end + 1e-9]
     if len(keep) < 2:
         return
     out.hours = [out.hours[i] for i in keep]

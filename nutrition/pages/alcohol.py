@@ -96,9 +96,10 @@ def _blood_chart(curve: bloodalcohol.Curve) -> None:
     band = {"type": "line", "stack": "band", "symbol": "none",
             "lineStyle": {"width": 0}, "silent": True, "tooltip": {"show": False}}
     marks: list[dict] = [{"yAxis": bloodalcohol.DRIVING_LIMIT,
+              # at the start: at the end it sat on top of the "now" label
               "label": {"formatter": f"{bloodalcohol.DRIVING_LIMIT:.1f}",
                         "fontSize": 10, "color": theme.MUTED,
-                        "position": "insideEndTop"},
+                        "position": "insideStartTop"},
               "lineStyle": {"color": theme.rgba(theme.MUTED, .55),
                             "type": "dashed", "width": 1}}]
     if (curve.now_at is not None and curve.hours
@@ -111,9 +112,13 @@ def _blood_chart(curve: bloodalcohol.Curve) -> None:
                       "lineStyle": {"color": theme.rgba(theme.PRIMARY, .7),
                                     "width": 1.5}})
     ui.echart({
-        # {c2} is the middle line: the two series before it are the band,
-        # which is drawn as a stack and must not be what the tooltip reads
-        "tooltip": {"trigger": "axis", "formatter": "{b}<br/>{c2} \u2030"},
+        # The band's two series are silent, so they are not among the tooltip's
+        # params at all and "{c2}" came out as those four characters on the
+        # screen (Jesse, 20 December). Pick the line out by name instead.
+        "tooltip": {"trigger": "axis", ":formatter":
+                    "p => {const l = p.find(x => x.seriesName === 'Blood alcohol')"
+                    " || p[p.length - 1]; return l.axisValue + '<br/>' + "
+                    "Number(l.data).toFixed(2) + ' \u2030';}"},
         "grid": {"left": 6, "right": 14, "top": 18, "bottom": 24,
                  "containLabel": True},
         "xAxis": {"type": "category", "data": labels, "boundaryGap": False,
