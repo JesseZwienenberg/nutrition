@@ -49,7 +49,10 @@ nutrition/cards.py       AI cards (pattern, weekly, evening, notes): at most one
 nutrition/daytypes.py    kinds of day: the labels on offer and the comparison
 nutrition/experiments.py a change against its baseline: means, Welch intervals      pure
 nutrition/checkup.py     the library check on Foods: values that don't add up, duplicates  pure
-nutrition/backup.py      copy a whole database into another; export_file for Settings
+nutrition/backup.py      copy a whole database into another; export_file for Settings. Photos in the
+                         source's own food_photos are read PHOTO_BATCH at a time and copied as
+                         stored, never shrunk again: that took 2 minutes of Cloud Run's one CPU and
+                         the app answered "Rate exceeded" meanwhile (19 December)
 nutrition/day_notes.py   the note per day
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
 nutrition/static/quick/  the quick-log page (/quick/): html, css, js, service worker   no NiceGUI

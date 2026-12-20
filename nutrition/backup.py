@@ -22,6 +22,7 @@ from .core import config
 from .core.db import Database, normalize_url, upgrade
 
 CHUNK = 500
+PHOTO_BATCH = 50          # photos read per query from the source's own table
 
 
 class MigrationError(Exception):
@@ -76,6 +77,29 @@ def _referenced_photos(conn) -> list[str]:
     return sorted(n for n in names if n and not n.startswith(("http://", "https://")))
 
 
+def _stored_names(conn, names: list[str]) -> set[str]:
+    """Which of ``names`` the ``food_photos`` table behind ``conn`` holds:
+    one query per ``PHOTO_BATCH`` names."""
+    fp = schema.food_photos
+    found: set[str] = set()
+    for i in range(0, len(names), PHOTO_BATCH):
+        found.update(conn.execute(sa.select(fp.c.name).where(
+            fp.c.name.in_(names[i:i + PHOTO_BATCH]))).scalars())
+    return found
+
+
+def _stored_photos(conn, names: list[str]):
+    """Rows ``{name, content_type, data}`` for ``names`` from the
+    ``food_photos`` table behind ``conn``, a list per ``PHOTO_BATCH``: one
+    query per batch, and one batch in memory at a time."""
+    fp = schema.food_photos
+    for i in range(0, len(names), PHOTO_BATCH):
+        rows = conn.execute(sa.select(fp.c.name, fp.c.content_type, fp.c.data).where(
+            fp.c.name.in_(names[i:i + PHOTO_BATCH]))).mappings()
+        yield [{"name": r["name"], "content_type": r["content_type"],
+                "data": bytes(r["data"])} for r in rows]
+
+
 def _table(title: str, before: dict, after: dict | None, out) -> None:
     out(title)
     width = max(len(n) for n in before)
@@ -121,11 +145,20 @@ def migrate(target_url: str, source_url: str | None = None, images_dir: Path | N
 
 
 def _run(source, target, source_photos, target_photos, overwrite, keep_target, dry_run, out) -> dict:
+    # Photos in the source's own food_photos table (online, every photo) are
+    # read from it in batches and copied as they are: they were shrunk when
+    # they were stored. Asking twice per photo and shrinking each one again
+    # took 2 minutes of the server's one CPU for 258 photos, and the app
+    # answered "Rate exceeded" meanwhile (19 December). Photos in a local
+    # folder are still read one by one and shrunk.
+    in_table = isinstance(source_photos, storage.DatabasePhotos) and source_photos.db is source
+    elsewhere = source_photos.fallback if in_table else source_photos
     with source.engine.connect() as src:
         data = {t.name: _rows(src, t) for t in schema.COPY_ORDER}
         source_counts = _counts(src)
         wanted_photos = _referenced_photos(src)
-    available = {n: source_photos.exists(n) for n in wanted_photos}
+        stored = _stored_names(src, wanted_photos) if in_table else set()
+    available = {n: n in stored or elsewhere.exists(n) for n in wanted_photos}
     missing_photos = [n for n, ok in available.items() if not ok]
 
     out(f"Source: {source.engine.url.render_as_string(hide_password=True)}")
@@ -182,11 +215,19 @@ def _run(source, target, source_photos, target_photos, overwrite, keep_target, d
                         f"(SELECT MAX(id) FROM {t.name}) IS NOT NULL)"))
 
         have = set(dst.execute(sa.select(schema.food_photos.c.name)).scalars())
+        todo = [n for n in wanted_photos if n not in have and available[n]]
         copied = 0
-        for name in wanted_photos:
-            if name in have or not available[name]:
+        as_stored = [n for n in todo if n in stored]
+        if as_stored:
+            with source.engine.connect() as src:
+                for batch in _stored_photos(src, as_stored):
+                    if batch:
+                        dst.execute(sa.insert(schema.food_photos), batch)
+                        copied += len(batch)
+        for name in todo:
+            if name in stored:
                 continue
-            raw, _mime = source_photos.read(name)
+            raw, _mime = elsewhere.read(name)
             small, mime = storage.shrink(raw)
             dst.execute(sa.insert(schema.food_photos), {
                 "name": name, "content_type": mime, "data": small})
