@@ -229,6 +229,13 @@ everything else.
   intake minus what your weight says you stored or lost), with its uncertainty. The interval allows for water
   swings that stay on the scale for days, so it is wider than a plain
   straight-line fit would give.
+- **Body** — what your Garmin watch recorded next to what you ate. The last
+  seven days (sleep, HRV, resting heart rate, training, steps, calories burned,
+  and calories, carbs, protein, alcohol and the last bite) each against your own
+  normal: the 30 days before. The normal shows once there are 14 days. Below it:
+  training per sport, burned and eaten per day, your workouts and your nights.
+  The watch's calories are its own estimate; the page shows them and draws no
+  conclusion.
 - **Diary** — everything you ate, a card per day with its grade, newest first
   (until 20:00 today's grade has the same calm look as on Today); a day marked
   not fully logged says so with its date. **Go to a date** jumps back. The

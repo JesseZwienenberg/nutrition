@@ -27,6 +27,7 @@ PAGES = {
     "/alcohol": "Alcohol",
     "/settings": "Day grade",
     "/weight": "Weigh in",
+    "/body": "The last seven days",
     "/week": "Weekly review",
     "/experiments": "New experiment",
 }
