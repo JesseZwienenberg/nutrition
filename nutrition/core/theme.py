@@ -268,7 +268,11 @@ html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
 .ph-logo-badge {{ width:34px; height:34px; flex:0 0 auto; display:flex; }}
 .ph-logo-badge svg {{ display:block; }}
 .ph-logo-name {{ font-size:1.4rem; line-height:1; white-space:nowrap; }}
-.ph-nav {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }}
+.ph-nav {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+  margin-left:auto; }}
+/* the way back to the hub: at the right end of the top bar, after the page
+   buttons, with a little more room so it doesn't read as one of them */
+.ph-hub {{ flex:0 0 auto; margin-left:14px; }}
 
 /* cards + tiles */
 .ph-card {{ background:var(--ph-surface); border:1px solid var(--ph-line);
@@ -486,7 +490,11 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
   /* the page buttons stay on ONE row; when they don't fit, the row scrolls
      sideways (scrollbar hidden) instead of wrapping onto a second line */
   .ph-nav {{ width:100%; flex-wrap:nowrap; overflow-x:auto;
-    -webkit-overflow-scrolling:touch; scrollbar-width:none; padding:2px 0; }}
+    -webkit-overflow-scrolling:touch; scrollbar-width:none; padding:2px 0;
+    order:1; margin-left:0; }}
+  /* the hub button stays on the logo's line, at its right end; the page
+     buttons (600-640 px) take the line under it */
+  .ph-hub {{ margin-left:auto; }}
   .ph-nav::-webkit-scrollbar {{ display:none; }}
   .ph-navdot {{ width:40px; height:40px; flex:0 0 auto; }}
 }}
@@ -859,7 +867,7 @@ def go_to_hub() -> None:
 def hub_button() -> None:
     # color=None: otherwise Quasar's primary colour classes win over the style.
     ui.button(icon="apps", color=None, on_click=go_to_hub).props(
-        "round flat").classes("ph-navdot").style(
+        "round flat").classes("ph-navdot ph-hub").style(
         f"background:{PRIMARY_SOFT};color:{PRIMARY}").tooltip(
         "Back to the hub").mark("hub-link")
 
@@ -907,9 +915,9 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
     with ui.element("div").classes("ph-page"):
         with ui.element("div").classes("ph-top"):
             with ui.element("div").classes("ph-brand"):
-                hub_button()
                 logo()
             nav_cluster(active)
+            hub_button()
         tab_bar(active)
         with ui.element("div").classes("ph-content"):
             with ui.column().classes("w-full gap-5"):
