@@ -166,7 +166,7 @@ def _stored_text(status: dict) -> str:
 
 def _garmin_card(db: NutritionDB) -> None:
     """The watch: whether a key is set, the last sync, what is stored, the
-    last error, the first watch day and "Sync now"."""
+    last error, the first watch day, the key's last day and "Sync now"."""
     busy = {"on": False}
 
     async def sync_now() -> None:
@@ -192,6 +192,16 @@ def _garmin_card(db: NutritionDB) -> None:
             ui.notify(str(problem), type="negative")
             return
         await sync_now()
+
+    def save_expiry(value: str) -> None:
+        try:
+            garmin_sync.set_key_expiry(db, value)
+        except ValueError as problem:
+            ui.notify(str(problem), type="negative")
+            return
+        body.refresh()
+        with holder:
+            ui.notify("Saved", type="positive")
 
     @ui.refreshable
     def body() -> None:
@@ -231,6 +241,24 @@ def _garmin_card(db: NutritionDB) -> None:
                 "width:170px").mark("garmin-first-day")
             ui.button("Save", on_click=lambda: save_first(first.value)).props(
                 "flat no-caps dense color=primary").mark("garmin-first-save")
+        ui.label("Key runs out on").classes("text-sm").style(
+            "font-weight:600;margin-top:14px")
+        ui.label("Garmin does not tell the app when your key runs out (a year "
+                 f"after you made it, at most). Enter its last day and the app "
+                 f"warns you {garmin_sync.KEY_WARN_DAYS} days before, here and on "
+                 "Home.").classes("ph-muted text-xs")
+        with ui.row().classes("items-center gap-2").style("margin-top:6px"):
+            expiry = ui.input(value=status["key_expires"]).props(
+                'outlined dense type=date aria-label="Key runs out on"').style(
+                "width:170px").mark("garmin-key-expiry")
+            ui.button("Save", on_click=lambda: save_expiry(expiry.value)).props(
+                "flat no-caps dense color=primary").mark("garmin-key-save")
+        if status["key_notice"]:
+            with ui.row().classes("items-start gap-2 no-wrap w-full").style(
+                    "margin-top:8px").mark("garmin-key-notice"):
+                ui.icon("key").style(f"font-size:20px;color:{theme.WARN}")
+                ui.label(status["key_notice"]).classes("text-sm").style(
+                    f"color:{theme.WARN};min-width:0")
         button = ui.button("Syncing…" if busy["on"] else "Sync now", icon="sync",
                            on_click=sync_now, color=None).props(
             "unelevated no-caps").style(

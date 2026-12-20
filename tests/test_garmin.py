@@ -628,3 +628,93 @@ async def test_today_with_real_answers(db, key, monkeypatch, user: User):
     await user.should_not_see("Indoor cardio")                  # that was the 19th
     await user.open("/settings")
     await user.should_see("2 days stored (19 Dec 2026 to 20 Dec 2026), 2 workouts.")
+
+
+# --- warnings: the key's last day, a refused key, no sync for a day -----------------
+def test_the_keys_last_day_warns_two_weeks_ahead():
+    assert garmin_sync.key_notice("", TODAY) == ""
+    assert garmin_sync.key_notice("not a date", TODAY) == ""
+    assert garmin_sync.key_notice("2027-01-04", TODAY) == ""            # 15 days off
+    soon = garmin_sync.key_notice("2027-01-03", TODAY)
+    assert soon.startswith("Your Garmin key runs out in 14 days, on 3 January 2027.")
+    assert "Make a new one" in soon
+    assert "runs out tomorrow" in garmin_sync.key_notice("2026-12-21", TODAY)
+    assert "runs out today" in garmin_sync.key_notice("2026-12-20", TODAY)
+    assert garmin_sync.key_notice("2026-12-19", TODAY).startswith(
+        "Your Garmin key ran out on 19 December 2026.")
+
+
+def test_the_keys_last_day_is_saved(db, key):
+    with pytest.raises(ValueError):
+        garmin_sync.set_key_expiry(db, "next year")
+    assert garmin_sync.set_key_expiry(db, " 2027-12-19 ") == "2027-12-19"
+    status = garmin_sync.status(db)
+    assert (status["key_expires"], status["key_notice"]) == ("2027-12-19", "")
+    assert garmin_sync.notices(db) == []
+    garmin_sync.set_key_expiry(db, "2026-12-25")
+    assert garmin_sync.notices(db) == [garmin_sync.status(db)["key_notice"]]
+    assert "in 5 days" in garmin_sync.notices(db)[0]
+    assert garmin_sync.set_key_expiry(db, "") == ""                     # not known again
+    assert garmin_sync.notices(db) == []
+
+
+def test_no_key_no_notice_and_no_query(db, monkeypatch):
+    garmin_sync.set_key_expiry(db, "2026-12-19")
+    monkeypatch.setattr(settings, "get_text", lambda *a, **k: 1 / 0)
+    assert garmin_sync.notices(db) == []
+
+
+def test_a_refused_key_is_said_at_once(db, key, monkeypatch):
+    fake = Garmin(monkeypatch)
+    fake.token_status = 401
+    garmin_sync.set_key_expiry(db, "2026-12-19")
+    garmin_sync.sync(db)
+    said = garmin_sync.notices(db)
+    assert len(said) == 1                       # not the key's date as well: one thing to do
+    assert said[0].startswith("The watch is not syncing. Garmin refused the key")
+    fake.token_status = 200
+    garmin_sync.set_key_expiry(db, "")
+    garmin_sync.sync(db, force=True)
+    assert garmin_sync.notices(db) == []
+
+
+def test_one_failed_try_is_not_news_a_day_without_a_sync_is(db, key, monkeypatch):
+    fake = Garmin(monkeypatch)
+    garmin_sync.sync(db)
+    fake.fail["dailysummaries"] = 500
+    garmin_sync.sync(db, force=True)
+    assert garmin_sync.status(db)["error"]                               # on the card
+    assert garmin_sync.notices(db) == []                                 # not on Home
+    later = garmin_sync._utc_now() + timedelta(hours=25)
+    monkeypatch.setattr(garmin_sync, "_utc_now", lambda: later)
+    assert garmin_sync.notices(db)[0].startswith("The watch has not synced for a day.")
+    much_later = later + timedelta(days=3)
+    monkeypatch.setattr(garmin_sync, "_utc_now", lambda: much_later)
+    assert "not synced for 4 days" in garmin_sync.notices(db)[0]
+
+
+def test_a_first_sync_that_fails_is_said(db, key, monkeypatch):
+    fake = Garmin(monkeypatch)
+    fake.fail["dailysummaries"] = 500
+    garmin_sync.sync(db)
+    assert garmin_sync.notices(db)[0].startswith("The watch has not synced yet.")
+
+
+async def test_home_shows_what_is_wrong_with_the_watch(db, key, monkeypatch, user: User):
+    monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
+    await user.open("/")
+    await user.should_not_see("Open Settings")
+    garmin_sync.set_key_expiry(db, "2026-12-27")
+    await user.open("/")
+    await user.should_see("Your Garmin key runs out in 7 days, on 27 December 2026.")
+    await user.should_see("Open Settings")
+
+
+async def test_the_keys_last_day_in_settings(db, key, monkeypatch, user: User):
+    monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
+    await user.open("/settings")
+    await user.should_see("Key runs out on")
+    user.find(marker="garmin-key-expiry").type("2026-12-22")
+    user.find(marker="garmin-key-save").click()
+    await user.should_see("Your Garmin key runs out in 2 days, on 22 December 2026.")
+    assert garmin_sync.status(db)["key_expires"] == "2026-12-22"

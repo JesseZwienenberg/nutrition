@@ -874,6 +874,10 @@ sleep, overnight HRV and resting heart rate.
   are never added on top. Settings → Garmin shows the last sync, how many
   days are stored and, when a sync failed, why (a key that expired or was
   refused, for instance).
+- **Warnings.** Garmin does not tell the app when your key runs out, so
+  enter its last day in Settings → Garmin: from two weeks before, Home and
+  Settings say so. Home also says when Garmin refused the key, or when
+  nothing has synced for a day.
 - **What is kept.** Every record as Garmin sent it, next to the few numbers
   the app reads from it, in your database and so in your backups.
 
