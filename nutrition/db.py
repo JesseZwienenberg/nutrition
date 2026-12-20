@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from nutrition import clock, schema, storage
+from nutrition import bloodalcohol, clock, schema, storage
 from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
@@ -2006,6 +2006,29 @@ class NutritionDB:
             "LEFT JOIN garmin_days d ON d.day = x.day "
             "WHERE h.last_night_avg IS NOT NULL OR d.resting_hr IS NOT NULL "
             "ORDER BY x.day")
+
+    def drinking_evenings(self, limit: int = 90) -> list[str]:
+        """The most recent days (newest first, at most ``limit``) on which he
+        logged a drink *with a time*, so there is something to model a blood
+        level from (see ``bloodalcohol``). A day whose drinks all went in
+        without a time is left out: they cannot be placed on a curve and the
+        app never invents an ``eaten_at``. One query.
+
+        Partial days count here, unlike every statistic: a night out is
+        often exactly the day he did not log his food."""
+        rows = self.db.query(
+            f"""{self._override_ctes()}
+                SELECT e.day,
+                       SUM(COALESCE(ct.alcohol_g, nt.alcohol_g,
+                                    f.alcohol_g * e.grams / 100.0)) AS alcohol_g
+                FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
+                WHERE e.planned = 0 AND e.eaten_at IS NOT NULL
+                GROUP BY e.day ORDER BY e.day DESC""")
+        days = [r["day"] for r in rows
+                if (r["alcohol_g"] or 0) >= bloodalcohol.SOBER_BELOW_G]
+        return days[:limit]
 
     def alcohol_streaks(self, start: str, end: str) -> dict:
         """Like ``logging_streak``, but a day only extends the run if it was

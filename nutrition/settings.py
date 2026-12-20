@@ -8,7 +8,10 @@ it always was".
 from __future__ import annotations
 
 import time
+from datetime import date
 
+from . import bloodalcohol
+from . import clock
 from .clock import DAY_ENDS
 from .db import NutritionDB, _now
 
@@ -47,6 +50,9 @@ CHOICES: dict[str, tuple[str, tuple[str, ...]]] = {
     # Timing logs: how long pages, the chat and database queries take, in the
     # server's log. For finding slow spots; see core/timing.py.
     "timing_logs": ("on", ("on", "off")),
+    # Which total-body-water equation the blood-alcohol estimate uses
+    # (bloodalcohol.total_body_water); Watson has one per sex.
+    "sex": ("male", ("male", "female")),
 }
 
 DEFAULTS = {key: default for key, (default, _) in CHOICES.items()}
@@ -93,7 +99,8 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
 # A few facts the app keeps for itself, in the same table. Not choices, so
 # ``get_all`` leaves them out.
 TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me",
-             "garmin_sync")      # garmin_sync.py: when it last ran, any error
+             "garmin_sync",      # garmin_sync.py: when it last ran, any error
+             "height_cm", "birth_date")   # his body, for bloodalcohol.py
 ABOUT_ME_MAX = 1000       # characters of "About you" the assistant gets
 
 
@@ -141,3 +148,72 @@ def set_about_me(db: NutritionDB, text: str) -> str:
     text = (text or "").strip()[:ABOUT_ME_MAX].strip()
     set_text(db, "about_me", text)
     return text
+
+
+# --- his body -------------------------------------------------------------------
+# Height and birth date are only used by the blood-alcohol estimate
+# (bloodalcohol.py), which needs total body water and so weight, height, age
+# and sex. Weight it reads from the weigh-ins; these two it cannot work out,
+# so Settings asks for them. Stored as free text and validated here, because
+# a number out of range is worse than none: it would quietly skew a promille.
+
+
+def height_cm(db: NutritionDB) -> float | None:
+    """His height in centimetres, or None when it was never filled in or
+    what is stored is not a sane height."""
+    try:
+        value = float(get_text(db, "height_cm"))
+    except ValueError:
+        return None
+    return value if bloodalcohol.MIN_HEIGHT_CM <= value <= bloodalcohol.MAX_HEIGHT_CM else None
+
+
+def set_height_cm(db: NutritionDB, value: float | str | None) -> None:
+    """Save his height. "" or None clears it; anything outside
+    ``MIN_HEIGHT_CM``-``MAX_HEIGHT_CM`` raises ``ValueError`` (the page shows
+    that, rather than a silently clamped number: see ui.number in the
+    pitfalls)."""
+    if value is None or str(value).strip() == "":
+        set_text(db, "height_cm", "")
+        return
+    try:
+        number = float(str(value).replace(",", "."))
+    except ValueError:
+        raise ValueError("height must be a number in centimetres")
+    if not bloodalcohol.MIN_HEIGHT_CM <= number <= bloodalcohol.MAX_HEIGHT_CM:
+        raise ValueError(
+            f"height must be between {bloodalcohol.MIN_HEIGHT_CM:.0f} and "
+            f"{bloodalcohol.MAX_HEIGHT_CM:.0f} cm")
+    set_text(db, "height_cm", f"{number:g}")
+
+
+def birth_date(db: NutritionDB) -> str | None:
+    """His date of birth as an ISO date, or None when it was never filled in
+    or does not give a sane age."""
+    value = get_text(db, "birth_date").strip()
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return None
+    years = bloodalcohol.age_on(value, clock.today_iso())
+    return value if bloodalcohol.MIN_AGE <= years <= bloodalcohol.MAX_AGE else None
+
+
+def set_birth_date(db: NutritionDB, value: str | None) -> None:
+    """Save his date of birth ("1997-04-23"). "" or None clears it; a date
+    that is not a date, or that makes him younger than ``MIN_AGE`` or older
+    than ``MAX_AGE``, raises ``ValueError``."""
+    value = (value or "").strip()
+    if not value:
+        set_text(db, "birth_date", "")
+        return
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise ValueError("date of birth must be a date, as 1997-04-23")
+    years = bloodalcohol.age_on(value, clock.today_iso())
+    if not bloodalcohol.MIN_AGE <= years <= bloodalcohol.MAX_AGE:
+        raise ValueError(
+            f"that date makes you {years:.0f}; it should be between "
+            f"{bloodalcohol.MIN_AGE} and {bloodalcohol.MAX_AGE}")
+    set_text(db, "birth_date", value)
