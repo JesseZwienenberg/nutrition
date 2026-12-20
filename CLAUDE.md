@@ -1,7 +1,9 @@
 # CLAUDE.md: working on nutrition
 
 A personal NiceGUI nutrition tracker: a food library with photos, a daily log, meals, goals,
-trends and a day planner. One user (Jesse), Windows + PyCharm locally, later hosted with
+trends and a day planner. **Jesse sees it as "Healthbar"** (20 December 2026: with Garmin
+coming it is more than food): `theme.APP_NAME` in the header, the manifest, the tab title
+and the quick page; the code, repo, package and server stay `nutrition`. One user (Jesse), Windows + PyCharm locally, later hosted with
 Postgres (Neon). Sibling apps: `hub` (launcher) and `padel`; keep the three consistent.
 README.md has the user-facing story. CHAT_WISHES.md has what Jesse wants from the chat:
 read it before changing the chat, and add a new wish there in the PR that builds it.
@@ -54,6 +56,9 @@ nutrition/backup.py      copy a whole database into another; export_file for Set
                          stored, never shrunk again: that took 2 minutes of Cloud Run's one CPU and
                          the app answered "Rate exceeded" meanwhile (19 December)
 nutrition/day_notes.py   the note per day
+nutrition/logo.py        the logo: three hearts, the last half full, mint on the dark tile; svg() for
+                         the header badge (theme.logo). scripts/make_icons.py draws static/'s icons
+                         from it: change the logo there, run the script, commit the PNGs   pure
 nutrition/static/        app icons; main.py serves them and /manifest.webmanifest
 nutrition/static/quick/  the quick-log page (/quick/): html, css, js, service worker   no NiceGUI
 nutrition/quick.py       the quick page's data and logging (/api/quick/...)       uses db, no UI

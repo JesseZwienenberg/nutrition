@@ -127,7 +127,7 @@ async def test_the_download_is_a_database_file_and_is_remembered(seeded, user):
     await user.should_see("No backup downloaded yet.")
     from nutrition import main
     response = main.backup_download()
-    assert response.filename.startswith("nutrition-backup-") and response.filename.endswith(".db")
+    assert response.filename.startswith("healthbar-backup-") and response.filename.endswith(".db")
     with open(response.path, "rb") as f:
         assert f.read(15) == b"SQLite format 3"
     await response.background()                              # the temporary folder goes

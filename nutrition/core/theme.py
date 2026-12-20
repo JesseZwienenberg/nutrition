@@ -15,6 +15,8 @@ from contextlib import contextmanager
 
 from nicegui import ui
 
+from .. import logo as _logo
+
 # --- palette -----------------------------------------------------------------
 # Two palettes, light and dark. The neutral colours below (ink, paper, surface,
 # lines, the primary green) are CSS variables, so the same inline style works
@@ -62,6 +64,9 @@ DARK = {
     "salt": "#a9b8b7", "alcohol": "#d07a9f",
 }
 PALETTES = {"light": LIGHT, "dark": DARK}
+# What the app is called where Jesse sees it (20 December 2026: the app grows
+# beyond food). The code, the repository and the server keep "nutrition".
+APP_NAME = "Healthbar"
 INK = "var(--ph-ink)"
 PAPER = "var(--ph-paper)"
 SURFACE = "var(--ph-surface)"
@@ -260,9 +265,8 @@ html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
   align-items:center; gap:12px; min-width:0; }}
 .ph-logo {{ display:flex; flex-direction:row; flex-wrap:nowrap;
   align-items:center; gap:10px; cursor:pointer; }}
-.ph-logo-badge {{ width:34px; height:34px; border-radius:10px; flex:0 0 auto;
-  display:flex; align-items:center; justify-content:center;
-  color:var(--ph-on-primary); background:var(--ph-primary); }}
+.ph-logo-badge {{ width:34px; height:34px; flex:0 0 auto; display:flex; }}
+.ph-logo-badge svg {{ display:block; }}
 .ph-logo-name {{ font-size:1.4rem; line-height:1; white-space:nowrap; }}
 .ph-nav {{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; }}
 
@@ -889,12 +893,12 @@ _MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
 
 
 def logo() -> None:
-    """The app logo: a rounded icon badge with the name right next to it."""
+    """The app logo: the hearts badge (``logo.svg``, the same drawing as the
+    app's icons) with the name right next to it."""
     with ui.element("div").classes("ph-logo").on(
             "click", lambda: ui.navigate.to("/")).mark("logo"):
-        with ui.element("div").classes("ph-logo-badge"):
-            ui.icon("restaurant").classes("text-xl")
-        ui.label("Nutrition").classes("ph-display ph-logo-name")
+        ui.html(_logo.svg(34, edge=LINE, scale=1.12)).classes("ph-logo-badge")
+        ui.label(APP_NAME).classes("ph-display ph-logo-name")
 
 
 @contextmanager
