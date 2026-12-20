@@ -543,7 +543,9 @@ What the tests are:
   (`ask._history` joins them into one turn). `pieces` on a new food makes one piece its
   portion (`chat_actions.portion_of`): above 1 a count (2 cupcakes), below 1 a share of
   one whole thing (0.6 of a letter of 200 g: the letter is the portion, 18 December).
-  With `piece_g` (one piece as the page or label of its values weighs it; `pieces` 1
+  With `whole_g` (the weight of the whole he names besides his grams: 200 g of a bag of
+  272 g) the app works out that share itself and the bag is the portion
+  (`chat_actions._of_whole`, 20 December). With `piece_g` (one piece as the page or label of its values weighs it; `pieces` 1
   counts here) the app sets the grams to pieces × piece_g and that piece is the portion
   (`chat_actions._by_the_piece`: five zoute stengels of 7.5 g, 18 December). `propose_remember` (`check_remember`,
   `Reply.remember`) shows a line to remember; only his tap adds it to About you

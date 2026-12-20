@@ -227,6 +227,16 @@ PROPOSE_LOG = {
                                                          "portion is several pieces "
                                                          "(a handful of sticks) or "
                                                          "he gave the grams himself."},
+                              "whole_g": {"type": "number",
+                                          "description": "For a food that is not in "
+                                                         "his library, when he says "
+                                                         "what one whole package or "
+                                                         "piece weighs besides what he "
+                                                         "had (200 g of a bag of 272 "
+                                                         "g: 272). grams stays what he "
+                                                         "had; the whole becomes its "
+                                                         "portion. Never your own "
+                                                         "guess."},
                               "day": {"type": "string",
                                       "description": "Only when this item belongs to "
                                                      "another day than the call's day "
@@ -357,6 +367,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             wanted.append(({**earlier_food(earlier),       # a new photo of it counts too
                             "photo_number": photo_number(item.get("photo_number")),
                             "pieces": _pieces(item.get("pieces")),
+                            "whole_g": _amount(item.get("whole_g")),
                             "variation_of": item.get("variation_of")}, grams))
             continue
         name = without_shop(str(item.get("name") or "").strip())
@@ -416,6 +427,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                given and item.get("values_from") == "web") else {}),
                         "photo_number": photo_number(item.get("photo_number")),
                         "pieces": _pieces(item.get("pieces")),
+                        "whole_g": _amount(item.get("whole_g")),
                         **_by_the_piece(item),
                         "variation_of": item.get("variation_of")},
                        grams))
@@ -451,6 +463,11 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                 # 200 g: the whole letter is
                 out[-1].update(pieces=food["pieces"],
                                portion_g=round(grams / food["pieces"], 1))
+            elif _pieces(_of_whole(grams, food.get("whole_g"))):
+                # 200 g of a bag of 272 g he named: the bag is the portion
+                # (20 December)
+                out[-1].update(pieces=_of_whole(grams, food["whole_g"]),
+                               portion_g=round(food["whole_g"], 1))
             if food.get("price") and food.get("price_grams"):
                 out[-1].update(price=round(food["price"], 2),
                                price_grams=round(food["price_grams"], 1))
@@ -613,6 +630,12 @@ def _by_the_piece(item: dict) -> dict:
     if not ((count == 1 or _pieces(count)) and 0 < count * piece <= MAX_GRAMS):
         return {}
     return {"count": count, "piece_g": piece}
+
+
+def _of_whole(grams: float, whole) -> float | None:
+    """How many wholes ``grams`` are, for a whole he said the weight of (a
+    bag of 272 g: 200 g is 0.74 of it); None without a believable whole."""
+    return round(grams / whole, 3) if whole and 0 < whole <= MAX_GRAMS else None
 
 
 def _pieces(value) -> float | None:
