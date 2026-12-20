@@ -418,6 +418,10 @@ async def test_the_summary_on_today_has_kcal_macros_and_what_is_to_come(
     assert _shown(user, "strip-kcal").text == ui_fmt(totals["energy_kcal"], "kcal")
     left = goals["energy_kcal"]["ideal"] - totals["energy_kcal"]
     assert _shown(user, "strip-left").text == ui_fmt(abs(left), "kcal")
+    assert _shown(user, "strip-left-word").text == "kcal left"
+    for key in ("protein_g", "carbs_g", "fat_g"):        # each against its own goal
+        assert _shown(user, f"strip-{key}").text == ui_fmt(totals[key], "g")
+        assert _shown(user, f"strip-{key}-goal").text == f'/{ui_fmt(goals[key]["ideal"], "g")} g'
     from nutrition.pages.today import still_to_come
     expected = still_to_come(planner.day_grade(totals, goals), totals, goals)
     assert expected and _shown(user, "strip-to-come").text == ", ".join(expected)
@@ -425,6 +429,24 @@ async def test_the_summary_on_today_has_kcal_macros_and_what_is_to_come(
     await user.open("/today")
     await user.should_not_see(marker="strip-to-come")
 
+
+
+async def test_the_summary_says_how_far_over_and_a_macro_without_a_goal(
+        db, food, user: User):
+    from nutrition.ui import fmt as ui_fmt
+    db.add_entry(TODAY, food, 1200)                      # 2,400 of 2,000 kcal
+    db.set_goal("fat_g", unhealthy_low=0, healthy_low=0, ideal=70, healthy_high=0,
+                unhealthy_high=0, enabled=False)
+    totals = db.totals_for_day(TODAY)
+    goals = planner.day_goals(db.goals(), totals)
+    await user.open("/today")
+    over = totals["energy_kcal"] - goals["energy_kcal"]["ideal"]
+    assert over > 0
+    assert _shown(user, "strip-left").text == ui_fmt(over, "kcal")
+    assert _shown(user, "strip-left-word").text == "kcal over"
+    assert _shown(user, "strip-carbs_g-goal").text == f'/{ui_fmt(goals["carbs_g"]["ideal"], "g")} g'
+    assert _shown(user, "strip-fat_g").text == ui_fmt(totals["fat_g"], "g")
+    assert _shown(user, "strip-fat_g-goal").text.strip() == "g"   # no goal to show
 
 def test_week_line_gives_the_grade_and_its_change():
     from nutrition import review
