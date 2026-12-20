@@ -218,6 +218,11 @@ What the tests are:
   when the five numbers are not in order) over the five boxes in one row. The boxes
   have no label inside (too narrow): the word is under each, the full name in its
   `aria-label`. The unit choice ("Set in") and the grams line stay.
+- **Headline numbers and time ranges** (Alcohol, Patterns): `ui.stat_grid()` with
+  `ui.stat(label, value, unit)` (the unit small beside the number, so it never wraps:
+  "11,310 kcal" broke over two lines on Jesse's phone, 20 December) and
+  `ui.range_picker(...)`, one segmented row that never wraps (marks `range-7` …
+  `range-all`). Check such a page with long real numbers, not a demo's short ones.
 - **Settings** are key/value text in the `settings` table, read through `settings.get` /
   `get_all` (cached 30 s) and declared in `settings.CHOICES`. The page wrapper in `main.py`
   applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.

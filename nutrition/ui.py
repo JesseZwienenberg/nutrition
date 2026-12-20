@@ -1913,3 +1913,46 @@ def ai_card(db, kind: str, *, title: str, writing: str, footnote: str,
         ui.timer(0.1, write, once=True)
     elif cards.status(row) == "pending":        # another tab is writing it
         poll = ui.timer(AI_CARD_POLL_SECONDS, look_again)
+
+
+def range_picker(ranges: list[tuple[int | None, str]], current: int | None,
+                 on_pick) -> None:
+    """Time ranges ("7 days" … "All time") as one segmented row the width of
+    the page, so it never wraps onto a second line on a phone. ``on_pick``
+    gets the range's number of days (None for all time). Marks
+    ``range-<days>`` / ``range-all``."""
+    buttons: dict = {}
+
+    def pick(days: int | None) -> None:
+        for d, button in buttons.items():
+            on = d == days
+            button.classes(remove="on", add="on" if on else "")
+            button.props(f'aria-pressed={"true" if on else "false"}')
+        on_pick(days)
+
+    with ui.element("div").classes("ph-seg ph-seg-full").props(
+            'role="group" aria-label="Time range"'):
+        for days, label in ranges:
+            on = days == current
+            buttons[days] = ui.button(
+                label, color=None, on_click=lambda d=days: pick(d)).props(
+                f'flat no-caps dense aria-pressed={"true" if on else "false"}'
+                ).classes("ph-seg-btn" + (" on" if on else "")).mark(
+                f'range-{"all" if days is None else days}')
+
+
+def stat_grid() -> ui.element:
+    """A grid for a page's headline numbers (``stat``): two columns on a
+    phone, four on a wide screen, everything aligned to the left."""
+    return ui.element("div").classes("ph-stats w-full").mark("stats")
+
+
+def stat(label: str, value: str, unit: str = "") -> None:
+    """One headline number: the number large, its unit small beside it (so
+    "11,310 kcal" never wraps), what it is underneath."""
+    with ui.column().classes("ph-stat gap-0"):
+        with ui.row().classes("items-baseline no-wrap").style("gap:5px"):
+            ui.label(value).classes("ph-num ph-stat-value")
+            if unit:
+                ui.label(unit).classes("ph-muted ph-stat-unit")
+        ui.label(label).classes("ph-muted ph-stat-label")
