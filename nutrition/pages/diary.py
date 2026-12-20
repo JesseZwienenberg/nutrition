@@ -76,7 +76,7 @@ def render(db: NutritionDB) -> None:
                 "flat no-caps dense color=primary").mark("diary-jump")
             ui.button("Export CSV", icon="download", on_click=lambda: ui.download(
                 _export_csv(db),
-                f'nutrition-log-{clock.today().isoformat()}.csv', "text/csv")).props(
+                f'healthbar-log-{clock.today().isoformat()}.csv', "text/csv")).props(
                 "flat no-caps dense color=primary")
         jump_row = ui.row().classes("items-center gap-0 no-wrap")
         jump_row.set_visibility(False)

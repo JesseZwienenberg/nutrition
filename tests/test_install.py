@@ -40,3 +40,25 @@ async def test_the_startup_screen_is_dark(db, user: User):
     from nutrition import main
     assert main.MANIFEST["background_color"] == theme.DARK["back-1"]
     assert main.MANIFEST["theme_color"] == theme.DARK["back-1"]
+
+
+async def test_the_name_and_the_logo(db, user: User):
+    """Healthbar (20 December): the name on the home screen and the startup
+    screen, and a logo drawn in the dark palette's own colours."""
+    await user.open("/today")
+    from nutrition import logo, main
+    assert main.MANIFEST["name"] == main.MANIFEST["short_name"] == "Healthbar"
+    assert (logo.TILE, logo.MARK, logo.EDGE) == (
+        theme.DARK["back-1"], theme.DARK["primary"], theme.DARK["line"])
+    drawing = logo.svg(34)
+    assert drawing.count("<path") == 4          # two hearts, the third in two parts
+    assert 'aria-hidden="true"' in drawing
+    for x, y, s in logo.hearts() + logo.hearts(.8):  # inside the tile, with room
+        assert 40 < x and x + 100 * s < logo.BOX - 40 and 0 < y < logo.BOX / 2
+
+
+async def test_the_header_shows_the_name_and_hearts(db, user: User):
+    await user.open("/")
+    badge, = user.find(marker="logo").elements
+    await user.should_see("Healthbar")
+    assert "Nutrition" not in [e.text for e in badge.descendants() if hasattr(e, "text")]

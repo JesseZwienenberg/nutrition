@@ -1,4 +1,7 @@
-# Nutrition
+# Healthbar
+
+*Shown as **Healthbar** since 20 December 2026 (it is growing beyond food); the code,
+the repository and the server are still called `nutrition`.*
 
 A playful, local nutrition tracker built with [NiceGUI](https://nicegui.io):
 build a food library with photos, log what you eat in a couple of taps, and see

@@ -45,8 +45,8 @@ db = NutritionDB()
 STATIC_DIR = Path(__file__).parent / "static"
 app.add_static_files("/static", str(STATIC_DIR), max_cache_age=86400)
 MANIFEST = {
-    "name": "Nutrition", "short_name": "Nutrition",
-    "description": "Food log, goals and trends",
+    "name": theme.APP_NAME, "short_name": theme.APP_NAME,
+    "description": "Food, goals and how your days add up",
     "start_url": "/today", "scope": "/", "display": "standalone",
     # the startup screen of the installed app: the dark page background, as
     # that is the theme it is mostly used in (a white flash was too bright,
@@ -79,7 +79,7 @@ def backup_download() -> FileResponse:
     temporary folder that is removed once the file has been sent. Online this
     sits behind the same sign-in as every page."""
     folder = Path(tempfile.mkdtemp(prefix="nutrition-backup-"))
-    name = f"nutrition-backup-{today_iso()}.db"
+    name = f"healthbar-backup-{today_iso()}.db"
     try:
         backup.export_file(db.db, folder / name)
     except Exception:
@@ -326,7 +326,7 @@ def page_settings():
 def main() -> None:
     asyncio_quiet.install()
     app.on_startup(timing.start_watchdog)
-    ui.run(port=PORT, title="Nutrition", reload=False, show=False, favicon=STATIC_DIR / "favicon.png",
+    ui.run(port=PORT, title=theme.APP_NAME, reload=False, show=False, favicon=STATIC_DIR / "favicon.png",
            reconnect_timeout=RECONNECT_SECONDS)
 
 

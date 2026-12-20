@@ -14,7 +14,7 @@ from tests.scenario import day
 
 # url -> a text that page shows when there is data
 PAGES = {
-    "/": "Nutrition",
+    "/": "Healthbar",
     "/today": "Add food",
     "/library": "Chicken breast",
     "/trends": "Trends",
