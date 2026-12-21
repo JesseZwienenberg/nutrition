@@ -71,6 +71,31 @@ async def test_insights_opens_its_foods_in_plan_a_day(db, user: User):
     assert len(db.entries_for_day(day(4), include_planned=True)) == 2      # opening logs nothing
 
 
+async def test_saved_plans_are_one_row_that_unfolds_on_a_phone(seeded, user: User):
+    # They stood above the plan being built: a long scroll on a phone. (The
+    # stylesheet shows the row, and folds the list, only where it is narrow.)
+    _, ids = seeded
+
+    def folded() -> bool:
+        toggle = next(iter(user.find(marker="saved-plans-toggle").elements))
+        body = next(e for e in user.find(ui.column).elements if "ph-saved-body" in e.classes)
+        opened = "ph-open" in body.classes
+        assert toggle.props["aria-expanded"] == ("true" if opened else "false")
+        return not opened
+
+    await user.open(f"/plan/{day(0)}")
+    await user.should_see("Saved plans (3)")
+    assert folded()
+    user.find(marker="saved-plans-toggle").click()
+    assert not folded()
+    user.find(marker="saved-plans-toggle").click()
+    assert folded()
+    user.find(marker="saved-plans-toggle").click()
+    user.find(marker=f'load-plan-{ids["plan_a"]}').click()  # the plan is what he wants to see now
+    await user.should_see("Loaded saved plan")
+    assert folded()
+
+
 async def test_insights_of_an_empty_day_has_nothing_to_plan_with(db, user: User):
     await user.open(f"/today/{day(4)}/insights")
     await user.should_not_see(marker="open-in-plan")
