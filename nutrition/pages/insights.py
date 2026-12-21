@@ -68,10 +68,17 @@ def render(db: NutritionDB, day: str | None = None, *, planned: bool = False) ->
 
     subtitle = "Insights · with planned foods" if planned else "Insights"
     with theme.page_shell(_nice_date(day), subtitle=subtitle, active="today"):
-        ui.button("Back", icon="arrow_back", on_click=lambda: (
-            ui.navigate.to(f"/today/{day}"))).props(
-            "flat no-caps dense color=dark").style(
-            "margin-bottom:6px;padding-left:0")
+        with ui.row().classes("items-center justify-between w-full gap-2 no-wrap").style(
+                "margin-bottom:6px"):
+            ui.button("Back", icon="arrow_back", on_click=lambda: (
+                ui.navigate.to(f"/today/{day}"))).props(
+                "flat no-caps dense color=dark").style("padding-left:0")
+            if entries:         # the foods this page counts, loaded into Plan a day
+                ui.button("Open in Plan a day", icon="edit_calendar",
+                          on_click=lambda: ui.navigate.to(
+                              f"/plan/{day}" + ("/planned" if planned else ""))).props(
+                    "flat no-caps color=primary").style("min-height:44px").mark(
+                    "open-in-plan")
 
         # Every variation as a row of its own, so that a product's other
         # variations can be previewed too; the picker lists the usual rows.

@@ -121,7 +121,9 @@ everything else.
   the grade and to each nutrient: a line from today's dot to a second one.
   The grade card at the top then shows each nutrient's points before → after,
   and for a product with variations you pick which one (the same number of
-  portions when you switch). A day can be marked **not fully logged**: it
+  portions when you switch). **Open in Plan a day** at the top takes the foods
+  that page counts to Plan a day (with the planned ones when you came through
+  **With planned foods**). A day can be marked **not fully logged**: it
   stays in the diary but is left out of averages, records and correlations.
   Such a day says so at the top of the page, with **Mark as complete** right
   there for when you have added what was missing. A **note** for the day holds

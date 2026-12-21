@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from nicegui import ui
 from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
 
@@ -50,6 +51,29 @@ async def test_day_pages_load_with_data(seeded, user: User):
     for url in (f"/today/{day(4)}", f"/today/{day(4)}/insights", f"/today/{day(0)}/insights/planned",
                 f"/plan/{day(0)}", f"/plan/{day(0)}/planned"):
         await user.open(url)
+
+
+async def test_insights_opens_its_foods_in_plan_a_day(db, user: User):
+    eaten = db.upsert_food({"name": "Eaten food", "energy_kcal": 100, "serving_grams": 100})
+    later = db.upsert_food({"name": "Planned food", "energy_kcal": 100, "serving_grams": 100})
+    db.add_entry(day(4), eaten, 150)
+    db.add_entry(day(4), later, 50, planned=True)
+    # The page with the planned foods takes those along, the other only what was eaten.
+    for end in ("", "/planned"):
+        await user.open(f"/today/{day(4)}/insights{end}")
+        user.find(marker="open-in-plan").click()
+        await user.should_see("Saved plans")
+        assert user.back_history[-1] == f"/plan/{day(4)}{end}"
+        loaded = [e.text.split()[-1] for e in user.find(ui.label).elements
+                  if e.text.startswith("From ")]                       # "From Dec 17's log"
+        assert sorted(loaded) == (["log", "plan"] if end else ["log"])
+        await user.should_see("Eaten food")
+    assert len(db.entries_for_day(day(4), include_planned=True)) == 2      # opening logs nothing
+
+
+async def test_insights_of_an_empty_day_has_nothing_to_plan_with(db, user: User):
+    await user.open(f"/today/{day(4)}/insights")
+    await user.should_not_see(marker="open-in-plan")
 
 
 @pytest.mark.parametrize("key", ["chicken", "meal_wrap", "wit", "estimate"])
