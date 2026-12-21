@@ -84,10 +84,24 @@ FED_VMAX_FACTOR = 1.39       # food speeds the liver up too
 LIVER_FLOW = 81.0            # litres of blood through the liver per hour
 REFERENCE_BAC = 0.8          # g/L: where beta is calibrated (see _vmax)
 STEP_MINUTES = 1.0
-CLEAR_BELOW = 0.02           # g/L: below this, call it nothing
+CLEAR_BELOW = 0.005          # g/L: "back to nothing". The tail never reaches
+                             # zero (below Km it is first-order), so this is
+                             # the point where it is under what the app can
+                             # show: every level is written with two decimals,
+                             # and 0.004 of a promille is 0.00. At 0.02 the
+                             # card said "back to nothing" for a moment the
+                             # chart labelled 0.02 permil (Jesse, 21 December).
+NEW_NIGHT_BELOW = 0.02       # g/L: and below this he counts as having nothing
+                             # left in him, so the next drink starts a night of
+                             # its own (``_stretches``). Deliberately not the
+                             # same number: a tenth of a glass still in the
+                             # blood is nothing to read off a chart, but it is
+                             # not a fresh start either.
 NIGHT_FROM = 6.0             # a day whose drinking stops before this hour was
                              # the small hours of the night before, not a night
-ENDS_BELOW = 0.002           # g/L: and below this, stop running the model
+ENDS_BELOW = 0.001           # g/L: and below this, stop running the model
+                             # (under CLEAR_BELOW, with room for the half hour
+                             # of chart that AFTER_CLEAR keeps past it)
 AFTER_CLEAR = 0.5            # hours of chart to keep past "back to nothing"
 BEFORE_FIRST = 0.25          # and to keep before the night's first drink
 SOBER_BELOW_G = 0.5          # grams of alcohol in a day that are no drink
@@ -302,7 +316,8 @@ def _at(hours: list[float], level: list[float], when: float) -> float | None:
 def _clears(hours: list[float], level: list[float], after: float,
             began: float = -math.inf, until: float = math.inf) -> float | None:
     """When the blood comes back under ``CLEAR_BELOW`` for good within the
-    night ``began``..``until``, or None while it never does.
+    night ``began``..``until``, or None while it never does. That is where it
+    is too little to show rather than truly none: see ``CLEAR_BELOW``.
 
     Counted from that night's own peak, never from the last drink: for
     the hour before the first glass has worked through, the level is
@@ -436,7 +451,7 @@ def _stretches(hours: list[float], level: list[float],
     firsts = []
     for i, drink in enumerate(drinks):
         before = _at(hours, level, drink.hours - 1.0 / 60)
-        if i == 0 or (before is not None and before < CLEAR_BELOW):
+        if i == 0 or (before is not None and before < NEW_NIGHT_BELOW):
             firsts.append(drink.hours)
     return [(first, firsts[i + 1] if i + 1 < len(firsts) else math.inf)
             for i, first in enumerate(firsts)]
