@@ -24,6 +24,10 @@ from nutrition import ui as app_ui
 
 KEY = "the-secret-key"
 TODAY = date(2026, 12, 20)
+# what this machine is ahead of UTC: a stamp the app writes in UTC is read
+# back as local time (pages/settings._when), so a test that pins one clock
+# has to pin the other to match, wherever it runs
+_OFFSET = datetime.now().astimezone().utcoffset() or timedelta(0)
 
 
 def jwt(expires_in: float = 24 * 3600) -> str:
@@ -505,6 +509,13 @@ async def test_settings_without_a_key(db, user: User):
 
 
 async def test_sync_now_in_settings(db, key, monkeypatch, user: User):
+    """Both clocks are pinned, the app's and the one the sync stamps itself
+    with. The card says which day was stored and whether the sync was today,
+    and both of those are read off the real time of day: written on 20
+    December, this test started failing at midnight on the 21st."""
+    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 20, 12, 0))
+    monkeypatch.setattr(garmin_sync, "_utc_now",
+                        lambda: datetime(2026, 12, 20, 12, 0) - _OFFSET)
     Garmin(monkeypatch)
     monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})   # not by itself
     await user.open("/settings")

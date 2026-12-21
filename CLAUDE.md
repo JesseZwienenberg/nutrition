@@ -732,6 +732,12 @@ What the tests are:
   runs through midnight (`midnight_in`, 0 or 24 hours in) a hairline marks
   it and that label is the date ("Thu 17") instead of "00:00", because the
   heading names only one of the two days.
+  **"Back to nothing" is where it stops showing** (`CLEAR_BELOW` 0.005,
+  21 December): below Km the tail is first-order, so it never reaches zero,
+  and the card writes two decimals. At 0.02 it called a moment "back to
+  nothing" that the chart labelled 0.02 permil. `NEW_NIGHT_BELOW` (0.02)
+  stays what `_stretches` counts as nothing left in him, because a tenth of
+  a glass is nothing to read off a chart but not a fresh start.
   Tests: `tests/test_bloodalcohol.py`.
 - **The Body page (20 December)** (`pages/body.py`, `/body`): the watch next to the
   food, in seven queries (`db.garmin_range`: four, no raw records; `daily_totals_range`
@@ -928,7 +934,13 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
 - **Buttons with a custom colour** need `color=None`, otherwise Quasar's primary colour wins.
 - **The clock is pinned in tests** (`conftest.fixed_clock`: `db._clock` returns "12:00"),
   because entries logged "today" store the time and the snapshot would otherwise change
-  with the hour the tests run.
+  with the hour the tests run. That pins the time of day, not the date: a test
+  that asserts a date or a word like "today" must pin `clock._now` itself, and
+  one that reads a stamp the app wrote must pin that clock too
+  (`garmin_sync._utc_now`), offset by this machine's own UTC offset, because
+  `pages/settings._when` reads a UTC stamp back as local time.
+  `test_sync_now_in_settings` asserted "20 Dec 2026" and "Last sync: today"
+  against the real clock and so failed from midnight on the 21st (21 December).
 - **User-fixture tests run no JavaScript**: assert on labels, not on chart contents.
 - **A text box's id is on the `<input>` or `<textarea>` itself** (NiceGUI gives it to
   Quasar as `for`), not on something around it: `getHtmlElement(box.id)` *is* the

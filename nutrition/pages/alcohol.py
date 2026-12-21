@@ -217,6 +217,11 @@ def _how_it_works(curve: bloodalcohol.Curve,
             f"people it runs {bloodalcohol.BETA_LOW:.2f} to "
             f"{bloodalcohol.BETA_HIGH:.2f}: that, with the scatter in the "
             f"body-water equation, is the band around the line.",
+            f"\"Back to nothing\" is where it drops under "
+            f"{bloodalcohol.CLEAR_BELOW:.3f} permil. The last of it leaves "
+            f"slowly and never quite reaches zero on paper, so that is the "
+            f"point where there is less left than this page can show: every "
+            f"number here has two decimals, and that reads 0.00.",
             "A promille here is a gram of alcohol per litre of blood, the "
             "way Dutch law measures it. Read as grams per kilogram of "
             f"blood the peak would be "

@@ -10,6 +10,11 @@ from nutrition import bloodalcohol as ba
 from nutrition import clock
 
 
+def _at_hour(out: ba.Curve, hour: float) -> float:
+    """The drawn level at that hour, the way the page reads it off."""
+    return ba._at(out.hours, out.level, hour)
+
+
 def body(weight=80.0, height=180.0, age=29.0, sex="male") -> ba.Body:
     return ba.Body(weight_kg=weight, height_cm=height, age=age, sex=sex)
 
@@ -209,18 +214,41 @@ def test_the_drawn_curve_stops_soon_after_it_clears():
 
 
 def test_the_curve_is_drawn_up_to_now_even_so():
-    """Looking at tonight at 00:30, hours after one glass: the curve still
+    """Looking at tonight at 01:30, hours after one glass: the curve still
     reaches where he stands, flat as it is there."""
-    out = ba.curve(drinks_at((20.0, 14.0)), [], body(), now_hours=24.5)
-    assert out.clears_at + ba.AFTER_CLEAR < 24.5          # trimmed before now
-    assert out.hours[-1] == pytest.approx(24.5, abs=0.1)  # and drawn to it
+    out = ba.curve(drinks_at((20.0, 14.0)), [], body(), now_hours=25.5)
+    assert out.clears_at + ba.AFTER_CLEAR < 25.5          # trimmed before now
+    assert out.hours[-1] == pytest.approx(25.5, abs=0.1)  # and drawn to it
 
 
 def test_now_is_read_off_the_curve():
-    out = ba.curve(drinks_at((20.0, 28.0)), [], body(), now_hours=26.0)
+    out = ba.curve(drinks_at((20.0, 28.0)), [], body(), now_hours=27.0)
     assert out.now == pytest.approx(0.0, abs=ba.CLEAR_BELOW)
     early = ba.curve(drinks_at((20.0, 28.0)), [], body(), now_hours=21.0)
     assert early.now > 0.1
+
+
+def test_back_to_nothing_shows_as_nothing():
+    """The card writes every level with two decimals, so the moment it
+    calls "back to nothing" has to be one the chart does not label
+    0.02 (Jesse, 21 December: it did).
+    """
+    out = ba.curve(drinks_at((20.0, 28.0)), [], body())
+    at_clear = _at_hour(out, out.clears_at)
+    assert at_clear < ba.CLEAR_BELOW
+    assert f"{at_clear:.2f}" == "0.00"
+    # and it is not reached before the blood has actually fallen that far
+    assert _at_hour(out, out.clears_at - 0.5) > at_clear
+
+
+def test_a_new_night_takes_more_than_the_eye():
+    """What counts as nothing left on a chart is not what counts as a
+    fresh start: a drink taken with a tenth of a glass still in him
+    is the same night, and ``_stretches`` keeps its own threshold.
+    """
+    assert ba.NEW_NIGHT_BELOW > ba.CLEAR_BELOW
+    one_night = ba.curve(drinks_at((20.0, 28.0), (23.5, 14.0)), [], body())
+    assert len(one_night.drinks) == 2
 
 
 def test_nothing_is_created_or_lost():
