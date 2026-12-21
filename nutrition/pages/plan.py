@@ -164,14 +164,35 @@ def render(db: NutritionDB, day: str | None = None,
         with ui.row().classes("w-full gap-5 items-start").style(
                 "flex-wrap:wrap"):
             # left: saved plans, a persistent sidebar rather than a section
-            # you have to scroll all the way down to reach
-            with ui.column().classes("gap-2").style(
+            # you have to scroll all the way down to reach. Where the two
+            # columns don't fit side by side (a phone) it comes first, so there
+            # it is one row that unfolds at a tap (.ph-saved in core/theme.py):
+            # the plan you are building is what you came for.
+            with ui.column().classes("ph-saved gap-2").style(
                     "flex:1 1 280px;min-width:min(260px,100%)"):
-                ui.label("Saved plans").classes("ph-display text-xl")
-                ui.label("Best-graded first, so your best-planned days are "
-                         "easy to find again.").classes("ph-muted text-sm")
-                with theme.card(pad=16, cls="w-full"):
-                    saved_plans_holder = ui.column().classes("w-full gap-0")
+                saved_toggle = ui.button(
+                    "Saved plans", icon="bookmark", color=None,
+                    on_click=lambda: unfold_saved_plans(
+                        "ph-open" not in saved_body.classes)).props(
+                    "flat no-caps align=between icon-right=expand_more "
+                    "aria-expanded=false").classes("ph-saved-toggle").mark(
+                    "saved-plans-toggle")
+                with ui.column().classes("ph-saved-body w-full gap-2") as saved_body:
+                    ui.label("Saved plans").classes(
+                        "ph-saved-title ph-display text-xl")
+                    ui.label("Best-graded first, so your best-planned days are "
+                             "easy to find again.").classes("ph-muted text-sm")
+                    with theme.card(pad=16, cls="w-full"):
+                        saved_plans_holder = ui.column().classes("w-full gap-0")
+
+            def unfold_saved_plans(unfold: bool) -> None:
+                """Shows or folds away the saved plans; only to be seen where
+                they are a row above the plan."""
+                saved_body.classes(add="ph-open" if unfold else None,
+                                   remove=None if unfold else "ph-open")
+                saved_toggle.props(
+                    f'icon-right={"expand_less" if unfold else "expand_more"} '
+                    f'aria-expanded={"true" if unfold else "false"}')
 
             # right: everything about the plan you're currently building
             with ui.column().classes("gap-5").style(
@@ -1016,6 +1037,7 @@ def render(db: NutritionDB, day: str | None = None,
             state["picked"] = picked
             state["declined"] = set()
             state["checked"] = set()
+            unfold_saved_plans(False)       # on a phone the plan is under them
             refresh_all()
             ui.notify("Loaded saved plan", type="positive")
 
@@ -1032,6 +1054,7 @@ def render(db: NutritionDB, day: str | None = None,
         def draw_saved_plans() -> None:
             saved_plans_holder.clear()
             plans = db.saved_plans()
+            saved_toggle.text = f"Saved plans ({len(plans)})" if plans else "Saved plans"
             with saved_plans_holder:
                 if not plans:
                     ui.label("Nothing saved yet — save a plan above to look "
@@ -1075,7 +1098,8 @@ def render(db: NutritionDB, day: str | None = None,
                                 "w-full justify-end gap-1 no-wrap"):
                             ui.button("Load", on_click=(
                                 lambda pid=sp["id"]: load_saved_plan(pid))).props(
-                                "flat no-caps dense color=primary")
+                                "flat no-caps dense color=primary").mark(
+                                f'load-plan-{sp["id"]}')
                             ui.button(icon="delete", on_click=(
                                 lambda pid=sp["id"], name=sp["name"]:
                                 confirm_delete_saved_plan(pid, name))).props(

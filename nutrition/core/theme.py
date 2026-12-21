@@ -463,6 +463,16 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
     -webkit-box-orient:vertical; overflow-wrap:anywhere; }}
 }}
 
+/* the saved plans of Plan a day (pages/plan.py): a column beside the plan, or
+   one row above it that unfolds, where the two columns don't fit side by side
+   (280 + 600 px and the gap, inside .ph-content). */
+.ph-saved-toggle {{ display:none !important; }}
+@media (max-width:1008px) {{
+  .ph-saved-toggle {{ display:inline-flex !important; width:100%; min-height:48px;
+    border:1px solid var(--ph-line); border-radius:14px; }}
+  .ph-saved-title, .ph-saved-body:not(.ph-open) {{ display:none !important; }}
+}}
+
 /* a day in the Diary (pages/diary.py), on a card of its own. On a phone the
    card runs out to the sides, so its photos are as large as without a card. */
 .ph-diary-day {{ width:100%; padding:16px 18px 18px; }}
