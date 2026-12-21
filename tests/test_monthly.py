@@ -308,7 +308,8 @@ async def test_the_latest_month_is_written_when_the_page_opens(db, user: User, m
     client = Scripted(response(text(REVIEW)))
     monkeypatch.setattr(chat, "_client", lambda: client)
     await user.open("/month")
-    await user.should_see("• Keep the stroopwafels for the weekend.")
+    # Written after the page opens: on a busy CI runner that took over the usual 0.3 s.
+    await user.should_see("• Keep the stroopwafels for the weekend.", retries=30)
     assert len(client.sent) == 1 and "November 2026" in client.sent[0]["messages"][0]["content"]
     await user.should_see(marker="month-write-2026-10")    # the earlier one still waits
 
