@@ -942,6 +942,9 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   `test_sync_now_in_settings` asserted "20 Dec 2026" and "Last sync: today"
   against the real clock and so failed from midnight on the 21st (21 December).
 - **User-fixture tests run no JavaScript**: assert on labels, not on chart contents.
+- **A check on a page waits up to 3 seconds** (`conftest.patient_pages`), not NiceGUI's
+  0.3: on a busy CI runner that failed tests with nothing wrong (21 December). It goes on
+  as soon as it holds; `retries=` is only for something slower still.
 - **A text box's id is on the `<input>` or `<textarea>` itself** (NiceGUI gives it to
   Quasar as `for`), not on something around it: `getHtmlElement(box.id)` *is* the
   textarea. The microphone's script looked for one inside it, so until 17 December no

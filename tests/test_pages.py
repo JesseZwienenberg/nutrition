@@ -53,6 +53,18 @@ async def test_day_pages_load_with_data(seeded, user: User):
         await user.open(url)
 
 
+async def test_a_page_gets_time_to_show_and_to_lose_something(db, user: User):
+    # conftest.patient_pages: NiceGUI's own wait is 0.3 s, too short for a busy runner.
+    await user.open("/plan")
+    with user:
+        late = ui.label("On its way out")
+        ui.timer(1, lambda: late.set_text("Here at last"), once=True)
+    await user.should_see("Here at last")
+    with user:
+        ui.timer(1, late.delete, once=True)
+    await user.should_not_see("Here at last")
+
+
 async def test_insights_opens_its_foods_in_plan_a_day(db, user: User):
     eaten = db.upsert_food({"name": "Eaten food", "energy_kcal": 100, "serving_grams": 100})
     later = db.upsert_food({"name": "Planned food", "energy_kcal": 100, "serving_grams": 100})

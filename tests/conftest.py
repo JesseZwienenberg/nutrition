@@ -41,6 +41,19 @@ def day_ends_at_midnight(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def patient_pages(monkeypatch):
+    """A page gets 3 seconds to show (or lose) something, not NiceGUI's 0.3 (0.15):
+    on a busy CI runner what the app does in the background came just too late, and
+    a test failed with nothing wrong (21 December: the month review, a cropped
+    photo). A check goes on as soon as it holds, so only a real failure is slower.
+    A test's own ``retries=`` still counts."""
+    from nicegui.testing import User
+
+    monkeypatch.setitem(User.should_see.__kwdefaults__, "retries", 30)       # x 0.1 s
+    monkeypatch.setitem(User.should_not_see.__kwdefaults__, "retries", 60)   # x 0.05 s
+
+
+@pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     """No test may reach the internet; ones that need a response mock it."""
     import requests
