@@ -503,6 +503,16 @@ is a choice in **Settings → Assistant**: Fast (the default and by far the
 cheapest), Balanced or Best. `NUTRITION_ASSISTANT_MODEL` overrides it with any
 model id.
 
+**The strongest model, for one message.** For a really complex question, tap
+**Strongest model** under the chat's text box before you send it. That one
+message goes to Claude Fable 5.2, whatever the choice in Settings, and the
+switch turns itself off again: the next message goes to your usual model. The
+answer says which model wrote it and what it cost. It thinks longer (it can
+take a few minutes) and costs far more: often 30 cents or more a question (an
+estimate), counted in the same monthly budget. The budget is checked before a
+question, so one such question can go somewhat over it. Now and then this model
+declines a question about health; ask it again without the switch then.
+
 What leaves your computer: your question, and the parts of your log the
 assistant looks up to answer it (totals, entries, notes, goals, prices,
 weigh-ins, experiments; never your food photos). Conversations are not stored
