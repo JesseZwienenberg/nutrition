@@ -148,6 +148,10 @@ everything else.
   is just an estimate" ticked. A note says where the values came from. A
   product you scanned before is found in your library at once. The camera needs the online version (https) and Chrome on Android;
   anywhere else you can type the number under the barcode.
+  **Salt and sodium** are one value (1 g salt is 400 mg sodium): change one and
+  the other follows, also for what you import. Foods where the two were saved
+  as something else are listed under **Salt and sodium differ**: tap the value
+  that is right, or **Salt is right for all**. The list goes away when it is empty.
   Tap a food for its own page; **Log today** there asks how much (what you
   had last time, else one portion) and adds it to today. Under
   **Variations** on that page, **Add a variation** makes a food one of

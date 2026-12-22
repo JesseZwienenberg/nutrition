@@ -13,15 +13,16 @@ from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G,
-                         BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS)
+                         BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS,
+                         SODIUM_MG_PER_SALT_G)
 from ..photo_crop import open_crop_dialog
 from ..ui import (base_comps_for, fmt, food_picker_dialog, food_square,
                   food_thumb, ingredient_rows, macro_line, meal_picks,
                   mini_intake_bar, open_day_picker, portion_phrase, sync_comps,
                   undo_bar, variation_picker)
-from .library import (_abv_input, _food_form, _import_dialog, _nutrient_inputs,
-                      _photo_picker, _upload_with_bytes, abv_grams, parse_decimal,
-                      scan_flow)
+from .library import (_abv_input, _food_form, _import_dialog, _link_salt_and_sodium,
+                      _nutrient_inputs, _photo_picker, _upload_with_bytes, abv_grams,
+                      parse_decimal, scan_flow)
 
 
 def _with_planned(totals: dict, rows: list[dict]) -> dict | None:
@@ -1566,6 +1567,7 @@ def _sheet_custom(db, state, sheet_state, body, dialog, refresh_all) -> None:
             "outlined dense").classes("w-24 ph-num")
         ui.label("g / ml").classes("ph-muted text-sm")
     inputs = _nutrient_inputs({})
+    _link_salt_and_sodium(inputs)
     abv_input = _abv_input({})
 
     planned_add = bool(sheet_state["planned"])
@@ -1683,6 +1685,8 @@ def _sync_nutrient_refs(per100: dict, basis_input: object,
     basis = float(basis_input.value or 0) or 100.0
     for key, inp in refs.items():
         per100[key] = parse_decimal(inp.value) / basis * 100.0
+    # Sodium has no box of its own here (DISPLAY_NUTRIENTS): it follows salt.
+    per100["sodium_mg"] = per100["salt_g"] * SODIUM_MG_PER_SALT_G
     per100["alcohol_g"] = abv_grams(abv_input)
 
 
