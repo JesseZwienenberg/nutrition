@@ -3,8 +3,10 @@ database side (24 hours, deleted after), and opening one again in the panel."""
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 
 from nutrition import chat, chat_history
+from nutrition.pages import ask
 from tests.test_chat import Scripted, response, text
 
 
@@ -109,7 +111,8 @@ async def test_an_earlier_conversation_can_be_opened_again(seeded, user, monkeyp
     user.find(marker="ask-open").click()
     user.find(marker="ask-history").click()
     await user.should_see(marker="ask-history-empty")
-    user.find("Close").click()
+    user.find(marker="ask-history-back").click()
+    await user.should_not_see(marker="ask-history-page")
     user.find(marker="ask-box").type("What is my protein goal?")
     user.find(marker="ask-send").click()
     await user.should_see("Your protein goal is 150 g.")
@@ -122,9 +125,11 @@ async def test_an_earlier_conversation_can_be_opened_again(seeded, user, monkeyp
 
     user.find(marker="ask-history").click()
     await user.should_see(marker="ask-history-item")
-    await user.should_see("open now")
+    await user.should_see("Open now")
+    await user.should_see("New conversation")
     assert len(user.find(marker="ask-history-item").elements) == 2
     user.find(marker="ask-history-1").click()                # newest first
+    await user.should_not_see(marker="ask-history-page")
     await user.should_see("Your protein goal is 150 g.")
     await user.should_not_see("You ate 80 g of protein.")
     # a follow-up goes on in that conversation, with its history sent along
@@ -135,6 +140,19 @@ async def test_an_earlier_conversation_can_be_opened_again(seeded, user, monkeyp
     assert client.sent[-1]["messages"][0] == {"role": "user",
                                               "content": "What is my protein goal?"}
     assert len(db.recent_conversations()) == 2
+    # and a new one can be started from the list
+    user.find(marker="ask-history").click()
+    user.find(marker="ask-history-new").click()
+    await user.should_not_see(marker="ask-history-page")
+    await user.should_not_see("Yes, 150 g.")
+
+
+def test_conversations_are_grouped_by_day():
+    now = datetime.now(timezone.utc)
+    today, yesterday = (ask._when((now - timedelta(days=d)).strftime("%Y-%m-%d %H:%M:%S"))
+                        for d in (0, 1))
+    assert (today[0], yesterday[0]) == ("Today", "Yesterday")
+    assert ask._when("") == ("Earlier", "")
 
 
 async def test_a_list_right_under_a_line_of_text_is_a_list(seeded, user, monkeypatch):

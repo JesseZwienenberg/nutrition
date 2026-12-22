@@ -565,6 +565,9 @@ empty space.
   ends up centred. Wish: a tidy list in the style of the rest of the app:
   every row left-aligned, the title on one or two lines with "…", the time
   small and muted, rows clearly apart, the open conversation marked.
+- **Built (22 December):** "I think how it currently looks is just very ugly."
+  He chose from four designs: a page over the chat in its own panel, grouped
+  by Today and Yesterday, with New conversation at the bottom.
 
 ### 13 December: working through open notes takes too long
 
