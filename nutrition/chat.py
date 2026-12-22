@@ -231,20 +231,28 @@ def _add_usage(db: NutritionDB, input_tokens: int, output_tokens: int,
 
 
 # --- the conversation -------------------------------------------------------------
-def system_prompt(today: date | None = None, about: str = "", where: str = "") -> str:
+def system_prompt(today: date | None = None, about: str = "", where: str = "",
+                  since: str | None = None) -> str:
     """The chat's instructions; ``about`` is what he wrote about himself in
     Settings (``settings.about_me``), added at the end when there is any;
-    ``where`` the page he has the chat open on (``where_text``)."""
-    return "\n\n".join(b["text"] for b in system_blocks(today, about, where))
+    ``where`` the page he has the chat open on (``where_text``); ``since`` the
+    first day in his log (``db.first_log_day``)."""
+    return "\n\n".join(b["text"] for b in system_blocks(today, about, where, since))
 
 
-def system_blocks(today: date | None = None, about: str = "", where: str = "") -> list[dict]:
+def system_blocks(today: date | None = None, about: str = "", where: str = "",
+                  since: str | None = None) -> list[dict]:
     """The instructions as the API gets them: first the part that is the same
     for every question of a day, marked for the prompt cache (the tools sit
     in front of it and are stored with it), then what differs per question:
-    the page he is on, and what he wrote about himself."""
+    the first day in his log, the page he is on, and what he wrote about
+    himself."""
     blocks = [{"type": "text", "text": _instructions(today), "cache_control": CACHE}]
     extra = []
+    if since:
+        extra.append(f"The first day in his log is {since}. For \"all my days\", \"ever\" "
+                     "or \"since I started\", start there, never earlier. One look-up "
+                     f"takes at most {assistant.MAX_RANGE_DAYS} days.")
     if where:
         extra.append(f"He has the chat open on {where}. When he says \"this\", "
                      "\"here\", \"this day\", \"this food\", \"this week\" or \"this "
@@ -1099,7 +1107,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                      if photos else question})
     name = model_for(db, photos, strongest)
     estimator = estimate_model(name)
-    instructions = system_blocks(about=settings.about_me(db), where=where)
+    instructions = system_blocks(about=settings.about_me(db), where=where,
+                                 since=db.first_log_day())
     extra_in = extra_out = 0          # the estimates, at the estimator's price
     lookups: list[tuple[str, dict]] = []
     proposal: dict | None = None
