@@ -135,3 +135,19 @@ async def test_an_earlier_conversation_can_be_opened_again(seeded, user, monkeyp
     assert client.sent[-1]["messages"][0] == {"role": "user",
                                               "content": "What is my protein goal?"}
     assert len(db.recent_conversations()) == 2
+
+
+async def test_a_list_right_under_a_line_of_text_is_a_list(seeded, user, monkeypatch):
+    """Claude leaves out the blank line before a list; it became one run-on
+    paragraph (22 December)."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(response(text("**Fine**\n- Energy\n- Protein\n\n| a | b |\n|---|---|\n| 1 | 2 |")))
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Is my diet good?")
+    user.find(marker="ask-send").click()
+    await user.should_see("Energy")
+    shown = next(e.props["innerHTML"] for e in user.find("Energy").elements
+                 if "innerHTML" in e.props)
+    assert "<li>Energy</li>" in shown and "<li>Protein</li>" in shown and "<table>" in shown
