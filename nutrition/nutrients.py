@@ -138,6 +138,25 @@ ALCOHOL_KCAL_PER_G = 7.0
 # salt (g) = sodium (mg) / 1000 * 2.5, i.e. sodium (mg) = salt (g) * 400.
 SODIUM_MG_PER_SALT_G = 400
 
+# How far apart the two may be and still be the same number, rounded on a label.
+SALT_SLACK_MG = 10.0
+SALT_SLACK = 0.05
+
+
+def salt_and_sodium(salt_g: float, sodium_mg: float) -> dict[str, float]:
+    """The two as one value: sodium follows salt, and only where there is no
+    salt does salt follow sodium."""
+    if salt_g > 0:
+        return {"salt_g": salt_g, "sodium_mg": salt_g * SODIUM_MG_PER_SALT_G}
+    return {"salt_g": sodium_mg / SODIUM_MG_PER_SALT_G, "sodium_mg": sodium_mg}
+
+
+def salt_differs(salt_g: float, sodium_mg: float) -> bool:
+    """Whether the two say something else, more than rounding explains."""
+    expected = salt_g * SODIUM_MG_PER_SALT_G
+    return abs(sodium_mg - expected) > max(SALT_SLACK_MG,
+                                           SALT_SLACK * max(expected, sodium_mg))
+
 # Ethanol's density, for converting a label's ABV% into grams of pure
 # alcohol per 100 ml (the form the app actually stores and totals):
 # g/100ml = ABV% * ALCOHOL_DENSITY_G_PER_ML.

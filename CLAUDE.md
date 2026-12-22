@@ -159,6 +159,16 @@ What the tests are:
 - **Nutrients**: per 100 g/ml on foods; an entry is a food + grams. Adding one to
   `nutrients.NUTRIENTS` flows through forms, totals, goals and charts, but it also adds a
   column to four tables, so it needs a migration.
+- **Salt and sodium are one value (22 December).** 1 g salt = 400 mg sodium
+  (`nutrients.salt_and_sodium`: sodium follows salt, salt follows sodium only when there
+  is no salt). `upsert_food` keeps to it whatever hands over the food; in an update the
+  one that changed counts, and when neither did, two that differ stay. Those
+  (`nutrients.salt_differs`: more than rounding) are for Jesse: "Salt and sodium differ"
+  on Foods (`db.salt_to_check`, `library._salt_check`), where a tap says which is right
+  (`db.settle_salt`, every day). One entry's own values follow salt, the only box there.
+  Migration 0020 did the same once for what was saved, left the ones that differ alone,
+  and kept every old value in `settings` (`salt_sodium_before_0020`; its downgrade puts
+  them back). Tests: `tests/test_salt_sodium.py`.
 - **Earlier versions of a food.** Saving a change to a food's nutrients or price, or to
   a meal's recipe, either changes every day (`upsert_food(data, id)`, `save_meal(...)`:
   a mistake fixed) or only from a day on (`from_day=`; the food form and meal builder
@@ -855,7 +865,8 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 0010 `ai_cards`, 0011 `goals.unit`, 0012 `ai_cards.data`, 0013 `foods.version_of`,
 0014 `log_entries.client_id` (unique), 0015 `foods.icon`, 0016 `chat_conversations`
 (deletes its own rows after a day), 0017 `meal_choices`, 0018 `meal_components.multi`
-+ `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`. All additive.
++ `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`, 0020 salt and sodium as one
+value (changes values, no tables). All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

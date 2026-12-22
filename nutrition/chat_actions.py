@@ -39,7 +39,7 @@ from urllib.parse import urlparse
 from . import chat_photos, clock
 from .db import NutritionDB, _nocase, today_iso, variation_label
 from .importer import CORE_KEYS, LABEL_KEYS, unsaid
-from .nutrients import BY_KEY, NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
+from .nutrients import BY_KEY, NUTRIENT_KEYS, salt_and_sodium
 from .shops import SHOPS
 
 MAX_ITEMS = 12
@@ -1129,10 +1129,7 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
         price_grams = _number(arguments.get("price_grams") or 0, "price_grams")
     except ValueError as problem:
         return {"error": str(problem)}
-    if values["sodium_mg"] and not values["salt_g"]:
-        values["salt_g"] = values["sodium_mg"] / SODIUM_MG_PER_SALT_G
-    elif values["salt_g"] and not values["sodium_mg"]:
-        values["sodium_mg"] = values["salt_g"] * SODIUM_MG_PER_SALT_G
+    values.update(salt_and_sodium(values["salt_g"], values["sodium_mg"]))
     grams = [k for k in NUTRIENT_KEYS if k not in ("energy_kcal", "sodium_mg")]
     too_much = [k for k in grams if values[k] > 100]
     if too_much:

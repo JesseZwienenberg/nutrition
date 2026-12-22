@@ -24,7 +24,8 @@ from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
 from .nutrients import (BY_KEY, DRINKING_DAY_MIN_G, NUTRIENT_KEYS, NUTRIENTS,
-                        REFERENCE_KCAL, THRESHOLDS, goal_scale, goal_units)
+                        REFERENCE_KCAL, SALT_SLACK_MG, SODIUM_MG_PER_SALT_G, THRESHOLDS,
+                        goal_scale, goal_units, salt_and_sodium, salt_differs)
 
 _IMAGE_FETCH_TIMEOUT = 8.0
 _IMAGE_UA = "PersonalHub-Nutrition/0.1 (personal project)"
@@ -154,6 +155,24 @@ def values_differ(old: dict, new: dict) -> bool:
     return any(not _same(old.get(k), new.get(k)) for k in VALUE_COLS)
 
 
+def _salt_and_sodium(new: dict, old: dict | None) -> dict:
+    """Salt and sodium as ``upsert_food`` saves them: always one value
+    (``nutrients.salt_and_sodium``). In an update (``old``) the one that was
+    changed counts. When neither was, both stay as they are: two that differ
+    are for Jesse to settle (``salt_to_check``), not for a save of something
+    else to paper over."""
+    salt, sodium = new["salt_g"], new["sodium_mg"]
+    if old:
+        same_salt, same_sodium = _same(old["salt_g"], salt), _same(old["sodium_mg"], sodium)
+        if same_salt and same_sodium:
+            return {}
+        if same_salt:
+            salt = 0.0                    # only sodium was changed: salt follows it
+        elif same_sodium:
+            sodium = 0.0                  # only salt was: also when it became 0
+    return salt_and_sodium(salt, sodium)
+
+
 def recipe_differs(old: list[dict], new: list[dict]) -> bool:
     """Whether a meal's ingredients (``[{food_id, grams}, ...]``) changed:
     another ingredient or another amount. The order does not matter."""
@@ -164,6 +183,14 @@ def recipe_differs(old: list[dict], new: list[dict]) -> bool:
         return out
     a, b = parts(old), parts(new)
     return set(a) != set(b) or any(not _same(a[k], b[k]) for k in a)
+
+
+def _override_values(per100: dict) -> list[float]:
+    """One entry's own nutrients in the order of ``NUTRIENT_KEYS``, as saved:
+    salt and sodium as one value."""
+    row = {k: float(per100.get(k, 0) or 0) for k in NUTRIENT_KEYS}
+    row.update(salt_and_sodium(row["salt_g"], row["sodium_mg"]))
+    return [row[k] for k in NUTRIENT_KEYS]
 
 
 def _clean_extras(option_food_id: int, extras) -> list[dict]:
@@ -574,15 +601,17 @@ class NutritionDB:
 
         flag_cols = {"is_meal", "is_estimate", "is_custom", "verified",
                      "standalone", "stale"}
-        values = [_clean(c) for c in cols]
+        row = {c: _clean(c) for c in cols}
+        # A meal is saved through save_meal, which works out its values; for a
+        # product, compare with the values before they're overwritten below.
+        is_meal = bool(data.get("is_meal"))
+        old = self.get_food(food_id) if food_id and not is_meal else None
+        if not is_meal:
+            row.update(_salt_and_sodium(row, old))
+        values = [row[c] for c in cols]
         if food_id:
-            # A meal is saved through save_meal, which works out its values;
-            # for a product, compare with the values before they're
-            # overwritten below.
-            is_meal_edit = bool(data.get("is_meal"))
-            old = None if is_meal_edit else self.get_food(food_id)
             changed = bool(old) and not old["is_meal"] and values_differ(
-                old, dict(zip(cols, values)))
+                old, row)
             if changed and from_day:
                 self._freeze_before(old, from_day)
             assignments = ",".join(f"{c}=?" for c in cols)
@@ -671,6 +700,58 @@ class NutritionDB:
             self.db.execute(
                 f"UPDATE foods SET {','.join(f'{c}=?' for c in cols)}, stale = 0 "
                 "WHERE id = ? AND is_meal = 1", [*(v[c] for c in cols), meal_id])
+
+    # --- salt and sodium that say something else ---------------------------------
+    def salt_to_check(self) -> list[dict]:
+        """The foods whose salt and sodium do not go together
+        (``nutrients.salt_differs``), the largest difference first: both were
+        filled in once, so only Jesse can say which is right. Also earlier
+        versions and foods logged just once, because they count in his days;
+        not meals (the sum of their ingredients), nor a removed food that is
+        used nowhere. One query."""
+        rows = self.db.query(
+            """SELECT f.id, f.name, f.salt_g, f.sodium_mg, f.archived, f.is_custom,
+                      f.version_of, p.name AS group_name
+               FROM foods f LEFT JOIN products p ON p.id = f.group_id
+               WHERE f.is_meal = 0 AND ABS(f.sodium_mg - f.salt_g * ?) > ?
+                 AND (f.archived = 0
+                      OR EXISTS (SELECT 1 FROM log_entries e WHERE e.food_id = f.id)
+                      OR EXISTS (SELECT 1 FROM log_entry_components c WHERE c.food_id = f.id)
+                      OR EXISTS (SELECT 1 FROM meal_components m WHERE m.food_id = f.id))""",
+            (SODIUM_MG_PER_SALT_G, SALT_SLACK_MG))
+        rows = [r for r in rows if salt_differs(r["salt_g"], r["sodium_mg"])]
+        rows.sort(key=lambda r: (-abs(r["sodium_mg"] - r["salt_g"] * SODIUM_MG_PER_SALT_G),
+                                 _nocase(r["name"]), r["id"]))
+        return rows
+
+    @_atomic
+    def settle_salt(self, food_ids: list[int], keep: str) -> None:
+        """Of these foods the salt (``keep`` "salt_g") or the sodium
+        ("sodium_mg") is right, and the other follows it, on every day: a
+        mistake fixed. The meals made with them are worked out again."""
+        if keep not in ("salt_g", "sodium_mg"):
+            raise ValueError(keep)
+        for food_id in food_ids:
+            food = self.get_food(food_id)
+            if not food or food["is_meal"]:
+                continue
+            new = salt_and_sodium(food["salt_g"] if keep == "salt_g" else 0.0,
+                                  food["sodium_mg"] if keep == "sodium_mg" else 0.0)
+            self.db.execute("UPDATE foods SET salt_g = ?, sodium_mg = ? WHERE id = ?",
+                            (new["salt_g"], new["sodium_mg"], food_id))
+            if keep == "sodium_mg":
+                # An entry's own values started as a copy of the food's: where
+                # its salt is still that one, it was wrong there too.
+                slack = 1e-6 + 1e-4 * abs(food["salt_g"])
+                for table, key, items in (
+                        ("log_entry_nutrients", "entry_id", "log_entries"),
+                        ("saved_plan_item_nutrients", "item_id", "saved_plan_items")):
+                    self.db.execute(
+                        f"UPDATE {table} SET salt_g = ?, sodium_mg = ? "
+                        f"WHERE ABS(salt_g - ?) <= ? AND {key} IN "
+                        f"(SELECT id FROM {items} WHERE food_id = ?)",
+                        (new["salt_g"], new["sodium_mg"], food["salt_g"], slack, food_id))
+            self._refresh_meals_with(food_id)
 
     # --- earlier versions: a change "from today" -------------------------------
     # The entries of a day before ``day`` that use this food: logged as it
@@ -1280,7 +1361,7 @@ class NutritionDB:
         cols = ",".join(NUTRIENT_KEYS)
         placeholders = ",".join("?" for _ in NUTRIENT_KEYS)
         updates = ",".join(f"{k}=excluded.{k}" for k in NUTRIENT_KEYS)
-        values = [float(per100.get(k, 0) or 0) for k in NUTRIENT_KEYS]
+        values = _override_values(per100)
         self.db.execute(
             f"INSERT INTO log_entry_nutrients(entry_id,name,{cols}) "
             f"VALUES(?,?,{placeholders}) "
@@ -2311,8 +2392,7 @@ class NutritionDB:
             elif it.get("nutrients"):
                 cols = ",".join(NUTRIENT_KEYS)
                 placeholders = ",".join("?" for _ in NUTRIENT_KEYS)
-                values = [float(it["nutrients"].get(k, 0) or 0)
-                         for k in NUTRIENT_KEYS]
+                values = _override_values(it["nutrients"])
                 self.db.execute(
                     f"INSERT INTO saved_plan_item_nutrients(item_id,{cols}) "
                     f"VALUES(?,{placeholders})", (item_id, *values))

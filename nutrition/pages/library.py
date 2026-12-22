@@ -18,7 +18,8 @@ from ..portions import portions_of
 from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
-                         CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G)
+                         CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G,
+                         salt_and_sodium, salt_differs)
 from ..ui import (amount_buttons, barcode_dialog, browser_copies, photo_from_browser,
                   photo_in_background, confirm_dialog, fmt, fmt_price, food_picker_dialog,
                   food_square, food_thumb, portion_inputs, room_below, to_top_on_focus)
@@ -226,6 +227,7 @@ def render(db: NutritionDB) -> None:
                 "flex:1 1 200px;min-height:120px").mark("tile-export-csv")
 
         _checkup(db.foods(include_variations=True))
+        _salt_check(db)
 
         # Tapping the search brings it to the top of the screen, with the
         # foods under it (on a phone: above the keyboard).
@@ -283,6 +285,69 @@ def _checkup(foods: list[dict]) -> None:
                 ui.label(f.name).classes("text-sm font-medium").style(
                     "flex:0 1 auto;overflow-wrap:anywhere")
                 ui.label(f.what).classes("ph-muted text-xs grow")
+
+
+def _salt_check(db: NutritionDB) -> None:
+    """The foods whose salt and sodium say something else
+    (``db.salt_to_check``), folded away until none are left. Per food he says
+    which of the two is right and the other follows; or salt for all of them."""
+    foods = db.salt_to_check()
+    if not foods:
+        return
+    box = ui.expansion(icon="fact_check").classes("w-full").style(
+        f"border:1px solid {theme.LINE};border-radius:14px;max-width:520px").props(
+        "dense").mark("salt-check")
+
+    def settle(ids: list[int], keep: str) -> None:
+        db.settle_salt(ids, keep)
+        foods[:] = [f for f in foods if f["id"] not in ids]
+        ui.notify("Salt and sodium match now", type="positive")
+        draw()                     # last: it removes the button that was tapped
+
+    def ask_all() -> None:
+        ids = [f["id"] for f in foods]
+        confirm_dialog(
+            "Is salt right for all of them?",
+            f"The sodium of {len(ids)} food{'s' if len(ids) != 1 else ''} becomes salt × 400, "
+            "on every day you logged them.",
+            lambda: settle(ids, "salt_g"), confirm_label="Change sodium")
+
+    def draw() -> None:
+        box.set_visibility(bool(foods))
+        box.set_text(f"Salt and sodium differ: {len(foods)} "
+                     f"food{'s' if len(foods) != 1 else ''}")
+        box.clear()
+        with box:
+            ui.label("1 g of salt is 400 mg of sodium. Tap the value that is right; "
+                     "the other follows, on earlier days too.").classes("ph-muted text-xs")
+            for f in foods:
+                row(f)
+            ui.button("Salt is right for all", icon="done_all", on_click=ask_all).props(
+                "flat no-caps dense color=primary").style("margin-top:6px").mark("salt-all")
+
+    def row(f: dict) -> None:
+        sodium_as_salt = f["sodium_mg"] / SODIUM_MG_PER_SALT_G
+        what = ("Logged just once" if f["is_custom"] else
+                "An earlier version, on earlier days" if f["version_of"] else
+                "No longer in your library, still in your log" if f["archived"] else "")
+        with ui.column().classes("w-full").style(
+                f"gap:4px;padding:8px 4px;border-top:1px solid {theme.LINE}").mark(
+                f'salt-check-{f["id"]}'):
+            name = ui.label(variation_label(f)).classes("text-sm font-medium").style(
+                "overflow-wrap:anywhere")
+            if not f["archived"]:
+                name.classes("ph-lift").style("cursor:pointer").on(
+                    "click", lambda: ui.navigate.to(f'/food/{f["id"]}'))
+            ui.label((f"{what}. " if what else "") + "Per 100 g:").classes("ph-muted text-xs")
+            with ui.row().classes("w-full gap-2"):
+                for key, text in (
+                        ("salt_g", f'Salt {f["salt_g"]:.2f} g'),
+                        ("sodium_mg", f'Sodium {f["sodium_mg"]:.0f} mg '
+                                      f"(= {sodium_as_salt:.2f} g salt)")):
+                    ui.button(text, on_click=lambda k=key: settle([f["id"]], k)).props(
+                        "outline no-caps color=primary").classes("ph-num").style(
+                        "min-height:44px").mark(f'{key}-right-{f["id"]}')
+    draw()
 
 
 async def _save_upload(event) -> str:
@@ -558,10 +623,6 @@ def parse_decimal(text: str | None) -> float:
         return 0.0
 
 
-# sodium (mg) = salt (g) * 400 (see nutrients.SODIUM_MG_PER_SALT_G)
-_SODIUM_MG_PER_SALT_G = SODIUM_MG_PER_SALT_G
-
-
 def _sanity_warnings(v: dict[str, float]) -> list[str]:
     """Soft, non-blocking checks — a subset can't legitimately exceed its whole."""
     msgs = []
@@ -569,11 +630,8 @@ def _sanity_warnings(v: dict[str, float]) -> list[str]:
         msgs.append("Sugar is more than total carbs")
     if v["saturated_g"] > v["fat_g"] + 0.5:
         msgs.append("Saturated fat is more than total fat")
-    if v["salt_g"] > 0 and v["sodium_mg"] > 0:
-        expected = v["salt_g"] * _SODIUM_MG_PER_SALT_G
-        if abs(v["sodium_mg"] - expected) > max(50.0, expected * 0.25):
-            msgs.append("Sodium and salt don't match the usual ratio "
-                        "(salt ≈ sodium × 2.5)")
+    if salt_differs(v["salt_g"], v["sodium_mg"]):
+        msgs.append("Salt and sodium don't match (1 g salt = 400 mg sodium)")
     expected_kcal = (v["protein_g"] * 4 + v["carbs_g"] * 4 + v["fat_g"] * 9
                      + v.get("alcohol_g", 0) * ALCOHOL_KCAL_PER_G)
     if v["energy_kcal"] > 0 and expected_kcal > 0:
@@ -596,6 +654,31 @@ def _nutrient_inputs(prefill: dict) -> dict:
             inputs[n.key] = ui.input(f"{n.label} ({n.unit})", value=f"{value:g}").props(
                 "outlined dense inputmode=decimal").classes("ph-num")
     return inputs
+
+
+def _link_salt_and_sodium(inputs: dict, then=None) -> None:
+    """Salt and sodium are one value in two units: change either box and the
+    other follows when he leaves it. Leaving a box he did not change changes
+    nothing. The boxes may be per any amount, the ratio is the same.
+    ``then()`` runs after either is left."""
+    keys = ("salt_g", "sodium_mg")
+
+    def typed() -> dict[str, float]:
+        return {k: parse_decimal(inputs[k].value) for k in keys}
+    seen = typed()
+
+    def follow(key: str) -> None:
+        now = typed()
+        if now[key] != seen[key]:
+            other = keys[1 - keys.index(key)]
+            now = salt_and_sodium(**{**now, other: 0.0})
+            inputs[other].value = f"{now[other]:g}"
+        seen.update(now)
+        if then:
+            then()
+
+    for key in keys:
+        inputs[key].on("blur", lambda _e, k=key: follow(k))
 
 
 def _abv_input(prefill: dict):
@@ -757,20 +840,9 @@ def _food_form(db, dialog, food_id, prefill, on_saved, title, *,
                         ui.label(msg).classes("text-xs").style(f"color:{theme.NOTE}")
         abv_input.on("blur", lambda _e: refresh_warnings())
 
-        def sync_salt_sodium(changed: str) -> None:
-            # Raw (not basis-converted) values: the salt/sodium ratio holds
-            # at any basis, so no conversion is needed to keep them in sync.
-            salt, sodium = raw("salt_g"), raw("sodium_mg")
-            if changed == "salt_g" and salt > 0 and sodium == 0:
-                inputs["sodium_mg"].value = f"{salt * _SODIUM_MG_PER_SALT_G:g}"
-            elif changed == "sodium_mg" and sodium > 0 and salt == 0:
-                inputs["salt_g"].value = f"{sodium / _SODIUM_MG_PER_SALT_G:g}"
-            refresh_warnings()
-
+        _link_salt_and_sodium(inputs, refresh_warnings)
         for key, inp in inputs.items():
-            if key in ("salt_g", "sodium_mg"):
-                inp.on("blur", lambda _e, k=key: sync_salt_sodium(k))
-            else:
+            if key not in ("salt_g", "sodium_mg"):
                 inp.on("blur", lambda _e: refresh_warnings())
         basis_input.on("blur", lambda _e: refresh_warnings())
         refresh_warnings()

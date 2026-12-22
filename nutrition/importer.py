@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 import requests
 
-from .nutrients import NUTRIENT_KEYS, SODIUM_MG_PER_SALT_G
+from .nutrients import NUTRIENT_KEYS, salt_and_sodium
 
 log = logging.getLogger("nutrition.importer")
 
@@ -353,10 +353,7 @@ def _whole_label(values: dict[str, float], kj: float | None) -> dict[str, float]
     doesn't say. {} without any energy: then it was no label."""
     if "energy_kcal" not in values and kj is not None:
         values["energy_kcal"] = kj / 4.184
-    if "salt_g" in values and "sodium_mg" not in values:
-        values["sodium_mg"] = values["salt_g"] * SODIUM_MG_PER_SALT_G
-    elif "sodium_mg" in values and "salt_g" not in values:
-        values["salt_g"] = values["sodium_mg"] / SODIUM_MG_PER_SALT_G
+    values.update(salt_and_sodium(values.get("salt_g", 0.0), values.get("sodium_mg", 0.0)))
     if not values.get("energy_kcal"):
         return {}
     return {k: round(values.get(k, 0.0), 3) for k in NUTRIENT_KEYS}
@@ -386,7 +383,7 @@ def _extract_nutrition(details: dict) -> dict[str, float]:
                 visit(v)
 
     visit(details)
-    return values
+    return {**values, **salt_and_sodium(values["salt_g"], values["sodium_mg"])}
 
 
 def import_product(source: str, product_id: str, title: str = "", brand: str = "",
@@ -702,8 +699,8 @@ def _map_off_nutriments(n: dict) -> dict:
         "fat_g": _f(n, "fat_100g"),
         "saturated_g": _f(n, "saturated-fat_100g"),
         "fiber_g": _f(n, "fiber_100g"),
-        "sodium_mg": _f(n, "sodium_100g", 1000.0),  # OFF sodium is in grams
-        "salt_g": _f(n, "salt_100g"),
+        # OFF's sodium is in grams; it may give only one of the two
+        **salt_and_sodium(_f(n, "salt_100g"), _f(n, "sodium_100g", 1000.0)),
     }
 
 
