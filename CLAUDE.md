@@ -448,7 +448,8 @@ What the tests are:
   anything else the assistant should be able to change: a `propose_…` tool, a card, a tap.
   **Cheap and quick (13 December).** The request is built for the prompt cache: the
   instructions that are the same all day are the first system block, marked
-  (`chat.system_blocks`; the page he is on and About you come after it, never inside),
+  (`chat.system_blocks`; the first day in his log (without it the chat asked for data from
+  2015, 22 December), the page he is on and About you come after it, never inside),
   and each round marks the end of the conversation so far (`chat._cached_to_here`, a
   copy). Cached tokens have their own price (`chat.cost(..., cache_written, cache_read)`,
   `chat.Tokens`). A successful card ends the answer: no round to describe it; the text

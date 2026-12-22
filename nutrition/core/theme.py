@@ -235,7 +235,9 @@ html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
     border-radius:22px;
     box-shadow:0 12px 44px rgba(0,0,0,.25); }}
 }}
-/* the assistant's answers (Markdown) */
+/* the assistant's answers (Markdown): never wider than the panel. Without the
+   width, the answer grows to its widest table and its text with it. */
+.ph-answer {{ width:100%; min-width:0; overflow-wrap:anywhere; }}
 .ph-answer p {{ margin:0 0 8px; }} .ph-answer p:last-child {{ margin-bottom:0; }}
 .ph-answer ul, .ph-answer ol {{ margin:0 0 8px; padding-left:20px; }}
 .ph-answer table {{ border-collapse:collapse; margin:6px 0 10px; display:block;
@@ -243,7 +245,9 @@ html:not(.ph-voice-ok) .ph-voice {{ display:none !important; }}
 .ph-answer table, .ph-answer th, .ph-answer td {{ border:none !important; }}
 .ph-answer th, .ph-answer td {{ border-bottom:1px solid var(--ph-line) !important;
   padding:4px 12px 4px 0 !important; text-align:left; vertical-align:top; }}
-.ph-answer td:not(:first-child), .ph-answer th:not(:first-child) {{ white-space:nowrap; }}
+/* a number stays on one line, a longer text wraps; many columns still scroll */
+.ph-answer th, .ph-answer td {{ overflow-wrap:break-word; }}
+.ph-answer td:not(:first-child), .ph-answer th:not(:first-child) {{ min-width:6.5em; }}
 .ph-answer th {{ color:var(--ph-muted); font-weight:500; }}
 .ph-answer h1, .ph-answer h2, .ph-answer h3 {{ font-size:1rem; line-height:1.4;
   margin:8px 0 4px; font-weight:600; }}

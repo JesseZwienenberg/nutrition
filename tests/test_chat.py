@@ -874,3 +874,15 @@ async def test_an_empty_chat_offers_questions_about_the_page(seeded, user, monke
                                             "Why was last Friday graded so low?"]
     assert ask.suggestions("/settings") == ask.SUGGESTIONS[:ask.SHOWN_SUGGESTIONS]
     assert len(set(ask.suggestions("/trends"))) == ask.SHOWN_SUGGESTIONS
+
+
+async def test_it_knows_when_his_log_starts(seeded):
+    """Asked about all his days it guessed 2015, which the look-ups refuse
+    (22 December)."""
+    db, _ = seeded
+    client = Scripted(response(text("Fine.")))
+    await chat.ask(db, [], "How is my diet over all my days?", client=client)
+    sent = client.sent[0]
+    assert f"The first day in his log is {db.first_log_day()}." in instructions(sent)
+    assert "first day in his log" not in sent["system"][0]["text"]     # the cached part
+    assert "first day in his log" not in chat.system_prompt()          # nothing logged yet
