@@ -526,6 +526,12 @@ def _when(utc: str) -> str:
             else "yesterday " + at.strftime("%H:%M"))
 
 
+# The switch for the strongest model, off and on (both palettes).
+_STRONGEST = "border-radius:999px;padding:2px 10px;flex:0 0 auto;"
+_STRONGEST_OFF = (f"{_STRONGEST}background:transparent;color:{theme.MUTED};"
+                  f"border:1px solid {theme.LINE}")
+_STRONGEST_ON = (f"{_STRONGEST}background:{theme.PRIMARY};color:{theme.ON_PRIMARY};"
+                 f"border:1px solid {theme.PRIMARY}")
 LAUNCHER_LABEL = "Ask the assistant"
 UNREAD_LABEL = "Ask the assistant: a new answer is ready"
 BUSY_LABEL = "Ask the assistant: an answer is on its way"
@@ -675,7 +681,28 @@ def install(db: NutritionDB) -> None:
                     'unelevated round aria-label="Send"').style(
                     f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};width:42px;"
                     "height:42px;flex:0 0 auto").mark("ask-send")
+            # For one message only: on until it is sent. Kept with this page, as
+            # the box's text is, so it is never still on without him seeing it.
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                strongest_button = ui.button(
+                    "Strongest model", icon="auto_awesome", color=None,
+                    on_click=lambda: set_strongest(not strongest["on"])).props(
+                    'unelevated no-caps dense size=sm aria-pressed="false"').style(
+                    _STRONGEST_OFF).mark("ask-strongest")
+                strongest_note = ui.label(
+                    "Next message only. Slower, and often 30 cents or more.").classes("ph-muted text-xs grow").mark(
+                    "ask-strongest-note")
+                strongest_note.set_visibility(False)
             footer = ui.label("").classes("ph-muted").style("font-size:10.5px")
+
+    strongest = {"on": False}
+
+    def set_strongest(on: bool) -> None:
+        """The strongest model for the next message, or not."""
+        strongest["on"] = on
+        strongest_button.props(f'aria-pressed="{str(on).lower()}"')
+        strongest_button.style(replace=_STRONGEST_ON if on else _STRONGEST_OFF)
+        strongest_note.set_visibility(on)
 
     def to_bottom() -> None:
         ui.run_javascript(
@@ -745,6 +772,8 @@ def install(db: NutritionDB) -> None:
                     looked = " · ".join(_lookup_text(n, a) for n, a in m["lookups"])
                     parts = ([f"Looked up: {looked}"] if looked else []) + (
                         [_money(m["cost"])] if m["cost"] else [])
+                    if m.get("strongest"):
+                        parts.insert(0, chat.STRONGEST_LABEL)
                     if m.get("without_ai"):
                         parts = ["Found in your library, without AI"]
                     if parts:
@@ -753,7 +782,10 @@ def install(db: NutritionDB) -> None:
             if state["busy"]:
                 with ui.row().classes("items-center gap-2"):
                     ui.spinner(size="sm", color="primary")
-                    ui.label("Looking it up…").classes("ph-muted text-sm")
+                    ui.label(f"{chat.STRONGEST_LABEL} is thinking; this can take a "
+                             "few minutes…" if state["messages"]
+                             and state["messages"][-1].get("strongest")
+                             else "Looking it up…").classes("ph-muted text-sm")
         now = chat.usage(db)
         footer.set_text(
             f"Claude ({chat.model(db)}; change in Settings) · this month "
@@ -1678,6 +1710,8 @@ def install(db: NutritionDB) -> None:
         if not question or state["busy"]:
             return
         box.value = ""
+        strong = strongest["on"]
+        set_strongest(False)                      # for this one message
         state.pop("photos", None)
         photos = chat_photos.going_along(state.get("last_photos") or [], fresh,
                                          state["messages"])
@@ -1686,8 +1720,10 @@ def install(db: NutritionDB) -> None:
         foods = chat_photos.foods_here(state["messages"])
         # "Nog een banaan", "3 pannenkoeken gisteren": from his library, at once
         # and for free. What that does not understand goes to Claude.
-        reply = None if fresh else without_ai(question)
+        # So does a message he wants the strongest model for.
+        reply = None if fresh or strong else without_ai(question)
         state["messages"].append({"role": "user", "text": question,
+                                  **({"strongest": True} if strong else {}),
                                   **({"photos": [_small(p) for p in fresh]}
                                      if fresh else {})})
         if reply is None:
@@ -1698,7 +1734,7 @@ def install(db: NutritionDB) -> None:
                 reply = await chat.ask(db, earlier, question, photos=photos, foods=foods,
                                        where=chat.where_text(here["path"], here["detail"]),
                                        added=added_so_far(state["messages"]),
-                                       estimate_later=True)
+                                       estimate_later=True, strongest=strong)
             except Exception as problem:        # chat.ask should not raise; be sure
                 reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page
@@ -1721,6 +1757,7 @@ def install(db: NutritionDB) -> None:
             "proposal": reply.proposal, "new_food": reply.new_food,
             "changes": reply.changes, "meal": reply.meal, "remember": reply.remember,
             **({"without_ai": True} if reply.without_ai else {}),
+            **({"strongest": True} if strong else {}),
             # without it, the food gets a photo by itself when saved (auto_photo)
             **({"photo": his_photo} if his_photo else {})})
         answered = len(state["messages"]) - 1
@@ -1928,6 +1965,7 @@ def install(db: NutritionDB) -> None:
             start_over()
             box.value = ""
         if send_it and text.strip():
+            set_strongest(False)      # sent from the page, where the switch isn't seen
             await send(text)
             return
         if text or not box.value:

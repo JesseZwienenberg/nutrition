@@ -33,6 +33,11 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 - **Cheap by default.** "Can you make it the cheapest LLM to test a bit?" The
   chat runs on Fast (Haiku); Balanced and Best are a choice in Settings →
   Assistant. (review chat, November; #10)
+- **A very strong model for one message.** "I would like to be able to easily use
+  a very strong language model for one message in the chat. (…) a really complex
+  question that I can easily use a stronger model for this one instance only."
+  So a switch under the box, for the next message only; it never stays on.
+  (22 December)
 - **As cheap as it can be made.** "De prompt caching vind ik een belangrijk
   punt. En sowieso alle kostenbesparende dingen." The tools and instructions
   are read from the prompt cache; a card needs no round to describe it; one
@@ -658,6 +663,8 @@ well.
 
 These have only been tested with scripted answers:
 
+- the strongest model for one message (22 December): a question with several
+  look-ups, how long it takes and what it costs
 - the whole package without asking (#68)
 - two photos of a real product: the bench has them right on Fast (15
   December), but with drawn photos of one pudding

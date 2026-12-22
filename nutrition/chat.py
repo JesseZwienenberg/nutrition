@@ -41,6 +41,9 @@ from .db import NutritionDB
 MODELS = {"fast": "claude-haiku-5-5", "balanced": "claude-sonnet-5-5",
           "best": "claude-opus-5-5"}
 DEFAULT_MODEL = MODELS["fast"]     # the cheapest, by about twenty times
+# The strongest model there is: only for a single message he asks it for in the
+# chat (the switch under the box), so never a choice in Settings.
+STRONGEST, STRONGEST_LABEL = "claude-fable-5-2", "Claude Fable 5.2"
 DEFAULT_BUDGET = 10.0
 # Dollars per million tokens (input, output). An unknown model is counted at
 # the most expensive of these, so the budget errs on the careful side.
@@ -56,6 +59,7 @@ TOOLS = assistant.TOOLS + [chat_actions.PROPOSE_LOG, chat_actions.PROPOSE_FOOD,
 MAX_ROUNDS = 8            # tool rounds per question
 MAX_TOKENS = 2000         # per model reply
 MAX_TOKENS_PHOTO = 4000   # a plate: several foods, each perhaps with estimated values
+MAX_TOKENS_STRONGEST = 16000   # it always thinks, at length, and that counts too
 ESTIMATE_REQUESTS = 4     # a card's new foods are estimated in at most this many
                           # requests side by side: quicker than one, and the photo
                           # is not sent again for every one of nine parts
@@ -88,10 +92,14 @@ def model(db: NutritionDB | None = None) -> str:
     return MODELS.get(settings.get(db, "assistant_model"), DEFAULT_MODEL)
 
 
-def model_for(db: NutritionDB | None, photos) -> str:
+def model_for(db: NutritionDB | None, photos, strongest: bool = False) -> str:
     """``model``, but Balanced at least for a question that photos go along
     with: Fast picked the wrong product on a photo of a shop's shelf and read
-    labels badly (18 December). A model forced by the environment stays."""
+    labels badly (18 December). A model forced by the environment stays.
+    ``strongest``: he asked for the strongest model for this one message,
+    which goes before all of that."""
+    if strongest:
+        return STRONGEST
     name = model(db)
     if photos and name == MODELS["fast"] and not os.environ.get(
             "NUTRITION_ASSISTANT_MODEL"):
@@ -115,8 +123,9 @@ def estimate_groups(foods: list) -> list[list]:
 
 def estimate_model(chat_model: str) -> str:
     """The model that estimates a food that is not in the library: Balanced,
-    or Best when the chat itself runs on Best. Fast is not good enough."""
-    return MODELS["best"] if chat_model == MODELS["best"] else MODELS["balanced"]
+    or Best when the chat itself runs on Best or on the strongest model. Fast
+    is not good enough."""
+    return MODELS["best"] if chat_model in (MODELS["best"], STRONGEST) else MODELS["balanced"]
 
 
 MODEL_LABELS = {v: k.capitalize() for k, v in MODELS.items()}
@@ -140,6 +149,7 @@ def available() -> bool:
 # quarter more than plain input.
 CACHE = {"type": "ephemeral"}
 CACHE_WRITE, CACHE_READ = 1.25, 0.10
+CACHE_READ_STRONGEST = 0.025       # a fortieth, for that model
 
 
 def cost(model_name: str, input_tokens: int, output_tokens: int,
@@ -148,7 +158,8 @@ def cost(model_name: str, input_tokens: int, output_tokens: int,
     ``input_tokens`` are those at the full price; tokens written to or read
     from the prompt cache are counted at their own."""
     per_in, per_out = PRICES.get(model_name) or max(PRICES.values())
-    return ((input_tokens + cache_written * CACHE_WRITE + cache_read * CACHE_READ) * per_in
+    read = CACHE_READ_STRONGEST if model_name == STRONGEST else CACHE_READ
+    return ((input_tokens + cache_written * CACHE_WRITE + cache_read * read) * per_in
             + output_tokens * per_out) / 1_000_000
 
 
@@ -1047,7 +1058,7 @@ def note_as_the_card(note: str, cards: list[dict], new_food: dict | None = None,
 async def ask(db: NutritionDB, history: list[dict], question: str,
               client=None, photos: list[dict] | None = None, where: str = "",
               added: list[dict] | None = None, foods: list[dict] | None = None,
-              estimate_later: bool = False) -> Reply:
+              estimate_later: bool = False, strongest: bool = False) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
     appends the new question and the answer afterwards. ``photos`` go with
@@ -1063,7 +1074,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     ``estimate_later``: do not wait for the estimate of a food that is not in
     the library; the card comes back at once with ``estimating`` set, and
     ``Reply.finish`` fills the values in afterwards (the panel shows the card
-    meanwhile). Never raises:
+    meanwhile).
+    ``strongest``: this one question goes to the strongest model
+    (``STRONGEST``), whatever Settings says. Never raises:
     what goes wrong comes back as a ``Reply`` with ``error=True``."""
     question = (question or "").strip()
     if not question:
@@ -1084,7 +1097,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 for m in history[-2 * HISTORY_TURNS:]]
     messages.append({"role": "user", "content": chat_photos.content(photos, question)
                      if photos else question})
-    name = model_for(db, photos)
+    name = model_for(db, photos, strongest)
     estimator = estimate_model(name)
     instructions = system_blocks(about=settings.about_me(db), where=where)
     extra_in = extra_out = 0          # the estimates, at the estimator's price
@@ -1244,6 +1257,10 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         """The tools of a request. On the last rounds none may run, but
         earlier web search or web fetch results need theirs defined."""
         web = [] if _web["off"] else [WEB_SEARCH]
+        if no_tools and strongest:
+            # its thinking goes back with every round, and the API refuses that
+            # when the tools changed since: the same ones, none to be used
+            return {"tools": TOOLS + web + fetch, "tool_choice": {"type": "none"}}
         if no_tools:
             server = (web if searched else []) + (fetch if fetched else [])
             return {"tools": server, "tool_choice": {"type": "none"}} if server else {}
@@ -1254,7 +1271,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             # on the last rounds no tools: it has to answer with what it has
             no_tools = nudged or round_number >= MAX_ROUNDS
             web = [] if _web["off"] else [WEB_SEARCH]
-            request = dict(model=name, max_tokens=MAX_TOKENS_PHOTO if photos
+            request = dict(model=name, max_tokens=MAX_TOKENS_STRONGEST if strongest
+                           else MAX_TOKENS_PHOTO if photos
                            else MAX_TOKENS, system=instructions,
                            messages=_cached_to_here(messages), **tools_now(no_tools))
             try:
@@ -1489,6 +1507,11 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                + pages.cost(MODELS["fast"]) + searches * WEB_SEARCH_PRICE)
     _add_usage(db, used.all_input + pages.all_input + extra_in,
                used.output + pages.output + extra_out, dollars)
+    if strongest and stop == "refusal":
+        # its safety checks are stricter, on health too, and can stop halfway:
+        # what it wrote until then is no answer
+        return Reply(f"{STRONGEST_LABEL} declined to answer this. Ask it again without "
+                     "the strongest model.", lookups, dollars, error=True)
     if not text and (proposal or new_food or changes or meal or remember or picture):
         if card_note and (proposal or new_food):
             card_note = note_as_the_card(card_note, [proposal, *more] if proposal else [],
@@ -1504,8 +1527,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     if not text:
         return Reply("The assistant gave no answer"
                      + (f" (it stopped with: {stop})" if stop else "")
-                     + ". Asking again often works; a more capable model in "
-                     "Settings helps with harder questions.",
+                     + ". Asking again often works" + (
+                         "." if strongest else "; the strongest model (under the box) "
+                         "helps with harder questions."),
                      lookups, dollars, error=True)
     if stop == "max_tokens":
         text += "\n\n*(The answer was cut off at the length limit.)*"
