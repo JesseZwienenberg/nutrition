@@ -532,6 +532,9 @@ _STRONGEST_OFF = (f"{_STRONGEST}background:transparent;color:{theme.MUTED};"
                   f"border:1px solid {theme.LINE}")
 _STRONGEST_ON = (f"{_STRONGEST}background:{theme.PRIMARY};color:{theme.ON_PRIMARY};"
                  f"border:1px solid {theme.PRIMARY}")
+# What an answer's Markdown may hold. "cuddled-lists": a list right under a line
+# of text, as Claude writes them, is a list too and not one run-on paragraph.
+ANSWER_MARKDOWN = ["fenced-code-blocks", "tables", "cuddled-lists"]
 LAUNCHER_LABEL = "Ask the assistant"
 UNREAD_LABEL = "Ask the assistant: a new answer is ready"
 BUSY_LABEL = "Ask the assistant: an answer is on its way"
@@ -761,7 +764,8 @@ def install(db: NutritionDB) -> None:
                         ui.label(m["text"]).classes("text-sm").style(
                             f"color:{theme.WARN}")
                     elif m["text"]:
-                        ui.markdown(m["text"]).classes("text-sm ph-answer")
+                        ui.markdown(m["text"], extras=ANSWER_MARKDOWN).classes(
+                            "text-sm ph-answer")
                     if shown_at.get(n, n) == n:
                         cards(m)
                     else:
