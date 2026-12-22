@@ -219,6 +219,18 @@ html, body, body.body--dark {{ background:var(--ph-paper); color:var(--ph-ink);
   border-radius:22px 22px 0 0; box-shadow:0 -10px 40px rgba(0,0,0,.25); }}
 .ph-chat-thread {{ flex:1 1 auto; min-height:0; overflow-y:auto;
   padding:14px 16px; overscroll-behavior:contain; }}
+/* the earlier conversations: a page over the chat, in its panel */
+.ph-convs {{ position:absolute; inset:0; z-index:5; display:flex; flex-direction:column;
+  background:var(--ph-surface); border-radius:inherit; overflow:hidden; }}
+.ph-convs-list {{ flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; }}
+.ph-conv-day {{ padding:18px 16px 8px; font-size:12px; font-weight:600; color:var(--ph-muted); }}
+.ph-conv {{ display:flex; align-items:center; gap:12px; width:calc(100% - 16px);
+  margin:0 8px 2px; padding:12px 8px; border:0; border-radius:14px; background:transparent;
+  color:var(--ph-ink); font:inherit; text-align:left; cursor:pointer; }}
+.ph-conv:focus-visible {{ outline:2px solid var(--ph-primary); outline-offset:-2px; }}
+.ph-conv:active {{ background:var(--ph-track); }}
+@media (hover:hover) {{ .ph-conv:hover {{ background:var(--ph-track); }} }}
+.ph-conv.ph-conv-open {{ background:var(--ph-primary-soft); }}
 /* The microphone and its NL/EN switch stay hidden until the chat's script finds
    speech recognition and marks <html> with ph-voice-ok. Not by their own style:
    a redraw of the panel puts an element's style back as the server has it. */

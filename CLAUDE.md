@@ -336,8 +336,8 @@ What the tests are:
   `db.save_conversation` when it changed since the last draw, under a random key in
   the tab store (`conversation_id`; not a number, SQLite reuses those). Every save
   deletes rows not updated for `CHAT_KEEP_HOURS` (24); `recent_conversations` and
-  `get_conversation` never hand out older ones. The history button opens one into
-  the tab store; cards keep their state, a new food on one has no photo.
+  `get_conversation` never hand out older ones. The history button shows them as a page over the
+  chat (`history_page`, `.ph-convs`), and a tap opens one into the tab store; cards keep their state, a new food on one has no photo.
   The button shows how the answer is doing (`show_status`, also in its
   aria-label): while `busy` or `estimating`, a small spinner (`.ph-chat-busy`); an answer that
   comes with the panel put away sets `unread` in the tab store: a dot

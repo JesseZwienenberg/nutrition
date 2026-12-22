@@ -513,17 +513,16 @@ def _money(dollars: float) -> str:
     return f"${dollars:.2f}" if dollars >= 0.005 or dollars == 0 else "under $0.01"
 
 
-def _when(utc: str) -> str:
-    """'14:05' today, 'yesterday 21:40' before: a kept conversation's last change
-    (stored in UTC) in local time."""
+def _when(utc: str) -> tuple[str, str]:
+    """("Today", "14:05") or ("Yesterday", "21:40"): a kept conversation's last
+    change (stored in UTC) in local time. None is older: they are kept a day."""
     try:
         at = datetime.strptime(utc[:19], "%Y-%m-%d %H:%M:%S").replace(
             tzinfo=timezone.utc).astimezone()
     except (TypeError, ValueError):
-        return ""
+        return "Earlier", ""
     today = datetime.now().astimezone().date()
-    return (at.strftime("%H:%M") if at.date() == today
-            else "yesterday " + at.strftime("%H:%M"))
+    return "Today" if at.date() == today else "Yesterday", at.strftime("%H:%M")
 
 
 # The switch for the strongest model, off and on (both palettes).
@@ -698,6 +697,30 @@ def install(db: NutritionDB) -> None:
                 strongest_note.set_visibility(False)
             footer = ui.label("").classes("ph-muted").style("font-size:10.5px")
 
+        # The earlier conversations: a page over the chat, in its own panel
+        # (Jesse chose it from four designs, 22 December).
+        history_page = ui.element("div").classes("ph-convs").props(
+            'role="region" aria-label="Earlier conversations"').mark("ask-history-page")
+        history_page.set_visibility(False)
+        with history_page:
+            with ui.row().classes("items-center w-full no-wrap").style(
+                    f"padding:10px 16px 8px 8px;border-bottom:1px solid {theme.LINE};"
+                    "gap:6px;flex:0 0 auto"):
+                ui.button(icon="arrow_back", on_click=lambda: history_page.set_visibility(
+                    False)).props('flat round dense color=grey-7 '
+                                  'aria-label="Back to the chat"').mark("ask-history-back")
+                ui.label("Earlier conversations").classes("ph-display text-xl grow")
+            history_list = ui.element("div").classes("ph-convs-list")
+            with ui.element("div").style(
+                    "padding:12px 16px calc(14px + env(safe-area-inset-bottom));"
+                    f"border-top:1px solid {theme.LINE};flex:0 0 auto"):
+                ui.button("New conversation", color=None,
+                          on_click=lambda: new_from_history()).props(
+                    "unelevated no-caps").classes("w-full").style(
+                    f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};"
+                    "border-radius:14px;min-height:46px;font-weight:600").mark(
+                    "ask-history-new")
+
     strongest = {"on": False}
 
     def set_strongest(on: bool) -> None:
@@ -835,42 +858,61 @@ def install(db: NutritionDB) -> None:
             print(f"chat: could not keep the conversation: {problem}")
 
     def show_history() -> None:
-        """The conversations of the last 24 hours; one tap opens it here."""
+        """The conversations of the last 24 hours, over the chat in its own
+        panel, a group per day; one tap opens it here."""
         state = _store()
         try:
             rows = db.recent_conversations()
         except Exception:
             rows = []
-        with ui.dialog() as dialog, ui.card().classes("ph-card").style(
-                "min-width:300px;max-width:440px"):
-            ui.label("Earlier conversations").classes("text-lg ph-display")
-            ui.label("Kept for 24 hours, without photos.").classes(
-                "ph-muted text-sm")
+        history_list.clear()
+        with history_list:
             if not rows:
-                ui.label("None yet.").classes("ph-muted text-sm").mark(
-                    "ask-history-empty")
+                ui.label("None yet.").classes("ph-muted text-sm").style(
+                    "padding:20px 16px").mark("ask-history-empty")
+            group = None
             for n, row in enumerate(rows):
+                day, at = _when(row["updated_at"])
+                if day != group:
+                    group = day
+                    ui.label(day).classes("ph-conv-day")
                 current = row["id"] == state.get("conversation_id")
-                with ui.button(on_click=lambda r=row: open_kept(r["id"], dialog)
-                               ).props("flat no-caps align=left").classes(
-                        "w-full").style("text-align:left").mark(
-                        f"ask-history-item ask-history-{n}"):
-                    with ui.column().classes("gap-0 items-start w-full"):
-                        ui.label(row["title"]).classes("text-sm").style(
-                            f"color:{theme.INK}")
-                        ui.label(_when(row["updated_at"])
-                                 + (" · open now" if current else "")).classes(
-                            "ph-muted").style("font-size:11px")
-            with ui.row().classes("w-full justify-end"):
-                ui.button("Close", on_click=dialog.close).props("flat")
-        dialog.open()
+                # not a ui.button: Quasar centres what is in one, and so did
+                # every title of two lines (12 December)
+                item = ui.element("button").classes(
+                    "ph-conv" + (" ph-conv-open" if current else "")).props(
+                    'type="button"' + (' aria-current="true"' if current else "")
+                    ).on("click", lambda r=row: open_kept(r["id"])).mark(
+                    f"ask-history-item ask-history-{n}")
+                with item:
+                    with ui.element("div").style("flex:1 1 auto;min-width:0"):
+                        ui.label(row["title"]).classes("ph-clamp2").style(
+                            "font-size:15px;line-height:1.35")
+                        with ui.row().classes("items-center gap-2").style(
+                                "margin-top:3px;font-size:12px"):
+                            ui.label(at).classes("ph-num ph-muted")
+                            if current:
+                                ui.label("Open now").style(f"color:{theme.PRIMARY}")
+                    ui.icon("chevron_right").props('aria-hidden="true"').style(
+                        f"font-size:20px;flex:0 0 auto;"
+                        f"color:{theme.PRIMARY if current else theme.MUTED}")
+            ui.label("Kept for 24 hours, without photos.").classes(
+                "ph-muted text-xs").style("padding:14px 16px 18px")
+        history_page.set_visibility(True)
 
-    def open_kept(conversation_id: str, dialog) -> None:
+    def new_from_history() -> None:
+        if _store()["busy"]:
+            ui.notify("Still answering: start a new one when the answer is in.")
+            return
+        history_page.set_visibility(False)
+        start_over()
+
+    def open_kept(conversation_id: str) -> None:
         state = _store()
-        dialog.close()
-        if state["busy"]:
+        if state["busy"] and conversation_id != state.get("conversation_id"):
             ui.notify("Still answering: open it when the answer is in.")
             return
+        history_page.set_visibility(False)
         if conversation_id == state.get("conversation_id"):
             return
         row = db.get_conversation(conversation_id)
@@ -1671,6 +1713,7 @@ def install(db: NutritionDB) -> None:
     def show() -> None:
         state = _store()
         state["open"] = True
+        history_page.set_visibility(False)
         state.pop("unread", None)
         show_status(state)
         with timing.timed(f"chat opened on the server ({len(state['messages'])} "
@@ -1681,6 +1724,7 @@ def install(db: NutritionDB) -> None:
 
     def put_away() -> None:
         _store()["open"] = False
+        history_page.set_visibility(False)
         panel.set_visibility(False)
         launcher.set_visibility(True)
 
