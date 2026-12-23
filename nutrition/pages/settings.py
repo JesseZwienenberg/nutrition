@@ -167,7 +167,7 @@ def _stored_text(status: dict) -> str:
 
 def _garmin_card(db: NutritionDB) -> None:
     """The watch: whether a key is set, the last sync, what is stored, the
-    last error, the first watch day, the key's last day and "Sync now"."""
+    last error, the first watch day, from which day activities count, the key's last day and "Sync now"."""
     busy = {"on": False}
 
     async def sync_now() -> None:
@@ -194,9 +194,9 @@ def _garmin_card(db: NutritionDB) -> None:
             return
         await sync_now()
 
-    def save_expiry(value: str) -> None:
+    def save_date(save, value: str) -> None:
         try:
-            garmin_sync.set_key_expiry(db, value)
+            save(db, value)
         except ValueError as problem:
             ui.notify(str(problem), type="negative")
             return
@@ -242,6 +242,19 @@ def _garmin_card(db: NutritionDB) -> None:
                 "width:170px").mark("garmin-first-day")
             ui.button("Save", on_click=lambda: save_first(first.value)).props(
                 "flat no-caps dense color=primary").mark("garmin-first-save")
+        ui.label("Count activities from").classes("text-sm").style(
+            "font-weight:600;margin-top:14px")
+        ui.label("Activities before this day still show, but are left out of your "
+                 "training numbers, and those days don't count as rest days. "
+                 "Sleep, heart rate, steps and calories are not affected. Empty: "
+                 "everything counts.").classes("ph-muted text-xs")
+        with ui.row().classes("items-center gap-2").style("margin-top:6px"):
+            since = ui.input(value=status["count_from"]).props(
+                'outlined dense type=date aria-label="Count activities from"').style(
+                "width:170px").mark("garmin-count-from")
+            ui.button("Save", on_click=lambda: save_date(
+                garmin_sync.set_count_from, since.value)).props(
+                "flat no-caps dense color=primary").mark("garmin-count-save")
         ui.label("Key runs out on").classes("text-sm").style(
             "font-weight:600;margin-top:14px")
         ui.label("Garmin does not tell the app when your key runs out (a year "
@@ -252,7 +265,8 @@ def _garmin_card(db: NutritionDB) -> None:
             expiry = ui.input(value=status["key_expires"]).props(
                 'outlined dense type=date aria-label="Key runs out on"').style(
                 "width:170px").mark("garmin-key-expiry")
-            ui.button("Save", on_click=lambda: save_expiry(expiry.value)).props(
+            ui.button("Save", on_click=lambda: save_date(
+                garmin_sync.set_key_expiry, expiry.value)).props(
                 "flat no-caps dense color=primary").mark("garmin-key-save")
         if status["key_notice"]:
             with ui.row().classes("items-start gap-2 no-wrap w-full").style(

@@ -688,7 +688,10 @@ What the tests are:
   `bmrCalories`). **Removing one (23 December):** `db.set_workout_removed` sets
   `garmin_workouts.removed`, never a DELETE: the sync's overlap would store it again.
   The upsert leaves the flag alone; a new query on workouts must skip removed ones and
-  the parts of a removed one (`db._whole_workouts` does). Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`
+  the parts of a removed one (`db._whole_workouts` does). **Count activities from (23 December):**
+  `garmin_sync.count_from`, a day in Settings ("" for all). Anything that counts or
+  averages workouts, or takes a day without one for a rest day, must leave out what is
+  before it (`sevendays.counted`; Body does); lists still show those workouts. Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`
   with records shaped like the Swagger examples, and `tests/garmin_samples.json`: real
   answers from his Venu 4 (20 December), without his name and ids and with the health
   numbers changed a little (the repo is public; keep it that way for new samples). How
@@ -763,7 +766,7 @@ What the tests are:
   a glass is nothing to read off a chart but not a fresh start.
   Tests: `tests/test_bloodalcohol.py`.
 - **The Body page (20 December)** (`pages/body.py`, `/body`): the watch next to the
-  food, in seven queries (`db.garmin_range`: four, no raw records; `daily_totals_range`
+  food, in eight queries (`garmin_sync.count_from`; `db.garmin_range`: four, no raw records; `daily_totals_range`
   with partial days, `partial_days`, `db.last_bites`). "The last seven days" compares a
   week's average with the 30 days before it (`sevendays.compare`): nights are the seven
   ending this morning, days the seven ending yesterday, because today is not over. No

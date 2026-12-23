@@ -100,6 +100,7 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
 # ``get_all`` leaves them out.
 TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me",
              "garmin_sync",      # garmin_sync.py: when it last ran, any error
+             "activities_from",  # garmin_sync.count_from
              "height_cm", "birth_date")   # his body, for bloodalcohol.py
 ABOUT_ME_MAX = 1000       # characters of "About you" the assistant gets
 
