@@ -674,11 +674,11 @@ def render(db: NutritionDB) -> None:
                     "ph-muted text-xs").style("margin-top:4px")
 
         def draw_kinds() -> None:
-            """Averages per kind of day (the labels set on Today)."""
+            """Averages per kind of day (his labels and the watch's)."""
             kinds_holder.clear()
             avg_start, avg_end = _avg_range_bounds(state["days"])
             totals = {r["day"]: r for r in db.daily_totals_range(avg_start, avg_end)}
-            rows = daytypes.compare(totals, db.day_kinds(avg_start, avg_end), goals,
+            rows = daytypes.compare(totals, daytypes.by_day(db, avg_start, avg_end), goals,
                                     ["energy_kcal", "protein_g"],
                                     order=daytypes.kinds(db))
             labelled = [r for r in rows if r.kind != daytypes.UNLABELLED]

@@ -326,7 +326,7 @@ def day_summary(db: NutritionDB, day=None) -> dict:
     actual = [r for r in rows if not r["planned"]]
     return {"day": d, "is_today": d == today_iso(),
             "not_fully_logged": db.is_day_partial(d),
-            "kind_of_day": db.day_kind(d),      # his own label, or null
+            "kind_of_day": daytypes.of_day(db, d),   # his label, else the watch's, or null
             "note": day_notes.get_note(db, d) or None,   # what he jotted down, or null
             "totals": _nutrients(totals),
             "grade": _grade(totals, db.goals()) if actual else None,
@@ -602,7 +602,7 @@ def kinds_of_day(db: NutritionDB, start=None, end=None) -> dict:
     s, e = _range(start, end, ANALYSIS_DAYS)
     totals = {r["day"]: r for r in db.daily_totals_range(s, e)}
     keys = [n.key for n in DISPLAY_NUTRIENTS]
-    found = daytypes.compare(totals, db.day_kinds(s, e), db.goals(), keys,
+    found = daytypes.compare(totals, daytypes.by_day(db, s, e), db.goals(), keys,
                              order=daytypes.kinds(db))
     return {"start": s, "end": e, "unlabelled_days_are_called": daytypes.UNLABELLED,
             "kinds": [{"kind": k.kind, "days": k.days,
