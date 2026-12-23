@@ -326,6 +326,37 @@ def test_a_session_with_parts_is_one_workout(db):
     assert db.garmin_stored()["workouts"] == 3      # parts are not counted
 
 
+def test_a_removed_workout_is_gone_with_its_parts_and_can_come_back(db):
+    session = activity(10, "2026-12-19 18:00:00", "multi_sport", isParent=True)
+    part = activity(11, "2026-12-19 18:00:00", "running", parentId=10)
+    padel = activity(13, "2026-12-19 10:00:00", "padel")
+    db.save_garmin("garmin_workouts", [_row(garmin.workout_row, a)
+                                       for a in (session, part, padel)])
+
+    def shown() -> list[int]:
+        day = [w["activity_id"] for w in db.garmin_workouts("2026-12-19")]
+        span = db.garmin_range("2026-12-18", "2026-12-20")["workouts"]
+        assert [w["activity_id"] for w in span] == day
+        assert db.garmin_stored()["workouts"] == len(day)
+        return day
+
+    assert shown() == [13, 10]
+    db.set_workout_removed(10)
+    assert shown() == [13]                          # its part does not stand on its own
+    db.set_workout_removed(10, False)
+    assert shown() == [13, 10]
+    assert [p["activity_id"] for p in db.garmin_workouts("2026-12-19")[1]["parts"]] == [11]
+
+
+def test_a_sync_does_not_bring_a_removed_workout_back(db, key, monkeypatch):
+    Garmin(monkeypatch, workouts={"2026-12-20": [activity(1, "2026-12-20 07:00:00"),
+                                                 activity(2, "2026-12-20 09:00:00")]})
+    assert garmin_sync.sync(db, force=True) == "ok"
+    db.set_workout_removed(1)
+    assert garmin_sync.sync(db, force=True) == "ok"
+    assert [w["activity_id"] for w in db.garmin_workouts("2026-12-20")] == [2]
+
+
 def test_nothing_stored(db):
     assert db.garmin_stored() == {"days": 0, "first": None, "last": None,
                                   "workouts": 0, "nights": 0, "hrv": 0}
@@ -571,6 +602,19 @@ async def test_today_shows_the_days_workouts(db, user: User):
     await user.should_see("300 kcal")
     await user.open("/today/2026-12-19")
     await user.should_not_see("Workouts")
+
+
+async def test_remove_a_workout_on_today_and_undo(db, user: User):
+    db.save_garmin("garmin_workouts", [
+        _row(garmin.workout_row, activity(10, "2026-12-20 07:20:00", "padel")),
+        _row(garmin.workout_row, activity(11, "2026-12-20 09:20:00", "running"))])
+    await user.open("/today/2026-12-20")
+    user.find(marker="remove-workout-10").click()
+    await user.should_see("Removed Padel")
+    await user.should_not_see(marker="workout-10")
+    await user.should_see(marker="workout-11")
+    user.find(marker="undo").click()
+    await user.should_see(marker="workout-10")
 
 
 # --- real answers (garmin_samples.json) ----------------------------------------------

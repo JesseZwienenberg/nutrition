@@ -228,6 +228,25 @@ def workout_line(workout: dict) -> str:
     return " · ".join(b for b in bits if b)
 
 
+def workout_remove_button(db, workout: dict, refresh) -> None:
+    """The cross on a workout's row (Today, Body): takes it out of the app at
+    once, with Undo for a while. ``refresh`` draws the page's list again."""
+    name = workout_name(workout)
+
+    def put(removed: bool) -> None:
+        db.set_workout_removed(workout["activity_id"], removed)
+        refresh()
+
+    def remove() -> None:
+        put(True)
+        undo_bar(f"Removed {name}", lambda: put(False), seconds=12)
+
+    ui.button(icon="close", color=None, on_click=remove).props(
+        'flat round dense aria-label="Remove workout"').style(
+        f"color:{theme.MUTED};margin-right:-8px").mark(
+        f'remove-workout-{workout["activity_id"]}')
+
+
 # --- pie-slice photos (used by any per-nutrient breakdown donut) -------------
 _MAX_ICON_BYTES = 6_000_000  # a full-res phone photo is easily 2-5MB; don't skip those
 _FETCH_TIMEOUT = 2.5

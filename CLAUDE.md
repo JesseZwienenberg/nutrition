@@ -685,7 +685,10 @@ What the tests are:
   A workout's calories are inside the day's and a part's inside its
   parent's (`parent_id`; `db.garmin_workouts(day)` hands parts out under their
   parent): show them, never add them up (a workout's `calories` include its
-  `bmrCalories`). Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`
+  `bmrCalories`). **Removing one (23 December):** `db.set_workout_removed` sets
+  `garmin_workouts.removed`, never a DELETE: the sync's overlap would store it again.
+  The upsert leaves the flag alone; a new query on workouts must skip removed ones and
+  the parts of a removed one (`db._whole_workouts` does). Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`
   with records shaped like the Swagger examples, and `tests/garmin_samples.json`: real
   answers from his Venu 4 (20 December), without his name and ids and with the health
   numbers changed a little (the repo is public; keep it that way for new samples). How
@@ -866,7 +869,7 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 0014 `log_entries.client_id` (unique), 0015 `foods.icon`, 0016 `chat_conversations`
 (deletes its own rows after a day), 0017 `meal_choices`, 0018 `meal_components.multi`
 + `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`, 0020 salt and sodium as one
-value (changes values, no tables). All others additive.
+value (changes values, no tables), 0021 `garmin_workouts.removed`. All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

@@ -232,3 +232,14 @@ async def test_a_month_of_watch_gives_a_verdict(db, user: User):
 async def test_home_and_the_menu_lead_to_body(db, user: User):
     await user.open("/")
     await user.should_see(marker="link-body")
+
+
+async def test_remove_a_workout_and_undo(db, user: User):
+    watch(db, 2)                                          # one run, today
+    await user.open("/body")
+    user.find(marker="remove-workout-100").click()
+    await user.should_see("Removed Running")
+    await user.should_not_see(marker="workout-100")
+    await user.should_see("No workouts in the last 14 days.")
+    user.find(marker="undo").click()
+    await user.should_see(marker="workout-100")
