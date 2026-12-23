@@ -503,6 +503,19 @@ def test_the_first_watch_day_must_be_a_day_that_has_been(db):
     assert garmin_sync.first_day(db) == "2026-12-01"
 
 
+def test_the_day_activities_count_from(db, key, monkeypatch):
+    assert garmin_sync.count_from(db) == ""
+    for wrong in ("soon", "2026-12-21"):                     # today is the 20th
+        with pytest.raises(ValueError):
+            garmin_sync.set_count_from(db, wrong)
+    assert garmin_sync.set_count_from(db, " 2026-12-19 ") == "2026-12-19"
+    Garmin(monkeypatch)
+    assert garmin_sync.sync(db, force=True) == "ok"          # a sync leaves it alone
+    assert garmin_sync.status(db)["count_from"] == "2026-12-19"
+    garmin_sync.set_count_from(db, "")
+    assert garmin_sync.count_from(db) == ""
+
+
 def test_an_earlier_first_day_fetches_from_there(db, key, monkeypatch):
     fake = Garmin(monkeypatch)
     garmin_sync.set_first_day(db, "2026-12-15")
@@ -578,6 +591,18 @@ async def test_the_first_watch_day_is_saved_and_fetched(db, key, monkeypatch, us
     user.find(marker="garmin-first-day").clear().type("2026-12-11")
     user.find(marker="garmin-first-save").click()
     await user.should_see("10 days stored (11 Dec 2026 to 20 Dec 2026), 0 workouts.")
+
+
+async def test_count_activities_from_in_settings(db, key, monkeypatch, user: User):
+    monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
+    await user.open("/settings")
+    user.find(marker="garmin-count-from").type("2026-12-21")
+    user.find(marker="garmin-count-save").click()
+    await user.should_see("That day is still to come.")
+    user.find(marker="garmin-count-from").clear().type("2026-12-18")
+    user.find(marker="garmin-count-save").click()
+    await user.should_see("Saved")
+    assert garmin_sync.count_from(db) == "2026-12-18"
 
 
 async def test_opening_the_app_syncs_in_the_background(db, key, monkeypatch, user: User):

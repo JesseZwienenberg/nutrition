@@ -937,6 +937,11 @@ sleep, overnight HRV and resting heart rate.
   are never added on top. Settings → Garmin shows the last sync, how many
   days are stored and, when a sync failed, why (a key that expired or was
   refused, for instance).
+- **Count activities from.** A day in Settings → Garmin from which your
+  activities count. Earlier ones still show ("not counted" on Body) but stay out
+  of the training numbers, and the days before it are not taken for rest days.
+  Sleep, HRV, heart rate, steps and calories are not affected. Leave it empty to
+  count everything; you can change it whenever you like.
 - **Removing a workout.** Synced one by accident? Tap the cross on its row, on
   Today or on the Body page; **Undo** shows for a few seconds. It leaves the
   lists and the training numbers, and the next sync does not bring it back.

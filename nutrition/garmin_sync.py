@@ -114,6 +114,33 @@ def set_first_day(db: NutritionDB, day: str) -> str:
     return state["first_day"]
 
 
+def count_from(db: NutritionDB) -> str:
+    """The first day whose activities count (an ISO date; "" when all do):
+    before it the watch was new, so what it recorded were tests and what it
+    did not record is not known, which is not the same as a rest day. For
+    everything that counts or averages workouts; lists show them all. Other
+    than ``first_day`` it changes nothing about what is fetched, and sleep,
+    HRV, heart rate, steps and calories do not follow it. A setting of its
+    own, not in the sync's state: a sync that is running writes that back."""
+    return settings.get_text(db, "activities_from")
+
+
+def set_count_from(db: NutritionDB, day: str) -> str:
+    """Save ``count_from``; "" for every activity. ``ValueError`` when it is
+    not a date or still to come."""
+    day = (day or "").strip()
+    if day:
+        try:
+            chosen = date.fromisoformat(day)
+        except ValueError:
+            raise ValueError("That is not a date.") from None
+        if chosen > clock.calendar_today():
+            raise ValueError("That day is still to come.")
+        day = chosen.isoformat()
+    settings.set_text(db, "activities_from", day)
+    return day
+
+
 def set_key_expiry(db: NutritionDB, day: str) -> str:
     """Save the key's last day (an ISO date; "" for not known). ``ValueError``
     when it is not a date. A day that has gone by is kept: then the key has
@@ -263,6 +290,7 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
 
 def status(db: NutritionDB) -> dict:
     """For the Settings card: ``connected`` (a key is set), ``first_day``,
+    ``count_from``,
     ``key_expires`` (the key's last day, "" when not entered) and
     ``key_notice`` (what to say about it, "" while it is far off),
     ``last_ok`` and ``last_try`` (UTC, "" when never), ``error`` ("" when the
@@ -270,6 +298,7 @@ def status(db: NutritionDB) -> dict:
     state = _read(db)
     return {"connected": garmin.connected(),
             "first_day": state.get("first_day") or "",
+            "count_from": count_from(db),
             "key_expires": state.get("key_expires") or "",
             "key_notice": key_notice(state.get("key_expires") or "",
                                      clock.calendar_today()),

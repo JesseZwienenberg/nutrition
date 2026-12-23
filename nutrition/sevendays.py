@@ -86,6 +86,11 @@ def per_sport(workouts: list[dict], week: list[str]) -> list[dict]:
     return sorted(found.values(), key=lambda r: (-r["seconds"], r["type_key"] or ""))
 
 
+def counted(workouts: list[dict], since: str) -> list[dict]:
+    """The workouts from ``since`` on ("" for all): ``garmin_sync.count_from``."""
+    return [w for w in workouts if w["day"] >= since]
+
+
 def training_seconds(workouts: list[dict], watch_days: list[str]) -> dict[str, float]:
     """Seconds trained per day the watch has a record of: 0 on a day without
     a workout, so a rest day counts as one."""

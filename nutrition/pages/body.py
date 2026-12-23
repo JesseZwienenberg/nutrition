@@ -13,7 +13,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock, garmin, mealtimes, sevendays
+from .. import clock, garmin, garmin_sync, mealtimes, sevendays
 from ..db import NutritionDB
 from ..nutrients import STANDARD_GLASS_G
 from ..ui import workout_duration, workout_line, workout_name, workout_remove_button
@@ -56,12 +56,13 @@ def burned(row: dict) -> float | None:
 
 
 def lines(watch: dict, totals: list[dict], bites: dict[str, str],
-          today: date) -> dict[str, list[tuple]]:
+          today: date, since: str = "") -> dict[str, list[tuple]]:
     """The seven-day comparison as rows to draw: ``{"watch": [...], "food":
     [...]}``, each row ``(key, label, text of a value, unit, Compared, "days" or
     "nights")``.
     Nights are the seven ending this morning; days the seven ending
-    yesterday, because today is not over."""
+    yesterday, because today is not over. ``since``: the day activities count
+    from; a day before it is no training day and no rest day either."""
     week, normal = sevendays.periods(today - timedelta(days=1))
     nights, nights_before = sevendays.periods(today)
     days = {r["day"]: r for r in watch["days"]}
@@ -78,7 +79,8 @@ def lines(watch: dict, totals: list[dict], bites: dict[str, str],
         return (key, label, show, unit,
                 sevendays.compare(by_day, nights, nights_before), "nights")
 
-    training = sevendays.training_seconds(watch["workouts"], list(days))
+    training = sevendays.training_seconds(watch["workouts"],
+                                          [d for d in days if d >= since])
     return {
         "watch": [
             night_line("sleep", "Sleep a night", "", _span,
@@ -153,8 +155,8 @@ def _seven(rows: dict[str, list[tuple]]) -> None:
            "it says nothing about why.").style("margin-left:4px")
 
 
-def _training(workouts: list[dict], week: list[str]) -> None:
-    sports = sevendays.per_sport(workouts, week)
+def _training(workouts: list[dict], week: list[str], since: str) -> None:
+    sports = sevendays.per_sport(sevendays.counted(workouts, since), week)
     with theme.card(pad=20, cls="w-full"):
         with ui.column().classes("w-full gap-0").mark("training"):
             if not sports:
@@ -169,6 +171,10 @@ def _training(workouts: list[dict], week: list[str]) -> None:
                         _small(f"{times} time{'s' if times != 1 else ''}")
                     ui.label(_span(sport["seconds"])).classes("ph-num text-sm").style(
                         "white-space:nowrap")
+    if since > week[0]:
+        d = date.fromisoformat(since)
+        _small(f"Counted from {d:%a} {d.day} {d:%b}, the day set in Settings.").style(
+            "margin-left:4px")
 
 
 def _energy(watch_days: list[dict], totals: list[dict], partial: set[str],
@@ -214,9 +220,11 @@ def _energy(watch_days: list[dict], totals: list[dict], partial: set[str],
         "margin-left:4px")
 
 
-def _workouts(db: NutritionDB, workouts: list[dict], today: date, refresh) -> None:
+def _workouts(db: NutritionDB, workouts: list[dict], today: date, counts_from: str,
+              refresh) -> None:
     """The workouts of the last two weeks, newest first, each with a cross
-    that removes it (``refresh`` draws the page again: training counts it too)."""
+    that removes it (``refresh`` draws the page again: training counts it too).
+    One from before ``counts_from`` says that it is not counted."""
     since = (today - timedelta(days=WORKOUT_DAYS - 1)).isoformat()
     recent = [w for w in reversed(workouts) if w["day"] >= since]
 
@@ -231,6 +239,8 @@ def _workouts(db: NutritionDB, workouts: list[dict], today: date, refresh) -> No
                     "text-sm" if part else "text-sm font-medium")
                 bits = [] if part else [_nice(workout["day"], today)]
                 bits.append(workout_line(workout))
+                if not part and workout["day"] < counts_from:
+                    bits.append("not counted")
                 _small(" · ".join(b for b in bits if b))
             if workout.get("kcal") is not None:
                 ui.label(f'{workout["kcal"]:.0f} kcal').classes(
@@ -292,6 +302,7 @@ def render(db: NutritionDB) -> None:
     totals = db.daily_totals_range(start, end, include_partial=True)
     partial = db.partial_days()
     bites = db.last_bites(start, end)
+    since = garmin_sync.count_from(db)
     whole_days = [r for r in totals if r["day"] not in partial]
     week, _ = sevendays.periods(today - timedelta(days=1))
 
@@ -309,13 +320,13 @@ def render(db: NutritionDB) -> None:
                              "Without a Garmin key this page only has what you ate.").classes(
                         "ph-muted text-sm")
             _section("The last seven days")
-            _seven(lines(watch, whole_days, bites, today))
+            _seven(lines(watch, whole_days, bites, today, since))
             _section("Training, last seven days")
-            _training(watch["workouts"], week)
+            _training(watch["workouts"], week, since)
             _section("Burned and eaten")
             _energy(watch["days"], totals, partial, today)
             _section("Workouts")
-            _workouts(db, watch["workouts"], today, content.refresh)
+            _workouts(db, watch["workouts"], today, since, content.refresh)
             _section("Sleep")
             _nights(watch, today)
         content()

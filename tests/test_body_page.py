@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from nicegui.testing import User
 
-from nutrition import clock, garmin, sevendays
+from nutrition import clock, garmin, garmin_sync, sevendays
 from nutrition.pages import body
 from tests.scenario import nutrients
 from tests.test_garmin import _row, activity, hrv, night, summary
@@ -243,3 +243,31 @@ async def test_remove_a_workout_and_undo(db, user: User):
     await user.should_see("No workouts in the last 14 days.")
     user.find(marker="undo").click()
     await user.should_see(marker="workout-100")
+
+
+async def test_activities_count_from_a_day_on(db, user: User):
+    watch(db, 7)                                  # runs today, 3 and 6 days ago
+    got = db.garmin_range(ago(37), ago(0))
+
+    def training(since: str) -> sevendays.Compared:
+        rows = body.lines(got, [], {}, TODAY, since)["watch"]
+        return next(r[4] for r in rows if r[0] == "training")
+
+    assert training("").days == 6                 # up to yesterday, rest days as 0
+    later = training(ago(3))
+    assert later.days == 3                        # the days before are not rest days
+    assert later.value == pytest.approx(training("").value)      # 1 run in 3, 2 in 6
+    assert training(ago(0)).value is None
+    steps = {r[0]: r[4].days for r in body.lines(got, [], {}, TODAY, ago(3))["watch"]}
+    assert steps["steps"] == 6 and steps["sleep"] == 7           # not affected
+
+    garmin_sync.set_count_from(db, ago(3))
+    await user.open("/body")
+    await user.should_see("Counted from Thu 17 Dec, the day set in Settings.")
+    await user.should_see("1 time")
+    await user.should_see("not counted")          # the run of six days ago still shows
+    await user.should_see(marker="workout-106")
+    garmin_sync.set_count_from(db, "")
+    await user.open("/body")
+    await user.should_see("2 times")
+    await user.should_not_see("not counted")
