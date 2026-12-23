@@ -1745,7 +1745,9 @@ class NutritionDB:
 
     # --- the kind of day ------------------------------------------------------
     def day_kinds(self, start: str | None = None, end: str | None = None) -> dict[str, str]:
-        """``{day: kind}`` for the days that have a label, optionally in a range."""
+        """``{day: kind}`` for the days he gave a label himself, optionally in a
+        range; "" is a day he wants none on (``set_day_kind``). To compare or
+        show days use ``daytypes.by_day`` / ``of_day``, which add the watch's."""
         return {r["day"]: r["kind"] for r in self.db.query(
             "SELECT day, kind FROM day_flags WHERE kind IS NOT NULL "
             "AND day >= ? AND day <= ?",
@@ -1756,9 +1758,10 @@ class NutritionDB:
         return row["kind"] if row else None
 
     def set_day_kind(self, day: str, kind: str | None) -> None:
-        """Label a day, or take the label off with None. The not-fully-logged
-        flag of the day is left as it is."""
-        kind = (kind or "").strip() or None
+        """Label a day, or take his own label off with None: then the watch may
+        label it (``daytypes``). "" is no label, and none from the watch either.
+        The not-fully-logged flag of the day is left as it is."""
+        kind = None if kind is None else kind.strip()
         now = _now()
         self.db.execute(
             "INSERT INTO day_flags(day, partial, kind, updated_at) VALUES(?,0,?,?) "
@@ -2563,6 +2566,35 @@ class NutritionDB:
             "OR activity_id IN (SELECT parent_id FROM garmin_workouts WHERE day = ?) "
             "ORDER BY start_local, activity_id", (day, day, day))
         return self._whole_workouts(rows, day, day)
+
+    # whole workouts he did not remove: a part of a stored one is inside it
+    _WHOLE = ("FROM garmin_workouts w LEFT JOIN garmin_workouts p "
+              "ON p.activity_id = w.parent_id "
+              "WHERE p.activity_id IS NULL AND COALESCE(w.removed, 0) = 0")
+
+    def workout_types_by_day(self, start: str, end: str) -> dict[str, list[str]]:
+        """Per day with a workout the types ("running"; "other" when Garmin
+        gave none) of the whole workouts that started on it. One query."""
+        out: dict[str, list[str]] = {}
+        for row in self.db.query(
+                f"SELECT w.day, w.type_key {self._WHOLE} AND w.day BETWEEN ? AND ? "
+                "ORDER BY w.day, w.start_local, w.activity_id", (start, end)):
+            out.setdefault(row["day"], []).append(row["type_key"] or "other")
+        return out
+
+    def workout_types(self) -> dict[str, int]:
+        """Every type of workout the watch recorded, with how many."""
+        return {r["type_key"]: r["n"] for r in self.db.query(
+            "SELECT COALESCE(w.type_key, 'other') AS type_key, COUNT(*) AS n "
+            f"{self._WHOLE} "
+            "GROUP BY COALESCE(w.type_key, 'other')")}
+
+    def worn_days(self, start: str) -> list[str]:
+        """The days from ``start`` on that the watch counted steps on, oldest
+        first: Garmin also has a summary of a day it was not worn."""
+        return [r["day"] for r in self.db.query(
+            "SELECT day FROM garmin_days WHERE day >= ? AND steps > 0 ORDER BY day",
+            (start,))]
 
     def garmin_range(self, start: str, end: str) -> dict:
         """What the watch recorded from ``start`` to ``end``, in four queries

@@ -252,7 +252,7 @@ def facts(db: NutritionDB, today: date) -> dict:
             "median_eating_window_hours": _r(when.window_hours, 1),
             "kcal_per_day_by_part_of_day": {k: _r(v) for k, v in when.by_part.items()}}
 
-    kinds = daytypes.compare(totals, db.day_kinds(start, end), goals,
+    kinds = daytypes.compare(totals, daytypes.by_day(db, start, end), goals,
                              ["energy_kcal", "protein_g"], order=daytypes.kinds(db))
     if any(k.kind != daytypes.UNLABELLED for k in kinds):
         out["kinds_of_day"] = [

@@ -165,9 +165,33 @@ def _stored_text(status: dict) -> str:
             f'{workouts} {"workout" if workouts == 1 else "workouts"}.')
 
 
+def _training_types(db: NutritionDB) -> None:
+    """Which types of workout make a day a training day: a switch for each one
+    the watch recorded. Nothing without a workout."""
+    types = sorted(db.workout_types(), key=lambda t: ui_.workout_name(
+        {"type_key": t}).casefold())
+    if not types:
+        return
+    on = daytypes.counts(db, types)
+    ui.label("From your watch").classes("text-sm").style(
+        "font-weight:600;margin-top:14px")
+    ui.label("A day with an activity that counts gets Training by itself. A day "
+             "without one gets Rest once it is over. A label you tap on Today "
+             "always wins. This only works while Training and Rest are in the list "
+             "above.").classes("ph-muted text-xs")
+    ui.label("What counts as training").classes("ph-muted text-xs font-medium").style(
+        "margin-top:10px")
+    with ui.column().classes("w-full gap-0").mark("training-types"):
+        for key in types:
+            ui.switch(ui_.workout_name({"type_key": key}), value=on[key],
+                      on_change=lambda e, k=key: daytypes.set_counts(db, k, e.value)
+                      ).mark(f"training-type-{key}")
+
+
 def _garmin_card(db: NutritionDB) -> None:
     """The watch: whether a key is set, the last sync, what is stored, the
-    last error, the first watch day, from which day activities count, the key's last day and "Sync now"."""
+    last error, the first watch day, from which day activities count, the
+    key's last day and "Sync now"."""
     busy = {"on": False}
 
     async def sync_now() -> None:
@@ -418,6 +442,7 @@ def render(db: NutritionDB) -> None:
                 ui.button("Save", on_click=save_kinds).props(
                     "flat no-caps dense color=primary").style(
                     "margin:4px 0 0 -6px").mark("kinds-save")
+                _training_types(db)
             with theme.card(pad=20, cls="w-full"):
                 ui.label("Assistant").classes("ph-display text-xl")
                 ui.label("Which Claude model answers in the Ask panel. Prices "

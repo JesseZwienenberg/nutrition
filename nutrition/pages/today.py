@@ -68,18 +68,23 @@ def _grade_card(day: str, totals: dict, goals: dict, has_entries: bool,
                     ui_.grade_change(grade, planned_grade, day)
 
 
-def _day_kind_row(db: NutritionDB, day: str) -> None:
+def _day_kind_row(db: NutritionDB, day: str):
     """The kind of day (Training, Rest, ...): tap one to label the day, tap it
-    again to take the label off. A label only, to compare days by on Patterns."""
+    again to take the label off. A label only, to compare days by on Patterns.
+    Without one of his own the day shows the watch's (``daytypes``). Returns a
+    function that asks the watch's label again, for when a workout goes."""
     offered = daytypes.kinds(db)
+    now = {"own": db.day_kind(day), "watch": daytypes.from_watch(db, day, day).get(day)}
 
     @ui.refreshable
     def row() -> None:
-        current = db.day_kind(day)
+        by_watch = now["own"] is None and now["watch"] is not None
+        current = now["watch"] if by_watch else now["own"]
         names = offered + ([current] if current and current not in offered else [])
 
         def pick(name: str) -> None:
-            db.set_day_kind(day, None if name == current else name)
+            now["own"] = daytypes.after_tap(name, now["own"], now["watch"])
+            db.set_day_kind(day, now["own"])
             row.refresh()
 
         with ui.row().classes("items-center w-full").style(
@@ -96,7 +101,15 @@ def _day_kind_row(db: NutritionDB, day: str) -> None:
                     f"color:{theme.ON_PRIMARY if on else theme.MUTED};"
                     f"border:1px solid {theme.PRIMARY if on else theme.LINE}").mark(
                     f"kind-{name}")
+            if by_watch:
+                ui.label("from your watch").classes("ph-muted text-xs").mark(
+                    "kind-from-watch")
     row()
+
+    def again() -> None:
+        now["watch"] = daytypes.from_watch(db, day, day).get(day)
+        row.refresh()
+    return again
 
 
 def _partial_banner(mark_complete) -> ui.element:
@@ -634,7 +647,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     _chat_box(state)
                 if state["day"] == today_iso():
                     _evening_card(db, state["day"], refresh_all)
-                _day_kind_row(db, state["day"])
+                kind_again = _day_kind_row(db, state["day"])
                 note_top = ui.column().classes("w-full gap-0")   # a written note
 
                 def entry_tile(r: dict, *, planned: bool = False,
@@ -840,7 +853,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
 
                 @ui.refreshable
                 def workouts() -> None:
-                    _workouts(db, state["day"], workouts.refresh)
+                    _workouts(db, state["day"],
+                              lambda: (workouts.refresh(), kind_again()))
                 workouts()
 
                 def from_the_chat() -> None:

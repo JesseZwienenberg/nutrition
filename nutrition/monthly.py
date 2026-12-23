@@ -294,7 +294,7 @@ def _block(db: NutritionDB, m: Month, goals: dict, before: Month | None) -> dict
            "foods": _foods(m, before)}
     if (when := _when(m)) is not None:
         out["when_he_eats"] = when
-    kinds = daytypes.compare(m.totals, db.day_kinds(m.start, m.end), goals,
+    kinds = daytypes.compare(m.totals, daytypes.by_day(db, m.start, m.end), goals,
                              ["energy_kcal", "protein_g"], order=daytypes.kinds(db))
     if any(k.kind != daytypes.UNLABELLED for k in kinds):
         out["kinds_of_day"] = [

@@ -132,7 +132,11 @@ everything else.
   moves to the top of the screen when you tap into it, clear of the keyboard.
   Under the date you can give the day a **kind** (Training, Rest, Party; the
   list is yours in Settings). It is only a label: Patterns compares your
-  kinds of day. On any other day (the arrows beside the date, the calendar,
+  kinds of day. With a watch, Training and Rest come by themselves: Training
+  with an activity that counts, Rest when the day is over without one. A label
+  you tap wins (Party on a day you trained is Party); tap it off to go back to
+  the watch's. Settings → Kinds of day says which activities count: "other" and
+  walking don't, unless you switch them on. On any other day (the arrows beside the date, the calendar,
   or a day opened from Trends or the Diary), **Go to today** next to "4 days
   ago" brings you back to today.
 - **Foods** — your library as a photo grid, with a search field (tapping it

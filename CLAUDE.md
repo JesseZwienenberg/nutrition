@@ -697,6 +697,15 @@ What the tests are:
   numbers changed a little (the repo is public; keep it that way for new samples). How
   they differ from the examples is in `garmin.py`'s docstring. Not seen yet: a Mixed
   Session (his HYROX), i.e. whether its parts come as activities with `parentId`.
+- **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
+  them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
+  NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels
+  with `daytypes.by_day` / `of_day`, never `db.day_kinds` alone. One label a day, his own
+  wins (Party over Training, Jesse). Which types count: `NOT_TRAINING` (other, walking) are
+  off and any other type is on, unless the `training_types` setting says otherwise. Rest
+  needs a day the watch was worn (steps) and a later day with steps, so that a late
+  workout still to be synced never shows as a rest day; none before
+  `garmin_sync.count_from`. Tests: `tests/test_daytypes.py`.
 - **Blood alcohol (20 December).** `bloodalcohol.py` (pure) estimates the
   promille in his blood through a night, for "In your blood" on the Alcohol
   page. Built to be right rather than careful: it comes out **below** a plain

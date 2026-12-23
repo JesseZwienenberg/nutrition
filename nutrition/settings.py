@@ -101,6 +101,7 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
 TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me",
              "garmin_sync",      # garmin_sync.py: when it last ran, any error
              "activities_from",  # garmin_sync.count_from
+             "training_types",   # daytypes.py: which workouts make a training day
              "height_cm", "birth_date")   # his body, for bloodalcohol.py
 ABOUT_ME_MAX = 1000       # characters of "About you" the assistant gets
 
@@ -110,6 +111,17 @@ def get_text(db: NutritionDB, key: str, default: str = "") -> str:
         raise ValueError(f"unknown text setting {key!r}")
     row = db.db.query_one("SELECT value FROM settings WHERE key = ?", (key,))
     return row["value"] if row and row["value"] is not None else default
+
+
+def get_texts(db: NutritionDB, *keys: str) -> dict[str, str]:
+    """Several text settings in one query; "" for one never set."""
+    for key in keys:
+        if key not in TEXT_KEYS:
+            raise ValueError(f"unknown text setting {key!r}")
+    rows = db.db.query("SELECT key, value FROM settings WHERE key IN "
+                       f"({','.join('?' * len(keys))})", keys)
+    found = {r["key"]: r["value"] or "" for r in rows}
+    return {key: found.get(key, "") for key in keys}
 
 
 def set_text(db: NutritionDB, key: str, value: str) -> None:
