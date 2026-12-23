@@ -16,7 +16,7 @@ from nutrition.core import theme
 from .. import clock, garmin, mealtimes, sevendays
 from ..db import NutritionDB
 from ..nutrients import STANDARD_GLASS_G
-from ..ui import workout_duration, workout_line, workout_name
+from ..ui import workout_duration, workout_line, workout_name, workout_remove_button
 
 WORKOUT_DAYS = 14         # the workouts list goes this far back
 VERDICTS = {"higher": "Higher than usual", "lower": "Lower than usual",
@@ -214,7 +214,9 @@ def _energy(watch_days: list[dict], totals: list[dict], partial: set[str],
         "margin-left:4px")
 
 
-def _workouts(workouts: list[dict], today: date) -> None:
+def _workouts(db: NutritionDB, workouts: list[dict], today: date, refresh) -> None:
+    """The workouts of the last two weeks, newest first, each with a cross
+    that removes it (``refresh`` draws the page again: training counts it too)."""
     since = (today - timedelta(days=WORKOUT_DAYS - 1)).isoformat()
     recent = [w for w in reversed(workouts) if w["day"] >= since]
 
@@ -234,6 +236,8 @@ def _workouts(workouts: list[dict], today: date) -> None:
                 ui.label(f'{workout["kcal"]:.0f} kcal').classes(
                     "ph-num " + ("ph-muted text-xs" if part else "text-sm")).style(
                     "white-space:nowrap")
+            if not part:
+                workout_remove_button(db, workout, refresh)
 
     with theme.card(pad=20, cls="w-full"):
         with ui.column().classes("w-full gap-0").mark("body-workouts"):
@@ -285,7 +289,6 @@ def render(db: NutritionDB) -> None:
     today = clock.today()
     start = (today - timedelta(days=sevendays.WEEK + sevendays.NORMAL_DAYS)).isoformat()
     end = today.isoformat()
-    watch = db.garmin_range(start, end)
     totals = db.daily_totals_range(start, end, include_partial=True)
     partial = db.partial_days()
     bites = db.last_bites(start, end)
@@ -294,21 +297,25 @@ def render(db: NutritionDB) -> None:
 
     with theme.page_shell("Body", subtitle="Sleep, training and what you burned, "
                           "next to what you ate", active="body"):
-        if not watch["days"] and not watch["workouts"] and not watch["sleep"]:
-            with theme.link_card("/settings", pad=20, mark="body-no-watch"):
-                ui.label("Nothing from your watch yet" if garmin.connected()
-                         else "Garmin not connected").classes("ph-display text-lg")
-                ui.label("Settings → Garmin shows the sync and its last error."
-                         if garmin.connected() else
-                         "Without a Garmin key this page only has what you ate.").classes(
-                    "ph-muted text-sm")
-        _section("The last seven days")
-        _seven(lines(watch, whole_days, bites, today))
-        _section("Training, last seven days")
-        _training(watch["workouts"], week)
-        _section("Burned and eaten")
-        _energy(watch["days"], totals, partial, today)
-        _section("Workouts")
-        _workouts(watch["workouts"], today)
-        _section("Sleep")
-        _nights(watch, today)
+        @ui.refreshable
+        def content() -> None:
+            watch = db.garmin_range(start, end)
+            if not watch["days"] and not watch["workouts"] and not watch["sleep"]:
+                with theme.link_card("/settings", pad=20, mark="body-no-watch"):
+                    ui.label("Nothing from your watch yet" if garmin.connected()
+                             else "Garmin not connected").classes("ph-display text-lg")
+                    ui.label("Settings → Garmin shows the sync and its last error."
+                             if garmin.connected() else
+                             "Without a Garmin key this page only has what you ate.").classes(
+                        "ph-muted text-sm")
+            _section("The last seven days")
+            _seven(lines(watch, whole_days, bites, today))
+            _section("Training, last seven days")
+            _training(watch["workouts"], week)
+            _section("Burned and eaten")
+            _energy(watch["days"], totals, partial, today)
+            _section("Workouts")
+            _workouts(db, watch["workouts"], today, content.refresh)
+            _section("Sleep")
+            _nights(watch, today)
+        content()

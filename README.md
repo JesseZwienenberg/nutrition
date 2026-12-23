@@ -937,6 +937,11 @@ sleep, overnight HRV and resting heart rate.
   are never added on top. Settings → Garmin shows the last sync, how many
   days are stored and, when a sync failed, why (a key that expired or was
   refused, for instance).
+- **Removing a workout.** Synced one by accident? Tap the cross on its row, on
+  Today or on the Body page; **Undo** shows for a few seconds. It leaves the
+  lists and the training numbers, and the next sync does not bring it back.
+  Garmin itself keeps it, and the day's calories and steps are Garmin's own
+  totals, so those stay as they are.
 - **Warnings.** Garmin does not tell the app when your key runs out, so
   enter its last day in Settings → Garmin: from two weeks before, Home and
   Settings say so. Home also says when Garmin refused the key, or when

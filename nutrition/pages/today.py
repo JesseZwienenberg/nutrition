@@ -837,7 +837,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 entry_tile(r, planned=True)
                             _add_planned_tile(db, state, refresh_all)
                 eaten()
-                _workouts(db, state["day"])
+
+                @ui.refreshable
+                def workouts() -> None:
+                    _workouts(db, state["day"], workouts.refresh)
+                workouts()
 
                 def from_the_chat() -> None:
                     """What a chat card just did on this day (then the chat
@@ -934,10 +938,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
         _day_note(db, state, note_top, note_bottom)
 
 
-def _workouts(db: NutritionDB, day: str) -> None:
+def _workouts(db: NutritionDB, day: str, refresh) -> None:
     """The day's workouts from the watch (garmin_sync), under the foods:
     nothing when there are none. A workout with parts (a Mixed Session) is one
-    row with its parts under it. Calories are shown only: they are part of
+    row with its parts under it; its cross removes it (``refresh`` draws the
+    list again). Calories are shown only: they are part of
     what the watch counts for the whole day, never something on top."""
     workouts = db.garmin_workouts(day)
     if not workouts:
@@ -959,6 +964,8 @@ def _workouts(db: NutritionDB, day: str) -> None:
                 ui.label(f'{workout["kcal"]:.0f} kcal').classes(
                     "ph-num " + ("ph-muted text-xs" if part else "text-sm")).style(
                     "white-space:nowrap")
+            if not part:
+                ui_.workout_remove_button(db, workout, refresh)
 
     with ui.column().classes("w-full gap-2").mark("workouts"):
         ui.label("Workouts").classes("ph-muted text-xs font-medium").style(

@@ -2513,7 +2513,8 @@ class NutritionDB:
         """Store records of one kind (``table``: a key of ``_GARMIN``), each a
         dict with the table's columns and ``raw`` (the record as JSON text). A
         record that is there already (same day, same activity) is replaced by
-        the new fetch. Returns how many were stored."""
+        the new fetch; a workout he removed stays removed. Returns how many
+        were stored."""
         key, columns = self._GARMIN[table]
         names = (key, *columns, "raw", "fetched_at")
         sql = (f"INSERT INTO {table}({', '.join(names)}) "
@@ -2526,26 +2527,42 @@ class NutritionDB:
                                   row["raw"], now))
         return len(rows)
 
-    def garmin_workouts(self, day: str) -> list[dict]:
-        """The workouts that started on ``day``, in the order they started,
-        without their raw records. A workout with parts has them as ``parts``
-        (in order too), also a part that started after midnight; a part whose
-        parent is not stored stands on its own."""
-        rows = self.db.query(
-            "SELECT activity_id, parent_id, day, start_local, type_key, name, "
-            "duration_s, kcal, avg_hr FROM garmin_workouts WHERE day = ? "
-            "OR parent_id IN (SELECT activity_id FROM garmin_workouts WHERE day = ?) "
-            "OR activity_id IN (SELECT parent_id FROM garmin_workouts WHERE day = ?) "
-            "ORDER BY start_local, activity_id", (day, day, day))
+    def set_workout_removed(self, activity_id: int, removed: bool = True) -> None:
+        """Take a workout out of the app, its parts with it, or put it back.
+        The row stays: the sync fetches the last days again and would
+        otherwise store it as new. Nothing changes at Garmin."""
+        self.db.execute("UPDATE garmin_workouts SET removed = ? WHERE activity_id = ?",
+                        (int(removed), activity_id))
+
+    @staticmethod
+    def _whole_workouts(rows: list[dict], start: str, end: str) -> list[dict]:
+        """Rows of ``garmin_workouts`` (with ``removed``) as whole workouts
+        that started from ``start`` to ``end``, each with its ``parts``;
+        without the removed ones and the parts of a removed one."""
         by_id = {r["activity_id"]: {**r, "parts": []} for r in rows}
         top = []
         for row in by_id.values():
             parent = by_id.get(row["parent_id"])
+            if row.pop("removed"):
+                continue
             if parent is not None:
-                parent["parts"].append(row)
-            elif row["day"] == day:
+                parent["parts"].append(row)      # a removed parent is not handed out
+            elif start <= row["day"] <= end:
                 top.append(row)
         return top
+
+    def garmin_workouts(self, day: str) -> list[dict]:
+        """The workouts that started on ``day``, in the order they started,
+        without their raw records and without the ones he removed. A workout with parts has them as ``parts``
+        (in order too), also a part that started after midnight; a part whose
+        parent is not stored stands on its own."""
+        rows = self.db.query(
+            "SELECT activity_id, parent_id, day, start_local, type_key, name, "
+            "duration_s, kcal, avg_hr, removed FROM garmin_workouts WHERE day = ? "
+            "OR parent_id IN (SELECT activity_id FROM garmin_workouts WHERE day = ?) "
+            "OR activity_id IN (SELECT parent_id FROM garmin_workouts WHERE day = ?) "
+            "ORDER BY start_local, activity_id", (day, day, day))
+        return self._whole_workouts(rows, day, day)
 
     def garmin_range(self, start: str, end: str) -> dict:
         """What the watch recorded from ``start`` to ``end``, in four queries
@@ -2556,20 +2573,13 @@ class NutritionDB:
         between = (start, end)
         rows = self.db.query(
             "SELECT activity_id, parent_id, day, start_local, type_key, name, "
-            "duration_s, kcal, avg_hr FROM garmin_workouts WHERE day BETWEEN ? AND ? "
+            "duration_s, kcal, avg_hr, removed FROM garmin_workouts "
+            "WHERE day BETWEEN ? AND ? "
             "OR parent_id IN (SELECT activity_id FROM garmin_workouts "
             "WHERE day BETWEEN ? AND ?) "
             "OR activity_id IN (SELECT parent_id FROM garmin_workouts "
             "WHERE day BETWEEN ? AND ?) "
             "ORDER BY start_local, activity_id", between * 3)
-        by_id = {r["activity_id"]: {**r, "parts": []} for r in rows}
-        workouts = []
-        for row in by_id.values():
-            parent = by_id.get(row["parent_id"])
-            if parent is not None:
-                parent["parts"].append(row)
-            elif start <= row["day"] <= end:
-                workouts.append(row)
         return {
             "days": self.db.query(
                 "SELECT day, active_kcal, resting_kcal, steps, resting_hr "
@@ -2580,7 +2590,7 @@ class NutritionDB:
             "hrv": self.db.query(
                 "SELECT day, last_night_avg, status FROM garmin_hrv "
                 "WHERE day BETWEEN ? AND ? ORDER BY day", between),
-            "workouts": workouts,
+            "workouts": self._whole_workouts(rows, start, end),
         }
 
     def last_bites(self, start: str, end: str) -> dict[str, str]:
@@ -2602,14 +2612,16 @@ class NutritionDB:
     def garmin_stored(self) -> dict:
         """What is stored from the watch, in one query: ``days`` (days with a
         daily summary), their ``first`` and ``last`` day (None when there are
-        none), and how many ``workouts`` (a stored workout's parts not counted), ``nights`` of
+        none), and how many ``workouts`` (a stored workout's parts and
+        removed ones not counted), ``nights`` of
         sleep and nights with ``hrv``."""
         row = self.db.query_one(
             "SELECT (SELECT COUNT(*) FROM garmin_days) AS days, "
             "(SELECT MIN(day) FROM garmin_days) AS first, "
             "(SELECT MAX(day) FROM garmin_days) AS last, "
-            "(SELECT COUNT(*) FROM garmin_workouts WHERE parent_id IS NULL OR parent_id "
-            "NOT IN (SELECT activity_id FROM garmin_workouts)) AS workouts, "
+            "(SELECT COUNT(*) FROM garmin_workouts WHERE COALESCE(removed, 0) = 0 "
+            "AND (parent_id IS NULL OR parent_id "
+            "NOT IN (SELECT activity_id FROM garmin_workouts))) AS workouts, "
             "(SELECT COUNT(*) FROM garmin_sleep) AS nights, "
             "(SELECT COUNT(*) FROM garmin_hrv) AS hrv")
         return dict(row)

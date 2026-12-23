@@ -325,6 +325,8 @@ garmin_workouts = sa.Table(
     sa.Column("duration_s", sa.Float),
     sa.Column("kcal", sa.Float),
     sa.Column("avg_hr", sa.Float),
+    # 1: he took it out of the app. Kept, so that a sync does not bring it back.
+    sa.Column("removed", sa.Integer, server_default="0"),
     *_garmin_raw(),
     sa.Index("ix_garmin_workouts_day", "day"),
 )
