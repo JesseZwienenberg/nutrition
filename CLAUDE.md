@@ -68,6 +68,7 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
 nutrition/activities.py  the Activities page's sums: per sport, side by side, sessions that stand out  pure
+nutrition/nightafter.py  the night after a sport, and after late against early training: groups, intervals  pure
 nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
 nutrition/monthly.py     the month in review: a month's facts against the month before, and the
                          check that every number in the review is one of them        uses db, no UI
@@ -739,6 +740,19 @@ What the tests are:
   next to the highest heart rate, because a wrist can read too high for a moment.
   Padel has no rating (never asked) but is in everything else. It shows and never
   judges, like Body. Tests: `tests/test_activities.py`.
+  **The night after (24 December)** on that page (`nightafter.py`, pure; two more
+  queries, only when there are workouts: `db.nights()` and `daily_totals_range` for the
+  glasses): a night goes with the day before it; per sport (padel too, Jesse) the nights
+  after a day with it against the nights after a rest day (no workout at all; a day
+  with only a walk or "other" is in neither group), and nights after training that
+  ended under `LATE_HOURS` (4, from Leota et al. 2025) before he fell asleep against
+  earlier training (`hours_before_bed`: the workout's `elapsed_s`, the night's
+  `start_local`). Left out: a night after an evening with a drink (`SOBER_BELOW`
+  glasses) and days before "Count activities from". `welch` gives the interval, nothing
+  under `experiments.MIN_DAYS` nights a side ("Too early to tell", said once for a
+  group), and a difference is only called one when its interval leaves zero out. It
+  is over every night, not the range picked on the page. Tests:
+  `tests/test_nightafter.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels
