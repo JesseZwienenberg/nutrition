@@ -1127,7 +1127,9 @@ tap, or coming back to the tab, brings you back. On your PC nothing changes: `ru
 
 Now and then Google's sign-in trips while it renews itself ("There was a problem
 with your request … Error code 11"). A small script the app leaves in your browser
-then opens Today again by itself, once; if that fails too, you see the error.
+then opens Today again by itself, up to three times within a few seconds; if that
+fails too, a page says so, with a **Try again** button and what is needed to find
+out why.
 
 To see what the online version does, open the **Actions** tab of the repo on
 GitHub (a red cross means the tests or the deploy failed, and nothing changed

@@ -1,7 +1,7 @@
 """Entry point for the online version: the container runs ``python -m nutrition.serve``.
 
 It is the same app as ``python -m nutrition.main``, plus the idle-tab
-safeguard (``IDLE_MINUTES``, see ``nutrition/core/idle.py``) and one more try
+safeguard (``IDLE_MINUTES``, see ``nutrition/core/idle.py``) and new tries
 when Google's sign-in trips (``nutrition/core/signin.py``). Locally, keep
 using ``run.bat``.
 """

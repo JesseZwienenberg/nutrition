@@ -1,12 +1,11 @@
-"""One more try when Google's sign-in trips. Online only.
+"""Tries again when Google's sign-in trips. Online only.
 
 Online, Google's sign-in (IAP) sits in front of the app and renews itself now
-and then: a page load goes past Google and comes back at
-``/_gcp_gatekeeper/authenticate``. Sometimes that ends in "There was a problem
-with your request ... Error code 11" while opening the app again just works
-(24 December 2026). The request never reaches the app, so the server cannot
-help; a small service worker on the phone (``static/signin-sw.js``) can. Its
-scope is that one address, so no page of the app goes through it.
+and then: a page load goes past Google and comes back. Sometimes that ends in
+"There was a problem with your request ... Error code 11" while opening the
+app again just works (24 December 2026). The request never reaches the app, so
+the server cannot help; a small service worker on the phone
+(``static/signin-sw.js``) can.
 """
 from __future__ import annotations
 
@@ -16,16 +15,23 @@ from fastapi import Response
 from nicegui import Client, app, ui
 
 WORKER_PATH = "/signin-sw.js"
-SCOPE = "/_gcp_gatekeeper/"
 WORKER_FILE = Path(__file__).parents[1] / "static" / "signin-sw.js"
 
 # Once per opened app: registering also asks the server for a newer version.
+# The first version's registration goes: its narrower scope would win.
 SCRIPT = f"""<script>
 window.addEventListener('load', function () {{
   try {{
-    if (!('serviceWorker' in navigator) || sessionStorage.getItem('ph-signin')) return;
-    navigator.serviceWorker.register('{WORKER_PATH}', {{scope: '{SCOPE}'}}).then(function () {{
-      sessionStorage.setItem('ph-signin', '1');
+    var sw = navigator.serviceWorker;
+    if (!sw || sessionStorage.getItem('ph-signin') === '2') return;
+    sw.register('{WORKER_PATH}', {{scope: '/'}}).then(function () {{
+      return sw.getRegistrations();
+    }}).then(function (all) {{
+      return Promise.all(all.filter(function (r) {{
+        return new URL(r.scope).pathname === '/_gcp_gatekeeper/';
+      }}).map(function (r) {{ return r.unregister(); }}));
+    }}).then(function () {{
+      sessionStorage.setItem('ph-signin', '2');
     }}).catch(function () {{ /* without it the error shows, as before */ }});
   }} catch (e) {{ /* no storage: the same */ }}
 }});
