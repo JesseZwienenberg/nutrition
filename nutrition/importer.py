@@ -75,6 +75,7 @@ class ImportResult:
     warnings: list[str] = field(default_factory=list)
     price: float = 0.0              # euros, for price_grams (a shop's usual price)
     price_grams: float = 0.0
+    serving_grams: float = 0.0      # one portion as the pack says it, 0: not known
     missing: list[str] = field(default_factory=list)   # what its label does not say
 
 
@@ -439,6 +440,15 @@ def package_grams(size: str) -> float | None:
     return round(grams, 1) if 0 < grams <= 50_000 else None
 
 
+def _portion(said) -> float:
+    """Grams (ml) in one portion from what a source says: 6, "6", "6 gram",
+    "1 koekje (17,5 g)". 0 when it gives no weight ("1 stuk") or an odd one."""
+    text = str(said or "").strip()
+    plain = re.fullmatch(r"\d+(?:[.,]\d+)?", text)
+    grams = float(text.replace(",", ".")) if plain else package_grams(text) or 0.0
+    return round(grams, 1) if 0 < grams <= 2000 else 0.0
+
+
 def _largest_image(node) -> str:
     """The widest picture in the shop's answer (it lists several sizes)."""
     best: tuple[int, str] = (-1, "")
@@ -722,7 +732,7 @@ def _off_import(code: str, title: str = "", brand: str = "",
     try:
         r = requests.get(
             _OFF_PRODUCT.format(code=code),
-            params={"fields": "product_name,brands,nutriments,"
+            params={"fields": "product_name,brands,nutriments,serving_quantity,serving_size,"
                               "image_front_url,image_url"},
             headers={"User-Agent": _OFF_UA}, timeout=12)
         if r.status_code == 404:     # how Open Food Facts says "no such product"
@@ -744,6 +754,8 @@ def _off_import(code: str, title: str = "", brand: str = "",
     if not result.image:
         result.image = prod.get("image_front_url") or prod.get("image_url") or ""
     result.values.update(_map_off_nutriments(prod.get("nutriments") or {}))
+    result.serving_grams = _portion(prod.get("serving_quantity")) or _portion(
+        prod.get("serving_size"))
     if not any(result.values.values()):
         result.warnings.append(
             "No nutrition on file for this product — please fill it in.")
@@ -984,18 +996,61 @@ def _ah_hit(raw) -> dict | None:
     return None
 
 
-def ah_by_barcode(code: str) -> ImportResult:
+# The portion ("Portiegrootte" on ah.nl) is not in AH's answer to a barcode, and the
+# price may not be. Its app reads both with GraphQL; the older details address
+# (get_product_details) is reported gone since November 2026 (gwillem/appie-go,
+# pull request 35, where these fields and headers come from too).
+_AH_GRAPHQL = "https://api.ah.nl/graphql"
+_AH_CLIENT = {"x-client-name": "appie-ios", "x-client-version": "9.28"}
+_AH_EXTRAS = """query Product($id: Int!) {
+  product(id: $id) {
+    id salesUnitSize
+    priceV2 { now { amount } was { amount } }
+    tradeItem { contents { servingSize } }
+  }
+}"""
+
+
+def _ah_extras(conn, product_id) -> dict:
+    """``{"serving_grams", "price", "price_grams"}`` of an Albert Heijn product:
+    one portion, and its usual price (not an offer) for the package. 0 for what
+    AH does not say, all 0 when it does not answer. Never raises: the rest of
+    the scan goes on without."""
+    try:
+        from supermarktconnector.ah import HEADERS
+        token = conn._access_token["access_token"]
+        r = requests.post(_AH_GRAPHQL,
+                          headers={**HEADERS, **_AH_CLIENT, "Authorization": f"Bearer {token}"},
+                          json={"query": _AH_EXTRAS, "variables": {"id": int(product_id)}},
+                          timeout=5)
+        r.raise_for_status()
+        answer = r.json()
+        if answer.get("errors"):
+            print(f"[import] ah extras {product_id}: {str(answer['errors'])[:300]}")
+        product = (answer.get("data") or {}).get("product") or {}
+        prices = product.get("priceV2") or {}
+        price = next((p for p in (_num((prices.get(when) or {}).get("amount"))
+                                  for when in ("was", "now")) if p), None)
+        return {"serving_grams": _portion(_first_key(product, ("servingSize",))),
+                **_priced(price, package_grams(str(product.get("salesUnitSize") or "")))}
+    except Exception as exc:  # noqa: BLE001
+        print(f"[import] ah extras {product_id} failed: {_describe(exc)}")
+        return {"serving_grams": 0.0, "price": 0.0, "price_grams": 0.0}
+
+
+def ah_by_barcode(code: str, *, label: bool = True) -> ImportResult:
     """The product behind a barcode at Albert Heijn, from its app API: the
     exact product with that barcode (AH's own scanner look-up), never one
-    found by its name. ``values`` are its label per 100 g (``missing``: what
+    found by its name. With its usual price (and the grams it is for) and its
+    portion. ``values`` are its label per 100 g (``missing``: what
     that label does not say, 0 in ``values``), all 0 when AH has no label for
-    it; ``name`` empty when AH does not sell it. Never raises: a refusal or a
+    it or with ``label`` False (then it is not asked); ``name`` empty when AH
+    does not sell it. Never raises: a refusal or a
     time-out is a warning, and the result is empty."""
     result = ImportResult(source="ah")
     try:
         conn = _connector("ah")
         hit = _ah_hit(conn.get_product_by_barcode(code))
-        details = conn.get_product_details(hit["webshopId"]) if hit else None
     except Exception as exc:  # noqa: BLE001
         if getattr(getattr(exc, "response", None), "status_code", None) == 404:
             return result                  # how AH says "not in our range"
@@ -1006,13 +1061,22 @@ def ah_by_barcode(code: str) -> ImportResult:
         return result
     if not hit:
         return result
-    shop = shop_details(details or {})
-    card = (details or {}).get("productCard") or {}
+    details = {}
+    if label:
+        try:
+            details = conn.get_product_details(hit["webshopId"]) or {}
+        except Exception as exc:  # noqa: BLE001 - the hit still has the name and the price
+            print(f"[import] ah details {hit['webshopId']} failed: {_describe(exc)}")
+    shop, found = shop_details(details), shop_details(hit)
+    card = details.get("productCard") or {}
     result.product_id = str(hit["webshopId"])
     result.name = shop["name"] or shop_name(str(hit.get("title") or ""))
     result.brand = str(card.get("brand") or hit.get("brand") or shop["brand"] or "")
-    result.image = shop["image"] or _first_image(hit)
-    result.price, result.price_grams = shop["price"], shop["price_grams"]
+    result.image = shop["image"] or found["image"]
+    extras = _ah_extras(conn, hit["webshopId"])
+    priced = next((p for p in (extras, shop, found) if p["price"]), found)
+    result.price, result.price_grams = priced["price"], priced["price_grams"]
+    result.serving_grams = extras["serving_grams"]
     if shop["values"]:
         result.values.update(shop["values"])
         result.missing = list(shop["missing"])

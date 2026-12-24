@@ -937,7 +937,11 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   from AH or Claude (`scan.look_up`, 20 December). AH is asked only by that exact
   barcode (its scanner's GTIN look-up), never by name: a name can find the 0.0 of the
   same beer. The importer reads no alcohol from AH's label (`_GS1`); `scan.alcohol_unsaid`
-  asks for the % when the energy points to it.
+  asks for the % when the energy points to it. The portion and the price of a scan come
+  from AH by that barcode too (`importer._ah_extras`, 24 December; the usual price, with
+  the grams it is for), whichever source gave the values; else the portion from Open Food
+  Facts (`serving_quantity`, `serving_size`) and no price. When Open Food Facts has the
+  label, AH's label is not asked (`ah_by_barcode(label=False)`).
 - **Store importers get blocked**, especially from hosted servers. `importer.search` /
   `import_product` must never raise; return the reason via `_describe`. Open Food Facts is the
   dependable source. AH's app API did answer Cloud Run on 15 December (Import product
@@ -946,6 +950,10 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   and kcal, `FAT`, `FASAT`, `CHOAVL`, `SUGAR-`, `FIBTG`, `PRO-`, `SALTEQ`), with numbers
   and widths often as strings; `importer._ah_nutrition` reads them (the old label walk
   found nothing there, so imports came without values).
+  That details address (`detail/v4/fir`) is reported to answer 404 since early November
+  2026 (gwillem/appie-go, pull request 35); AH's app reads products with GraphQL now, as
+  `_ah_extras` does. Not checked against AH from here (its API was not reachable on 24
+  December); if so, labels through `get_product_details` come back empty.
   Jumbo's app API hangs or is gone. Supermarkets' product pages can be read by Claude's
   web fetch (16 December); whether they let Cloud Run in is not known. DekaMarkt's pages
   are not where the list says, and Lidl has none.
