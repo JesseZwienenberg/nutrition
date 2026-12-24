@@ -439,3 +439,81 @@ def test_ahs_details_gone_still_gives_the_product_and_price(monkeypatch):
     got = importer.ah_by_barcode("8714800000003")
     assert (got.name, got.price, got.price_grams) == ("Katjes Sour Alpaca cola", 2.29, 200)
     assert got.values["energy_kcal"] == 0 and got.warnings == []
+
+
+# --- AH's products with GraphQL (24 December) -----------------------------------------
+def _table(basis="100 Gram", state="UNPREPARED", energy="1.690 kJ (399 kcal)") -> dict:
+    return {"basisQuantity": basis, "preparationState": state, "nutrients": [
+        {"type": "ENER-", "value": energy}, {"type": "FAT", "value": "3,1 g"},
+        {"type": "FASAT", "value": "0.9 g"}, {"type": "CHOAVL", "value": "83 g"},
+        {"type": "SUGAR-", "value": "47 g"}, {"type": "FIBTG", "value": "1.8 g"},
+        {"type": "PRO-", "value": "8.8 g"}, {"type": "SALTEQ", "value": "0.2 g"}]}
+
+
+FINGERS = {"id": 1035, "title": "AH Lange vingers", "brand": "AH", "salesUnitSize": "200 g",
+           "priceV2": {"now": {"amount": 1.59}, "was": None},
+           "imagePack": [{"medium": {"url": "https://static.ah.nl/m", "width": 400},
+                          "large": {"url": "https://static.ah.nl/l", "width": 800}}],
+           "tradeItem": {"contents": {"servingSize": "6 gram"}, "nutritions": [_table()]}}
+
+
+@pytest.fixture()
+def graphql(monkeypatch):
+    """AH as it is now: GraphQL answers with ``product``, the older address is gone."""
+    fake = ScanAH(details={}, products={"8714800000003": {"webshopId": 1035}})
+    fake._access_token = {"access_token": "t"}
+    monkeypatch.setitem(importer._CONNECTORS, "ah", fake)
+    fake.product, fake.posts = FINGERS, []
+
+    def post(url, json=None, **_kw):
+        fake.posts.append((url, json))
+        return NS(raise_for_status=lambda: None,
+                  json=lambda: {"data": {"product": fake.product}})
+    monkeypatch.setattr(importer.requests, "post", post)
+    return fake
+
+
+def test_the_label_comes_from_graphql(graphql):
+    got = importer.ah_by_barcode("8714800000003")
+    v = got.values
+    assert (v["energy_kcal"], v["fat_g"], v["saturated_g"], v["carbs_g"], v["sugar_g"],
+            v["fiber_g"], v["protein_g"], v["salt_g"], v["sodium_mg"]) == (
+        399, 3.1, 0.9, 83, 47, 1.8, 8.8, 0.2, 80)
+    assert (got.name, got.image, got.missing) == ("AH Lange vingers", "https://static.ah.nl/l", [])
+    assert (got.serving_grams, got.price, got.price_grams) == (6, 1.59, 200)
+    assert len(graphql.posts) == 1 and graphql.asked == []       # one question, no older address
+
+
+def test_import_the_page_and_the_chat_read_that_label_too(graphql):
+    assert importer.import_product("ah", "1035").values["energy_kcal"] == 399
+    page = importer.shop_page("https://www.ah.nl/producten/product/wi1035/lange-vingers")
+    assert (page["values"]["energy_kcal"], page["price"], page["name"]) == (
+        399, 1.59, "AH Lange vingers")
+    hit = importer.ah_products("lange vingers")["hits"][0]
+    assert hit["per_100g"]["energy_kcal"] == 399 and hit["price_grams"] == 200
+
+
+def test_which_table_and_per_how_much(graphql):
+    def energy(*tables):
+        graphql.product = {**FINGERS, "tradeItem": {"nutritions": list(tables)}}
+        return importer.import_product("ah", "1035").values["energy_kcal"]
+    prepared = _table(state="PREPARED", energy="50 kcal")
+    assert energy(prepared, _table()) == 399                     # as sold, not as made ready
+    assert energy(_table(basis="50.0 Gram", energy="200 kcal")) == 400
+    assert energy(_table(energy="1.690 kJ")) == pytest.approx(403.9, abs=.1)
+    assert energy(_table(basis=None)) == 0                       # per how much? never a guess
+    assert energy() == 0
+
+
+def test_the_older_address_when_graphql_does_not_answer(graphql):
+    graphql.product, graphql.details = None, {"4711": ALPACA}
+    assert importer.import_product("ah", "4711").values["energy_kcal"] == 340
+
+
+def test_amounts_as_ah_writes_them():
+    for said, read in (("1011 kJ (243 kcal)", [(1011, "kj"), (243, "kcal")]),
+                       ("1668.0 kJ (394.0 kcal)", [(1668, "kj"), (394, "kcal")]),
+                       ("0.125 g", [(.125, "g")]), ("1.125 g", [(1.125, "g")]),
+                       ("< 0,5 g", [(.5, "g")]), ("0.125 mg", [(.125, "mg")]),
+                       ("1.200 mg", [(1200, "mg")]), ("", []), (None, [])):
+        assert importer._amounts(said) == read, said
