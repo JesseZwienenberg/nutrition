@@ -31,11 +31,11 @@ def _no_key(monkeypatch):
 
 
 def off(monkeypatch, name="Hertog Jan Pilsener", brand="Hertog Jan", values=None,
-        warnings=None, image="https://off/pils.jpg"):
+        warnings=None, image="https://off/pils.jpg", serving=0.0):
     """What Open Food Facts answers: by default the beer without values."""
     def lookup(code):
         found = importer.ImportResult(name=name, brand=brand, source="off",
-                                      product_id=code, image=image)
+                                      product_id=code, image=image, serving_grams=serving)
         found.values.update(values or {})
         found.warnings.extend([NO_VALUES] if warnings is None else warnings)
         return found
@@ -50,19 +50,46 @@ def at_ah(monkeypatch, **kw) -> ScanAH:
     return fake
 
 
-def nobody_else(monkeypatch):
-    def never(*_a, **_k):
-        raise AssertionError("asked although Open Food Facts had the values")
-    monkeypatch.setattr(importer, "ah_by_barcode", never)
+def ah_extras(monkeypatch, serving=0.0, price=0.0, grams=0.0) -> list:
+    """The portion and price AH's app gives; returns the ids it was asked for."""
+    asked = []
+    monkeypatch.setattr(importer, "_ah_extras", lambda _conn, product_id: asked.append(
+        product_id) or {"serving_grams": serving, "price": price, "price_grams": grams})
+    return asked
 
 
 # --- what the form starts with ---------------------------------------------------------
-async def test_values_at_open_food_facts_ask_nobody_else(db, monkeypatch):
-    off(monkeypatch, values={"energy_kcal": 55, "protein_g": 9.5}, warnings=[])
-    nobody_else(monkeypatch)
+async def test_values_at_open_food_facts_get_ahs_portion_and_price(db, monkeypatch):
+    """The lange vingers of 24 December: everything right but the portion and price."""
+    off(monkeypatch, name="AH Lange vingers", brand="Albert Heijn", warnings=[],
+        values={"energy_kcal": 399, "protein_g": 8.8})
+    fake = at_ah(monkeypatch)
+    assert ah_extras(monkeypatch, 6, 1.59, 200) == []
+    client = Scripted()
+    got = await scan.look_up(db, CODE, client=client)
+    p = got.prefill
+    assert (p["serving_grams"], p["price"], p["price_grams"]) == (6, 1.59, 200)
+    assert (p["name"], p["energy_kcal"]) == ("AH Lange vingers", 399)   # not AH's
+    assert (p["source"], p["product_id"]) == ("off", CODE)
+    assert fake.asked == [] and client.sent == [] and not got.estimate  # no label needed
+    assert got.notes == [("From Albert Heijn: portion (6 g) and price (€1.59 for 200 g).",
+                          "info")]
+
+
+async def test_a_product_ah_does_not_sell_keeps_open_food_facts_portion(db, monkeypatch):
+    off(monkeypatch, values={"energy_kcal": 55}, warnings=[], serving=30)
+    at_ah(monkeypatch, products={})
     got = await scan.look_up(db, CODE, client=Scripted())
-    assert got.prefill["energy_kcal"] == 55 and not got.estimate and got.notes == []
-    assert (got.prefill["source"], got.prefill["product_id"]) == ("off", CODE)
+    assert got.prefill["serving_grams"] == 30 and "price" not in got.prefill
+    assert got.notes == []
+
+
+async def test_no_answer_from_ah_leaves_the_scan_as_it_was(db, monkeypatch):
+    off(monkeypatch, values={"energy_kcal": 55}, warnings=[])
+    at_ah(monkeypatch, refuse=requests.HTTPError("403", response=None))
+    got = await scan.look_up(db, CODE, client=Scripted())
+    assert (got.prefill["energy_kcal"], got.prefill["serving_grams"]) == (55, 100)
+    assert got.notes == [("Albert Heijn did not answer, so there is no price.", "info")]
 
 
 async def test_no_values_at_open_food_facts_takes_ahs_label(db, monkeypatch):
@@ -78,7 +105,9 @@ async def test_no_values_at_open_food_facts_takes_ahs_label(db, monkeypatch):
         "Hertog Jan Pilsener", "Hertog Jan", "https://off/pils.jpg")   # Open Food Facts' own
     assert (p["source"], p["product_id"]) == ("off", CODE)       # found again next scan
     assert p["verified"] == 1 and not got.estimate               # the shop's own label
-    (note, kind), = got.notes
+    assert (p["price"], p["price_grams"]) == (1.79, 300)
+    (note, kind), (extras, _) = got.notes
+    assert extras == "From Albert Heijn: price (€1.79 for 300 g)."
     assert kind == "positive" and "Albert Heijn's label" in note
     assert "counted as 0: fiber" in note                         # not on AH's label
     assert "type the % from the bottle" in note                  # energy beyond the macros
@@ -114,6 +143,15 @@ async def test_no_label_anywhere_claude_estimates_it(db, monkeypatch):
                            "are Claude's estimate (energy ±10%)")
     assert steps[-1] == "No label found: Claude is estimating its values…"
     assert chat.usage(db)["cost"] > 0                            # counts toward the budget
+
+
+async def test_a_known_portion_goes_before_claudes(db, monkeypatch):
+    off(monkeypatch, serving=250)
+    at_ah(monkeypatch, products={})
+    got = await scan.look_up(db, CODE, client=Scripted(
+        filled_in(BEER, portion_g=300, portion_name="flesje")))
+    assert got.estimate and got.prefill["serving_grams"] == 250
+    assert got.prefill["serving_label"] == ""
 
 
 async def test_when_ah_does_not_answer_the_note_says_so(db, monkeypatch):
@@ -193,6 +231,8 @@ async def test_an_unknown_barcode_opens_the_form_filled_in(seeded, user, monkeyp
         result.values["energy_kcal"] = 55
         return result
     monkeypatch.setattr(importer, "barcode_lookup", lookup)
+    at_ah(monkeypatch)
+    ah_extras(monkeypatch, 6, 1.59, 200)
     await user.open("/library")
     user.find(marker="tile-scan").click()
     await user.should_see(marker="scan-typed")
@@ -200,6 +240,9 @@ async def test_an_unknown_barcode_opens_the_form_filled_in(seeded, user, monkeyp
     user.find(marker="scan-lookup").click()
     await user.should_see("Confirm scanned food")
     assert db.food_by_product_id("off", CODE) is None       # nothing saved before you confirm
+    user.find(marker="food-save").click()
+    food = db.food_by_product_id("off", CODE)
+    assert (food["serving_grams"], food["price"], food["price_grams"]) == (6, 1.59, 200)
 
 
 async def test_the_phone_has_a_scan_button_beside_add_product(seeded, user):

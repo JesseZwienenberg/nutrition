@@ -10,6 +10,10 @@
    same request as "Let Claude fill it in" on the add sheet), and the form
    opens with "This is just an estimate" ticked (20 December, Hertog Jan).
 
+The portion and the price come along whichever step gave the values (24
+December): both from Albert Heijn when it sells that exact barcode, else the
+portion from Open Food Facts and no price. A note says what is AH's.
+
 Whichever step gave the values, the food stays the Open Food Facts food with
 that barcode (``source`` "off", ``product_id`` the code), so the next scan
 finds it in the library. Nothing is saved here: only the form's Save writes.
@@ -27,6 +31,7 @@ from .nutrients import NUTRIENT_KEYS
 
 OFF_SECONDS = 20           # Open Food Facts (its own time-out is 12 s)
 AH_SECONDS = 10            # a token, the barcode and the details at AH
+EXTRAS_SECONDS = 6         # only the portion and price: not worth a longer wait
 ESTIMATE_SECONDS = 60      # Balanced thinks first; usually 5 to 15 s
 
 
@@ -58,6 +63,19 @@ def alcohol_unsaid(values: dict) -> bool:
     return left > max(10.0, 0.25 * (values.get("energy_kcal") or 0))
 
 
+def _portion_and_price(prefill: dict, shop: importer.ImportResult) -> str:
+    """Puts Albert Heijn's portion and price in ``prefill``; what to tell him
+    about it, "" when AH gave neither."""
+    said = []
+    if shop.serving_grams:
+        prefill["serving_grams"] = shop.serving_grams
+        said.append(f"portion ({shop.serving_grams:g} g)")
+    if shop.price:
+        prefill["price"], prefill["price_grams"] = shop.price, shop.price_grams
+        said.append(f"price (€{shop.price:.2f} for {shop.price_grams:g} g)")
+    return f"From Albert Heijn: {' and '.join(said)}." if said else ""
+
+
 async def _in_time(seconds: float, call, *args):
     return await asyncio.wait_for(asyncio.to_thread(call, *args), seconds)
 
@@ -72,10 +90,22 @@ async def look_up(db: NutritionDB, code: str, *, progress=None, client=None) -> 
         found = importer.ImportResult(source="off", product_id=code)
         found.warnings.append("Open Food Facts did not answer. Fill it in by hand.")
     prefill = {"name": found.name, "brand": found.brand, "source": "off",
-               "product_id": code, "serving_grams": 100, "serving_label": "",
+               "product_id": code, "serving_grams": found.serving_grams or 100, "serving_label": "",
                "image_path": found.image, **found.values}
     if has_label(found.values):
-        return Scanned(prefill, notes=[(w, "warning") for w in found.warnings])
+        notes = [(w, "warning") for w in found.warnings]
+        say("Asking Albert Heijn for the portion and price…")
+        try:
+            shop = await _in_time(EXTRAS_SECONDS, lambda: importer.ah_by_barcode(
+                code, label=False))
+        except Exception:  # noqa: BLE001
+            shop = importer.ImportResult(source="ah", warnings=["too slow"])
+        extras = _portion_and_price(prefill, shop)
+        if extras:
+            notes.append((extras, "info"))
+        elif shop.warnings:
+            notes.append(("Albert Heijn did not answer, so there is no price.", "info"))
+        return Scanned(prefill, notes=notes)
 
     say("No values at Open Food Facts: asking Albert Heijn…")
     try:
@@ -86,6 +116,8 @@ async def look_up(db: NutritionDB, code: str, *, progress=None, client=None) -> 
     for key, theirs in (("name", shop.name), ("brand", shop.brand),
                         ("image_path", shop.image)):
         prefill[key] = prefill[key] or theirs
+    extras = _portion_and_price(prefill, shop)
+    also = [(extras, "info")] if extras else []
     if has_label(shop.values):
         prefill.update(shop.values)
         prefill["verified"] = int(chat_actions.from_the_shop("ah", shop.missing))
@@ -96,9 +128,9 @@ async def look_up(db: NutritionDB, code: str, *, progress=None, client=None) -> 
         if alcohol_unsaid(shop.values):
             lines.append("Its energy is more than its protein, carbs and fat make: if "
                          "it has alcohol, type the % from the bottle under Alcohol.")
-        return Scanned(prefill, notes=[(" ".join(lines), "positive")])
+        return Scanned(prefill, notes=[(" ".join(lines), "positive"), *also])
 
-    nothing = [(w, "warning") for w in found.warnings]
+    nothing = [(w, "warning") for w in found.warnings] + also
     if not prefill["name"]:
         unknown_at_off = any("has no product" in w for w in found.warnings)
         if unknown_at_off and not shop.warnings:          # both answered: unknown
@@ -127,11 +159,11 @@ async def look_up(db: NutritionDB, code: str, *, progress=None, client=None) -> 
         why = ("Claude took too long to estimate it." if made.model == "too slow"
                else "Claude could not estimate it." if made.model else made.error)
         return Scanned(prefill, notes=[(f"No label at {where}. {why} Fill it in by "
-                                        "hand, or use Read a label.", "warning")])
+                                        "hand, or use Read a label.", "warning"), *also])
     values = made.values
     for key in NUTRIENT_KEYS:
         prefill[key] = values.get(key, 0.0)
-    if values.get("portion_given"):
+    if values.get("portion_given") and not (found.serving_grams or shop.serving_grams):
         prefill["serving_grams"] = values["serving_grams"]
         prefill["serving_label"] = values.get("serving_label") or ""
     prefill["icon"] = values.get("icon") or ""
@@ -139,4 +171,4 @@ async def look_up(db: NutritionDB, code: str, *, progress=None, client=None) -> 
     return Scanned(prefill, estimate=True, notes=[(
         f"No label at {where}: these values are Claude's estimate"
         + (f" (energy ±{margin:g}%)" if margin else "")
-        + ". Check them against the label before you save.", "info")])
+        + ". Check them against the label before you save.", "info"), *also])

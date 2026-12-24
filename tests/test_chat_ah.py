@@ -428,3 +428,14 @@ def test_a_refusal_at_ah_is_a_warning_never_an_error(monkeypatch):
     got = importer.ah_by_barcode("8714800000003")
     assert got.name == "" and "Albert Heijn could not be asked" in got.warnings[0]
     assert "ah" not in importer._CONNECTORS                 # built again next time
+
+
+def test_ahs_details_gone_still_gives_the_product_and_price(monkeypatch):
+    """The details address answers 404: what AH's barcode answer says stays."""
+    fake = ScanAH(details={}, products={"8714800000003": {
+        "webshopId": 4711, "title": "Katjes Sour Alpaca cola", "brand": "Katjes",
+        "salesUnitSize": "200 g", "priceBeforeBonus": 2.29}})
+    monkeypatch.setitem(importer._CONNECTORS, "ah", fake)
+    got = importer.ah_by_barcode("8714800000003")
+    assert (got.name, got.price, got.price_grams) == ("Katjes Sour Alpaca cola", 2.29, 200)
+    assert got.values["energy_kcal"] == 0 and got.warnings == []

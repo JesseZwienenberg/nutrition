@@ -104,6 +104,8 @@ Done: a barcode that Open Food Facts doesn't know now says so plainly ("Open Foo
 
 Done (20 December): no values at Open Food Facts → Albert Heijn's label for the same barcode → Claude's estimate, marked as one.
 
+Done (24 December): a scan also fills in the portion and the price, from Albert Heijn when it sells that barcode (else only the portion, from Open Food Facts).
+
 ## 3. From the review (still open)
 
 See `REVIEW.md` on the `review` branch for the reasoning. Not built yet:

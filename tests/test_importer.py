@@ -171,6 +171,7 @@ def test_barcode_lookup_fills_in_what_open_food_facts_knows(monkeypatch):
     assert (found.name, found.brand, found.source, found.product_id) == (
         "Kwark", "Milbona", "off", "8710400280507")
     assert found.values["energy_kcal"] == 55 and found.values["protein_g"] == 9.5
+    assert found.serving_grams == 0                              # it does not say
 
     monkeypatch.setattr(importer.requests, "get",
                         lambda url, **k: Answer({"status": 0}))
@@ -191,3 +192,50 @@ def test_barcode_lookup_fills_in_what_open_food_facts_knows(monkeypatch):
     offline = importer.barcode_lookup("96385074")                 # never raises
     assert offline.product_id == "96385074" and "Couldn't fetch" in offline.warnings[0]
     assert len(offline.warnings) == 1
+
+
+def test_a_portion_is_read_from_what_a_source_writes():
+    for said, grams in ((6, 6), ("6", 6), ("17,5", 17.5), ("6 gram", 6), ("6.0 Gram", 6),
+                        ("1 koekje (17,5 g)", 17.5), ("250 ml", 250), ("1 stuk", 0),
+                        ("", 0), (None, 0), (0, 0), ("99999", 0)):
+        assert importer._portion(said) == grams, said
+
+
+def test_open_food_facts_portion_comes_along(monkeypatch):
+    for product, grams in (({"serving_quantity": "30", "serving_size": "2 sneetjes"}, 30),
+                           ({"serving_size": "1 koekje (6 g)"}, 6)):
+        monkeypatch.setattr(importer.requests, "get", lambda url, product=product, **k:
+                            FakeResponse(200, {"product": {"product_name": "x", **product}}))
+        assert importer.barcode_lookup("96385074").serving_grams == grams
+
+
+def test_ahs_portion_and_usual_price(monkeypatch):
+    from types import SimpleNamespace
+    conn = SimpleNamespace(_access_token={"access_token": "t"})
+    sent = {}
+
+    def answer(product):
+        def post(url, **kwargs):
+            sent.update(kwargs, url=url)
+            return FakeResponse(200, {"data": {"product": product}})
+        monkeypatch.setattr(importer.requests, "post", post)
+        return importer._ah_extras(conn, "1035")
+
+    fingers = {"id": 1035, "salesUnitSize": "200 g",
+               "priceV2": {"now": {"amount": 1.59}, "was": None},
+               "tradeItem": {"contents": {"servingSize": "6 gram"}}}
+    assert answer(fingers) == {"serving_grams": 6, "price": 1.59, "price_grams": 200}
+    assert sent["url"] == importer._AH_GRAPHQL and sent["json"]["variables"] == {"id": 1035}
+    assert sent["headers"]["Authorization"] == "Bearer t"
+    # on offer: the usual price; no trade item: no portion; by the piece: no price
+    offer = {**fingers, "priceV2": {"now": {"amount": 1.0}, "was": {"amount": 1.59}},
+             "tradeItem": None}
+    assert answer(offer) == {"serving_grams": 0, "price": 1.59, "price_grams": 200}
+    assert answer({**fingers, "salesUnitSize": "per stuk"})["price"] == 0
+    nothing = {"serving_grams": 0, "price": 0, "price_grams": 0}
+    assert answer(None) == nothing
+
+    def refuse(url, **kwargs):
+        raise importer.requests.ConnectionError("offline")
+    monkeypatch.setattr(importer.requests, "post", refuse)
+    assert importer._ah_extras(conn, "1035") == nothing          # never raises
