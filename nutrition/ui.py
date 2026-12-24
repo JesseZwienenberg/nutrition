@@ -943,7 +943,7 @@ def meal_picks(slots: list[dict], picks: list[list[int]], on_change) -> None:
 
     def look(button, on: bool, multi: bool) -> None:
         button.props(f'aria-pressed={"true" if on else "false"}').style(
-            "border-radius:999px;padding:2px 12px;min-height:32px;font-size:13px;"
+            "padding:2px 12px;min-height:32px;font-size:13px;"
             f"background:{theme.PRIMARY if on else theme.SURFACE};"
             f"color:{theme.ON_PRIMARY if on else theme.INK};"
             f"border:1px solid {theme.PRIMARY if on else theme.LINE}")
@@ -974,7 +974,8 @@ def meal_picks(slots: list[dict], picks: list[list[int]], on_change) -> None:
                 for j, option in enumerate(mealchoice.options(slot)):
                     button = ui.button(variation_label(option["food"]),
                                        on_click=lambda i=i, j=j: pick(i, j),
-                                       color=None).props("unelevated no-caps dense").mark(
+                                       color=None).props("unelevated no-caps dense").classes(
+                        "ph-pick").mark(
                         f'pick-{i}-{option["food"]["id"]}')
                     look(button, j in picks[i], multi)
                     rows[i].append(button)
