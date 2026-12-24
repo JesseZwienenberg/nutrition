@@ -819,6 +819,14 @@ What the tests are:
   per step, which a page shows only when it is clear (five sentences per number was a
   wall of text on a phone). A new analysis of his days uses these. Tests:
   `tests/test_foodsleep.py`.
+- **The watch in an experiment (25 December).** `experiments.watch_rows(exp, nights,
+  today)` (pure): the night *after* each day of the baseline against the night after
+  each day of the experiment (the night after day D is filed under D + 1), as `Row`s
+  with `moved` None: sleep and heart rate have no healthy range in the app, so they
+  are never coloured or judged. The page draws them under the report
+  (`db.nights()`, one query for all experiments), `cards.verdict_facts` hands them to
+  the verdict as `the_watch_the_night_after_each_day`, and the chat's `experiments`
+  look-up gets them through that. Tests: `tests/test_experiments_watch.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels

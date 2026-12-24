@@ -228,7 +228,10 @@ everything else.
 - **Experiments** — name a change ("no cookies on weekdays"), pick how many
   days. The page compares those days with the same number of days before:
   the grade, every nutrient with a goal, and optionally one food, each with
-  the difference and its 95% interval. A running experiment shows on Home.
+  the difference and its 95% interval. With a watch it adds the night after
+  each of those days: sleep, sleep score, overnight HRV and resting heart
+  rate, before against during (not coloured: the app has no healthy range for
+  them). A running experiment shows on Home.
   **Ideas from your data** at the top of the form: the foods whose half
   portion would have raised your mean daily grade most over the last eight
   weeks, all else the same (as in Trends' "What moves your grade"). **Use**

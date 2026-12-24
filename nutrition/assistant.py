@@ -693,7 +693,8 @@ def experiments(db: NutritionDB, experiment_id=None) -> dict:
     by id, or else the latest that has started. The result is the
     Experiments page's: means per fully logged day before and during, each
     difference with its 95% interval, and whether it moved towards his
-    healthy range."""
+    healthy range; with a watch also his sleep, overnight HRV and resting
+    heart rate on the nights after those days."""
     from .cards import verdict_facts      # imported here: cards imports chat, which imports this
     today = clock.today()
     rows = db.experiments()

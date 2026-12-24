@@ -94,6 +94,40 @@ def _mean(values: list[float]) -> float | None:
     return statistics.fmean(values) if values else None
 
 
+# What the watch adds to a report: (key of a night, label, scale).
+WATCH = [("sleep_s", "Sleep (hours)", 1 / 3600), ("score", "Sleep score", 1),
+         ("hrv", "Overnight HRV (ms)", 1), ("resting_hr", "Resting heart rate (bpm)", 1)]
+
+
+def watch_rows(experiment: dict, nights: list[dict],
+               today: date | None = None) -> list[Row]:
+    """The watch's nights before against during, as rows for the report: the
+    night *after* each day of the baseline against the night after each day
+    of the experiment (a night is filed under the day he woke up, so the
+    night after day D is D + 1's). Today has no night after it yet. A
+    measure no night on either side has is left out; ``moved`` is always
+    None: the app has no healthy range for sleep or heart rate and does not
+    judge them. ``nights``: ``db.nights()``."""
+    today = today or clock.today()
+    start, end = experiment["start_day"], experiment["end_day"]
+    b_start, b_end = baseline(start, end)
+    last = min(end, (today - timedelta(days=1)).isoformat())
+
+    def after(day: str) -> str:
+        return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+    before = [n for n in nights if after(b_start) <= n["day"] <= after(b_end)]
+    during = [n for n in nights if after(start) <= n["day"] <= after(last)
+              and n["day"] <= today.isoformat()] if last >= start else []
+    out = []
+    for key, label, scale in WATCH:
+        a = [n[key] * scale for n in before if n.get(key) is not None]
+        b = [n[key] * scale for n in during if n.get(key) is not None]
+        if a or b:
+            out.append(Row(key, label, "", _mean(a), _mean(b), welch(a, b), None))
+    return out
+
+
 def _outside(value: float | None, goal: dict) -> float | None:
     if value is None:
         return None

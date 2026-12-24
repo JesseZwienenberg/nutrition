@@ -62,7 +62,7 @@ def _row(row: experiments.Row, label: str | None = None) -> None:
 
 
 def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
-            foods: dict[int, dict], refresh) -> None:
+            foods: dict[int, dict], refresh, nights: list[dict] = ()) -> None:
     food = foods.get(exp["food_id"]) if exp["food_id"] else None
     food_grams = None
     if food:
@@ -126,6 +126,16 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
                 _row(row, f"{row.label} ({row.unit})")
             if r.food is not None and food is not None:
                 _row(r.food, f"{display_name(food)} (g)")
+        watch = experiments.watch_rows(exp, list(nights))
+        if watch:
+            ui.label("Your watch: the night after each day").classes(
+                "text-sm font-medium").style("margin-top:14px")
+            with ui.element("div").style(grid).mark(f'exp-watch-{exp["id"]}'):
+                for row in watch:
+                    _row(row)
+            ui.label("Not coloured: the app has no healthy range for sleep or heart "
+                     "rate. The sleep score is the watch's own estimate.").classes(
+                "ph-muted").style("font-size:11px;margin-top:6px")
         ui.label(
             f"Means per fully logged day: {r.days_during} during, {r.days_before} "
             f"before ({_short(r.baseline_start)} to {_short(r.baseline_end)}). "
@@ -259,6 +269,7 @@ def render(db: NutritionDB) -> None:
             goals = db.goals()
             totals: dict[str, dict] = {}
             foods: dict[int, dict] = {}
+            nights = db.nights() if rows else []
             if rows:
                 first = min(experiments.baseline(e["start_day"], e["end_day"])[0]
                             for e in rows)
@@ -279,7 +290,7 @@ def render(db: NutritionDB) -> None:
                                      "example two weeks without cookies, or protein "
                                      "at every breakfast.").classes("ph-muted text-sm")
                     for exp in rows:
-                        _report(db, exp, totals, goals, foods, content.refresh)
+                        _report(db, exp, totals, goals, foods, content.refresh, nights)
                 with ui.column().classes("w-full gap-5"):
                     _new(db, foods, content.refresh, ideas(db, goals, rows))
         content()
