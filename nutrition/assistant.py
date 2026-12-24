@@ -19,8 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import date, timedelta
 
-from . import (body, clock, day_notes, daytypes, foodsearch, importer, levers,
-               mealtimes, planner, shops)
+from . import (activities, body, clock, day_notes, daytypes, findings, foodsearch,
+               garmin_sync, importer, levers, mealtimes, planner, shops)
+from . import sleep as sleep_sums
 from .db import NutritionDB, price_per_100g, today_iso, value_ordered, variation_label
 from .nutrients import (BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS, THRESHOLDS,
                         goal_unit_label)
@@ -743,6 +744,156 @@ def energy_use(db: NutritionDB) -> dict:
             "fully_logged_days": found["intake_days"]}
 
 
+# --- the watch ---------------------------------------------------------------------
+WATCH_DAYS = 14          # nights, days and workouts: the last two weeks
+
+
+def _watch_range(start, end) -> tuple[str, str]:
+    """As ``_range`` with a default of the last ``WATCH_DAYS`` days up to and
+    including today: last night is filed under today."""
+    if start in (None, ""):
+        start = (clock.calendar_today() - timedelta(days=WATCH_DAYS - 1)).isoformat()
+    if end in (None, ""):
+        end = clock.calendar_today().isoformat()
+    return _range(start, end)
+
+
+def _clock(hours_since_noon: float | None) -> str | None:
+    return None if hours_since_noon is None else sleep_sums.clock_time(hours_since_noon)
+
+
+def sleep_nights(db: NutritionDB, start=None, end=None) -> dict:
+    """His nights as his Garmin watch recorded them (the Sleep page): per
+    night the hours slept, Garmin's sleep score (0 to 100), when he fell
+    asleep and woke up, overnight HRV (ms), resting heart rate and how often
+    he was awake, plus the averages of the period. A night is filed under the
+    day he woke up, so last night is today's. Default: the last 14 days. The
+    score and the stages are the watch's own estimates. Empty when the watch
+    recorded nothing then."""
+    s, e = _watch_range(start, end)
+    rows = [n for n in db.nights() if s <= n["day"] <= e]
+    out: dict = {"start": s, "end": e, "nights": []}
+    if not rows:
+        return {**out, "why": "the watch recorded no night in this period"}
+    for n in rows:
+        out["nights"].append({
+            "woke_up_on": n["day"],
+            "hours": None if not n.get("sleep_s") else round(n["sleep_s"] / 3600, 1),
+            "sleep_score": n.get("score"),
+            "fell_asleep_at": _clock(sleep_sums.since_noon(n.get("start_local"))),
+            "woke_up_at": _clock(sleep_sums.since_noon(n.get("end_local"))),
+            "deep_hours": None if n.get("deep_s") is None else round(n["deep_s"] / 3600, 1),
+            "rem_hours": None if n.get("rem_s") is None else round(n["rem_s"] / 3600, 1),
+            "times_awake": n.get("awake_count"),
+            "overnight_hrv_ms": None if n.get("hrv") is None else round(n["hrv"]),
+            "resting_heart_rate": n.get("resting_hr")})
+    found = sleep_sums.summary(rows)
+    out["averages"] = {
+        "nights_with_a_sleep_time": found["nights"],
+        "hours": None if not found["avg_sleep_s"] else round(found["avg_sleep_s"] / 3600, 1),
+        "sleep_score": None if found["avg_score"] is None else round(found["avg_score"]),
+        "overnight_hrv_ms": None if found["avg_hrv"] is None else round(found["avg_hrv"]),
+        "resting_heart_rate": None if found["avg_resting_hr"] is None
+        else round(found["avg_resting_hr"]),
+        "usually_asleep_at": _clock(found["asleep"]),
+        "usually_awake_at": _clock(found["awake"])}
+    return out
+
+
+def workouts(db: NutritionDB, start=None, end=None) -> dict:
+    """His workouts as his Garmin watch recorded them (the Activities page):
+    per session the day, start, sport, minutes, average and highest heart
+    rate, calories, Garmin's training load and how he said he felt (1
+    terrible to 5 great, against a normal session of that sport; null when
+    not asked or skipped; padel is never asked), plus the numbers per sport.
+    Default: the last 14 days. The per-sport numbers leave out sessions
+    before the day his activities count from; a workout's calories are part
+    of the day's burn, never extra, and are the watch's estimate."""
+    s, e = _watch_range(start, end)
+    since = garmin_sync.count_from(db)
+    rows = [w for w in db.all_workouts() if s <= w["day"] <= e]
+    out: dict = {"start": s, "end": e, "activities_count_from": since or None,
+                 "sessions": [], "per_sport": []}
+    if not rows:
+        return {**out, "why": "the watch recorded no workout in this period"}
+    for w in rows[-MAX_ROWS:]:
+        out["sessions"].append({
+            "day": w["day"], "started_at": (w.get("start_local") or "")[11:16] or None,
+            "sport": activities.sport_of(w).replace("_", " "),
+            "minutes": None if not w.get("duration_s") else round(w["duration_s"] / 60),
+            "average_heart_rate": None if w.get("avg_hr") is None else round(w["avg_hr"]),
+            "highest_heart_rate": None if w.get("max_hr") is None else round(w["max_hr"]),
+            "kcal": None if w.get("kcal") is None else round(w["kcal"]),
+            "training_load": None if w.get("training_load") is None
+            else round(w["training_load"]),
+            "how_he_felt_1_to_5": w.get("rating"),
+            "counted": w["day"] >= since})
+    counted = activities.counted(rows, since, s)
+    days = activities.span_days(counted, since, s, date.fromisoformat(e))
+    for sport in activities.per_sport(counted, days, date.fromisoformat(e)):
+        out["per_sport"].append({
+            "sport": sport["type_key"].replace("_", " "), "sessions": sport["sessions"],
+            "sessions_per_week": None if sport["per_week"] is None
+            else round(sport["per_week"], 1),
+            "mean_minutes": None if sport["avg_seconds"] is None
+            else round(sport["avg_seconds"] / 60),
+            "mean_heart_rate": None if sport["avg_hr"] is None else round(sport["avg_hr"]),
+            "mean_kcal": None if sport["avg_kcal"] is None else round(sport["avg_kcal"]),
+            "mean_how_he_felt": None if sport["avg_rating"] is None
+            else round(sport["avg_rating"], 1),
+            "sessions_he_rated": sport["rated"]})
+    return out
+
+
+def movement_days(db: NutritionDB, start=None, end=None) -> dict:
+    """His days as his Garmin watch recorded them (the Body page): per day
+    the steps, the active and resting calories and their sum (what the watch
+    says he burned), the resting heart rate, and next to it the calories he
+    ate when that day is fully logged. Default: the last 14 days; today is
+    not over. The watch's calories are its own estimate: show burned and
+    eaten side by side and do not call the difference a deficit or surplus
+    as a fact."""
+    s, e = _watch_range(start, end)
+    rows = [d for d in db.watch_days() if s <= d["day"] <= e]
+    eaten = {r["day"]: r["energy_kcal"] for r in db.daily_totals_range(s, e)}
+    out: dict = {"start": s, "end": e, "today": clock.calendar_today().isoformat(),
+                 "days": []}
+    if not rows:
+        return {**out, "why": "the watch recorded no day in this period"}
+    for d in rows:
+        burned = (None if d.get("active_kcal") is None or d.get("resting_kcal") is None
+                  else round(d["active_kcal"] + d["resting_kcal"]))
+        out["days"].append({
+            "day": d["day"], "steps": d.get("steps"),
+            "active_kcal": None if d.get("active_kcal") is None else round(d["active_kcal"]),
+            "resting_kcal": None if d.get("resting_kcal") is None
+            else round(d["resting_kcal"]),
+            "burned_kcal": burned, "resting_heart_rate": d.get("resting_hr"),
+            "eaten_kcal": None if eaten.get(d["day"]) is None else round(eaten[d["day"]])})
+    steps = [d["steps"] for d in rows if d.get("steps") is not None]
+    out["mean_steps"] = round(statistics.fmean(steps)) if steps else None
+    return out
+
+
+def watch_patterns(db: NutritionDB) -> dict:
+    """What the app has worked out about his watch next to his food and
+    training, over all his days (the sections "The night after" and "Food and
+    training" on Activities, and "Food and sleep" on Sleep): the night after
+    each sport against the night after a rest day, training close to bed, a
+    late last bite against the night, the day after a short night against
+    what he ate, eating back on training days, moving on a rest day after
+    training, and fuel before a session against how he felt. Each measure
+    has two averages and either too_early (under three on a side) or the
+    difference with its 95% interval and clear. Report a difference as real
+    only when clear is true; these are links in one person's days, never
+    causes. Use this for "do I sleep worse after …", "do I eat more when I
+    train", "does eating late hurt my sleep"."""
+    found = findings.watch(db, clock.calendar_today())
+    if not found:
+        return {"why": "the watch has recorded nothing yet"}
+    return found
+
+
 # --- descriptions, in the shape tool-calling APIs take -------------------------
 _DAY = {"type": "string",
         "description": "ISO date (YYYY-MM-DD), 'today' or 'yesterday'. "
@@ -765,7 +916,8 @@ _FUNCTIONS = {f.__name__: f for f in (
     list_nutrients, get_goals, search_foods, search_products, day_summary, period_summary,
     daily_values, weekday_averages, top_contributors, weight_log,
     suggest_additions, plan_day, grade_levers, meal_times, kinds_of_day, notes,
-    price_ranking, food_costs, experiments, energy_use)}
+    price_ranking, food_costs, experiments, energy_use, sleep_nights, workouts,
+    movement_days, watch_patterns)}
 
 TOOLS = [
     _tool(list_nutrients, {}),
@@ -800,6 +952,10 @@ TOOLS = [
     _tool(food_costs, {"start": _DATE, "end": _DATE, "limit": _LIMIT}),
     _tool(experiments, {"experiment_id": {"type": "integer"}}),
     _tool(energy_use, {}),
+    _tool(sleep_nights, {"start": _DATE, "end": _DATE}),
+    _tool(workouts, {"start": _DATE, "end": _DATE}),
+    _tool(movement_days, {"start": _DATE, "end": _DATE}),
+    _tool(watch_patterns, {}),
 ]
 
 

@@ -67,6 +67,7 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
                          from it: change the logo there, run the script, commit the PNGs   pure
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
+nutrition/findings.py    the watch against food and training as plain data, for the chat and the Pattern card  uses db, no UI
 nutrition/sleep.py       the Sleep page's sums: averages, clock times across midnight, stages, a moving average  pure
 nutrition/foodsleep.py   food against sleep: a late last bite and the night, a short night and the next day's food  pure
 nutrition/trainingfood.py  food against training: eating back, a rest day after training, fuel before a session  pure
@@ -634,6 +635,15 @@ What the tests are:
   contains a write. Tests never call the API: pass a scripted `client` to
   `chat.ask` (see `tests/test_chat.py`). `conftest.py` blocks `requests`, but the
   SDK uses `httpx`, so a test that forgets the client would really call out.
+- **The chat and the watch (25 December).** Four look-ups in `assistant.py`:
+  `sleep_nights`, `workouts`, `movement_days` (default the last `WATCH_DAYS`, 14, up to
+  and including today: last night is today's) and `watch_patterns`, which hands out
+  `findings.watch(db, today)`: every comparison of `nightafter`, `foodsleep` and
+  `trainingfood` as plain data (two averages, how many each is of, and `too_early` or
+  the difference with `interval_95` and `clear`; sleep in minutes). So the chat's
+  numbers are the pages'. `findings.clear` picks the clear ones. A new analysis of
+  his days goes into `findings.watch` and then reaches the chat by itself. Tests:
+  `tests/test_assistant_watch.py`.
 - **AI cards are once a day by construction.** A card is a row in `ai_cards` keyed by
   (kind, day); `cards.make` claims it with `INSERT … ON CONFLICT DO NOTHING` and only
   the caller whose token is in the row calls Claude. A failed card is never retried by
