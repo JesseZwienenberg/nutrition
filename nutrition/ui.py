@@ -220,6 +220,40 @@ def garmin_in_background(db) -> None:
     background_tasks.create(fetch(), name="garmin sync")
 
 
+def compared_rows(rows: list, after_what: str, against_what: str, mark: str,
+                  of: str = "night", notes: dict[str, list[str]] | None = None) -> None:
+    """The rows of a comparison of his own days or nights
+    (``nightafter.Compared``): per measure its name, the average of the
+    first group, and what the difference is in a sentence
+    (``nightafter.verdict``). When no measure has enough on both sides yet,
+    "Too early to tell" is said once above the rows and not under each.
+    ``notes``: more lines under a measure, by its key (a slope)."""
+    from nutrition import nightafter
+    early = bool(rows) and not any(c.enough for c in rows)
+    with ui.column().classes("w-full gap-0").mark(mark):
+        if early:
+            most = max(rows, key=lambda c: (c.after, c.against))
+            ui.label(nightafter.verdict(most, after_what, against_what, of)).classes(
+                "text-sm").style("padding:2px 0 8px")
+        for c in rows:
+            with ui.column().classes("w-full gap-0").style(
+                    f"padding:9px 0;border-top:1px solid {theme.LINE}"):
+                with ui.row().classes("items-baseline w-full no-wrap gap-3"):
+                    ui.label(c.label).classes("text-sm font-medium").style(
+                        "flex:1;min-width:0")
+                    if c.mean_after is not None:
+                        ui.label(nightafter.amount(c.key, c.mean_after)).classes(
+                            "ph-num text-sm").style("white-space:nowrap")
+                        if c.unit:
+                            ui.label(c.unit).classes("ph-muted text-xs")
+                if not early:
+                    ui.label(nightafter.verdict(c, after_what, against_what, of)).classes(
+                        "ph-muted text-xs")
+                for line in (notes or {}).get(c.key, []):
+                    if line:
+                        ui.label(line).classes("ph-muted text-xs")
+
+
 def _workout_when(start_local: str, today: date) -> str:
     """ "today 09:42", "yesterday 18:04", "Tue 18:04"."""
     try:

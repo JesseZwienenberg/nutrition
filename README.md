@@ -273,6 +273,16 @@ everything else.
   rate per night with a 7-night average; and **Nights** lists them. Pick 7, 30
   or 90 nights or everything. The stages and the score are the watch's own
   estimates; the page shows them and draws no conclusion.
+  **Food and sleep** (over every night) sets two things side by side. *A late
+  last bite*: the nights after eating within two hours of falling asleep
+  against the nights after an earlier last bite, on sleep, sleep score, heart
+  rate in the night, HRV and resting heart rate. *The day after a short night*:
+  what you ate (calories, carbs, sugar, fat) after a night under 6 h 30 against
+  the days after a longer one. Each says "too early to tell" until there are
+  three on each side, and "no clear difference" when the 95% interval includes
+  none; a change per hour or per 100 kcal is added only when it is a clear one.
+  Only food logged with a time on a fully logged day counts, and nights after
+  an evening with a drink are left out.
 - **Activities** — every sport your watch recorded. Per sport: how often, the
   average duration, heart rate and calories, when you last did it, and how you
   said you felt (the one tap after a workout); for swims also your fastest

@@ -68,6 +68,7 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
 nutrition/sleep.py       the Sleep page's sums: averages, clock times across midnight, stages, a moving average  pure
+nutrition/foodsleep.py   food against sleep: a late last bite and the night, a short night and the next day's food  pure
 nutrition/activities.py  the Activities page's sums: per sport, side by side, sessions that stand out  pure
 nutrition/nightafter.py  the night after a sport, and after late against early training: groups, intervals  pure
 nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
@@ -765,6 +766,22 @@ What the tests are:
   series, so its tooltip has a `":formatter"` (see the silent-series pitfall). The
   today it counts from is `clock.calendar_today()`, like everything of the watch. It
   shows and never judges. Tests: `tests/test_sleep.py`.
+  **Food and sleep (24 December)** on that page (`foodsleep.py`, pure; two more queries:
+  `db.timed_entries`, entries with a time on fully logged days, and
+  `daily_totals_range`): `evenings` gives each night its `gap_h` (last bite to
+  `start_local`, through `eaten_moment`, which puts a bite after midnight on the next
+  morning with `clock.day_hours`) and `late_kcal` (eaten in the last `LATE_HOURS`, 2);
+  `late_dinners` compares late against early on `NIGHT_MEASURES`; `days_after` and
+  `short_nights` set the food of the day he woke up against the night's length
+  (`SHORT_HOURS`, 6.5; never today). Nights after a drink are left out of the first.
+  `eaten_at` is the start of eating (Jesse, 23 December), and the page says so.
+  **Comparisons share their code:** `nightafter.compare(a, b, measures)` and
+  `verdict(..., of="day")` give the rows ("Too early to tell" / "No clear difference" /
+  the difference with its interval), `ui.compared_rows` draws them (too early is said
+  once per group; `notes` adds a line under a measure), and `alcoholcurve.slope` a change
+  per step, which a page shows only when it is clear (five sentences per number was a
+  wall of text on a phone). A new analysis of his days uses these. Tests:
+  `tests/test_foodsleep.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels

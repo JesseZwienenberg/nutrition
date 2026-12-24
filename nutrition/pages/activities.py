@@ -229,29 +229,6 @@ def _records(rows: list[dict], today: date) -> None:
            "workout (4 or 5).").style("margin-left:4px")
 
 
-def _compared(rows: list[nightafter.Compared], after_what: str, against_what: str,
-              mark: str) -> None:
-    early = bool(rows) and not any(c.enough for c in rows)
-    with ui.column().classes("w-full gap-0").mark(mark):
-        if early:           # said once, not under every number
-            most = max(rows, key=lambda c: (c.after, c.against))
-            ui.label(nightafter.verdict(most, after_what, against_what)).classes(
-                "text-sm").style("padding:2px 0 8px")
-        for c in rows:
-            with ui.column().classes("w-full gap-0").style(
-                    f"padding:9px 0;border-top:1px solid {theme.LINE}"):
-                with ui.row().classes("items-baseline w-full no-wrap gap-3"):
-                    ui.label(c.label).classes("text-sm font-medium").style(
-                        "flex:1;min-width:0")
-                    if c.mean_after is not None:
-                        ui.label(nightafter.amount(c.key, c.mean_after)).classes(
-                            "ph-num text-sm").style("white-space:nowrap")
-                        if c.unit:
-                            ui.label(c.unit).classes("ph-muted text-xs")
-                if not early:
-                    _small(nightafter.verdict(c, after_what, against_what))
-
-
 def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, float],
                  since: str) -> None:
     """Sleep, sleep score, HRV and resting heart rate the night after each
@@ -273,7 +250,7 @@ def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, fl
                f'{"s" if len(groups["sports"][key]) != 1 else ""} after {name}, '
                f'{rest} after a rest day. The number is the average after {name}.'
                ).style("margin-bottom:6px")
-        _compared(nightafter.compare(groups["sports"][key], groups["rest"]),
+        app_ui.compared_rows(nightafter.compare(groups["sports"][key], groups["rest"]),
                   f"after {name}", "after a rest day", "night-after-sport")
 
     def pick(key: str) -> None:
@@ -311,7 +288,7 @@ def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, fl
                    f'{len(groups["early"])} after training that ended earlier. The '
                    'number is the average after late training.').style(
                 "margin:2px 0 6px")
-            _compared(nightafter.compare(groups["late"], groups["early"]),
+            app_ui.compared_rows(nightafter.compare(groups["late"], groups["early"]),
                       "after late training", "after earlier training", "night-after-late")
     left_out = groups["with_a_drink"]
     _small("Over every night that counts, not the period picked above. A night is "

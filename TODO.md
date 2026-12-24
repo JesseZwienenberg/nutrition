@@ -242,14 +242,15 @@ short bike rides to the supermarket). Each step is its own PR.
      own nights.~~ Done (20 December): "The night after" on the Alcohol page,
      over every night the watch has. It says "too early to tell" until there
      are 3 nights after a drink and 3 after none.
-   - Caffeine as a nutrient (a migration), then the hour after which coffee
-     costs him sleep.
-   - Late dinners: the last bite and the size of dinner against the night's
-     heart rate.
+   - ~~Caffeine as a nutrient (a migration), then the hour after which coffee
+     costs him sleep.~~ Dropped (24 December): Jesse doesn't drink coffee.
+   - ~~Late dinners: the last bite and the size of dinner against the night's
+     heart rate.~~ Done (24 December): "A late last bite" on the Sleep page.
    - Eating back workouts: what share of a hard day's burn shows up in the
      next day's food.
    - Moving less after hard days: steps and everyday movement the day after.
-   - Short nights against the next day's food.
+   - ~~Short nights against the next day's food.~~ Done (24 December): "The
+     day after a short night" on the Sleep page.
    - Fuel before a session: carbs and hours since the last meal before each
      workout, against how it went (running pace at the same heart rate,
      HYROX time, padel results).

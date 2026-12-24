@@ -1636,6 +1636,28 @@ class NutritionDB:
                 ORDER BY e.day DESC, e.created_at ASC, e.id ASC""",
             (start, end))
 
+    def timed_entries(self, start: str, end: str) -> list[dict]:
+        """What he ate *with a time* from ``start`` to ``end``: ``day``,
+        ``eaten_at`` ("HH:MM", when he started eating), ``energy_kcal``,
+        ``carbs_g`` and ``protein_g`` per entry, in no particular order.
+        Days marked "not fully logged" are left out (the bite that matters
+        may be the one not logged), and an entry without a time is never
+        given one. One query; for the analyses that set food against the
+        watch by the hour (foodsleep.py)."""
+        def total(key: str) -> str:
+            return f"COALESCE(ct.{key}, nt.{key}, f.{key} * e.grams / 100.0) AS {key}"
+        return self.db.query(
+            f"""{self._override_ctes()}
+                SELECT e.day, e.eaten_at, {total("energy_kcal")},
+                       {total("carbs_g")}, {total("protein_g")}
+                FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
+                WHERE e.day BETWEEN ? AND ? AND e.planned = 0
+                  AND e.eaten_at IS NOT NULL
+                  AND e.day NOT IN (SELECT day FROM day_flags WHERE partial = 1)""",
+            (start, end))
+
     def recent_log_days(self, on_or_before: str, limit: int) -> list[str]:
         """Up to ``limit`` most recent days (on or before ``on_or_before``)
         that have any actual (non-planned) log entries, newest first — lets
