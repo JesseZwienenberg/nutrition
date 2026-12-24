@@ -951,9 +951,12 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   and widths often as strings; `importer._ah_nutrition` reads them (the old label walk
   found nothing there, so imports came without values).
   That details address (`detail/v4/fir`) is reported to answer 404 since early November
-  2026 (gwillem/appie-go, pull request 35); AH's app reads products with GraphQL now, as
-  `_ah_extras` does. Not checked against AH from here (its API was not reachable on 24
-  December); if so, labels through `get_product_details` come back empty.
+  2026 (gwillem/appie-go, pull request 35). So `importer._ah_details` asks AH's GraphQL
+  first, as its app does, and puts the answer in the older shape (what reads details
+  stays as it is); the older address is only the fallback. Never call
+  `get_product_details` for AH directly. A nutrition table that does not say per how much
+  it is, is left out. Built from others' code and a copy of AH's schema, not checked
+  against AH (not reachable on 24 December): the log lines "[import] ah ..." say what fails.
   Jumbo's app API hangs or is gone. Supermarkets' product pages can be read by Claude's
   web fetch (16 December); whether they let Cloud Run in is not known. DekaMarkt's pages
   are not where the list says, and Lidl has none.

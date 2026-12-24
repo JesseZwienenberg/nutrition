@@ -395,7 +395,8 @@ def import_product(source: str, product_id: str, title: str = "", brand: str = "
                           product_id=product_id, image=image)
     try:
         conn = _connector(source)
-        details = conn.get_product_details(product_id)
+        details = (_ah_details(conn, product_id) if source == "ah"
+                   else conn.get_product_details(product_id))
     except Exception as exc:  # noqa: BLE001
         _CONNECTORS.pop(source, None)
         reason = _describe(exc)
@@ -416,6 +417,138 @@ def import_product(source: str, product_id: str, title: str = "", brand: str = "
         result.warnings.append(
             "No nutrition fields were found for this product — please fill them in.")
     return result
+
+
+# --- Albert Heijn's products, as its app reads them now ---------------------------
+# With GraphQL. The older details address (supermarktconnector's get_product_details)
+# is reported gone since November 2026 (gwillem/appie-go, pull request 35, where these
+# headers and the price and nutrient fields come from; the other fields are in its copy
+# of AH's schema). Two queries, so that a field AH drops from the label does not take
+# the portion and price of a scan with it.
+_AH_GRAPHQL = "https://api.ah.nl/graphql"
+_AH_CLIENT = {"x-client-name": "appie-ios", "x-client-version": "9.28"}
+_AH_EXTRAS = """query Product($id: Int!) {
+  product(id: $id) {
+    id salesUnitSize
+    priceV2 { now { amount } was { amount } }
+    tradeItem { contents { servingSize } }
+  }
+}"""
+_AH_DETAILS = """query Product($id: Int!) {
+  product(id: $id) {
+    id title brand salesUnitSize
+    priceV2 { now { amount } was { amount } }
+    imagePack { large { url width height } medium { url width height } }
+    tradeItem {
+      contents { servingSize }
+      nutritions { basisQuantity preparationState nutrients { type value } }
+    }
+  }
+}"""
+
+
+def _ah_product(conn, product_id, query: str) -> dict:
+    """AH's answer to one of the queries above. Raises when there is none."""
+    from supermarktconnector.ah import HEADERS
+    token = conn._access_token["access_token"]
+    r = requests.post(_AH_GRAPHQL,
+                      headers={**HEADERS, **_AH_CLIENT, "Authorization": f"Bearer {token}"},
+                      json={"query": query, "variables": {"id": int(product_id)}},
+                      timeout=5)
+    r.raise_for_status()
+    answer = r.json()
+    if answer.get("errors"):
+        print(f"[import] ah product {product_id}: {str(answer['errors'])[:300]}")
+    product = (answer.get("data") or {}).get("product")
+    if not product:
+        raise LookupError("no product in Albert Heijn's answer")
+    return product
+
+
+def _ah_price(product: dict) -> float | None:
+    """The usual price: what it was before an offer, else what it is."""
+    prices = product.get("priceV2") or {}
+    return next((p for p in (_num((prices.get(when) or {}).get("amount"))
+                             for when in ("was", "now")) if p), None)
+
+
+def _extras_of(product: dict) -> dict:
+    return {"serving_grams": _portion(_first_key(product.get("tradeItem"), ("servingSize",))),
+            **_priced(_ah_price(product),
+                      package_grams(str(product.get("salesUnitSize") or "")))}
+
+
+def _ah_extras(conn, product_id) -> dict:
+    """``{"serving_grams", "price", "price_grams"}`` of an Albert Heijn product:
+    one portion, and its usual price (not an offer) for the package. 0 for what
+    AH does not say, all 0 when it does not answer. Never raises: the rest of
+    the scan goes on without."""
+    try:
+        return _extras_of(_ah_product(conn, product_id, _AH_EXTRAS))
+    except Exception as exc:  # noqa: BLE001
+        print(f"[import] ah extras {product_id} failed: {_describe(exc)}")
+        return _extras_of({})
+
+
+_AMOUNT = re.compile(r"(\d+(?:[.,]\d+)*)\s*(kJ|kcal|mg|g)\b", re.I)
+
+
+def _amounts(said) -> list[tuple[float, str]]:
+    """"1.690 kJ (399 kcal)" -> [(1690, "kj"), (399, "kcal")], "2,9 g" -> [(2.9, "g")].
+    A dot before three digits is a thousand in kJ, kcal and mg ("1.690 kJ"), but
+    not in grams ("1.125 g") or after a 0."""
+    found = []
+    for number, unit in _AMOUNT.findall(str(said or "")):
+        unit = unit.lower()
+        if unit != "g" and re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", number):
+            number = number.replace(".", "")
+        value = _num(number)
+        if value is not None:
+            found.append((value, unit))
+    return found
+
+
+def _ah_headers(product: dict) -> list[dict]:
+    """AH's nutrition tables in the shape ``_ah_label`` reads. One that does not
+    say per how much it is, is left out: its numbers would be a guess."""
+    headers = []
+    for table in (product.get("tradeItem") or {}).get("nutritions") or []:
+        basis = re.search(r"\d+(?:[.,]\d+)?", str(table.get("basisQuantity") or ""))
+        if not basis:
+            print(f"[import] ah label of {product.get('id')} without a basis: "
+                  f"{table.get('basisQuantity')!r}")
+            continue
+        state = str(table.get("preparationState") or "").strip().upper()
+        headers.append({
+            "nutrientBasisQuantity": {"value": basis.group().replace(",", ".")},
+            "preparationStateCode": {"value": "UNPREPARED" if state.startswith(
+                ("UNPREP", "ONBER")) else state},
+            "nutrientDetail": [
+                {"nutrientTypeCode": {"value": line.get("type")},
+                 "quantityContained": [{"value": value, "measurementUnitCode": {"value": unit}}
+                                       for value, unit in _amounts(line.get("value"))]}
+                for line in table.get("nutrients") or []]})
+    return headers
+
+
+def _ah_details(conn, product_id) -> dict:
+    """An Albert Heijn product's details: from GraphQL, put in the shape of the
+    older address so that everything that reads those stays as it is (with the
+    portion and price as ``extras``), else from that older address. Raises
+    what the older one raises when neither answers."""
+    try:
+        product = _ah_product(conn, product_id, _AH_DETAILS)
+        return {"productCard": {"webshopId": str(product_id), "title": product.get("title"),
+                                "brand": product.get("brand"),
+                                "salesUnitSize": product.get("salesUnitSize"),
+                                "priceBeforeBonus": _ah_price(product),
+                                "images": product.get("imagePack") or []},
+                "tradeItem": {"nutritionalInformation": {
+                    "nutrientHeaders": _ah_headers(product)}},
+                "extras": _extras_of(product)}
+    except Exception as exc:  # noqa: BLE001
+        print(f"[import] ah details {product_id} failed: {_describe(exc)}")
+    return conn.get_product_details(product_id) or {}
 
 
 # --- a shop's product page ------------------------------------------------------
@@ -534,7 +667,7 @@ def shop_page(url: str) -> dict:
         return {**_NOTHING, "error": "not a product page of Albert Heijn"}
     source, product_id = "ah", known.group(1)
     try:
-        details = _connector(source).get_product_details(product_id)
+        details = _ah_details(_connector(source), product_id)
     except Exception as exc:  # noqa: BLE001
         _CONNECTORS.pop(source, None)
         reason = _describe(exc)
@@ -582,7 +715,7 @@ def ah_products(query: str, limit: int = AH_DETAILS) -> dict:
 
     def details(product: dict):
         try:
-            return conn.get_product_details(product["webshopId"])
+            return _ah_details(conn, product["webshopId"])
         except Exception as exc:  # noqa: BLE001
             print(f"[import] ah details {product['webshopId']} failed: {_describe(exc)}")
             return None
@@ -996,48 +1129,6 @@ def _ah_hit(raw) -> dict | None:
     return None
 
 
-# The portion ("Portiegrootte" on ah.nl) is not in AH's answer to a barcode, and the
-# price may not be. Its app reads both with GraphQL; the older details address
-# (get_product_details) is reported gone since November 2026 (gwillem/appie-go,
-# pull request 35, where these fields and headers come from too).
-_AH_GRAPHQL = "https://api.ah.nl/graphql"
-_AH_CLIENT = {"x-client-name": "appie-ios", "x-client-version": "9.28"}
-_AH_EXTRAS = """query Product($id: Int!) {
-  product(id: $id) {
-    id salesUnitSize
-    priceV2 { now { amount } was { amount } }
-    tradeItem { contents { servingSize } }
-  }
-}"""
-
-
-def _ah_extras(conn, product_id) -> dict:
-    """``{"serving_grams", "price", "price_grams"}`` of an Albert Heijn product:
-    one portion, and its usual price (not an offer) for the package. 0 for what
-    AH does not say, all 0 when it does not answer. Never raises: the rest of
-    the scan goes on without."""
-    try:
-        from supermarktconnector.ah import HEADERS
-        token = conn._access_token["access_token"]
-        r = requests.post(_AH_GRAPHQL,
-                          headers={**HEADERS, **_AH_CLIENT, "Authorization": f"Bearer {token}"},
-                          json={"query": _AH_EXTRAS, "variables": {"id": int(product_id)}},
-                          timeout=5)
-        r.raise_for_status()
-        answer = r.json()
-        if answer.get("errors"):
-            print(f"[import] ah extras {product_id}: {str(answer['errors'])[:300]}")
-        product = (answer.get("data") or {}).get("product") or {}
-        prices = product.get("priceV2") or {}
-        price = next((p for p in (_num((prices.get(when) or {}).get("amount"))
-                                  for when in ("was", "now")) if p), None)
-        return {"serving_grams": _portion(_first_key(product, ("servingSize",))),
-                **_priced(price, package_grams(str(product.get("salesUnitSize") or "")))}
-    except Exception as exc:  # noqa: BLE001
-        print(f"[import] ah extras {product_id} failed: {_describe(exc)}")
-        return {"serving_grams": 0.0, "price": 0.0, "price_grams": 0.0}
-
-
 def ah_by_barcode(code: str, *, label: bool = True) -> ImportResult:
     """The product behind a barcode at Albert Heijn, from its app API: the
     exact product with that barcode (AH's own scanner look-up), never one
@@ -1064,7 +1155,7 @@ def ah_by_barcode(code: str, *, label: bool = True) -> ImportResult:
     details = {}
     if label:
         try:
-            details = conn.get_product_details(hit["webshopId"]) or {}
+            details = _ah_details(conn, hit["webshopId"])
         except Exception as exc:  # noqa: BLE001 - the hit still has the name and the price
             print(f"[import] ah details {hit['webshopId']} failed: {_describe(exc)}")
     shop, found = shop_details(details), shop_details(hit)
@@ -1073,7 +1164,8 @@ def ah_by_barcode(code: str, *, label: bool = True) -> ImportResult:
     result.name = shop["name"] or shop_name(str(hit.get("title") or ""))
     result.brand = str(card.get("brand") or hit.get("brand") or shop["brand"] or "")
     result.image = shop["image"] or found["image"]
-    extras = _ah_extras(conn, hit["webshopId"])
+    extras = (details.get("extras") or _extras_of({})) if label else _ah_extras(
+        conn, hit["webshopId"])
     priced = next((p for p in (extras, shop, found) if p["price"]), found)
     result.price, result.price_grams = priced["price"], priced["price_grams"]
     result.serving_grams = extras["serving_grams"]
