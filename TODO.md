@@ -229,8 +229,10 @@ short bike rides to the supermarket). Each step is its own PR.
    14 days with a number. Also on the page: training per sport, burned and
    eaten per day, the workouts of two weeks and the last seven nights. One
    page for now; sleep or training get their own when there is more to show.
-5. **The watch in the monthly review**: sleep, HRV, resting heart rate,
-   training per sport and steps join the facts.
+5. ~~**The watch in the monthly review**: sleep, HRV, resting heart rate,
+   training per sport and steps join the facts.~~ Done (25 December). **Not
+   yet seen:** a review by the real model with the watch in it; the first is
+   December's, written at the first visit in January.
 6. **Analyses, later, each its own PR:**
    - ~~Blood alcohol in promille through a night, from the drinks' own times,
      the food around them and his body.~~ Done (20 December): "In your blood"

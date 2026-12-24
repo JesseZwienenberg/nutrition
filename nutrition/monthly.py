@@ -17,7 +17,8 @@ import statistics
 from datetime import date, timedelta
 
 from . import body, clock, day_notes, daytypes, experiments, levers, mealtimes
-from . import planner, settings
+from . import garmin_sync, planner, settings, trainingfood
+from . import sleep as sleep_sums
 from .db import NutritionDB
 from .nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
 
@@ -312,6 +313,111 @@ def _block(db: NutritionDB, m: Month, goals: dict, before: Month | None) -> dict
     return out
 
 
+# --- the watch ----------------------------------------------------------------------
+MIN_NIGHTS = 3            # nights (or days) of the watch in a month to compare it
+
+
+class Watch:
+    """Everything the watch recorded, loaded once (three queries, no raw
+    records) for the blocks of both months."""
+
+    def __init__(self, db: NutritionDB, today: date):
+        self.nights = db.nights()
+        self.days = db.watch_days()
+        self.workouts = db.all_workouts()
+        self.since = garmin_sync.count_from(db)
+        self.today = today.isoformat()
+        first = [rows[0]["day"] for rows in (self.nights, self.days) if rows]
+        self.first_day = min(first) if first else None
+
+    def of(self, rows: list[dict], m: "Month") -> list[dict]:
+        return [r for r in rows if m.start <= r["day"] <= m.end]
+
+    def values(self, m: "Month", key: str) -> list[float]:
+        rows = self.days if key in ("steps", "active_kcal") else self.nights
+        return [float(r[key]) for r in self.of(rows, m) if r.get(key) is not None]
+
+
+def _mean(values: list[float], digits: int = 1):
+    return _r(statistics.fmean(values), digits) if values else None
+
+
+def _watch(w: Watch, m: Month) -> dict | None:
+    """What the watch recorded in a month: how much of the month it covers,
+    sleep (a night is filed under the day he woke up), overnight HRV, resting
+    heart rate, movement and training. None when it recorded nothing then.
+    Training counts from "Count activities from"; before it, a day without a
+    workout is not known to be a rest day."""
+    nights, days = w.of(w.nights, m), w.of(w.days, m)
+    workouts = [x for x in w.of(w.workouts, m) if x["day"] >= w.since]
+    if not nights and not days and not workouts:
+        return None
+    out: dict = {"covers": {
+        "nights": len([n for n in nights if n.get("sleep_s")]),
+        "days": len([d for d in days if d.get("steps") is not None]),
+        "the_watch_first_recorded_on": w.first_day}}
+    s = sleep_sums.summary(nights)
+    if s["nights"]:
+        hours = [n["sleep_s"] / 3600 for n in nights if n.get("sleep_s")]
+        out["sleep"] = {
+            "mean_hours": _r(statistics.fmean(hours)),
+            "shortest_hours": _r(min(hours)), "longest_hours": _r(max(hours)),
+            "mean_sleep_score": _r(s["avg_score"], 0),
+            "usually_asleep_at": (sleep_sums.clock_time(s["asleep"])
+                                  if s["asleep"] is not None else None),
+            "usually_awake_at": (sleep_sums.clock_time(s["awake"])
+                                 if s["awake"] is not None else None),
+            "falls_asleep_within_minutes_of_that_on_two_nights_in_three":
+                _r(s["asleep_spread_min"], 0)}
+    if (hrv := _mean(w.values(m, "hrv"), 0)) is not None:
+        out["mean_overnight_hrv_ms"] = hrv
+    if (resting := _mean(w.values(m, "resting_hr"), 0)) is not None:
+        out["mean_resting_heart_rate"] = resting
+    if days:
+        out["movement"] = {"mean_steps": _mean(w.values(m, "steps"), 0),
+                           "mean_active_kcal": _mean(w.values(m, "active_kcal"), 0)}
+    kind = trainingfood.kinds(days, workouts, max(w.since, m.start), w.today)
+    training = {"counted_from": w.since or None, "sessions": len(workouts),
+                "hours": _r(sum(x.get("duration_s") or 0 for x in workouts) / 3600),
+                "training_days": sum(1 for k in kind.values() if k == "training"),
+                "rest_days": sum(1 for k in kind.values() if k == "rest"),
+                "per_sport": []}
+    by_sport: dict[str, list[dict]] = {}
+    for x in workouts:
+        by_sport.setdefault(x.get("type_key") or "other", []).append(x)
+    for sport, rows in sorted(by_sport.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        rated = [x["rating"] for x in rows if x.get("rating") is not None]
+        timed = [x for x in rows if x.get("avg_hr") is not None and x.get("duration_s")]
+        seconds = sum(x["duration_s"] for x in timed)
+        training["per_sport"].append({
+            "sport": sport.replace("_", " "), "sessions": len(rows),
+            "hours": _r(sum(x.get("duration_s") or 0 for x in rows) / 3600),
+            "mean_heart_rate": (_r(sum(x["avg_hr"] * x["duration_s"] for x in timed)
+                                   / seconds, 0) if seconds else None),
+            "how_he_felt_1_to_5": _mean([float(r) for r in rated]),
+            "sessions_he_rated": len(rated)})
+    if workouts or kind:
+        out["training"] = training
+    return out
+
+
+WATCH_CHANGES = [("sleep_hours", "sleep_s", 1 / 3600, 1), ("sleep_score", "score", 1, 0),
+                 ("overnight_hrv_ms", "hrv", 1, 0),
+                 ("resting_heart_rate", "resting_hr", 1, 0), ("steps", "steps", 1, 0)]
+
+
+def _watch_changes(w: Watch, before: Month, now: Month) -> dict:
+    """This month minus the month before for the watch's numbers; a number
+    with fewer than ``MIN_NIGHTS`` nights (or days) in either month is left out."""
+    out = {}
+    for name, key, scale, digits in WATCH_CHANGES:
+        a = [v * scale for v in w.values(before, key)]
+        b = [v * scale for v in w.values(now, key)]
+        if min(len(a), len(b)) >= MIN_NIGHTS and (found := difference(a, b, digits)):
+            out[name] = found
+    return out
+
+
 def _goals(goals: dict) -> dict:
     out = {}
     for key, g in goals.items():
@@ -361,6 +467,13 @@ def facts(db: NutritionDB, today: date, subject: dict) -> dict:
     else:
         out["the_month_before"] = (f"Not compared: {label(previous(month))} has "
                                    f"{len(before.days)} fully logged days.")
+    watch = Watch(db, today)
+    if (recorded := _watch(watch, now)) is not None:
+        out["this_month"]["the_watch"] = recorded
+        if compared and (earlier := _watch(watch, before)) is not None:
+            out["the_month_before"]["the_watch"] = earlier
+            if (moved := _watch_changes(watch, before, now)):
+                out["change_from_the_month_before"]["the_watch"] = moved
     if (moves := _moves_the_grade([before, now] if compared else [now], goals)):
         out["what_moves_the_grade"] = moves
     out["his_goals"] = _goals(goals)
