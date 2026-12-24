@@ -928,6 +928,7 @@ _NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
         ("weight", "monitor_weight", "/weight", "Weight"),
         ("body", "monitor_heart", "/body", "Body"),
         ("activities", "directions_run", "/activities", "Activities"),
+        ("sleep", "bedtime", "/sleep", "Sleep"),
         ("experiments", "science", "/experiments", "Experiments"),
         ("settings", "settings", "/settings", "Settings")]
 # Phones get a bar at the bottom instead: four labelled tabs, and everything
@@ -943,6 +944,7 @@ _MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
          ("monitor_weight", "Weight", "/weight"),
          ("monitor_heart", "Body", "/body"),
          ("directions_run", "Activities", "/activities"),
+         ("bedtime", "Sleep", "/sleep"),
          ("science", "Experiments", "/experiments"),
          ("settings", "Settings", "/settings")]
 

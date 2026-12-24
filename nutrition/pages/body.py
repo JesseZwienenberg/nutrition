@@ -329,4 +329,7 @@ def render(db: NutritionDB) -> None:
             _workouts(db, watch["workouts"], today, since, content.refresh)
             _section("Sleep")
             _nights(watch, today)
+            ui.link("Every night, and when you slept", "/sleep").classes(
+                "text-sm").style(f"color:{theme.PRIMARY};margin-left:4px").mark(
+                "to-sleep")
         content()

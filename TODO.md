@@ -52,6 +52,7 @@ to be checked on the phone adds its item here, not under its own section.
 - [ ] **How strong did you feel?** after your next workout (not padel, not a walk): does the question come by itself once the watch has synced, on the page you are on or the next one you open? Tap an answer and see the heart rate and calories appear; try **Skip** on another one, and **Later** (it should stay away for an hour).
 
 - [ ] **The night after** on the Activities page, once there are a few nights after sport and after rest days: do the nights per sport look right, and are the evenings with a drink left out?
+- [ ] **The Sleep page** (More → Sleep): do the times you fell asleep and woke up match Garmin Connect (also a night that started after midnight), and do the three charts read well on your phone?
 - [ ] **The Activities page** (More → Activities): do the sports, times and heart rates match Garmin Connect, is padel named "Padel", and does the page read well on your phone with your real numbers?
 
 ### The quick-log page, offline

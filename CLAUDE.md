@@ -67,6 +67,7 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
                          from it: change the logo there, run the script, commit the PNGs   pure
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
+nutrition/sleep.py       the Sleep page's sums: averages, clock times across midnight, stages, a moving average  pure
 nutrition/activities.py  the Activities page's sums: per sport, side by side, sessions that stand out  pure
 nutrition/nightafter.py  the night after a sport, and after late against early training: groups, intervals  pure
 nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
@@ -753,6 +754,17 @@ What the tests are:
   group), and a difference is only called one when its interval leaves zero out. It
   is over every night, not the range picked on the page. Tests:
   `tests/test_nightafter.py`.
+- **The Sleep page (24 December)** (`pages/sleep.py`, `/sleep`): one query
+  (`db.nights()`: a night under the day he woke up, with stages, score, `start_local`
+  and `end_local`, HRV and resting heart rate), the sums in `sleep.py` (pure), and a tap
+  on a range or a measure asks nothing. Clock times are averaged as hours since noon
+  (`since_noon`), so 23:30 and 00:30 average to midnight; how regular they are is a
+  standard deviation, said only from `MIN_FOR_SPREAD` (5) nights. A number a night lacks
+  is left out of that average, never 0. `moving_average` goes by the calendar (a missed
+  night is a gap). The "When you slept" chart is a stacked bar with a transparent first
+  series, so its tooltip has a `":formatter"` (see the silent-series pitfall). The
+  today it counts from is `clock.calendar_today()`, like everything of the watch. It
+  shows and never judges. Tests: `tests/test_sleep.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels

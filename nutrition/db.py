@@ -2093,12 +2093,14 @@ class NutritionDB:
 
     def nights(self) -> list[dict]:
         """Every night the watch has anything of, oldest first, under the day
-        he woke up: ``sleep_s``, ``score`` (Garmin's, 0 to 100),
+        he woke up: ``sleep_s``, the stages (``deep_s``, ``light_s``,
+        ``rem_s``, ``awake_s``), ``score`` (Garmin's, 0 to 100),
         ``start_local`` and ``end_local`` (when he fell asleep and woke, his
-        own clock), ``hrv`` (ms) and ``resting_hr``; any can be None. One
-        query, no raw records."""
+        own clock), ``avg_hr``, ``awake_count``, ``hrv`` (ms) and
+        ``resting_hr``; any can be None. One query, no raw records."""
         return self.db.query(
-            "SELECT x.day, s.sleep_s, s.score, s.start_local, s.end_local, "
+            "SELECT x.day, s.sleep_s, s.deep_s, s.light_s, s.rem_s, s.awake_s, "
+            "s.score, s.start_local, s.end_local, s.avg_hr, s.awake_count, "
             "h.last_night_avg AS hrv, d.resting_hr "
             "FROM (SELECT day FROM garmin_sleep UNION SELECT day FROM garmin_hrv) x "
             "LEFT JOIN garmin_sleep s ON s.day = x.day "
