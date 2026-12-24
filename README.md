@@ -319,7 +319,9 @@ Open the online version in Chrome, then menu → **Add to home screen** (or
 switch to another app and come back within two minutes, the page carries on
 where it was (`NUTRITION_RECONNECT_SECONDS`, default 120). If the connection
 is gone, the page turns grey behind a "Not connected" card until it is back,
-so you never tap on a page that isn't listening.
+so you never tap on a page that isn't listening. After a longer absence the
+online version loads the page again by itself as soon as you return, so there
+is no need to close the app and open it again.
 
 The back gesture goes to the page you were on before. The page the app
 opened on (Today, or Weight from its shortcut) has none, so there back goes
@@ -1059,7 +1061,7 @@ The one-time setup is described in the hub repo: `deploy/GO_ONLINE.md`.
 Online, the app starts with `python -m nutrition.serve`. That is the same app
 plus one safeguard: a tab left alone for 20 minutes (`IDLE_MINUTES`) moves to a
 small "Paused" page, so a forgotten tab doesn't keep the server running. One
-tap brings you back. On your PC nothing changes: `run.bat` works as before.
+tap, or coming back to the tab, brings you back. On your PC nothing changes: `run.bat` works as before.
 
 To see what the online version does, open the **Actions** tab of the repo on
 GitHub (a red cross means the tests or the deploy failed, and nothing changed

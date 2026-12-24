@@ -1002,8 +1002,13 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
 - **A lost connection covers the page** (`theme._CONNECTION_SCRIPT`, `#ph-offline`), and
   a tab that was hidden for more than 15 s reconnects on purpose when it comes back,
   because a phone can drop the socket without the page noticing. NiceGUI's own
-  "Connection lost" note is hidden. Do not add a second reconnect elsewhere; the one in
-  `core/idle.py` only acts when the socket already knows it is disconnected.
+  "Connection lost" note is hidden. That is the only place that reconnects.
+- **Back from the background, online** (`core/idle.py`, 24 December; Jesse was quicker
+  closing and reopening the app). A page that slept longer than the server can have kept
+  it (`gone_after_ms`) loads again at once; one away for over a minute gets 4 s to
+  reconnect, then loads again. Never reload on a timer without giving the previous one
+  time to finish: each `location.reload()` throws the one under way away, and every 5 s
+  meant never on a slow start. `window.phReloading` keeps the reconnect out of the way.
 - **Back is the browser's history.** Every page is a page load of its own, so back goes to
   the page before. A page with no page of the app before it goes Home
   (`theme.BACK_HOME_SCRIPT`, also on `/paused`; touch screens only, since on a computer Esc
@@ -1025,8 +1030,8 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   not prove the phone. The quick page keeps the phone's own back.
 - **`ui.number(min=…, max=…)` clamps without telling.** A typo of 804 kg became 400 and
   was saved. Validate in Python and show a message instead (see `pages/weight.py`).
-- **Reconnecting by hand needs the message id.** `core/idle.py` reconnects the socket when
-  the tab becomes visible again; it must set `socket.io.opts.query.next_message_id` first,
+- **Reconnecting by hand needs the message id.** `theme._CONNECTION_SCRIPT` reconnects the
+  socket when the tab becomes visible again; it must set `socket.io.opts.query.next_message_id` first,
   or the server answers "outbox rewind failed" and the page reloads.
 - **CSS `!important` cannot beat Quasar's** (its rules sit in a cascade layer that wins).
   To recolour Quasar, set its colours with `ui.colors(...)` (see `theme.apply_theme`).

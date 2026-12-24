@@ -12,7 +12,7 @@ from nutrition.core import idle
 def main() -> None:
     from nutrition import main as app  # opens the database and registers the pages
 
-    idle.install()
+    idle.install(keep_seconds=app.RECONNECT_SECONDS)
     app.main()
 
 

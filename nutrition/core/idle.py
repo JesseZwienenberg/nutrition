@@ -9,7 +9,9 @@ where you were.
 
 The same script also reloads a page whose connection has been lost for a while
 (after a new version was deployed, or once the Google sign-in needs a refresh),
-instead of leaving a "connection lost" message on screen.
+instead of leaving a "connection lost" message on screen. And a page that slept
+on the phone for longer than the server keeps pages is loaded again the moment
+it is back on screen, the way closing and opening the app would.
 
 Locally ``IDLE_MINUTES`` is not set, so nothing changes there.
 """
@@ -26,6 +28,20 @@ from nutrition.core import theme
 PAUSED_PATH = "/paused"
 CHECK_EVERY_MS = 5_000
 RELOAD_AFTER_LOST_MS = 20_000
+KEEP_SECONDS = 120          # how long the server keeps a page without a connection (main.RECONNECT_SECONDS)
+AWAY_MS = 60_000            # away this long: the page gets RETURN_MS to reconnect, not RELOAD_AFTER_LOST_MS
+RETURN_MS = 4_000
+RETRY_MS = 12_000            # a reload that hangs is tried again after this long, then twice as long, ...
+#                             (not under 10 s: that is how long Chrome takes to give up on a dead connection)
+
+
+def gone_after_ms(keep_seconds: float) -> int:
+    """How long a page must have been asleep before the server has surely
+    dropped it. The server notices a silent page after at most 1.2 times
+    ``keep_seconds`` (NiceGUI's ping interval and timeout) and then keeps it for
+    ``keep_seconds``; a minute more because Chrome runs the timers of a page
+    in the background only once a minute."""
+    return int((keep_seconds * 2.2 + 60) * 1000)
 
 
 def minutes_from_env() -> float:
@@ -47,34 +63,61 @@ def safe_next(value: str | None) -> str:
     return value
 
 
-def script(minutes: float) -> str:
+def script(minutes: float, keep_seconds: float = KEEP_SECONDS) -> str:
     """The ``<script>`` added to every page."""
     limit_ms = int(minutes * 60_000)
     return f"""<script>
 (function () {{
   var limit = {limit_ms}, last = Date.now(), lostSince = 0;
+  // ran: when this page last ran at all (a phone freezes a page in the
+  // background). gone: it slept so long that the server has dropped it.
+  var ran = Date.now(), gone = false, hiddenAt = 0, returning = false;
+  var tries = 0, nextTry = 0;
   function active() {{ last = Date.now(); }}
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(function (e) {{
     window.addEventListener(e, active, {{passive: true, capture: true}});
   }});
+  function connected() {{ return !!(window.socket && window.socket.connected); }}
+  // Load the page again. The old page keeps running until the new one arrives,
+  // and a second reload throws the first away, so leave each one time to
+  // finish; but do try again, because the first request after a phone wakes up
+  // can hang on a connection that died meanwhile.
+  function again() {{
+    if (navigator.onLine === false || Date.now() < nextTry) return;
+    nextTry = Date.now() + {RETRY_MS} * Math.pow(2, tries++);
+    window.phReloading = true;   // theme._CONNECTION_SCRIPT leaves the connection alone
+    // NiceGUI reloads by itself when its reconnect fails: not on top of ours
+    try {{ if (window.socket) window.socket.disconnect(); }} catch (e) {{}}
+    location.reload();
+  }}
+  function wake() {{
+    var slept = Date.now() - ran > {gone_after_ms(keep_seconds)};
+    if (slept) gone = true;
+    ran = Date.now();
+    return slept;
+  }}
+  function late() {{
+    if (returning && !document.hidden && !connected()) again();
+    if (connected()) returning = false;
+  }}
   document.addEventListener('visibilitychange', function () {{
-    if (document.hidden) return;
+    wake();
+    if (document.hidden) {{ hiddenAt = Date.now(); return; }}
     active();
-    // Back from another app with a dropped connection: reconnect now, instead
-    // of waiting for the next retry (the waits between retries keep growing).
-    var s = window.socket;
-    if (s && !s.connected && window.did_handshake) {{
-      try {{
-        // NiceGUI refreshes this before its own retries; a connect() of ours
-        // must do the same, or the server sees a stale message number and
-        // answers with a full reload.
-        s.io.opts.query.next_message_id = window.nextMessageId;
-        s.connect();
-      }} catch (e) {{}}
-    }}
+    var away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (gone) again();
+    else if (away > {AWAY_MS}) {{ returning = true; setTimeout(late, {RETURN_MS}); }}
+  }});
+  window.addEventListener('online', function () {{
+    if (document.hidden) return;
+    if (gone) again();
+    else if (returning) setTimeout(late, {RETURN_MS});
   }});
   setInterval(function () {{
-    var now = Date.now();
+    var slept = wake(), now = Date.now();
+    if ((gone || window.phReloading) && !document.hidden) {{ again(); return; }}
+    if (slept) return;   // just woken, about to be shown: not the moment to pause
     if (now - last > limit) {{
       var back = location.pathname + location.search + location.hash;
       location.replace('{PAUSED_PATH}?next=' + encodeURIComponent(back));
@@ -86,7 +129,7 @@ def script(minutes: float) -> str:
       return;
     }}
     if (!lostSince) lostSince = now;
-    else if (now - lostSince > {RELOAD_AFTER_LOST_MS}) location.reload();
+    else if (now - lostSince > {RELOAD_AFTER_LOST_MS}) again();
   }}, {CHECK_EVERY_MS});
 }})();
 </script>"""
@@ -127,6 +170,8 @@ def paused_html(next_url: str) -> str:
   function go() {{ location.replace(document.getElementById('continue').getAttribute('href')); }}
   document.body.addEventListener('click', go);
   document.addEventListener('keydown', go);
+  // paused while out of sight: carry on by itself once it is looked at again
+  document.addEventListener('visibilitychange', function () {{ if (!document.hidden) go(); }});
 </script>
 </body>
 </html>"""
@@ -136,9 +181,10 @@ def _paused(next: str = "/") -> HTMLResponse:  # noqa: A002 - the query paramete
     return HTMLResponse(paused_html(next), headers={"Cache-Control": "no-store"})
 
 
-def install(minutes: float | None = None) -> bool:
+def install(minutes: float | None = None, keep_seconds: float = KEEP_SECONDS) -> bool:
     """Turn the safeguard on when ``minutes`` (default ``IDLE_MINUTES``) is
-    above 0. Call it before ``ui.run``; calling it again changes nothing.
+    above 0. ``keep_seconds``: how long the server keeps a page without a
+    connection. Call it before ``ui.run``; calling it again changes nothing.
     Returns whether it is on."""
     if minutes is None:
         minutes = minutes_from_env()
@@ -146,7 +192,7 @@ def install(minutes: float | None = None) -> bool:
         return False
     if not any(getattr(route, "path", None) == PAUSED_PATH for route in app.routes):
         app.add_api_route(PAUSED_PATH, _paused, methods=["GET"], include_in_schema=False)
-    code = script(minutes)
+    code = script(minutes, keep_seconds)
     if code not in Client.shared_head_html:
         ui.add_head_html(code, shared=True)
     return True
