@@ -673,7 +673,14 @@ What the tests are:
   comes (`db.save_garmin`: an upsert per record into `garmin_days`, `garmin_workouts`,
   `garmin_sleep`, `garmin_hrv`, migration 0019). Each row has a few parsed columns and
   `raw`, the whole record: to read another field later, parse it from `raw`, no
-  migration and no new fetch. The parsers (`garmin.day_row` …) read only fields
+  new fetch. **Details in columns (24 December, migration 0022):** what the Activities
+  and Sleep pages need is read into columns as well, so a page never loads `raw`:
+  `garmin.WORKOUT_DETAILS` (column -> Garmin's field: max heart rate, distance, speed,
+  training load and effect, seconds per zone, a swim's SWOLF, strokes and fastest 100 m)
+  through `workout_details`, and `sleep_details` (`start_local`, `end_local` on his own
+  clock, `score`, `avg_hr`, `awake_count`). `garmin_sync._fetch` adds them to each row;
+  another one is a column in `schema.py`, an entry there and a migration that fills it
+  from `raw` (0022 is the example; its field list is frozen in the migration). The parsers (`garmin.day_row` …) read only fields
   Garmin's Swagger page shows, and anything of an unexpected type becomes None:
   never guess a field. When: the page wrapper calls `ui.garmin_in_background`
   (`garmin_sync.may_be_due()` costs no query; the task itself checks the last try in
@@ -883,7 +890,8 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 0014 `log_entries.client_id` (unique), 0015 `foods.icon`, 0016 `chat_conversations`
 (deletes its own rows after a day), 0017 `meal_choices`, 0018 `meal_components.multi`
 + `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`, 0020 salt and sodium as one
-value (changes values, no tables), 0021 `garmin_workouts.removed`. All others additive.
+value (changes values, no tables), 0021 `garmin_workouts.removed`, 0022 details of a
+workout and a night in columns (filled from `raw`). All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

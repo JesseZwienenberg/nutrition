@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from nutrition import bloodalcohol, clock, schema, storage
+from nutrition import bloodalcohol, clock, garmin, schema, storage
 from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
@@ -2506,8 +2506,10 @@ class NutritionDB:
     _GARMIN = {
         "garmin_days": ("day", ("active_kcal", "resting_kcal", "steps", "resting_hr")),
         "garmin_workouts": ("activity_id", ("parent_id", "day", "start_local", "type_key",
-                                            "name", "duration_s", "kcal", "avg_hr")),
-        "garmin_sleep": ("day", ("sleep_s", "deep_s", "light_s", "rem_s", "awake_s")),
+                                            "name", "duration_s", "kcal", "avg_hr",
+                                            *garmin.WORKOUT_DETAILS)),
+        "garmin_sleep": ("day", ("sleep_s", "deep_s", "light_s", "rem_s", "awake_s",
+                                 *garmin.SLEEP_DETAILS)),
         "garmin_hrv": ("day", ("last_night_avg", "status")),
     }
 
