@@ -2591,6 +2591,22 @@ class NutritionDB:
             f"{self._WHOLE} "
             "GROUP BY COALESCE(w.type_key, 'other')")}
 
+    def all_workouts(self) -> list[dict]:
+        """Every whole workout he did not remove, oldest first, with its
+        details (``garmin.WORKOUT_DETAILS``) and ``rating`` (his 1 to 5; None
+        when skipped or never asked), without the raw records. One query; for
+        the Activities page, which does its sums in Python
+        (``activities.py``). A year of training is a few hundred rows."""
+        details = ", ".join(f"w.{c}" for c in garmin.WORKOUT_DETAILS)
+        return self.db.query(
+            "SELECT w.activity_id, w.day, w.start_local, w.type_key, w.name, "
+            f"w.duration_s, w.kcal, w.avg_hr, {details}, r.rating "
+            "FROM garmin_workouts w "
+            "LEFT JOIN garmin_workouts p ON p.activity_id = w.parent_id "
+            "LEFT JOIN workout_ratings r ON r.activity_id = w.activity_id "
+            "WHERE p.activity_id IS NULL AND COALESCE(w.removed, 0) = 0 "
+            "ORDER BY w.start_local, w.activity_id")
+
     def unrated_workouts(self, since: str) -> list[dict]:
         """Whole workouts that started on ``since`` or later and have no row
         in ``workout_ratings`` (not rated and not skipped), oldest first;

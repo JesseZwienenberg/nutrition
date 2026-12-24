@@ -67,6 +67,7 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
                          from it: change the logo there, run the script, commit the PNGs   pure
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
+nutrition/activities.py  the Activities page's sums: per sport, side by side, sessions that stand out  pure
 nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
 nutrition/monthly.py     the month in review: a month's facts against the month before, and the
                          check that every number in the review is one of them        uses db, no UI
@@ -724,6 +725,20 @@ What the tests are:
   heart rate and calories show only after it. A new query that uses ratings reads
   `db.workout_ratings()`. Tests switch the question off (`conftest.no_workout_question`);
   mark a test `workout_question` to get it. Tests: `tests/test_workout_rating.py`.
+- **The Activities page (24 December)** (`pages/activities.py`, `/activities`): two
+  queries (`db.all_workouts`: every whole workout that is not removed, with
+  `garmin.WORKOUT_DETAILS` and his `rating`, no raw; and `garmin_sync.count_from`), the
+  sums in `activities.py` (pure), and a tap on a range or a measure asks nothing (only
+  removing a session loads again). Every number is over `activities.counted` (from
+  "Count activities from" and the picked range); the list at the bottom shows all, with
+  "not counted". `summary`: the heart rate is weighted by duration, calories a minute
+  are without `bmr_kcal`, `per_week` is None under `MIN_DAYS_FOR_A_WEEK` (14) days, and
+  what the watch did not give is None ("–" on the page), never 0. A new number to set
+  sports side by side on is an entry in `activities.MEASURES` and a line in the page's
+  `ABOUT`. `records` ranks hard sessions by training load and time in zones 4 and 5
+  next to the highest heart rate, because a wrist can read too high for a moment.
+  Padel has no rating (never asked) but is in everything else. It shows and never
+  judges, like Body. Tests: `tests/test_activities.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels

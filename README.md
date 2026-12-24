@@ -264,6 +264,20 @@ everything else.
   training per sport, burned and eaten per day, your workouts and your nights.
   The watch's calories are its own estimate; the page shows them and draws no
   conclusion.
+- **Activities** — every sport your watch recorded. Per sport: how often, the
+  average duration, heart rate and calories, when you last did it, and how you
+  said you felt (the one tap after a workout); for swims also your fastest
+  100 m and SWOLF, for runs the distance and pace. **Side by side** sets the
+  sports next to each other on one number you pick: times, duration, heart
+  rate, calories, calories a minute (without the resting burn the watch counts
+  inside a workout, so sports compare fairly) or training load. **Sessions
+  that stand out**: where you felt strongest, the hardest by training load,
+  the longest, the highest heart rate and the most time in zones 4 and 5.
+  **Every session** lists them all, with a cross to take one out. Pick 30
+  days, 90 days, a year or everything at the top. The numbers count from the
+  day under "Count activities from" in Settings; earlier sessions stay in the
+  list as "not counted". "A week" is only said once the period has 14 days,
+  and an average of one session says so. It shows and does not judge.
 - **Alcohol** — kept out of the way of everything else: grams and glasses
   over time, drinking days, alcohol-free streaks, by weekday, and which
   drinks it came from. **The night after** compares your watch's night with

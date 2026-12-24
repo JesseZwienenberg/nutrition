@@ -51,6 +51,8 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **How strong did you feel?** after your next workout (not padel, not a walk): does the question come by itself once the watch has synced, on the page you are on or the next one you open? Tap an answer and see the heart rate and calories appear; try **Skip** on another one, and **Later** (it should stay away for an hour).
 
+- [ ] **The Activities page** (More → Activities): do the sports, times and heart rates match Garmin Connect, is padel named "Padel", and does the page read well on your phone with your real numbers?
+
 ### The quick-log page, offline
 
 - [ ] Open `/quick/` once online, then again in flight mode, and after the app has been quiet for a while (cold start).
