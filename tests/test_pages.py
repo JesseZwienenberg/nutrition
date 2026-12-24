@@ -30,6 +30,7 @@ PAGES = {
     "/settings": "Day grade",
     "/weight": "Weigh in",
     "/body": "The last seven days",
+    "/activities": "Garmin not connected",
     "/month": "Month in review",
     "/week": "Weekly review",
     "/experiments": "New experiment",

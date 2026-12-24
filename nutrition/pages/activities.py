@@ -1,0 +1,318 @@
+"""Activities: every sport the watch recorded. Per sport how often, how long,
+the heart rate and the calories; the sports side by side; the sessions that
+stand out; and every session, with how he said it went.
+
+Two queries (every whole workout with its details and rating, and the day
+activities count from); the sums are ``activities.py``'s, and a tap on a range
+or a measure asks nothing. Numbers are over the workouts that count ("Count
+activities from" in Settings); the list at the bottom shows them all.
+It shows and does not judge: the watch's calories are its own estimate.
+"""
+from __future__ import annotations
+
+from datetime import date
+
+from nicegui import ui
+
+from nutrition.core import theme
+
+from .. import activities, clock, garmin, garmin_sync, workoutrating
+from .. import ui as app_ui
+from ..db import NutritionDB
+from ..ui import workout_duration, workout_line, workout_name, workout_remove_button
+
+RANGES = [(30, "30 days"), (90, "90 days"), (365, "Year"), (None, "All")]
+SHOWN = 20                # sessions in the list before "Show all"
+RECORDS = [("strongest", "Felt strongest"), ("hardest", "Hardest"),
+           ("longest", "Longest"), ("highest_hr", "Highest heart rate"),
+           ("high_zone", "Most time in zones 4 and 5")]
+ABOUT = {
+    "sessions": "How many times in this period.",
+    "avg_seconds": "The average session, on the watch's timer.",
+    "avg_hr": "The heart rate of an average minute of the sport: a long session "
+              "counts for more than a short one.",
+    "avg_kcal": "An average session, as the watch counts it. That includes what "
+                "you would have burned anyway in that time.",
+    "active_per_min": "Calories a minute without the resting burn the watch counts "
+                      "inside a workout: what the sport itself costs.",
+    "avg_load": "Garmin's training load of an average session: how much it asks "
+                "of your body, from heart rate and time.",
+}
+
+
+def _nice(day: str, today: date) -> str:
+    d = date.fromisoformat(day)
+    delta = (today - d).days
+    return ("Today" if delta == 0 else "Yesterday" if delta == 1
+            else f"{d:%a} {d.day} {d:%b}" + (f" {d.year}" if d.year != today.year else ""))
+
+
+def _ago(days: int | None) -> str:
+    return ("" if days is None else "today" if days == 0 else "yesterday" if days == 1
+            else f"{days} days ago")
+
+
+def _times(count: int) -> str:
+    return f"{count} time{'s' if count != 1 else ''}"
+
+
+def show(key: str, value: float | None) -> str:
+    """A summary's number as text, without its unit; "–" when not known."""
+    if value is None:
+        return "–"
+    if key == "avg_seconds":
+        return workout_duration(value)
+    if key == "active_per_min":
+        return f"{value:.1f}"
+    return f"{value:,.0f}"
+
+
+def often(sport: dict) -> str:
+    """ "1.5 a week" once the period is long enough to say, else "3 times"."""
+    if sport["per_week"] is None:
+        return _times(sport["sessions"])
+    return f'{sport["per_week"]:.1f} a week'
+
+
+def _section(text: str) -> None:
+    ui.label(text).classes("ph-display text-xl").style("margin-top:22px")
+
+
+def _small(text: str) -> ui.label:
+    return ui.label(text).classes("ph-muted text-xs")
+
+
+def _headline(rows: list[dict], days: int, today: date, since: str, start: str) -> None:
+    all_of_it = activities.summary(rows, days, today)
+    with app_ui.stat_grid():
+        app_ui.stat("Sessions", f'{all_of_it["sessions"]:,}')
+        app_ui.stat("Trained", workout_duration(all_of_it["seconds"]) or "0 min")
+        app_ui.stat("Sports", str(len({activities.sport_of(w) for w in rows})))
+        if all_of_it["per_week"] is not None:
+            app_ui.stat("Sessions a week", f'{all_of_it["per_week"]:.1f}')
+        elif all_of_it["days_since"] is not None:
+            app_ui.stat("Last session", _ago(all_of_it["days_since"]).capitalize())
+    if days:
+        first = max(since, start)
+        over = f"Over {days} day{'s' if days != 1 else ''}"
+        if first and first == since:
+            over += f", from {_nice(since, today)}: the day activities count from (Settings)"
+        elif not first:
+            over += ", from your first recorded workout"
+        if days < activities.MIN_DAYS_FOR_A_WEEK:
+            over += f". How often a week shows after {activities.MIN_DAYS_FOR_A_WEEK} days"
+        _small(over + ".").style("margin-left:4px").mark("activities-over")
+
+
+def _number(label: str, value: str, unit: str = "") -> None:
+    with ui.column().classes("gap-0").style("min-width:0"):
+        with ui.row().classes("items-baseline no-wrap").style("gap:4px"):
+            ui.label(value).classes("ph-num text-base font-medium").style(
+                "white-space:nowrap")
+            if unit:
+                ui.label(unit).classes("ph-muted text-xs")
+        _small(label)
+
+
+def _sport(sport: dict, rows: list[dict]) -> None:
+    with theme.card(pad=18, cls="w-full"):
+        with ui.column().classes("w-full gap-0").mark(f'sport-{sport["type_key"]}'):
+            with ui.row().classes("items-center w-full no-wrap gap-3"):
+                ui.icon("fitness_center").style(f"font-size:20px;color:{theme.PRIMARY}")
+                ui.label(workout_name(sport)).classes("text-base font-medium").style(
+                    "flex:1;min-width:0")
+                _small(f'last: {_ago(sport["days_since"])}')
+            with ui.element("div").classes("w-full").style(
+                    "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
+                    "gap:10px;margin-top:12px"):
+                _number("How often", often(sport))
+                _number("Duration", show("avg_seconds", sport["avg_seconds"]))
+                _number("Heart rate", show("avg_hr", sport["avg_hr"]),
+                        "bpm" if sport["avg_hr"] is not None else "")
+                _number("Calories", show("avg_kcal", sport["avg_kcal"]),
+                        "kcal" if sport["avg_kcal"] is not None else "")
+            notes = [f"{label} {text}" for label, text in
+                     activities.extras(sport["type_key"], rows)]
+            if sport["rated"]:
+                notes.append(f'felt {sport["avg_rating"]:.1f} of 5 '
+                             f'({_times(sport["rated"])} asked)')
+            if sport["per_week"] is not None:
+                notes.insert(0, _times(sport["sessions"]))
+            if sport["sessions"] == 1:
+                notes.append("one session: its own numbers, not an average yet")
+            if notes:
+                _small(" · ".join(notes)).style("margin-top:10px")
+
+
+def _side_by_side(sports: list[dict], state: dict) -> None:
+    @ui.refreshable
+    def bars() -> None:
+        key, _, unit = next(m for m in activities.MEASURES if m[0] == state["measure"])
+        rows = activities.compared(sports, key)
+        with ui.column().classes("w-full gap-0").mark("side-by-side"):
+            if not rows:
+                ui.label("The watch gave no such number for these sessions.").classes(
+                    "ph-muted text-sm")
+            for row in rows:
+                with ui.column().classes("w-full gap-0").style("padding:7px 0").mark(
+                        f'bar-{row["type_key"]}'):
+                    with ui.row().classes("items-baseline w-full no-wrap gap-2"):
+                        ui.label(workout_name(row)).classes("text-sm").style(
+                            "flex:1;min-width:0")
+                        ui.label(show(key, row["value"])).classes(
+                            "ph-num text-sm font-medium").style("white-space:nowrap")
+                        if unit:
+                            ui.label(unit).classes("ph-muted text-xs")
+                    with ui.element("div").classes("w-full").style(
+                            f"height:6px;border-radius:3px;background:{theme.TRACK};"
+                            "margin-top:5px"):
+                        ui.element("div").style(
+                            f'height:6px;border-radius:3px;background:{theme.PRIMARY};'
+                            f'width:{max(2.0, row["share"] * 100):.1f}%')
+            _small(ABOUT[key]).style("margin-top:8px")
+
+    def pick(key: str) -> None:
+        state["measure"] = key
+        for k, button in buttons.items():
+            button.classes(remove="on", add="on" if k == key else "")
+            button.props(f'aria-pressed={"true" if k == key else "false"}')
+        bars.refresh()
+
+    buttons: dict = {}
+    with theme.card(pad=18, cls="w-full"):
+        with ui.row().classes("w-full").style("gap:6px;margin-bottom:8px").props(
+                'role="group" aria-label="What to compare"'):
+            for key, label, _ in activities.MEASURES:
+                on = key == state["measure"]
+                buttons[key] = ui.button(
+                    label, color=None, on_click=lambda k=key: pick(k)).props(
+                    f'flat no-caps dense aria-pressed={"true" if on else "false"}'
+                    ).classes("ph-seg-btn" + (" on" if on else "")).style(
+                    f"min-height:44px;border:1px solid {theme.LINE}").mark(f"measure-{key}")
+        bars()
+
+
+def _record_value(kind: str, workout: dict) -> str:
+    if kind == "strongest":
+        return f'felt {workout["rating"]} of 5'
+    if kind == "hardest":
+        return f'load {workout["training_load"]:.0f}'
+    if kind == "longest":
+        return workout_duration(workout["duration_s"])
+    if kind == "highest_hr":
+        return f'{workout["max_hr"]:.0f} bpm'
+    return workout_duration(activities.high_seconds(workout))
+
+
+def _records(rows: list[dict], today: date) -> None:
+    found = activities.records(rows)
+    with theme.card(pad=18, cls="w-full"):
+        with ui.column().classes("w-full gap-0").mark("records"):
+            if not found:
+                ui.label("No sessions yet.").classes("ph-muted text-sm")
+            for n, (kind, title) in enumerate(k for k in RECORDS if k[0] in found):
+                ui.label(title).classes("ph-muted text-xs font-medium").style(
+                    "margin:14px 0 2px" if n else "margin:0 0 2px")
+                for workout in found[kind]:
+                    with ui.row().classes("items-baseline w-full no-wrap gap-3").style(
+                            "padding:5px 0").mark(f"record-{kind}"):
+                        ui.label(f'{workout_name(workout)} · '
+                                 f'{_nice(workout["day"], today)}').classes(
+                            "text-sm").style("flex:1;min-width:0")
+                        ui.label(_record_value(kind, workout)).classes(
+                            "ph-num text-sm").style("white-space:nowrap")
+    _small("A watch on the wrist can read a heart rate too high for a moment. "
+           "Training load and time in the high zones are the firmer signs of a "
+           "hard session. \"Felt strongest\" is your own answer after a "
+           "workout (4 or 5).").style("margin-left:4px")
+
+
+def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
+              state: dict, refresh) -> None:
+    newest = list(reversed(rows))
+    shown = newest if state["all"] else newest[:SHOWN]
+
+    def more() -> None:
+        state["all"] = True
+        refresh()
+
+    with theme.card(pad=18, cls="w-full"):
+        with ui.column().classes("w-full gap-0").mark("sessions"):
+            for workout in shown:
+                with ui.row().classes("items-center w-full no-wrap gap-3").style(
+                        "padding:8px 0").mark(f'session-{workout["activity_id"]}'):
+                    with ui.column().classes("gap-0").style("flex:1;min-width:0"):
+                        ui.label(workout_name(workout)).classes("text-sm font-medium")
+                        bits = [_nice(workout["day"], today), workout_line(workout)]
+                        if workout["day"] < since:
+                            bits.append("not counted")
+                        _small(" · ".join(b for b in bits if b))
+                        if workout.get("rating") is not None:
+                            _small(f'Felt: {workoutrating.words(workout["rating"])}')
+                    if workout.get("kcal") is not None:
+                        ui.label(f'{workout["kcal"]:.0f} kcal').classes(
+                            "ph-num text-sm").style("white-space:nowrap")
+                    workout_remove_button(db, workout, refresh)
+            if len(newest) > len(shown):
+                ui.button(f"Show all {len(newest)}", on_click=more).props(
+                    "flat no-caps").style("margin-top:6px").mark("sessions-all")
+    _small("A workout's calories are part of the day's burn, not extra. The "
+           "cross takes a session out of the app; Garmin keeps it.").style(
+        "margin-left:4px")
+
+
+def render(db: NutritionDB) -> None:
+    today = clock.today()
+    since = garmin_sync.count_from(db)
+    state = {"days": None, "measure": "sessions", "all": False,
+             "rows": db.all_workouts()}
+
+    with theme.page_shell("Activities", subtitle="Each sport: how often, how long, "
+                          "how hard, and how it went", active="activities"):
+        if not state["rows"]:
+            with theme.link_card("/settings", pad=20, mark="activities-none"):
+                ui.label("No workouts from your watch yet" if garmin.connected()
+                         else "Garmin not connected").classes("ph-display text-lg")
+                ui.label("A workout shows here after the watch has synced. Settings "
+                         "→ Garmin shows the sync and its last error."
+                         if garmin.connected() else
+                         "This page shows the workouts your Garmin watch records.").classes(
+                    "ph-muted text-sm")
+            return
+
+        def pick(days: int | None) -> None:
+            state["days"] = days
+            content.refresh()
+
+        def reload() -> None:           # a session was removed or put back
+            state["rows"] = db.all_workouts()
+            content.refresh()
+
+        app_ui.range_picker(RANGES, state["days"], pick)
+
+        @ui.refreshable
+        def content() -> None:
+            start = activities.range_start(state["days"], today)
+            rows = activities.counted(state["rows"], since, start)
+            days = activities.span_days(rows, since, start, today)
+            sports = activities.per_sport(rows, days, today)
+            _headline(rows, days, today, since, start)
+            if not rows:
+                ui.label("No sessions that count in this period.").classes(
+                    "ph-muted text-sm").style("margin-top:12px")
+            else:
+                _section("Per sport")
+                for sport in sports:
+                    _sport(sport, [w for w in rows
+                                   if activities.sport_of(w) == sport["type_key"]])
+                _section("Side by side")
+                _side_by_side(sports, state)
+                _section("Sessions that stand out")
+                _records(rows, today)
+            _section("Every session")
+            listed = [w for w in state["rows"] if w["day"] >= start]
+            if listed:
+                _sessions(db, listed, today, since, state, reload)
+            else:
+                ui.label("None in this period.").classes("ph-muted text-sm")
+        content()
