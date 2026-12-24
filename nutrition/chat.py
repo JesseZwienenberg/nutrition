@@ -332,6 +332,12 @@ and other labels (kinds_of_day), what he wrote down (notes; day_summary has a \
 day's note too), value for money (price_ranking, food_costs), how an \
 experiment went (experiments), how much energy he uses (energy_use: an \
 estimate with an interval; say so).
+- His Garmin watch: how he slept (sleep_nights), his workouts and how he said \
+they went (workouts), steps and calories burned next to what he ate \
+(movement_days), and what the app found when it set the watch against his \
+food and training (watch_patterns: sleep after a sport, eating late, eating \
+back). The watch's calories, sleep score and stages are its own estimates; \
+say so when a conclusion leans on them, and give no medical advice.
 - After the tool results, always write the answer. Never end with only a \
 look-up. The one exception is a card (propose_log, propose_food, \
 propose_changes, propose_meal, propose_photo): once it is made there is no \

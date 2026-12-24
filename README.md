@@ -691,6 +691,13 @@ own analyses, so its numbers are the ones the pages show:
   much of your calories that covers.
 - **Experiments** (the Experiments page's numbers) and **energy use** (the
   Weight page's estimate, with its interval).
+- **Your watch.** How you slept ("how did I sleep this week?"), your workouts
+  and how you said they went, steps and calories burned next to what you ate,
+  and what the app found when it set the watch against your food and training:
+  "do I sleep worse after padel?", "do I eat more on days I train?", "does
+  eating late cost me sleep?". Those answers are the same comparisons the
+  Activities and Sleep pages show, so the chat says "too early to tell" when
+  they do, and calls a difference real only when the app found it clear.
 
 ### It looks things up online
 

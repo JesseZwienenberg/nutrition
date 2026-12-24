@@ -523,6 +523,16 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 - **Conversations are kept for a day, no longer:** "Ze hoeven echt maximaal
   een dag bewaard te worden wat mij betreft." (#66)
 
+- **It knows the watch (25 December).** Part of the three-day plan Jesse
+  agreed to on 24 December ("the chat can look up sleep, HRV and training").
+  Four look-ups, all read-only: `sleep_nights`, `workouts` (with how he said
+  each went), `movement_days` (burned next to eaten) and `watch_patterns` (the
+  comparisons of the Activities and Sleep pages, from the same code:
+  `findings.watch`). The instructions tell it that the watch's calories, sleep
+  score and stages are estimates, and to call a difference real only when the
+  app found it clear. Only tested with the look-ups' own tests: no bench
+  situation yet, and never asked of the real model.
+
 ## Speed
 
 - **His message shows the moment he presses Send.** (#18)
@@ -691,6 +701,11 @@ These have only been tested with scripted answers:
   `niet-in-de-lijst`) and the middle product on a photo (`foto-midden`, a
   drawn shelf). The bench has the situations; it was not run
   when they were built (no key where the work was done).
+
+- the watch's look-ups (25 December): does it pick `watch_patterns` for "do I
+  sleep worse after padel?" and `sleep_nights` for "how did I sleep this
+  week?", and does it keep to "too early to tell"? No bench situation exists
+  for a question that is not a card.
 
 ## Ideas not built yet
 
