@@ -879,7 +879,11 @@ goal band, the daily grade (1 to 10), weekdays against the weekend, kinds of \
 day, when he eats, the foods, alcohol, his weight, experiments, how complete \
 the log is, his day notes, his goals and what he wrote about himself. \
 "change_from_the_month_before" gives each difference with its 95% interval and \
-"clear": true when that interval leaves out zero.
+"clear": true when that interval leaves out zero. "the_watch", when it is \
+there, is what his Garmin watch recorded that month: sleep (a night belongs \
+to the day he woke up), overnight HRV, resting heart rate, steps and training \
+per sport, with how he said he felt (1 to 5) after the sessions he rated. \
+Its "covers" says how many nights and days of the month it has.
 
 Write these sections, each starting with its heading on a line of its own, \
 then two to five lines that each start with "• " (at most 45 words a line):
@@ -905,6 +909,10 @@ small to tell from day-to-day noise, or leave it out.
 the noise, never proof. "with_and_without" is company, not cause.
 - Say so when the log limits a conclusion: few fully logged days, a large \
 share of calories from estimated foods, few entries with a time.
+- The watch: weave it in where it belongs (sleep or training next to what he \
+ate), not as a section of its own. When it covers only part of the month, say \
+it is a first look and draw no conclusion from it. Its sleep score, stages and calories are the \
+watch's own estimates. Say nothing about the watch when "the_watch" is not there.
 - Plain words, no praise or scolding, no medical advice, no greeting, no closing."""
 
 

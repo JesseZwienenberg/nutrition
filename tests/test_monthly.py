@@ -10,7 +10,7 @@ from datetime import date, datetime
 import pytest
 from nicegui.testing import User
 
-from nutrition import cards, chat, clock, day_notes, monthly, settings
+from nutrition import cards, chat, clock, day_notes, garmin, monthly, settings
 from tests.scenario import nutrients
 from tests.test_chat import NS, Scripted, response, text
 
@@ -51,6 +51,37 @@ def two_months(db, *, october: int = 20, november: int = 20) -> dict:
         if n in (7, 14):
             db.add_entry(d, beer, 500 * (n // 7))
     return {"snack": snack, "meal": meal, "beer": beer}
+
+
+def a_watch(db, month: str, days: range, *, hours: float = 7.5, hrv: float = 60.0,
+            sport_every: int = 3) -> None:
+    """Nights, days and (every ``sport_every``-th day) a run in ``month``."""
+    raw = {"raw": json.dumps({})}
+    sleep, hrv_rows, daily, sport = [], [], [], []
+    for n in days:
+        day = f"{month}-{n:02d}"
+        before = f"{month}-{n - 1:02d}" if n > 1 else day
+        sleep.append({"day": day, "sleep_s": int((hours + (n % 3) / 4) * 3600),
+                      "deep_s": 3600, "light_s": 14400, "rem_s": 5400, "awake_s": 900,
+                      "start_local": f"{before} 23:{30 + n % 2 * 20:02d}:00",
+                      "end_local": f"{day} 07:15:00", "score": 70 + n % 5,
+                      "avg_hr": 55.0, "awake_count": 2, **raw})
+        hrv_rows.append({"day": day, "last_night_avg": hrv + n % 4, "status": "BALANCED",
+                         **raw})
+        daily.append({"day": day, "active_kcal": 300.0 + 10 * (n % 4),
+                      "resting_kcal": 1900.0, "steps": 8000 + 100 * (n % 5),
+                      "resting_hr": 50 + n % 3, **raw})
+        if n % sport_every == 0:
+            details = {c: None for c in garmin.WORKOUT_DETAILS}
+            sport.append({"activity_id": int(month[5:]) * 100 + n, "parent_id": None,
+                          "day": day, "start_local": f"{day} 18:00:00",
+                          "type_key": "running" if n % 2 else "lap_swimming",
+                          "name": "x", "duration_s": 2700.0, "kcal": 500.0,
+                          "avg_hr": 150.0 if n % 2 else 125.0, **details, **raw})
+    db.save_garmin("garmin_sleep", sleep)
+    db.save_garmin("garmin_hrv", hrv_rows)
+    db.save_garmin("garmin_days", daily)
+    db.save_garmin("garmin_workouts", sport)
 
 
 # --- months -----------------------------------------------------------------------------
@@ -162,6 +193,80 @@ def test_an_experiment_of_the_month_comes_with_its_verdict(db):
     assert found == [{"name": "Minder stroopwafels", "note": "",
                       "first_day": "2026-11-01", "last_day": "2026-11-14",
                       "verdict_written_then": "• Het werkte."}]
+
+
+# --- the watch --------------------------------------------------------------------------
+def test_no_watch_no_word_of_it(db):
+    two_months(db)
+    found = monthly.facts(db, date(2026, 12, 20), {"month": "2026-11"})
+    assert "the_watch" not in found["this_month"]
+    assert "the_watch" not in found["the_month_before"]
+    assert "the_watch" not in found["change_from_the_month_before"]
+
+
+def test_a_month_of_the_watch_in_the_facts(db):
+    two_months(db)
+    a_watch(db, "2026-11", range(1, 31))
+    db.rate_workout(1103, 4)
+    db.rate_workout(1109, 5)
+    db.rate_workout(1106, None)                                   # skipped
+    watch = monthly.facts(db, date(2026, 12, 20), {"month": "2026-11"})[
+        "this_month"]["the_watch"]
+    assert watch["covers"] == {"nights": 30, "days": 30,
+                               "the_watch_first_recorded_on": "2026-11-01"}
+    assert watch["sleep"] == {
+        "mean_hours": 7.8, "shortest_hours": 7.5, "longest_hours": 8.0,
+        "mean_sleep_score": 72, "usually_asleep_at": "23:40",
+        "usually_awake_at": "07:15",
+        "falls_asleep_within_minutes_of_that_on_two_nights_in_three": 10}
+    assert (watch["mean_overnight_hrv_ms"], watch["mean_resting_heart_rate"]) == (62, 51)
+    assert watch["movement"] == {"mean_steps": 8200, "mean_active_kcal": 315}
+    training = watch["training"]
+    assert (training["sessions"], training["hours"]) == (10, 7.5)
+    assert (training["training_days"], training["rest_days"]) == (10, 20)
+    assert training["per_sport"] == [
+        {"sport": "lap swimming", "sessions": 5, "hours": 3.8, "mean_heart_rate": 125,
+         "how_he_felt_1_to_5": None, "sessions_he_rated": 0},
+        {"sport": "running", "sessions": 5, "hours": 3.8, "mean_heart_rate": 150,
+         "how_he_felt_1_to_5": 4.5, "sessions_he_rated": 2}]
+
+
+def test_the_watch_against_the_month_before(db):
+    two_months(db)
+    a_watch(db, "2026-10", range(1, 21), hours=7.5, hrv=60.0)
+    a_watch(db, "2026-11", range(1, 31), hours=6.5, hrv=60.0)
+    found = monthly.facts(db, date(2026, 12, 20), {"month": "2026-11"})
+    assert found["the_month_before"]["the_watch"]["covers"]["nights"] == 20
+    moved = found["change_from_the_month_before"]["the_watch"]
+    assert moved["sleep_hours"]["difference"] == -1.0 and moved["sleep_hours"]["clear"]
+    assert not moved["overnight_hrv_ms"]["clear"]
+    assert set(moved) == {"sleep_hours", "sleep_score", "overnight_hrv_ms",
+                          "resting_heart_rate", "steps"}
+
+
+def test_a_watch_that_started_this_month_is_not_compared(db):
+    two_months(db)
+    a_watch(db, "2026-10", range(30, 32))                         # two nights: too few
+    a_watch(db, "2026-11", range(19, 31))
+    found = monthly.facts(db, date(2026, 12, 20), {"month": "2026-11"})
+    assert found["this_month"]["the_watch"]["covers"]["nights"] == 12
+    assert found["the_month_before"]["the_watch"]["covers"]["nights"] == 2
+    assert "the_watch" not in found["change_from_the_month_before"]
+
+
+def test_training_counts_from_the_day_in_settings(db):
+    two_months(db)
+    a_watch(db, "2026-11", range(1, 31))
+    settings.set_text(db, "activities_from", "2026-11-22")
+    training = monthly.facts(db, date(2026, 12, 20), {"month": "2026-11"})[
+        "this_month"]["the_watch"]["training"]
+    assert training["counted_from"] == "2026-11-22"
+    assert (training["sessions"], training["training_days"], training["rest_days"]) == (
+        3, 3, 6)
+
+
+def test_the_review_is_told_about_the_watch():
+    assert '"the_watch"' in cards.MONTH_SYSTEM and "first look" in cards.MONTH_SYSTEM
 
 
 # --- every number is one of the facts ------------------------------------------------------

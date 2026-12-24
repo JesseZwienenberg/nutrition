@@ -670,6 +670,15 @@ What the tests are:
   when the page is first opened; an earlier one only at a tap ("Write it"), because
   each costs about 30 cents. Never store a card for a month that has not ended: it
   would stand in the way of the real one.
+  **The watch in it (25 December):** `monthly.Watch` loads `db.nights()`,
+  `db.watch_days()` and `db.all_workouts()` once (three queries for both months), and
+  `_watch(w, month)` gives `this_month["the_watch"]`: `covers` (nights, days, the
+  watch's first day), sleep (through `sleep.summary`), HRV, resting heart rate,
+  movement and training per sport with his ratings, counted from "Count activities
+  from" (`trainingfood.kinds` for training and rest days). `_watch_changes` adds the
+  differences to `change_from_the_month_before` for numbers with `MIN_NIGHTS` (3) in
+  both months. No key at all when the watch recorded nothing that month, and the
+  prompt says to say nothing then and to call a partly covered month a first look.
 - **The watch (Garmin, 20 December).** `garmin.py` calls Garmin's Personal API with
   `requests` (Garmin's own client needs Python 3.12; this is the same calls): the key
   (`GARMIN_PERSONAL_API_KEY`, only ever in the environment, never in the database or a

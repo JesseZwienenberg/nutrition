@@ -252,7 +252,10 @@ everything else.
   straight-line fit would give.
 - **Month in review** — once a month has ended, Claude's strongest model looks at
   it against the month before: what got better, what got worse, what to try, and
-  how last month's suggestions went. The app does all the sums first and Claude
+  how last month's suggestions went. With a watch it also looks at that month's
+  sleep, overnight HRV, resting heart rate, steps and training per sport (with
+  how you said you felt), next to what you ate; for a month the watch covers
+  only partly it says so and draws no conclusion. The app does all the sums first and Claude
   only gets finished numbers; a number in the review that is not one of them is
   named under it. The latest month is written when you open the page (about
   $0.28, an estimate, once per month); an earlier month only when you tap
