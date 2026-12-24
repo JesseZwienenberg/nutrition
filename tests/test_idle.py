@@ -162,8 +162,8 @@ def test_back_from_the_background(steps, expected):
 
 def test_the_sleep_that_counts_follows_the_server():
     assert idle.gone_after_ms(120) == 324_000
-    assert "> 324000) gone = true" in idle.script(20)
-    assert "> 192000) gone = true" in idle.script(20, keep_seconds=60)
+    assert "ran > 324000;" in idle.script(20)
+    assert "ran > 192000;" in idle.script(20, keep_seconds=60)
 
 
 def test_paused_carries_on_when_it_is_looked_at_again():
