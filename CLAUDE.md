@@ -67,6 +67,7 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
                          from it: change the logo there, run the script, commit the PNGs   pure
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
+nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
 nutrition/monthly.py     the month in review: a month's facts against the month before, and the
                          check that every number in the review is one of them        uses db, no UI
 nutrition/sevendays.py   the last seven days against the 30 before: averages, higher/lower/as usual  pure
@@ -706,6 +707,23 @@ What the tests are:
   numbers changed a little (the repo is public; keep it that way for new samples). How
   they differ from the examples is in `garmin.py`'s docstring. Not seen yet: a Mixed
   Session (his HYROX), i.e. whether its parts come as activities with `parentId`.
+- **How a workout went (24 December).** One question after a sync brings a workout,
+  "How strong did you feel?", 1 to 5 against a normal session of that sport
+  (`workoutrating.py`: `QUESTION`, `GUIDE`, `SCALE`; Jesse's rules are in its docstring
+  and in the project's activities doc). Only when the app asks and one tap answers:
+  never build a page to rate on, and no way to fill one in later. `workout_ratings`
+  (migration 0023; his, so no sync writes to it; `rating` NULL is "skipped": asked and
+  left empty, never a 3). Asked about: whole workouts that are not removed, from
+  "Count activities from" on, started in the last `ASK_HOURS` (48), every sport except
+  padel and walks (`asked_about`). `ui.ask_about_workout(db)` is called by the page
+  wrapper for every page and by `ui.garmin_in_background` when its sync is done (the
+  page that is open then). It costs one query (`db.unrated_workouts`) and only while
+  `garmin_sync.may_have_to_rate()`: yes after a start and after a sync that stored
+  workouts, no once a look found none (`nothing_to_rate`) or he closed the question
+  (`rate_later`: again in an hour). The answer is saved at the tap (`db.rate_workout`);
+  heart rate and calories show only after it. A new query that uses ratings reads
+  `db.workout_ratings()`. Tests switch the question off (`conftest.no_workout_question`);
+  mark a test `workout_question` to get it. Tests: `tests/test_workout_rating.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels
@@ -891,7 +909,7 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 (deletes its own rows after a day), 0017 `meal_choices`, 0018 `meal_components.multi`
 + `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`, 0020 salt and sodium as one
 value (changes values, no tables), 0021 `garmin_workouts.removed`, 0022 details of a
-workout and a night in columns (filled from `raw`). All others additive.
+workout and a night in columns (filled from `raw`), 0023 `workout_ratings`. All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

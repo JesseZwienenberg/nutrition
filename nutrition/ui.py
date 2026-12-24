@@ -199,10 +199,138 @@ async def _keep_web_photos(db, client) -> None:
 def garmin_in_background(db) -> None:
     """Fetch what the watch recorded since the last time, in a task of its own
     (at most once an hour, see garmin_sync): the page never waits for it and
-    shows what was stored before. Called for every page; costs no query."""
+    shows what was stored before. Called for every page; costs no query. When
+    the sync brought a workout to ask about, the question comes on this page
+    (``ask_about_workout``) if it is still open."""
     from nutrition import garmin_sync
-    if garmin_sync.may_be_due():
-        background_tasks.create(run.io_bound(garmin_sync.sync, db), name="garmin sync")
+    if not garmin_sync.may_be_due():
+        return
+    client = context.client
+
+    async def fetch() -> None:
+        result = await run.io_bound(garmin_sync.sync, db)
+        if result != "ok" or not client.has_socket_connection:
+            return
+        try:
+            with client.content:
+                ask_about_workout(db)
+        except Exception as problem:  # noqa: BLE001 - a question must never break a sync
+            print(f"[nutrition] workout question failed: {problem!r}")
+
+    background_tasks.create(fetch(), name="garmin sync")
+
+
+def _workout_when(start_local: str, today: date) -> str:
+    """ "today 09:42", "yesterday 18:04", "Tue 18:04"."""
+    try:
+        day = date.fromisoformat(start_local[:10])
+    except ValueError:
+        return start_local[11:16]
+    word = ("today" if day == today else "yesterday" if day == today - timedelta(days=1)
+            else day.strftime("%a"))
+    return f"{word} {start_local[11:16]}".strip()
+
+
+def ask_about_workout(db) -> None:
+    """The one question after a workout: "How strong did you feel?", five
+    answers, one tap (``workoutrating``: which workouts, the words). Called
+    for every page by the page wrapper; it asks the database only while
+    ``garmin_sync.may_have_to_rate()`` (after a start, after a sync that
+    stored workouts), one query, and never twice on one page. The answer is
+    saved at the tap; heart rate and calories show only after it, so they do
+    not colour the answer. Skip saves "asked, left empty"; closing it asks
+    again in an hour."""
+    from nutrition import garmin_sync, workoutrating
+    if not garmin_sync.may_have_to_rate():
+        return
+    client = context.client
+    if getattr(client, "ph_workout_asked", False):
+        return
+    now = clock.now()
+    left = workoutrating.to_ask(db.unrated_workouts(workoutrating.since_day(now)), now)
+    if not left:
+        garmin_sync.nothing_to_rate()
+        return
+    client.ph_workout_asked = True
+    state = {"open": True}        # the workout on screen still waits for an answer
+
+    with ui.dialog(value=True) as dialog, ui.element("div").classes("ph-card").style(
+            "width:92vw;max-width:380px;padding:20px"):
+        body = ui.column().classes("w-full gap-0")
+
+    def closed() -> None:
+        if state["open"]:
+            garmin_sync.rate_later()
+        elif not left:
+            garmin_sync.nothing_to_rate()
+    dialog.on("hide", closed)
+
+    def which(workout: dict) -> None:
+        bits = [workout_name(workout), _workout_when(workout["start_local"], now.date()),
+                workout_duration(workout.get("duration_s"))]
+        ui.label(" · ".join(b for b in bits if b)).classes("ph-muted text-sm").mark(
+            "rate-workout")
+
+    def question(again: bool = False) -> None:
+        workout = left[0]
+        state["open"] = not again      # Change: an answer is saved already
+        body.clear()
+        with body:
+            which(workout)
+            ui.label(workoutrating.QUESTION).classes("ph-display text-xl").style(
+                "margin-top:2px")
+            ui.label(workoutrating.GUIDE).classes("ph-muted text-sm").style(
+                "margin:4px 0 12px")
+            for number, word in workoutrating.SCALE.items():
+                with ui.button(on_click=lambda n=number: answer(n), color=None).props(
+                        "flat no-caps align=left").classes("w-full").style(
+                        f"min-height:44px;margin-top:6px;color:{theme.INK};"
+                        f"border:1px solid {theme.LINE};border-radius:12px").mark(
+                        f"rate-{number}"):
+                    ui.label(str(number)).classes("ph-num").style(
+                        f"width:22px;color:{theme.PRIMARY};font-weight:600")
+                    ui.label(word)
+            with ui.row().classes("w-full justify-between").style("margin-top:12px"):
+                ui.button("Skip", on_click=lambda: answer(None)).props(
+                    "flat no-caps color=grey-7").mark("rate-skip")
+                ui.button("Later", on_click=dialog.close).props(
+                    "flat no-caps color=grey-7").mark("rate-later")
+
+    def answer(rating: int | None) -> None:
+        workout = left[0]
+        db.rate_workout(workout["activity_id"], rating)
+        state["open"] = False
+        if rating is None:
+            following()
+            return
+        body.clear()
+        with body:
+            which(workout)
+            ui.label(workoutrating.words(rating)).classes("ph-display text-xl").style(
+                "margin-top:2px")
+            numbers = [f'avg {workout["avg_hr"]:.0f} bpm' if workout.get("avg_hr") else "",
+                       f'max {workout["max_hr"]:.0f} bpm' if workout.get("max_hr") else "",
+                       f'{workout["kcal"]:.0f} kcal' if workout.get("kcal") else ""]
+            with ui.row().classes("gap-x-4 gap-y-0").style("margin-top:8px"):
+                for number in numbers:        # each whole on its line: "472 kcal"
+                    if number:
+                        ui.label(number).classes("ph-num text-sm").style(
+                            "white-space:nowrap")
+            with ui.row().classes("w-full justify-between").style("margin-top:16px"):
+                ui.button("Change", on_click=lambda: question(again=True)).props(
+                    "flat no-caps color=grey-7").mark("rate-change")
+                ui.button("Next" if len(left) > 1 else "Done", on_click=following).props(
+                    "unelevated no-caps").mark("rate-done")
+
+    def following() -> None:
+        left.pop(0)
+        if left:
+            question()
+        else:
+            body.clear()
+            dialog.close()
+
+    question()
 
 
 def workout_name(workout: dict) -> str:

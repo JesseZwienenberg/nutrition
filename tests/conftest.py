@@ -90,6 +90,18 @@ def no_photo_search(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_workout_question(request, monkeypatch):
+    """Whether a page looks for a workout to ask about is remembered for the
+    process (garmin_sync._to_rate), and the question would open over every
+    page of a test that has a key and a workout: off. A test marked
+    ``workout_question`` gets it, as after a start."""
+    from nutrition import garmin_sync
+    monkeypatch.setattr(garmin_sync, "_to_rate", {"maybe": True, "again_at": 0.0})
+    if "workout_question" not in request.keywords:
+        monkeypatch.setattr(garmin_sync, "may_have_to_rate", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def no_browser_copies(request, monkeypatch):
     """The browser fetching photos that are still web addresses by itself
     (the food form, and every page in the background: ui.keep_web_photos)

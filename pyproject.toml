@@ -33,4 +33,5 @@ asyncio_mode = "auto"
 addopts = "-p nicegui.testing.user_plugin"
 main_file = "nutrition/main.py"
 markers = ["photo_search: use the real photo search terms and web photo sites (mocked per test)",
-           "web_photos: the browser fetches photos that are still web addresses by itself"]
+           "web_photos: the browser fetches photos that are still web addresses by itself",
+           "workout_question: pages ask how a new workout went (garmin_sync._to_rate)"]

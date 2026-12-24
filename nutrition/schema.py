@@ -349,6 +349,16 @@ garmin_workouts = sa.Table(
     sa.Index("ix_garmin_workouts_day", "day"),
 )
 
+# How a workout went, in his own words (workoutrating.py): the one tap after a
+# sync. His, not Garmin's, so a table of its own that no sync writes to.
+# ``rating`` 1 to 5, NULL when he tapped Skip: asked, and left empty.
+workout_ratings = sa.Table(
+    "workout_ratings", metadata,
+    sa.Column("activity_id", sa.BigInteger, primary_key=True, autoincrement=False),
+    sa.Column("rating", sa.Integer),
+    sa.Column("rated_at", sa.Text, nullable=False),              # UTC
+)
+
 # A night, filed under the day it ended on (Garmin's calendarDate).
 garmin_sleep = sa.Table(
     "garmin_sleep", metadata,
@@ -382,5 +392,6 @@ COPY_ORDER = [products, foods, meal_components, meal_choices, meal_extras, log_e
               log_entry_nutrients, goals, saved_plans, saved_plan_items,
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
               settings, day_flags, body_log, experiments, ai_cards,
-              garmin_days, garmin_workouts, garmin_sleep, garmin_hrv]
+              garmin_days, garmin_workouts, garmin_sleep, garmin_hrv,
+              workout_ratings]
 # Not copied: chat_conversations (kept for a day only; its id is text).

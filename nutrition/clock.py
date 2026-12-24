@@ -35,6 +35,12 @@ def _now() -> datetime:
     return datetime.now()
 
 
+def now() -> datetime:
+    """The local date and time on the clock, whatever the "day ends at"
+    setting says: for what happened at a moment (a workout's start)."""
+    return _now()
+
+
 def today() -> date:
     """The date of the day it is now: before the day's end (say 04:00),
     still yesterday's date."""

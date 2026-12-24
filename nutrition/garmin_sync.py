@@ -39,6 +39,34 @@ OVERLAP_DAYS = 2
 KEY_WARN_DAYS = 14        # warn this long before the key's last day
 FAILING_HOURS = 24        # no sync for this long, with an error: say so on Home
 
+# Whether a page should look for a workout to ask about (ui.ask_about_workout):
+# yes after a start and after a sync that stored workouts, no once a look found
+# none. So a page pays that query only while there may be something to ask.
+_to_rate = {"maybe": True, "again_at": 0.0}
+ASK_AGAIN_SECONDS = 60 * 60       # he closed the question: not on every page
+
+
+def may_have_to_rate() -> bool:
+    if not garmin.connected():
+        return False
+    if not _to_rate["maybe"] and _to_rate["again_at"] \
+            and time.monotonic() >= _to_rate["again_at"]:
+        _to_rate.update(maybe=True, again_at=0.0)
+    return _to_rate["maybe"]
+
+
+def nothing_to_rate() -> None:
+    """A look found no workout to ask about: no more looks until a sync
+    stores workouts."""
+    _to_rate.update(maybe=False, again_at=0.0)
+
+
+def rate_later() -> None:
+    """He closed the question without an answer: ask again in an hour (or
+    after the next sync), not on the next page."""
+    _to_rate.update(maybe=False, again_at=time.monotonic() + ASK_AGAIN_SECONDS)
+
+
 _running = threading.Lock()
 _look_again = {"at": 0.0}      # time.monotonic(): no need to look before this
 
@@ -276,6 +304,8 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
                 found = _fetch_again_if_refused(first.isoformat(), last.isoformat())
                 for table, rows in found.items():
                     db.save_garmin(table, rows)
+                if found["garmin_workouts"]:
+                    _to_rate["maybe"] = True
                 state["through"] = last.isoformat()
                 _write(db, state)
             state["last_ok"] = _stamp(_utc_now())

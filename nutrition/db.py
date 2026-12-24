@@ -2591,6 +2591,36 @@ class NutritionDB:
             f"{self._WHOLE} "
             "GROUP BY COALESCE(w.type_key, 'other')")}
 
+    def unrated_workouts(self, since: str) -> list[dict]:
+        """Whole workouts that started on ``since`` or later and have no row
+        in ``workout_ratings`` (not rated and not skipped), oldest first;
+        without the ones before "Count activities from". One query. Which of
+        them to ask about is ``workoutrating.to_ask``'s."""
+        return self.db.query(
+            "SELECT w.activity_id, w.day, w.start_local, w.type_key, w.name, "
+            "w.duration_s, w.kcal, w.avg_hr, w.max_hr "
+            f"{self._WHOLE} AND w.day >= ? "
+            "AND w.day >= COALESCE((SELECT value FROM settings "
+            "WHERE key = 'activities_from'), '') "
+            "AND w.activity_id NOT IN (SELECT activity_id FROM workout_ratings) "
+            "ORDER BY w.start_local, w.activity_id", (since,))
+
+    def rate_workout(self, activity_id: int, rating: int | None) -> None:
+        """Save how a workout went: 1 to 5, or None for "skipped" (asked, left
+        empty; the app does not ask again). A second answer replaces the first."""
+        if rating is not None and rating not in (1, 2, 3, 4, 5):
+            raise ValueError("A rating is 1 to 5.")
+        now = _now()
+        self.db.execute(
+            "INSERT INTO workout_ratings(activity_id, rating, rated_at) VALUES(?,?,?) "
+            "ON CONFLICT(activity_id) DO UPDATE SET rating = ?, rated_at = ?",
+            (activity_id, rating, now, rating, now))
+
+    def workout_ratings(self) -> dict[int, int | None]:
+        """Every answer: the rating per activity, None for a skipped one."""
+        return {r["activity_id"]: r["rating"] for r in self.db.query(
+            "SELECT activity_id, rating FROM workout_ratings")}
+
     def worn_days(self, start: str) -> list[str]:
         """The days from ``start`` on that the watch counted steps on, oldest
         first: Garmin also has a summary of a day it was not worn."""
