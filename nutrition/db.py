@@ -2091,6 +2091,21 @@ class NutritionDB:
             "WHERE h.last_night_avg IS NOT NULL OR d.resting_hr IS NOT NULL "
             "ORDER BY x.day")
 
+    def nights(self) -> list[dict]:
+        """Every night the watch has anything of, oldest first, under the day
+        he woke up: ``sleep_s``, ``score`` (Garmin's, 0 to 100),
+        ``start_local`` and ``end_local`` (when he fell asleep and woke, his
+        own clock), ``hrv`` (ms) and ``resting_hr``; any can be None. One
+        query, no raw records."""
+        return self.db.query(
+            "SELECT x.day, s.sleep_s, s.score, s.start_local, s.end_local, "
+            "h.last_night_avg AS hrv, d.resting_hr "
+            "FROM (SELECT day FROM garmin_sleep UNION SELECT day FROM garmin_hrv) x "
+            "LEFT JOIN garmin_sleep s ON s.day = x.day "
+            "LEFT JOIN garmin_hrv h ON h.day = x.day "
+            "LEFT JOIN garmin_days d ON d.day = x.day "
+            "ORDER BY x.day")
+
     def drinking_evenings(self, limit: int = 90) -> list[str]:
         """The most recent nights (newest first, at most ``limit``) he logged a
         drink on *with a time*, so there is something to model a blood level

@@ -273,6 +273,14 @@ everything else.
   inside a workout, so sports compare fairly) or training load. **Sessions
   that stand out**: where you felt strongest, the hardest by training load,
   the longest, the highest heart rate and the most time in zones 4 and 5.
+  **The night after** sets your sleep, Garmin's sleep score, overnight HRV and
+  resting heart rate after a day with a sport (pick one; padel too) against
+  the nights after a rest day, and the nights after training that ended less
+  than four hours before you fell asleep against earlier training. It says
+  "too early to tell" until there are three nights on each side, and calls a
+  difference one only when its 95% interval leaves no difference out. Nights
+  after an evening with a drink are left out, and so are days before "Count
+  activities from". A link in your own nights, not proof.
   **Every session** lists them all, with a cross to take one out. Pick 30
   days, 90 days, a year or everything at the top. The numbers count from the
   day under "Count activities from" in Settings; earlier sessions stay in the

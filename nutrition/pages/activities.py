@@ -2,23 +2,25 @@
 the heart rate and the calories; the sports side by side; the sessions that
 stand out; and every session, with how he said it went.
 
-Two queries (every whole workout with its details and rating, and the day
-activities count from); the sums are ``activities.py``'s, and a tap on a range
+Four queries at most (every whole workout with its details and rating, the
+day activities count from, and for "The night after" the watch's nights and
+the glasses per day); the sums are ``activities.py``'s, and a tap on a range
 or a measure asks nothing. Numbers are over the workouts that count ("Count
 activities from" in Settings); the list at the bottom shows them all.
 It shows and does not judge: the watch's calories are its own estimate.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import activities, clock, garmin, garmin_sync, workoutrating
+from .. import activities, clock, garmin, garmin_sync, nightafter, workoutrating
 from .. import ui as app_ui
 from ..db import NutritionDB
+from ..nutrients import STANDARD_GLASS_G
 from ..ui import workout_duration, workout_line, workout_name, workout_remove_button
 
 RANGES = [(30, "30 days"), (90, "90 days"), (365, "Year"), (None, "All")]
@@ -227,6 +229,100 @@ def _records(rows: list[dict], today: date) -> None:
            "workout (4 or 5).").style("margin-left:4px")
 
 
+def _compared(rows: list[nightafter.Compared], after_what: str, against_what: str,
+              mark: str) -> None:
+    early = bool(rows) and not any(c.enough for c in rows)
+    with ui.column().classes("w-full gap-0").mark(mark):
+        if early:           # said once, not under every number
+            most = max(rows, key=lambda c: (c.after, c.against))
+            ui.label(nightafter.verdict(most, after_what, against_what)).classes(
+                "text-sm").style("padding:2px 0 8px")
+        for c in rows:
+            with ui.column().classes("w-full gap-0").style(
+                    f"padding:9px 0;border-top:1px solid {theme.LINE}"):
+                with ui.row().classes("items-baseline w-full no-wrap gap-3"):
+                    ui.label(c.label).classes("text-sm font-medium").style(
+                        "flex:1;min-width:0")
+                    if c.mean_after is not None:
+                        ui.label(nightafter.amount(c.key, c.mean_after)).classes(
+                            "ph-num text-sm").style("white-space:nowrap")
+                        if c.unit:
+                            ui.label(c.unit).classes("ph-muted text-xs")
+                if not early:
+                    _small(nightafter.verdict(c, after_what, against_what))
+
+
+def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, float],
+                 since: str) -> None:
+    """Sleep, sleep score, HRV and resting heart rate the night after each
+    sport against the nights after a rest day, and after late against early
+    training. Over every night that counts, not the range picked above."""
+    groups = nightafter.split(nights, workouts, glasses, since)
+    if not groups["sports"] and not groups["rest"]:
+        return
+    _section("The night after")
+    state = {"sport": None}
+    sports = sorted(groups["sports"], key=lambda k: (-len(groups["sports"][k]), k))
+    rest = len(groups["rest"])
+
+    @ui.refreshable
+    def one_sport() -> None:
+        key = state["sport"]
+        name = workout_name({"type_key": key}).lower()
+        _small(f'{len(groups["sports"][key])} night'
+               f'{"s" if len(groups["sports"][key]) != 1 else ""} after {name}, '
+               f'{rest} after a rest day. The number is the average after {name}.'
+               ).style("margin-bottom:6px")
+        _compared(nightafter.compare(groups["sports"][key], groups["rest"]),
+                  f"after {name}", "after a rest day", "night-after-sport")
+
+    def pick(key: str) -> None:
+        state["sport"] = key
+        for k, button in buttons.items():
+            button.classes(remove="on", add="on" if k == key else "")
+            button.props(f'aria-pressed={"true" if k == key else "false"}')
+        one_sport.refresh()
+
+    buttons: dict = {}
+    with theme.card(pad=18, cls="w-full"):
+        if sports:
+            state["sport"] = sports[0]
+            with ui.row().classes("w-full").style("gap:6px;margin-bottom:10px").props(
+                    'role="group" aria-label="Which sport"'):
+                for key in sports:
+                    on = key == state["sport"]
+                    buttons[key] = ui.button(
+                        workout_name({"type_key": key}), color=None,
+                        on_click=lambda k=key: pick(k)).props(
+                        f'flat no-caps dense aria-pressed={"true" if on else "false"}'
+                        ).classes("ph-seg-btn" + (" on" if on else "")).style(
+                        f"min-height:44px;border:1px solid {theme.LINE}").mark(
+                        f"night-{key}")
+            one_sport()
+        else:
+            ui.label("No night after a day with sport yet.").classes("ph-muted text-sm")
+    if groups["late"] or groups["early"]:
+        with theme.card(pad=18, cls="w-full"):
+            ui.label("Training close to bed").classes("text-sm font-medium")
+            hours = f"{nightafter.LATE_HOURS:.0f}"
+            _small(f'{len(groups["late"])} night'
+                   f'{"s" if len(groups["late"]) != 1 else ""} after training that '
+                   f'ended less than {hours} hours before you fell asleep, '
+                   f'{len(groups["early"])} after training that ended earlier. The '
+                   'number is the average after late training.').style(
+                "margin:2px 0 6px")
+            _compared(nightafter.compare(groups["late"], groups["early"]),
+                      "after late training", "after earlier training", "night-after-late")
+    left_out = groups["with_a_drink"]
+    _small("Over every night that counts, not the period picked above. A night is "
+           "set against the day before it. "
+           + (f"{left_out} night{'s' if left_out != 1 else ''} after an evening with "
+              "a drink left out: alcohol moves these numbers by itself. "
+              if left_out else "Nights after an evening with a drink are left out. ")
+           + "A link in your own nights, not proof: a day with sport differs from a "
+             "rest day in more than the sport.").style("margin-left:4px")
+
+
 def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
               state: dict, refresh) -> None:
     newest = list(reversed(rows))
@@ -265,7 +361,17 @@ def render(db: NutritionDB) -> None:
     today = clock.today()
     since = garmin_sync.count_from(db)
     state = {"days": None, "measure": "sessions", "all": False,
-             "rows": db.all_workouts()}
+             "rows": db.all_workouts(), "nights": [], "glasses": {}}
+    if state["rows"]:
+        state["nights"] = db.nights()
+    if state["nights"]:
+        # the evening before the first night; a day without a log has no glasses
+        first = (date.fromisoformat(state["nights"][0]["day"])
+                 - timedelta(days=1)).isoformat()
+        state["glasses"] = {
+            r["day"]: (r["alcohol_g"] or 0.0) / STANDARD_GLASS_G
+            for r in db.daily_totals_range(first, today.isoformat(),
+                                           include_partial=True)}
 
     with theme.page_shell("Activities", subtitle="Each sport: how often, how long, "
                           "how hard, and how it went", active="activities"):
@@ -309,6 +415,8 @@ def render(db: NutritionDB) -> None:
                 _side_by_side(sports, state)
                 _section("Sessions that stand out")
                 _records(rows, today)
+            _night_after(state["nights"], activities.counted(state["rows"], since),
+                         state["glasses"], since)
             _section("Every session")
             listed = [w for w in state["rows"] if w["day"] >= start]
             if listed:
