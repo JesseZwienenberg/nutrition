@@ -49,6 +49,8 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **The night after** on the Alcohol page, once the watch has a few nights: do the nights and glasses per group look right against what you remember, and does it say "too early to tell" while there are few?
 
+- [ ] **How strong did you feel?** after your next workout (not padel, not a walk): does the question come by itself once the watch has synced, on the page you are on or the next one you open? Tap an answer and see the heart rate and calories appear; try **Skip** on another one, and **Later** (it should stay away for an hour).
+
 ### The quick-log page, offline
 
 - [ ] Open `/quick/` once online, then again in flight mode, and after the app has been quiet for a while (cold start).

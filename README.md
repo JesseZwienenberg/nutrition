@@ -956,6 +956,18 @@ sleep, overnight HRV and resting heart rate.
   lists and the training numbers, and the next sync does not bring it back.
   Garmin itself keeps it, and the day's calories and steps are Garmin's own
   totals, so those stay as they are.
+- **How did it go?** After a sync that brings a new workout, the app asks one
+  thing, on whatever page you are on: **How strong did you feel?**, against a
+  normal session of that sport for you. One tap: 1 terrible, 2 worse than
+  usual, 3 normal (when in doubt), 4 better than usual, 5 great. How tough it
+  was doesn't count (the watch has training load for that), nor the result.
+  The answer is saved at the tap; only then do the heart rate and calories
+  show, and **Change** lets you pick again. **Skip** leaves it empty (never a
+  3) and the app won't ask about that workout again; **Later**, or tapping
+  beside it, asks again in an hour. After two days it stops asking: by then
+  you no longer know, which is also why a rating can't be filled in
+  afterwards. No question about padel (how you play depends too much on
+  others) or walks, nor about workouts before "Count activities from".
 - **Warnings.** Garmin does not tell the app when your key runs out, so
   enter its last day in Settings → Garmin: from two weeks before, Home and
   Settings say so. Home also says when Garmin refused the key, or when

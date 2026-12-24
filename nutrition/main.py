@@ -210,6 +210,7 @@ def page(path: str):
                     ask_page.install(db)   # the assistant's button, on every page
                     app_ui.keep_web_photos(db)   # photos still on the web: keep a copy
                     app_ui.popup_scripts()   # a pop-up's script: with the page, not at the tap
+                    app_ui.ask_about_workout(db)   # a new workout: how did it go?
                     app_ui.garmin_in_background(db)   # the watch: at most once an hour
                 return result
         return ui.page(path)(build)
