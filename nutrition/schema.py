@@ -249,6 +249,11 @@ experiments = sa.Table(
     sa.Column("end_day", sa.Text, nullable=False),               # both inclusive
     sa.Column("note", sa.Text),
     sa.Column("food_id", sa.Integer, sa.ForeignKey("foods.id")),
+    # "before_after" (compared with the days before it) or "coin_flip": the app
+    # says per day whether it is a day with the change, from ``seed``
+    # (experiments.flip), and those days are compared with each other.
+    sa.Column("design", sa.Text, server_default="before_after"),
+    sa.Column("seed", sa.Integer),
     _created_at(),
 )
 

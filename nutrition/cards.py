@@ -871,10 +871,23 @@ def verdict_facts(db: NutritionDB, today: date, experiment: dict) -> dict:
                                 "followed_food": display_name(food) if food else None},
                  "baseline": {"first_day": r.baseline_start, "last_day": r.baseline_end},
                  "fully_logged_days": {"before": r.days_before, "during": r.days_during}}
+    if experiments.is_flip(experiment):
+        on = experiments.on_days(experiment)
+        del out["baseline"]
+        out["design"] = {
+            "kind": "coin flip",
+            "how_to_read": "The app picked by a coin which days got the change "
+                           "(half of them, fixed from the start). \"before\" below is "
+                           "the days as usual and \"during\" the days with the "
+                           "change, all inside the experiment.",
+            "days_with_the_change": sum(on.values()), "days_as_usual":
+                len(on) - sum(on.values())}
+        out["fully_logged_days"] = {"as_usual": r.days_before,
+                                    "with_the_change": r.days_during}
     if min(r.days_before, r.days_during) < experiments.MIN_DAYS:
         out["enough"] = False
-        out["why"] = (f"Needs {experiments.MIN_DAYS} fully logged days before and "
-                      f"during; there are {r.days_before} and {r.days_during}.")
+        out["why"] = (f"Needs {experiments.MIN_DAYS} fully logged days on each side; "
+                      f"there are {r.days_before} and {r.days_during}.")
         return out
     out["enough"] = True
 
@@ -917,6 +930,11 @@ he changed; with a followed food, start from its grams per day.
 towards or away from his healthy range.
 - Say plainly when a difference is too small to tell from day-to-day noise \
 ("clear" is false), and when there were few days.
+- With "design" (a coin flip): the app picked which days got the change, and \
+"before" means the days as usual, "during" the days with the change, in the \
+same weeks. Say "on days with the change" and "on days as usual", never \
+"before" and "during". Such a comparison is fairer than before against \
+after, and still no proof.
 - "the_watch_the_night_after_each_day", when it is there: his Garmin's sleep, \
 sleep score, overnight HRV and resting heart rate on the nights after the \
 days before against the nights after the days during. Mention it only when a \

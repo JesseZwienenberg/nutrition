@@ -31,7 +31,8 @@ def test_experiments_are_stored_listed_ended_and_deleted(seeded):
     rows = db.experiments()
     assert [r["id"] for r in rows] == [second, first]              # latest start first
     assert rows[1] == {"id": first, "name": "No cookies", "start_day": "2026-11-02",
-                       "end_day": "2026-11-15", "note": None, "food_id": ids["chicken"]}
+                       "end_day": "2026-11-15", "note": None, "food_id": ids["chicken"],
+                       "design": "before_after", "seed": None}
     db.end_experiment(first, "2026-11-10")
     db.end_experiment(second, "2026-01-01")                        # never before the start
     ends = {r["id"]: r["end_day"] for r in db.experiments()}

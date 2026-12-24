@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import mimetypes
+import secrets
 import threading
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -1730,20 +1731,26 @@ class NutritionDB:
     def experiments(self) -> list[dict]:
         """Every experiment, the latest start first."""
         return self.db.query(
-            "SELECT id, name, start_day, end_day, note, food_id FROM experiments "
+            "SELECT id, name, start_day, end_day, note, food_id, "
+            "COALESCE(design, 'before_after') AS design, seed FROM experiments "
             "ORDER BY start_day DESC, id DESC")
 
     def add_experiment(self, name: str, start_day: str, end_day: str,
-                       note: str = "", food_id: int | None = None) -> int:
+                       note: str = "", food_id: int | None = None,
+                       coin_flip: bool = False) -> int:
+        """``coin_flip``: the app says per day whether it is a day with the
+        change (``experiments.flip``). Its seed is drawn here, once, and never
+        changes, so a day's side never does either."""
         if end_day < start_day:
             raise ValueError("an experiment cannot end before it starts")
         if not (name or "").strip():
             raise ValueError("an experiment needs a name")
         return self.db.insert(
             "INSERT INTO experiments(name, start_day, end_day, note, food_id, "
-            "created_at) VALUES(?,?,?,?,?,?)",
+            "design, seed, created_at) VALUES(?,?,?,?,?,?,?,?)",
             (name.strip(), start_day, end_day, (note or "").strip() or None,
-             food_id, _now()))
+             food_id, "coin_flip" if coin_flip else "before_after",
+             secrets.randbelow(2 ** 31) if coin_flip else None, _now()))
 
     def end_experiment(self, experiment_id: int, end_day: str) -> None:
         """Move the last day (to stop early, or to carry on longer). Never

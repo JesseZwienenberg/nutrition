@@ -1,7 +1,10 @@
 """Experiments: did a change you tried make a difference?
 
 An experiment is a name and a period. It is compared with the baseline: the
-same number of days right before it. For every nutrient with a goal, and for
+same number of days right before it. Or, as a coin flip (``flip``), the app
+says per day whether it is a day with the change, and those days are compared
+with the days as usual in the same weeks: a training block, a holiday or the
+season is then on both sides and cannot pass for the effect. For every nutrient with a goal, and for
 the day grade, the report gives the mean per fully logged day before and
 during, the difference, and a 95% interval for that difference (Welch's
 t-interval for two samples with unequal variances).
@@ -13,6 +16,7 @@ Pure: ``report`` gets the experiment, the day totals and the goals.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import statistics
 from dataclasses import dataclass, field
@@ -31,6 +35,39 @@ def baseline(start_day: str, end_day: str) -> tuple[str, str]:
     length = (end - start).days + 1
     return ((start - timedelta(days=length)).isoformat(),
             (start - timedelta(days=1)).isoformat())
+
+
+COIN_FLIP = "coin_flip"
+
+
+def is_flip(experiment: dict) -> bool:
+    return experiment.get("design") == COIN_FLIP
+
+
+def flip(seed: int, start_day: str, day: str) -> bool:
+    """Whether ``day`` is a day *with the change* in a coin-flip experiment.
+
+    The days go in pairs from the first day on; a coin (a hash of the seed
+    and the pair's number, so it is the same on every machine and for ever)
+    says which of the two gets the change. So half the days are "on", never
+    more than two of a kind in a row, and a long experiment cannot end up
+    with its "on" days all at the start. A last day without a partner gets
+    its own coin."""
+    index = (date.fromisoformat(day) - date.fromisoformat(start_day)).days
+    pair, place = divmod(index, 2)
+    coin = hashlib.sha256(f"{seed}:{pair}".encode()).digest()[0] % 2
+    return place == coin
+
+
+def on_days(experiment: dict) -> dict[str, bool]:
+    """Every day of a coin-flip experiment -> with the change (True) or as
+    usual; ``{}`` for an experiment of the other kind."""
+    if not is_flip(experiment):
+        return {}
+    start = date.fromisoformat(experiment["start_day"])
+    length = (date.fromisoformat(experiment["end_day"]) - start).days + 1
+    days = [(start + timedelta(days=i)).isoformat() for i in range(length)]
+    return {d: flip(experiment["seed"] or 0, experiment["start_day"], d) for d in days}
 
 
 def food_family(food: dict, foods: dict[int, dict]) -> list[int]:
@@ -83,6 +120,8 @@ class Report:
     state: str                          # "planned" | "running" | "finished"
     days_before: int                    # fully logged days on each side
     days_during: int
+    design: str = "before_after"        # or "coin_flip": "before" is the days as
+    #                                     usual and "during" the days with the change
     grade_before: float | None = None   # grade of the average intake
     grade_during: float | None = None
     daily: Row | None = None            # the daily grades, before against during
@@ -92,6 +131,10 @@ class Report:
 
 def _mean(values: list[float]) -> float | None:
     return statistics.fmean(values) if values else None
+
+
+def _day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
 
 
 # What the watch adds to a report: (key of a night, label, scale).
@@ -116,9 +159,16 @@ def watch_rows(experiment: dict, nights: list[dict],
     def after(day: str) -> str:
         return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
 
-    before = [n for n in nights if after(b_start) <= n["day"] <= after(b_end)]
-    during = [n for n in nights if after(start) <= n["day"] <= after(last)
-              and n["day"] <= today.isoformat()] if last >= start else []
+    if is_flip(experiment):               # the night after a day as usual / with it
+        on = on_days(experiment)
+        inside = [n for n in nights if last >= start
+                  and after(start) <= n["day"] <= after(last)]
+        before = [n for n in inside if not on[_day_before(n["day"])]]
+        during = [n for n in inside if on[_day_before(n["day"])]]
+    else:
+        before = [n for n in nights if after(b_start) <= n["day"] <= after(b_end)]
+        during = [n for n in nights if after(start) <= n["day"] <= after(last)
+                  and n["day"] <= today.isoformat()] if last >= start else []
     out = []
     for key, label, scale in WATCH:
         a = [n[key] * scale for n in before if n.get(key) is not None]
@@ -140,14 +190,24 @@ def report(experiment: dict, totals: dict[str, dict], goals: dict,
     """``totals``: day -> totals of a fully logged day, covering the baseline
     and the experiment. ``food_grams``: day -> grams of the followed food
     (missing days count as 0). Days after today, and today itself (it is
-    still being eaten), are left out."""
+    still being eaten), are left out.
+
+    A coin-flip experiment (``is_flip``) has no baseline: its days as usual
+    are "before" and its days with the change "during", both from inside
+    the experiment, so whatever else went on in those weeks is on both sides."""
     today = today or clock.today()
     start, end = experiment["start_day"], experiment["end_day"]
     b_start, b_end = baseline(start, end)
     yesterday = (today - timedelta(days=1)).isoformat()
     last = min(end, yesterday)
-    before = {d: t for d, t in totals.items() if b_start <= d <= b_end}
-    during = {d: t for d, t in totals.items() if start <= d <= last}
+    if is_flip(experiment):
+        on = on_days(experiment)
+        inside = {d: t for d, t in totals.items() if start <= d <= last}
+        before = {d: t for d, t in inside.items() if not on[d]}
+        during = {d: t for d, t in inside.items() if on[d]}
+    else:
+        before = {d: t for d, t in totals.items() if b_start <= d <= b_end}
+        during = {d: t for d, t in totals.items() if start <= d <= last}
     length = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
     number = (today - date.fromisoformat(start)).days + 1
     out = Report(
@@ -155,7 +215,8 @@ def report(experiment: dict, totals: dict[str, dict], goals: dict,
         length=length, day_number=max(0, min(length, number)),
         state=("planned" if today.isoformat() < start else
                "finished" if today.isoformat() > end else "running"),
-        days_before=len(before), days_during=len(during))
+        days_before=len(before), days_during=len(during),
+        design=COIN_FLIP if is_flip(experiment) else "before_after")
 
     def whole(days: dict[str, dict]) -> float | None:
         if not days:
