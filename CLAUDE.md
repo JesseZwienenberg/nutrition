@@ -82,6 +82,8 @@ nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRI
                          garmin.py reads GARMIN_PERSONAL_API_KEY)
 nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
+nutrition/core/signin.py online only: a service worker (static/signin-sw.js) with scope /_gcp_gatekeeper/ alone,
+                         where Google's sign-in hands back: its "Error code 11" page -> /today, once a minute at most
 nutrition/core/timing.py timing logs (setting timing_logs, Settings -> Diagnostics): page, chat,
                          slow queries, new connections, blocked event loop; one 'timing ...' line each
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
