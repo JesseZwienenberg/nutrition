@@ -71,9 +71,8 @@ def test_too_early_too_small_and_a_real_difference():
     assert nightafter.verdict(hrv, "after padel", "after a rest day") == (
         "20 ms lower after padel than after a rest day (95% interval −22 to −18 ms).")
     assert sleep.enough and not sleep.clear
-    assert nightafter.verdict(sleep, "after padel", "after a rest day").startswith(
-        "Too small to tell: +6 min after padel on average, but the 95% interval "
-        "(−8 min to +20 min)")
+    assert nightafter.verdict(sleep, "after padel", "after a rest day") == (
+        "No clear difference: +6 min on average (95% interval −8 min to +20 min).")
     few = nightafter.compare(after[:2], rest)[0]
     assert not few.enough and few.mean_after == pytest.approx((7.2 + 7.3) / 2 * 3600, abs=1)
     assert nightafter.verdict(few, "after padel", "after a rest day") == (

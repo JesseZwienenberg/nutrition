@@ -2,8 +2,9 @@
 asleep and woke up and how regular that is, the stages of each night, and the
 sleep score, overnight HRV and resting heart rate over time.
 
-One query (``db.nights``); the sums are ``sleep.py``'s, and a tap on a range
-or a measure asks nothing. It shows and does not judge: the stages and the
+Three queries (``db.nights``, and for "Food and sleep" the timed entries and
+the daily totals); the sums are ``sleep.py``'s and ``foodsleep.py``'s, and a
+tap on a range or a measure asks nothing. It shows and does not judge: the stages and the
 score are the watch's own estimates.
 """
 from __future__ import annotations
@@ -14,9 +15,10 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock, garmin, sleep
+from .. import clock, foodsleep, garmin, sleep
 from .. import ui as app_ui
 from ..db import NutritionDB
+from ..nutrients import STANDARD_GLASS_G
 from ..ui import workout_duration
 
 RANGES = [(7, "7 nights"), (30, "30 nights"), (90, "90 nights"), (None, "All")]
@@ -266,10 +268,69 @@ def _list(nights: list[dict], today: date, state: dict, refresh) -> None:
                     "flat no-caps").style("margin-top:6px").mark("sleep-all")
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def _food_and_sleep(nights: list[dict], entries: list[dict], totals: list[dict],
+                    today: date) -> None:
+    """A late dinner against the night, and a short night against the next
+    day's food: over every night, not the range picked above."""
+    glasses = {r["day"]: (r["alcohol_g"] or 0.0) / STANDARD_GLASS_G for r in totals}
+    evenings = foodsleep.evenings(nights, entries, glasses)
+    after = foodsleep.days_after(nights, {r["day"]: r for r in totals}, today.isoformat())
+    if not evenings and not after:
+        return
+    _section("Food and sleep")
+    hours = f"{foodsleep.LATE_HOURS:.0f}"
+    if evenings:
+        found = foodsleep.late_dinners(evenings)
+        notes: dict[str, list[str]] = {}
+        for s_ in found["per_hour"]:           # a slope only when it is a clear one
+            if s_.clear:
+                notes.setdefault(s_.key, []).append(foodsleep.slope_text(
+                    s_, "Per hour earlier that you stop eating"))
+        for s_ in found["per_100_kcal"]:
+            if s_.clear:
+                notes.setdefault(s_.key, []).append(foodsleep.slope_text(
+                    s_, f"Per 100 kcal in those last {hours} hours"))
+        with theme.card(pad=18, cls="w-full"):
+            ui.label("A late last bite").classes("text-sm font-medium")
+            _small(f'{_plural(found["late"], "night")} after eating within {hours} hours '
+                   f'of falling asleep, {found["early"]} after an earlier last bite. '
+                   'The number is the average after a late one.').style(
+                "margin:2px 0 6px")
+            app_ui.compared_rows(found["compared"], "after a late last bite",
+                                 "after an earlier one", "late-dinners", notes=notes)
+    if after:
+        found = foodsleep.short_nights(after)
+        notes = {s_.key: [foodsleep.slope_text(s_, "Per hour more sleep")]
+                 for s_ in found["per_hour"] if s_.clear}
+        limit = workout_duration(foodsleep.SHORT_HOURS * 3600)
+        with theme.card(pad=18, cls="w-full"):
+            ui.label("The day after a short night").classes("text-sm font-medium")
+            _small(f'{_plural(found["short"], "day")} after a night under {limit}, '
+                   f'{found["longer"]} after a longer one. The number is the average '
+                   'after a short night.').style("margin:2px 0 6px")
+            app_ui.compared_rows(found["compared"], "after a short night",
+                                 "after a longer one", "short-nights", of="day",
+                                 notes=notes)
+    _small("Over every night, not the period picked above. Only food logged with a "
+           "time on a fully logged day counts, and nights after an evening with a "
+           "drink are left out of the first card. The time of a bite is when you "
+           "started eating. A link in your own days, not proof: a late dinner is "
+           "often a late evening too.").style("margin-left:4px")
+
+
 def render(db: NutritionDB) -> None:
     today = clock.calendar_today()
     nights = db.nights()
     state = {"days": 30, "measure": "score", "all": False}
+    entries, totals = [], []
+    if nights:
+        first = (date.fromisoformat(nights[0]["day"]) - timedelta(days=1)).isoformat()
+        entries = db.timed_entries(first, today.isoformat())
+        totals = db.daily_totals_range(first, today.isoformat())
 
     with theme.page_shell("Sleep", subtitle="How long, how well and when, "
                           "night by night", active="sleep"):
@@ -308,3 +369,4 @@ def render(db: NutritionDB) -> None:
             _section("Nights")
             _list(rows, today, state, content.refresh)
         content()
+        _food_and_sleep(nights, entries, totals, today)

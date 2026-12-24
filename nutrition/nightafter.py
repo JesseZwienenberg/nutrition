@@ -126,11 +126,14 @@ def split(nights: list[dict], workouts: list[dict], glasses: dict[str, float],
     return out
 
 
-def compare(after: list[dict], against: list[dict]) -> list[Compared]:
+def compare(after: list[dict], against: list[dict],
+            measures: list[tuple[str, str, str]] | None = None) -> list[Compared]:
     """Each measure of the nights ``after`` against the nights ``against``;
-    a measure neither side has a night of is left out."""
+    a measure neither side has a night of is left out. ``measures``: other
+    (key, label, unit) to compare rows on, for the analyses that compare days
+    (foodsleep.py, afterhard.py)."""
     out = []
-    for key, label, unit in MEASURES:
+    for key, label, unit in measures or MEASURES:
         a = [float(n[key]) for n in after if n.get(key) is not None]
         b = [float(n[key]) for n in against if n.get(key) is not None]
         if not a and not b:
@@ -141,10 +144,6 @@ def compare(after: list[dict], against: list[dict]) -> list[Compared]:
     return out
 
 
-def _nights(n: int) -> str:
-    return f"{n} night" + ("" if n == 1 else "s")
-
-
 def amount(key: str, value: float, signed: bool = False) -> str:
     """A measure's number as text: sleep as hours and minutes, the rest as is."""
     sign = ("+" if value > 0 else "−" if value < 0 else "") if signed else ""
@@ -152,23 +151,25 @@ def amount(key: str, value: float, signed: bool = False) -> str:
         minutes = int(round(abs(value) / 60))
         text = f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d}"
         return sign + text
-    return sign + (f"{abs(value):.0f}" if signed else f"{value:.0f}")
+    return sign + (f"{abs(value):,.0f}" if signed else f"{value:,.0f}")
 
 
-def verdict(c: Compared, after_what: str, against_what: str) -> str:
-    """One measure in a sentence: too early, too small to tell, or the
+def verdict(c: Compared, after_what: str, against_what: str,
+            of: str = "night") -> str:
+    """One measure in a sentence: too early, no clear difference, or the
     difference with its interval. ``after_what``: "after padel";
-    ``against_what``: "after a rest day"."""
+    ``against_what``: "after a rest day"; ``of``: what is counted ("day")."""
     if not c.enough:
-        return (f"Too early to tell: {_nights(c.after)} {after_what} and "
-                f"{_nights(c.against)} {against_what} so far, and it takes at "
+        count = lambda n: f"{n} {of}" + ("" if n == 1 else "s")       # noqa: E731
+        return (f"Too early to tell: {count(c.after)} {after_what} and "
+                f"{count(c.against)} {against_what} so far, and it takes at "
                 f"least {MIN_DAYS} of each.")
     diff, low, high = c.difference
     unit = f" {c.unit}" if c.unit else ""
     span = f"{amount(c.key, low, True)} to {amount(c.key, high, True)}{unit}"
     if not c.clear:
-        return (f"Too small to tell: {amount(c.key, diff, True)}{unit} {after_what} "
-                f"on average, but the 95% interval ({span}) includes no difference.")
+        return (f"No clear difference: {amount(c.key, diff, True)}{unit} on average "
+                f"(95% interval {span}).")
     word = ("longer" if diff > 0 else "shorter") if c.key == "sleep_s" else (
         "higher" if diff > 0 else "lower")
     return (f"{amount(c.key, abs(diff))}{unit} {word} {after_what} than "
