@@ -17,10 +17,12 @@ from pathlib import Path
 
 import pytest
 import requests
+from alembic import command
 from nicegui.testing import User
 
 from nutrition import clock, garmin, garmin_sync, schema, settings
 from nutrition import ui as app_ui
+from nutrition.core import db as core_db
 
 KEY = "the-secret-key"
 TODAY = date(2026, 12, 20)
@@ -682,6 +684,77 @@ def test_real_answers_are_read():
     # the first weeks: no baseline and no weekly average yet
     assert garmin.hrv_row(SAMPLES["hrv"]["hrvSummaries"][0]) == {
         "day": "2026-12-20", "last_night_avg": 79.0, "status": "NONE"}
+
+
+def test_more_of_a_real_workout_and_night():
+    swim, cardio = (garmin.workout_details(r) for r in SAMPLES["activities"])
+    assert swim == {
+        "max_hr": 154.08, "distance_m": 1605.0, "avg_speed_mps": 0.992,
+        "moving_s": 1731.093, "elapsed_s": 2988.904, "bmr_kcal": 78.11,
+        "training_load": 40.832, "aerobic_te": 2.461, "anaerobic_te": 0.321,
+        "zone1_s": 679.614, "zone2_s": 1070.034, "zone3_s": 736.744,
+        "zone4_s": 0.0, "zone5_s": 0.0, "swolf": 40.66, "strokes": 712.62,
+        "fastest_100_s": 107.214}
+    # what a kind of workout does not have is empty, never 0
+    assert (cardio["swolf"], cardio["strokes"], cardio["fastest_100_s"]) == (None,) * 3
+    assert (cardio["max_hr"], cardio["distance_m"]) == (107.0, 0.0)
+    assert set(swim) == set(garmin.WORKOUT_DETAILS)
+    empty, last_night = SAMPLES["sleep"]
+    # his own clock: the watch's "local" milliseconds, an hour ahead of GMT here
+    assert garmin.sleep_details(last_night) == {
+        "start_local": "2026-12-19 23:48:58", "end_local": "2026-12-20 06:49:58",
+        "score": 56, "avg_hr": 56.71, "awake_count": 6}
+    assert set(garmin.sleep_details(empty).values()) == {None}
+    assert tuple(garmin.sleep_details({})) == garmin.SLEEP_DETAILS
+
+
+def test_details_of_another_type_are_empty():
+    assert garmin.workout_details({"maxHR": "154", "distance": True})["max_hr"] is None
+    assert garmin.workout_details({"distance": True})["distance_m"] is None
+    odd = garmin.sleep_details({"sleepStartTimestampLocal": "23:48", "sleepScores": "56",
+                                "sleepEndTimestampLocal": 0, "awakeCount": None})
+    assert set(odd.values()) == {None}
+
+
+def test_a_sync_stores_the_details(db, key, monkeypatch):
+    answer_with_samples(monkeypatch)
+    garmin_sync.set_first_day(db, "2026-12-19")
+    assert garmin_sync.sync(db) == "ok"
+    swim = db.db.query_one("SELECT max_hr, training_load, zone2_s, fastest_100_s "
+                           "FROM garmin_workouts WHERE activity_id = 25000000001")
+    assert swim == {"max_hr": 154.08, "training_load": 40.832, "zone2_s": 1070.034,
+                    "fastest_100_s": 107.214}
+    night = db.db.query_one("SELECT start_local, end_local, score, avg_hr, awake_count "
+                            "FROM garmin_sleep")
+    assert night == {"start_local": "2026-12-19 23:48:58",
+                     "end_local": "2026-12-20 06:49:58", "score": 56, "avg_hr": 56.71,
+                     "awake_count": 6}
+
+
+def test_the_migration_fills_the_details_of_what_was_stored(db, key, monkeypatch):
+    """0022 on a database that already holds records: the new columns come
+    from ``raw``, and nothing that was there changes."""
+    answer_with_samples(monkeypatch)
+    garmin_sync.set_first_day(db, "2026-12-19")
+    garmin_sync.sync(db)
+    db.set_workout_removed(25000000002)
+    db.db.execute("UPDATE garmin_sleep SET raw = ? WHERE day = ?",
+                  ("not json", "2026-12-20"))            # must not stop the start
+    old = ("activity_id, parent_id, day, start_local, type_key, name, duration_s, kcal, "
+           "avg_hr, removed, raw, fetched_at")
+    before = db.db.query(f"SELECT {old} FROM garmin_workouts ORDER BY activity_id")
+    cfg = core_db.alembic_config(db.db.engine)
+    command.downgrade(cfg, "0021")
+    assert "max_hr" not in db.db.query_one("SELECT * FROM garmin_workouts LIMIT 1")
+    command.upgrade(cfg, "0022")
+    assert db.db.query(f"SELECT {old} FROM garmin_workouts ORDER BY activity_id") == before
+    details = ", ".join(garmin.WORKOUT_DETAILS)
+    swim, cardio = db.db.query(
+        f"SELECT {details} FROM garmin_workouts ORDER BY activity_id")
+    assert swim == garmin.workout_details(SAMPLES["activities"][0])
+    assert cardio == garmin.workout_details(SAMPLES["activities"][1])
+    night = db.db.query_one("SELECT sleep_s, score, start_local FROM garmin_sleep")
+    assert night == {"sleep_s": 22021, "score": None, "start_local": None}
 
 
 def test_a_sync_on_real_answers(db, key, monkeypatch):

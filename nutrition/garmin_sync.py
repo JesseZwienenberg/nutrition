@@ -223,16 +223,20 @@ def _start(state: dict, today: date) -> date:
 def _fetch(start: str, end: str) -> dict[str, list[dict]]:
     """One range from all four endpoints, as rows per table. Records the
     app cannot place (no date, no id) are left out."""
-    def rows(records: list[dict], parse) -> list[dict]:
+    def rows(records: list[dict], parse, details=None) -> list[dict]:
         out = []
         for record in records:
             row = parse(record)
             if row is not None:
-                out.append({**row, "raw": json.dumps(record, separators=(",", ":"))})
+                more = details(record) if details else {}
+                out.append({**row, **more,
+                            "raw": json.dumps(record, separators=(",", ":"))})
         return out
     return {"garmin_days": rows(garmin.daily_summaries(start, end), garmin.day_row),
-            "garmin_workouts": rows(garmin.activities(start, end), garmin.workout_row),
-            "garmin_sleep": rows(garmin.sleep_summaries(start, end), garmin.sleep_row),
+            "garmin_workouts": rows(garmin.activities(start, end), garmin.workout_row,
+                                    garmin.workout_details),
+            "garmin_sleep": rows(garmin.sleep_summaries(start, end), garmin.sleep_row,
+                                 garmin.sleep_details),
             "garmin_hrv": rows(garmin.hrv_summaries(start, end), garmin.hrv_row)}
 
 

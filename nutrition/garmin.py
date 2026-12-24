@@ -40,7 +40,7 @@ import json
 import os
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
@@ -283,6 +283,63 @@ def workout_row(record: dict) -> dict | None:
             "duration_s": _number(record.get("duration")),
             "kcal": _number(record.get("calories")),
             "avg_hr": _number(record.get("averageHR"))}
+
+
+# More of an activity, each in a column of its own since migration 0022: the
+# column and the field of Garmin's record it is read from. All numbers; all
+# seen in real answers from the Venu 4 (tests/garmin_samples.json). Seconds for
+# times, metres for distance, metres a second for speed.
+WORKOUT_DETAILS = {
+    "max_hr": "maxHR",
+    "distance_m": "distance",
+    "avg_speed_mps": "averageSpeed",
+    "moving_s": "movingDuration",
+    "elapsed_s": "elapsedDuration",
+    "bmr_kcal": "bmrCalories",              # the resting burn inside ``kcal``
+    "training_load": "activityTrainingLoad",
+    "aerobic_te": "aerobicTrainingEffect",
+    "anaerobic_te": "anaerobicTrainingEffect",
+    "zone1_s": "hrTimeInZone_1",
+    "zone2_s": "hrTimeInZone_2",
+    "zone3_s": "hrTimeInZone_3",
+    "zone4_s": "hrTimeInZone_4",
+    "zone5_s": "hrTimeInZone_5",
+    "swolf": "averageSwolf",                # swims only, like the two below
+    "strokes": "strokes",
+    "fastest_100_s": "fastestSplit_100",
+}
+SLEEP_DETAILS = ("start_local", "end_local", "score", "avg_hr", "awake_count")
+
+
+def workout_details(record: dict) -> dict:
+    """The ``WORKOUT_DETAILS`` of an activity; None for what it does not
+    have (a run has no SWOLF) or what is not a number."""
+    return {column: _number(record.get(field))
+            for column, field in WORKOUT_DETAILS.items()}
+
+
+def _local_moment(value) -> str | None:
+    """Garmin's "local" epoch milliseconds as 'YYYY-MM-DD HH:MM:SS': the
+    local wall clock written as if it were UTC, so it is read as UTC here."""
+    number = _number(value)
+    if number is None or number <= 0:
+        return None
+    try:
+        moment = datetime.fromtimestamp(number / 1000, timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def sleep_details(record: dict) -> dict:
+    """More of a night (``SLEEP_DETAILS``): when it started and ended on his
+    own clock, Garmin's sleep score (0 to 100), the average heart rate and
+    how often he was awake."""
+    return {"start_local": _local_moment(record.get("sleepStartTimestampLocal")),
+            "end_local": _local_moment(record.get("sleepEndTimestampLocal")),
+            "score": _whole(_part(_part(record, "sleepScores"), "overall").get("value")),
+            "avg_hr": _number(record.get("avgHeartRate")),
+            "awake_count": _whole(record.get("awakeCount"))}
 
 
 def sleep_row(record: dict) -> dict | None:

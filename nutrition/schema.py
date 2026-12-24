@@ -327,6 +327,24 @@ garmin_workouts = sa.Table(
     sa.Column("avg_hr", sa.Float),
     # 1: he took it out of the app. Kept, so that a sync does not bring it back.
     sa.Column("removed", sa.Integer, server_default="0"),
+    # More of the record, read from ``raw`` (migration 0022; garmin.WORKOUT_DETAILS).
+    sa.Column("max_hr", sa.Float),
+    sa.Column("distance_m", sa.Float),
+    sa.Column("avg_speed_mps", sa.Float),
+    sa.Column("moving_s", sa.Float),
+    sa.Column("elapsed_s", sa.Float),
+    sa.Column("bmr_kcal", sa.Float),                             # inside ``kcal``
+    sa.Column("training_load", sa.Float),
+    sa.Column("aerobic_te", sa.Float),                           # training effect, 0 to 5
+    sa.Column("anaerobic_te", sa.Float),
+    sa.Column("zone1_s", sa.Float),                              # seconds per heart rate zone
+    sa.Column("zone2_s", sa.Float),
+    sa.Column("zone3_s", sa.Float),
+    sa.Column("zone4_s", sa.Float),
+    sa.Column("zone5_s", sa.Float),
+    sa.Column("swolf", sa.Float),                                # swims only
+    sa.Column("strokes", sa.Float),
+    sa.Column("fastest_100_s", sa.Float),
     *_garmin_raw(),
     sa.Index("ix_garmin_workouts_day", "day"),
 )
@@ -340,6 +358,12 @@ garmin_sleep = sa.Table(
     sa.Column("light_s", sa.Integer),
     sa.Column("rem_s", sa.Integer),
     sa.Column("awake_s", sa.Integer),
+    # More of the record (migration 0022; garmin.sleep_details).
+    sa.Column("start_local", sa.Text),                           # 'YYYY-MM-DD HH:MM:SS'
+    sa.Column("end_local", sa.Text),
+    sa.Column("score", sa.Integer),                              # Garmin's, 0 to 100
+    sa.Column("avg_hr", sa.Float),
+    sa.Column("awake_count", sa.Integer),
     *_garmin_raw(),
 )
 
