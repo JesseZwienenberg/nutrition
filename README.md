@@ -232,6 +232,15 @@ everything else.
   each of those days: sleep, sleep score, overnight HRV and resting heart
   rate, before against during (not coloured: the app has no healthy range for
   them). A running experiment shows on Home.
+  **Let the app pick the days (coin flip)** in the form makes it another kind
+  of experiment: each day is a day with the change or a day as usual, half of
+  each in pairs, picked by a coin when you start and fixed from then on. The
+  page shows every day as a square, says what today and tomorrow are (Home
+  says today's too), and compares the days with the change with the days as
+  usual *inside* the experiment. A training block, a holiday or the season is
+  then on both sides and can't pass for the effect. It suits a change you can
+  switch on and off per day ("no food after 21:00"), not one that needs weeks
+  to show.
   **Ideas from your data** at the top of the form: the foods whose half
   portion would have raised your mean daily grade most over the last eight
   weeks, all else the same (as in Trends' "What moves your grade"). **Use**

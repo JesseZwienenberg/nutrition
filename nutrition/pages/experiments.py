@@ -61,6 +61,38 @@ def _row(row: experiments.Row, label: str | None = None) -> None:
                 "ph-num ph-muted").style("font-size:10.5px;white-space:nowrap")
 
 
+def side(on: bool) -> str:
+    return "with the change" if on else "as usual"
+
+
+def _schedule(exp: dict, today: str) -> None:
+    """A coin-flip experiment's days: what today and tomorrow are, and a
+    square per day (filled: with the change; a ring around today)."""
+    on = experiments.on_days(exp)
+    tomorrow = (date.fromisoformat(today) + timedelta(days=1)).isoformat()
+    words = [f"{name}: {side(on[day])}" for name, day in (("Today", today),
+                                                           ("tomorrow", tomorrow))
+             if day in on]
+    if words:
+        ui.label(" · ".join(words)).classes("text-sm font-medium").style(
+            "margin-top:8px").mark(f'exp-today-{exp["id"]}')
+    with ui.row().classes("w-full").style("gap:4px;margin-top:8px").props(
+            f'role="img" aria-label="{sum(on.values())} of {len(on)} days with the '
+            'change"'):
+        for day, with_it in on.items():
+            ui.element("div").style(
+                f"width:14px;height:14px;border-radius:4px;box-sizing:border-box;"
+                + (f"background:{theme.PRIMARY};" if with_it
+                   else f"border:1.5px solid {theme.MUTED};")
+                +
+                f"opacity:{1 if day <= today else .45};"
+                + (f"outline:2px solid {theme.INK};outline-offset:1px"
+                   if day == today else "")).tooltip(f"{_short(day)}: {side(with_it)}")
+    ui.label(f"{sum(on.values())} of {len(on)} days with the change (filled), "
+             "picked by a coin and fixed from the start.").classes(
+        "ph-muted").style("font-size:11px;margin-top:4px")
+
+
 def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
             foods: dict[int, dict], refresh, nights: list[dict] = ()) -> None:
     food = foods.get(exp["food_id"]) if exp["food_id"] else None
@@ -70,6 +102,7 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
         food_grams = db.food_grams_by_day(experiments.food_family(food, foods),
                                           b_start, exp["end_day"])
     r = experiments.report(exp, totals, goals, food_grams=food_grams)
+    coin = experiments.is_flip(exp)
     state_text = {"planned": f'starts {_short(r.start)}',
                   "running": f"day {r.day_number} of {r.length}",
                   "finished": "finished"}[r.state]
@@ -78,7 +111,7 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
             with ui.column().classes("gap-0 grow").style("min-width:0"):
                 ui.label(exp["name"]).classes("ph-display text-xl")
                 ui.label(f"{_short(r.start)} to {_short(r.end)} · {state_text}"
-                         ).classes("text-sm").style(
+                         + (" · coin flip" if coin else "")).classes("text-sm").style(
                     f"color:{theme.PRIMARY if r.state == 'running' else theme.MUTED}")
             with ui.button(icon="more_vert").props(
                     'flat round dense color=grey-7 aria-label="Experiment actions"'):
@@ -95,18 +128,23 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
                         db.delete_experiment(exp["id"]), refresh()))
         if exp["note"]:
             ui.label(exp["note"]).classes("ph-muted text-sm")
+        if coin:
+            _schedule(exp, today_iso())
         if r.state == "planned":
-            ui.label(f"It will be compared with {_short(r.baseline_start)} to "
+            ui.label("Each day the app says whether it is a day with the change; "
+                     "those days are compared with the days as usual." if coin else
+                     f"It will be compared with {_short(r.baseline_start)} to "
                      f"{_short(r.baseline_end)}.").classes("ph-muted text-sm")
             return
-        if not r.days_during:
+        if not (r.days_during or (coin and r.days_before)):
             ui.label("Nothing to compare yet: the first full day counts from "
                      "tomorrow.").classes("ph-muted text-sm").style("margin-top:8px")
             return
+        first, second = ("As usual", "With the change") if coin else ("Before", "During")
 
         with ui.row().classes("w-full").style("flex-wrap:wrap;gap:6px 0;margin-top:8px"):
-            for label, value in (("Grade before", r.grade_before),
-                                 ("Grade during", r.grade_during)):
+            for label, value in ((f"Grade {first.lower()}", r.grade_before),
+                                 (f"Grade {second.lower()}", r.grade_during)):
                 with ui.column().classes("gap-0").style("flex:1 1 120px;padding:4px"):
                     ui.label("–" if value is None else f"{value:.1f}").classes(
                         "ph-display text-3xl leading-none").style(
@@ -117,7 +155,7 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
                 "minmax(0,.8fr)) minmax(0,1.2fr);gap:8px 8px;align-items:start;"
                 "width:100%;margin-top:10px")
         with ui.element("div").style(grid):
-            for head in ("", "Before", "During", "Difference"):
+            for head in ("", first, second, "Difference"):
                 ui.label(head).classes("ph-muted text-xs").style(
                     "text-align:right" if head else "")
             if r.daily is not None:
@@ -131,15 +169,20 @@ def _report(db: NutritionDB, exp: dict, totals: dict[str, dict], goals: dict,
             ui.label("Your watch: the night after each day").classes(
                 "text-sm font-medium").style("margin-top:14px")
             with ui.element("div").style(grid).mark(f'exp-watch-{exp["id"]}'):
+                for head in ("", first, second, "Difference"):
+                    ui.label(head).classes("ph-muted text-xs").style(
+                        "text-align:right" if head else "")
                 for row in watch:
                     _row(row)
             ui.label("Not coloured: the app has no healthy range for sleep or heart "
                      "rate. The sleep score is the watch's own estimate.").classes(
                 "ph-muted").style("font-size:11px;margin-top:6px")
         ui.label(
-            f"Means per fully logged day: {r.days_during} during, {r.days_before} "
-            f"before ({_short(r.baseline_start)} to {_short(r.baseline_end)}). "
-            "Under each difference its 95% interval (Welch), from "
+            (f"Means per fully logged day: {r.days_during} with the change, "
+             f"{r.days_before} as usual, all inside the experiment. " if coin else
+             f"Means per fully logged day: {r.days_during} during, {r.days_before} "
+             f"before ({_short(r.baseline_start)} to {_short(r.baseline_end)}). ")
+            + "Under each difference its 95% interval (Welch), from "
             f"{experiments.MIN_DAYS} days a side. Days are not independent, so "
             "read it as how noisy the comparison is. Green: the mean moved "
             "towards your healthy range; red: away from it."
@@ -176,7 +219,8 @@ def _new(db: NutritionDB, foods: dict[int, dict], refresh,
     with theme.card(pad=18, cls="w-full"):
         ui.label("New experiment").classes("ph-display text-xl")
         ui.label("Name the change, pick how long. It is compared with the same "
-                 "number of days before it starts.").classes("ph-muted text-sm")
+                 "number of days before it starts, or let the app pick the days."
+                 ).classes("ph-muted text-sm")
 
         def use(idea: levers.Lever) -> None:
             name.value = f"Half as much {idea.name}"
@@ -214,6 +258,14 @@ def _new(db: NutritionDB, foods: dict[int, dict], refresh,
                 "outlined dense").style("flex:1 1 90px").mark("exp-days")
         note = ui.input("Note (optional)").props("outlined dense").classes(
             "w-full").style("margin-top:8px")
+        flip = ui.switch("Let the app pick the days (coin flip)").style(
+            "margin-top:6px").mark("exp-flip")
+        ui.label("Then each day is a day with the change or a day as usual, half "
+                 "of each, and the app tells you which (also on Home). It compares "
+                 "those days with each other, so a training block, a holiday or the "
+                 "season is on both sides and can't pass for the effect. For a change "
+                 "you can switch on and off per day; pick an even number of days, "
+                 "four weeks or more if you can.").classes("ph-muted text-xs")
 
         @ui.refreshable
         def food_line() -> None:
@@ -250,7 +302,8 @@ def _new(db: NutritionDB, foods: dict[int, dict], refresh,
             db.add_experiment(
                 name.value, first.isoformat(),
                 (first + timedelta(days=length - 1)).isoformat(), note.value or "",
-                chosen["food"]["id"] if chosen["food"] else None)
+                chosen["food"]["id"] if chosen["food"] else None,
+                coin_flip=bool(flip.value))
             ui.notify("Experiment started", type="positive")
             refresh()
 

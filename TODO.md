@@ -53,6 +53,7 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **The night after** on the Activities page, once there are a few nights after sport and after rest days: do the nights per sport look right, and are the evenings with a drink left out?
 - [ ] **Food and sleep** (bottom of Sleep) and **Food and training** (on Activities), once there are a few weeks: do the counts of nights and days look right against what you remember?
+- [ ] **A coin-flip experiment** (Experiments → Let the app pick the days): start a short one and see that Home and the page say what today is, and that tomorrow's side is what the page said the day before.
 - [ ] **The Sleep page** (More → Sleep): do the times you fell asleep and woke up match Garmin Connect (also a night that started after midnight), and do the three charts read well on your phone?
 - [ ] **The Activities page** (More → Activities): do the sports, times and heart rates match Garmin Connect, is padel named "Padel", and does the page read well on your phone with your real numbers?
 
@@ -262,9 +263,10 @@ short bike rides to the supermarket). Each step is its own PR.
      call, 21 December).
    - Running fitness: pace at a fixed heart rate on easy runs, against weight
      and protein.
-   - Experiments with the watch's outcomes (HRV, resting heart rate, sleep,
-     running fitness), and coin-flip days: the app picks which days get the
-     change, so training blocks and seasons don't get mixed in.
+   - ~~Experiments with the watch's outcomes (HRV, resting heart rate, sleep),
+     and coin-flip days: the app picks which days get the change, so training
+     blocks and seasons don't get mixed in.~~ Done (25 December). Still open:
+     running fitness as an outcome.
    - Per-sport calorie correction: does the watch overestimate padel more
      than running?
    - Scale jumps explained: salt, carbs and training load, water against fat.

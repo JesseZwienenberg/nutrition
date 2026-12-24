@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, clock, day_notes, garmin_sync, planner, review
+from .. import body, clock, day_notes, experiments, garmin_sync, planner, review
 from .. import ui as ui_
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
@@ -41,8 +41,12 @@ def _experiment_links(db: NutritionDB) -> None:
                 ui.icon("science").style(f"color:{theme.PRIMARY};font-size:22px")
                 with ui.column().classes("gap-0 grow").style("min-width:0"):
                     ui.label(exp["name"]).classes("text-sm").style("font-weight:600")
-                    ui.label(f"Experiment · day {number} of {length}").classes(
-                        "ph-muted text-xs")
+                    line = f"Experiment · day {number} of {length}"
+                    if experiments.is_flip(exp):     # a coin flip: what today is
+                        with_it = experiments.flip(exp["seed"] or 0, exp["start_day"],
+                                                   today)
+                        line += f' · today: {"with the change" if with_it else "as usual"}'
+                    ui.label(line).classes("ph-muted text-xs")
                 ui.label(f"{number}/{length}").classes("ph-num ph-muted text-xs").style(
                     "flex:0 0 auto").props('aria-hidden="true"')
                 ui.icon("chevron_right").style(f"color:{theme.MUTED}")

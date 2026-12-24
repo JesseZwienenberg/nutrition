@@ -827,6 +827,18 @@ What the tests are:
   (`db.nights()`, one query for all experiments), `cards.verdict_facts` hands them to
   the verdict as `the_watch_the_night_after_each_day`, and the chat's `experiments`
   look-up gets them through that. Tests: `tests/test_experiments_watch.py`.
+- **Coin-flip experiments (25 December).** `experiments.design` is "before_after" or
+  "coin_flip", with a `seed` drawn once by `db.add_experiment(coin_flip=True)`
+  (migration 0024; an old row reads as "before_after"). `experiments.flip(seed, start,
+  day)` (pure, a sha256 of seed and pair number: the same on every machine and for
+  ever) says whether a day is one with the change: the days go in pairs, one of each,
+  so half are on and never three of a kind in a row; never change it, or days already
+  lived switch sides. `report` and `watch_rows` then put the days as usual in "before"
+  and the days with the change in "during", both from inside the experiment
+  (`Report.design`); the page words them "As usual" / "With the change", shows the
+  schedule (`_schedule`) and today's and tomorrow's side, Home's row says today's, and
+  the verdict's facts get `design` with how to read it. Running it longer keeps every
+  earlier day's side. Tests: `tests/test_coin_flip.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels
@@ -1012,7 +1024,8 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 (deletes its own rows after a day), 0017 `meal_choices`, 0018 `meal_components.multi`
 + `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`, 0020 salt and sodium as one
 value (changes values, no tables), 0021 `garmin_workouts.removed`, 0022 details of a
-workout and a night in columns (filled from `raw`), 0023 `workout_ratings`. All others additive.
+workout and a night in columns (filled from `raw`), 0023 `workout_ratings`, 0024
+`experiments.design` and `seed`. All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in
