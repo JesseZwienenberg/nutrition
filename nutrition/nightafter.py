@@ -40,6 +40,7 @@ from .daytypes import NOT_TRAINING
 from .experiments import MIN_DAYS, welch
 
 LATE_HOURS = 4.0
+ONE_DECIMAL = {"rating"}          # measures written with a decimal (1 to 5)
 # (key of a night, label, unit)
 MEASURES = [("sleep_s", "Sleep", ""), ("score", "Sleep score", ""),
             ("hrv", "Overnight HRV", "ms"), ("resting_hr", "Resting heart rate", "bpm")]
@@ -151,6 +152,8 @@ def amount(key: str, value: float, signed: bool = False) -> str:
         minutes = int(round(abs(value) / 60))
         text = f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d}"
         return sign + text
+    if key in ONE_DECIMAL:
+        return sign + (f"{abs(value):.1f}" if signed else f"{value:.1f}")
     return sign + (f"{abs(value):,.0f}" if signed else f"{value:,.0f}")
 
 

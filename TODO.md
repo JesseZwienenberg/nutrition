@@ -52,6 +52,7 @@ to be checked on the phone adds its item here, not under its own section.
 - [ ] **How strong did you feel?** after your next workout (not padel, not a walk): does the question come by itself once the watch has synced, on the page you are on or the next one you open? Tap an answer and see the heart rate and calories appear; try **Skip** on another one, and **Later** (it should stay away for an hour).
 
 - [ ] **The night after** on the Activities page, once there are a few nights after sport and after rest days: do the nights per sport look right, and are the evenings with a drink left out?
+- [ ] **Food and sleep** (bottom of Sleep) and **Food and training** (on Activities), once there are a few weeks: do the counts of nights and days look right against what you remember?
 - [ ] **The Sleep page** (More → Sleep): do the times you fell asleep and woke up match Garmin Connect (also a night that started after midnight), and do the three charts read well on your phone?
 - [ ] **The Activities page** (More → Activities): do the sports, times and heart rates match Garmin Connect, is padel named "Padel", and does the page read well on your phone with your real numbers?
 
@@ -246,14 +247,17 @@ short bike rides to the supermarket). Each step is its own PR.
      costs him sleep.~~ Dropped (24 December): Jesse doesn't drink coffee.
    - ~~Late dinners: the last bite and the size of dinner against the night's
      heart rate.~~ Done (24 December): "A late last bite" on the Sleep page.
-   - Eating back workouts: what share of a hard day's burn shows up in the
-     next day's food.
-   - Moving less after hard days: steps and everyday movement the day after.
+   - ~~Eating back workouts: what share of a hard day's burn shows up in the
+     next day's food.~~ Done (24 December): "Eating back" on Activities.
+   - ~~Moving less after hard days: steps and everyday movement the day after.~~
+     Done (24 December): "A rest day after training" on Activities.
    - ~~Short nights against the next day's food.~~ Done (24 December): "The
      day after a short night" on the Sleep page.
    - Fuel before a session: carbs and hours since the last meal before each
-     workout, against how it went (running pace at the same heart rate,
-     HYROX time, padel results).
+     workout, against how it went. Done (24 December) against how he said he
+     felt: "Fuel before a session" on Activities. Still open: against running
+     pace at the same heart rate and HYROX time (padel results are out: his
+     call, 21 December).
    - Running fitness: pace at a fixed heart rate on easy runs, against weight
      and protein.
    - Experiments with the watch's outcomes (HRV, resting heart rate, sleep,

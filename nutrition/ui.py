@@ -221,19 +221,23 @@ def garmin_in_background(db) -> None:
 
 
 def compared_rows(rows: list, after_what: str, against_what: str, mark: str,
-                  of: str = "night", notes: dict[str, list[str]] | None = None) -> None:
+                  of: str = "night", notes: dict[str, list[str]] | None = None,
+                  too_early: str = "") -> None:
     """The rows of a comparison of his own days or nights
     (``nightafter.Compared``): per measure its name, the average of the
     first group, and what the difference is in a sentence
     (``nightafter.verdict``). When no measure has enough on both sides yet,
     "Too early to tell" is said once above the rows and not under each.
-    ``notes``: more lines under a measure, by its key (a slope)."""
+    ``notes``: more lines under a measure, by its key (a slope).
+    ``too_early``: that sentence in the page's own words, where "3 days on a
+    training day" would read badly."""
     from nutrition import nightafter
     early = bool(rows) and not any(c.enough for c in rows)
     with ui.column().classes("w-full gap-0").mark(mark):
         if early:
             most = max(rows, key=lambda c: (c.after, c.against))
-            ui.label(nightafter.verdict(most, after_what, against_what, of)).classes(
+            ui.label(too_early or nightafter.verdict(
+                most, after_what, against_what, of)).classes(
                 "text-sm").style("padding:2px 0 8px")
         for c in rows:
             with ui.column().classes("w-full gap-0").style(
