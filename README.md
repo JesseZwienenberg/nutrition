@@ -1063,6 +1063,10 @@ plus one safeguard: a tab left alone for 20 minutes (`IDLE_MINUTES`) moves to a
 small "Paused" page, so a forgotten tab doesn't keep the server running. One
 tap, or coming back to the tab, brings you back. On your PC nothing changes: `run.bat` works as before.
 
+Now and then Google's sign-in trips while it renews itself ("There was a problem
+with your request … Error code 11"). A small script the app leaves in your browser
+then opens Today again by itself, once; if that fails too, you see the error.
+
 To see what the online version does, open the **Actions** tab of the repo on
 GitHub (a red cross means the tests or the deploy failed, and nothing changed
 online), or the `nutrition` service in the Cloud Run console (its **Logs** tab
