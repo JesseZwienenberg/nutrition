@@ -940,7 +940,10 @@ the model: Fast by default; switch to Balanced if Fast misreads labels.
 ### Pattern of the day
 
 A card at the top of Home with one finding from your last eight weeks, such as
-a change against the four weeks before, a weekday, or when you eat. The app
+a change against the four weeks before, a weekday, or when you eat. With a watch
+it can also be about your nights or training, or a link the app found clear
+between the watch and your food or training (never one that is too small to
+tell, and only from five nights or days on each side). The app
 works out the numbers with its own analyses (the ones on Patterns and Trends);
 Claude only picks the most interesting one and words it. It is written once a
 day, the first time you open Home, always with the Fast model (well under a

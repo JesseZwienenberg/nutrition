@@ -259,7 +259,68 @@ def facts(db: NutritionDB, today: date) -> dict:
             {"kind": k.kind, "days": k.days, "mean_kcal": _r(k.means["energy_kcal"]),
              "mean_protein_g": _r(k.means["protein_g"]),
              "mean_daily_grade": _r(k.daily_grade, 1)} for k in kinds]
+    if (watch := watch_facts(db, today)) is not None:
+        out["the_watch"] = watch
     return out
+
+
+LINK_MIN = 5                  # a link of the watch is offered from this many a side
+
+
+def watch_facts(db: NutritionDB, today: date) -> dict | None:
+    """What his watch adds to the Pattern of the day, or None when it has
+    recorded nothing: his nights of the last HALF_DAYS (and the HALF_DAYS
+    before, from 7 nights), his training in that time, and ``clear_links``:
+    the comparisons of the Activities and Sleep pages (``findings.watch``)
+    whose difference is clear and that rest on at least ``LINK_MIN`` nights
+    or days on each side. A link that is not clear is not offered at all, so
+    the card cannot make a finding of noise."""
+    from . import activities, findings, garmin_sync
+    from . import sleep as sleep_sums
+    found = findings.watch(db, today)
+    if not found:
+        return None
+    split = (today - timedelta(days=HALF_DAYS - 1)).isoformat()
+    start = (today - timedelta(days=WINDOW_DAYS - 1)).isoformat()
+    nights = db.nights()
+
+    def slept(rows: list[dict]) -> dict | None:
+        s = sleep_sums.summary(rows)
+        if s["nights"] < 7:
+            return None
+        return {"nights": s["nights"], "mean_hours": _r(s["avg_sleep_s"] / 3600, 1),
+                "mean_sleep_score": _r(s["avg_score"]),
+                "mean_overnight_hrv_ms": _r(s["avg_hrv"]),
+                "mean_resting_heart_rate": _r(s["avg_resting_hr"]),
+                "usually_asleep_at": (None if s["asleep"] is None
+                                      else sleep_sums.clock_time(s["asleep"])),
+                "usually_awake_at": (None if s["awake"] is None
+                                     else sleep_sums.clock_time(s["awake"]))}
+
+    out: dict = {"how_to_read": "A night belongs to the day he woke up. clear_links "
+                                "are differences between two groups of his own days "
+                                "that the app found clear (the 95% interval leaves "
+                                "out zero): links, never causes. The watch's sleep "
+                                "score and calories are its own estimates."}
+    if (now := slept([n for n in nights if n["day"] >= split])) is not None:
+        out["sleep_last_4_weeks"] = now
+        before = slept([n for n in nights if start <= n["day"] < split])
+        if before is not None:
+            out["sleep_4_weeks_before"] = before
+    since = garmin_sync.count_from(db)
+    sessions = activities.counted(db.all_workouts(), since, split)
+    if sessions:
+        out["training_last_4_weeks"] = {
+            "sessions": len(sessions),
+            "per_sport": [{"sport": sp["type_key"].replace("_", " "),
+                           "sessions": sp["sessions"],
+                           "mean_minutes": _r((sp["avg_seconds"] or 0) / 60)}
+                          for sp in activities.per_sport(sessions, HALF_DAYS, today)]}
+    links = [f for f in findings.clear(found)
+             if min(f["of"], f["compared_with_of"]) >= LINK_MIN]
+    if links:
+        out["clear_links"] = links
+    return out if len(out) > 1 else None
 
 
 SYSTEM = """You write the "Pattern of the day": a short card on the home page \
@@ -278,6 +339,12 @@ on fewer than 5 days.
 such as which foods he eats every day.
 - "with_and_without" is company, not cause: never say a food raises or lowers \
 his grade.
+- "the_watch", when it is there, is what his Garmin watch recorded: his \
+nights, his training, and "clear_links" between the watch and his food or \
+training. A clear link makes a good card: give both averages and how many \
+nights or days each is of. It is a link in his own days, never a cause, and \
+the watch's sleep score and calories are its own estimates. Never write \
+about the watch when "the_watch" is not there.
 - Do not repeat an earlier card, and pick a different subject from the last \
 seven.
 - No greeting, no heading, no Markdown, no advice. Plain English; food names \

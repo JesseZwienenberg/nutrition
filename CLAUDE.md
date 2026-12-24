@@ -644,6 +644,11 @@ What the tests are:
   numbers are the pages'. `findings.clear` picks the clear ones. A new analysis of
   his days goes into `findings.watch` and then reaches the chat by itself. Tests:
   `tests/test_assistant_watch.py`.
+  **The Pattern of the day** gets the watch too (`cards.watch_facts`, in `facts` as
+  `the_watch`): the nights of the last four weeks (and the four before, from 7 nights),
+  the training, and `clear_links`: `findings.clear` with at least `LINK_MIN` (5) on each
+  side. A link that is not clear is never offered, so the card cannot make a finding
+  of noise. Tests: `tests/test_pattern_watch.py`.
 - **AI cards are once a day by construction.** A card is a row in `ai_cards` keyed by
   (kind, day); `cards.make` claims it with `INSERT … ON CONFLICT DO NOTHING` and only
   the caller whose token is in the row calls Claude. A failed card is never retried by
