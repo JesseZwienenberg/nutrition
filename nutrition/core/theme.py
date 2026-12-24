@@ -429,6 +429,13 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 .ph-big .q-btn__content, .ph-tile .q-btn__content {{ width:100%; }}
 .q-btn {{ text-transform:none; }}
 .q-btn.q-btn--rectangle {{ border-radius:12px; }}
+/* a kind to pick for a meal (ui.meal_picks): a pill on one line; a long name
+   wraps beside its tick, from the left, with the same corners */
+.q-btn.ph-pick {{ border-radius:16px; max-width:100%; }}
+.ph-pick .q-btn__content {{ flex-wrap:nowrap; }}
+.ph-pick .q-btn__content > .q-icon {{ flex:none; }}
+.ph-pick .q-btn__content > .block {{ min-width:0; text-align:left; line-height:1.3;
+  padding:3px 0; overflow-wrap:anywhere; }}
 /* Quasar writes white on its primary colour. On mint that can't be read, so
    what sits on primary takes the palette's on-primary. Quasar's own rule is
    !important in the last layer; only an earlier layer beats that. */
