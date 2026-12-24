@@ -1,11 +1,16 @@
 """The idle-tab safeguard of the online version (nutrition/core/idle.py)."""
 from __future__ import annotations
 
+import json
+import re
+import shutil
+import subprocess
+
 import pytest
 from nicegui import Client, ui
 from nicegui.testing import user_simulation
 
-from nutrition.core import idle
+from nutrition.core import idle, theme
 
 
 def test_minutes_come_from_the_environment(monkeypatch):
@@ -74,11 +79,95 @@ async def test_every_page_gets_the_script_and_paused_works():
         assert 'href="/"' in sneaky.text
 
 
-def test_script_reconnects_when_the_tab_comes_back():
-    code = idle.script(20)
+def test_our_reconnect_sends_the_message_number():
+    code = theme._CONNECTION_SCRIPT
     # The message number must be refreshed before our own connect(), or NiceGUI
     # answers the reconnect with a full page reload.
     assert code.index("next_message_id = window.nextMessageId") < code.index("s.connect()")
+    assert "s.connect()" not in idle.script(20)      # one place reconnects
+
+
+# -- back from the background, with node against a fake browser ---------------
+
+NODE = shutil.which("node")
+FAKE = r"""
+let now = 1e12, hidden = false; const timers = [], on = {}, out = [];
+Date.now = () => now;
+globalThis.setTimeout = (fn, ms) => { timers.push({at: now + ms, fn}); };
+globalThis.setInterval = (fn, ms) => { timers.push({at: now + ms, fn, every: ms}); };
+const listen = (t, f) => (on[t] = on[t] || []).push(f);
+const fire = (t) => (on[t] || []).forEach((f) => f({type: t}));
+globalThis.window = {addEventListener: listen, did_handshake: true, nextMessageId: 7, socket: {
+  connected: true, io: {opts: {query: {}}},
+  disconnect() { this.connected = false; }, connect() { out.push('connect'); }}};
+Object.defineProperty(globalThis, 'navigator', {value: {onLine: true}, configurable: true});
+globalThis.location = {pathname: '/', search: '', hash: '', reload: () => out.push('reload'),
+                       replace: (u) => out.push(u)};
+const el = {setAttribute() {}, addEventListener() {}, querySelector: () => el, classList: {add() {}, remove() {}}};
+globalThis.document = {addEventListener: listen, get hidden() { return hidden; }, createElement: () => el,
+                       body: {appendChild() {}}, documentElement: el};
+function wait(ms) {
+  const end = now + ms;
+  for (;;) {
+    timers.sort((a, b) => a.at - b.at);
+    if (!timers.length || timers[0].at > end) break;
+    const t = timers.shift(); now = Math.max(now, t.at); t.fn();
+    if (t.every) timers.push({...t, at: now + t.every});
+  }
+  now = end;
+}
+const sleep = (ms) => { now += ms; };      // frozen: the clock moves, no timer runs
+const hide = () => { hidden = true; fire('visibilitychange'); };
+const show = () => { hidden = false; fire('visibilitychange'); };
+"""
+
+
+def _run(steps: str) -> list[str]:
+    scripts = [re.search(r"<script>(.*)</script>", s, re.S).group(1)
+               for s in (idle.script(20), theme._CONNECTION_SCRIPT)]
+    code = FAKE + "\n".join(scripts) + f"\n{steps}\nconsole.log(JSON.stringify(out)); process.exit(0)"
+    done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+@pytest.mark.parametrize("steps, expected", [
+    # asleep longer than the server keeps a page: load it again at once, no reconnect
+    ("hide(); sleep(30 * 60000); show();", ["reload"]),
+    # the same when a timer runs before the page hears it is shown (and not Paused)
+    ("hide(); sleep(30 * 60000); wait(1); show();", ["reload"]),
+    # a reload gets time to finish: the next after 12 s, then 24 s
+    ("hide(); sleep(30 * 60000); show(); wait(11000);", ["reload"]),
+    ("hide(); sleep(30 * 60000); show(); wait(21000);", ["reload"] * 2),
+    ("hide(); sleep(30 * 60000); show(); wait(45000);", ["reload"] * 3),
+    # no internet yet: wait for it
+    ("navigator.onLine = false; hide(); sleep(30 * 60000); show(); wait(9000); out.push('-');"
+     "navigator.onLine = true; fire('online');", ["connect", "-", "reload"]),
+    # away for a moment: the page is kept
+    ("hide(); sleep(10000); show(); wait(9000);", []),
+    # a few minutes: reconnect; that works, so the page is kept
+    ("hide(); sleep(3 * 60000); show(); window.socket.connected = true; wait(9000);", ["connect"]),
+    # ... it does not work within 4 s: load it again
+    ("hide(); sleep(3 * 60000); show(); wait(3500); out.push('-'); wait(1000);", ["connect", "-", "reload"]),
+    # the page knows its connection is lost: a new attempt at once, and patience after a short absence
+    ("window.socket.connected = false; hide(); sleep(10000); show(); wait(15000);", ["connect"]),
+    # a forgotten tab still pauses
+    ("wait(21 * 60000);", ["/paused?next=%2F"]),
+])
+def test_back_from_the_background(steps, expected):
+    done = _run(steps)
+    assert (done[:1] if "wait(21 * 60000)" in steps else done) == expected   # the fake page never leaves
+
+
+def test_the_sleep_that_counts_follows_the_server():
+    assert idle.gone_after_ms(120) == 324_000
+    assert "> 324000) gone = true" in idle.script(20)
+    assert "> 192000) gone = true" in idle.script(20, keep_seconds=60)
+
+
+def test_paused_carries_on_when_it_is_looked_at_again():
+    assert "if (!document.hidden) go();" in idle.paused_html("/")
 
 
 def test_a_browser_that_left_early_is_not_logged_as_an_error():

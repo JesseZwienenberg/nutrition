@@ -568,8 +568,11 @@ def _device_scheme() -> str | None:
 # from the background may have dropped the connection without the page having
 # noticed yet (it can take most of a minute); after HIDDEN_CHECK_MS away the
 # page therefore reconnects on purpose, which either works at once or shows
-# the cover. The server keeps a page for NUTRITION_RECONNECT_SECONDS; after
-# that the reconnect ends in a reload, as before.
+# the cover. The same when the page does know: NiceGUI's own retries wait longer
+# and longer, and one that was under way when the phone froze the page can hang
+# for 20 s, so that one is dropped (disconnect) and a new one started. The
+# server keeps a page for NUTRITION_RECONNECT_SECONDS; after that the reconnect
+# ends in a reload, or core/idle.py reloads at once (phReloading).
 _CONNECTION_SCRIPT = """<script>
 (function () {
   var HIDDEN_CHECK_MS = 15000, SHOW_AFTER_MS = 700;
@@ -591,9 +594,13 @@ _CONNECTION_SCRIPT = """<script>
       cover.querySelector('button').addEventListener('click', function () { location.reload(); });
       document.body.appendChild(cover);
     }
-    cover.querySelector('b').textContent = now === 'offline' ? 'No internet' : 'Not connected';
+    var loading = window.phReloading && now !== 'offline';
+    cover.querySelector('.material-icons').textContent = loading ? 'refresh' : 'cloud_off';
+    cover.querySelector('b').textContent = now === 'offline' ? 'No internet'
+      : loading ? 'Loading again' : 'Not connected';
     cover.querySelector('.ph-offline-text').textContent = now === 'offline'
-      ? 'Waiting for your connection to come back.' : 'Trying to reconnect…';
+      ? 'Waiting for your connection to come back.'
+      : loading ? 'You were away for a while. One moment…' : 'Trying to reconnect…';
     document.documentElement.classList.add('ph-offline');
   }
   function check() {
@@ -610,10 +617,12 @@ _CONNECTION_SCRIPT = """<script>
     var away = hiddenAt ? Date.now() - hiddenAt : 0;
     hiddenAt = 0;
     var s = window.socket;
-    if (s && window.did_handshake && s.connected && away > HIDDEN_CHECK_MS) {
+    if (window.phReloading) { check(); return; }
+    if (s && window.did_handshake && (!s.connected || away > HIDDEN_CHECK_MS)) {
       try {
         s.disconnect();
-        // as NiceGUI does before its own retries (see core/idle.py)
+        // as NiceGUI does before its own retries; without it the server sees a
+        // stale message number and answers with a full reload
         s.io.opts.query.next_message_id = window.nextMessageId;
         s.connect();
       } catch (e) {}
