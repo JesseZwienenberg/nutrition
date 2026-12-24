@@ -264,6 +264,15 @@ everything else.
   training per sport, burned and eaten per day, your workouts and your nights.
   The watch's calories are its own estimate; the page shows them and draws no
   conclusion.
+- **Sleep** — every night your watch recorded. At the top the average sleep,
+  Garmin's sleep score and when you usually fall asleep and wake up, with how
+  regular those times are (after five nights). **Each night** is a bar of its
+  hours by stage (deep, light, REM, awake) with the average of each under it;
+  **When you slept** draws every night from falling asleep to waking up on the
+  clock; **Over time** shows the sleep score, overnight HRV or resting heart
+  rate per night with a 7-night average; and **Nights** lists them. Pick 7, 30
+  or 90 nights or everything. The stages and the score are the watch's own
+  estimates; the page shows them and draws no conclusion.
 - **Activities** — every sport your watch recorded. Per sport: how often, the
   average duration, heart rate and calories, when you last did it, and how you
   said you felt (the one tap after a workout); for swims also your fastest

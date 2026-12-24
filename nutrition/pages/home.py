@@ -343,6 +343,11 @@ def render(db: NutritionDB) -> None:
                 ui.label("Activities").classes("ph-display text-xl")
                 ui.label("each sport, side by side & your best sessions").classes(
                     "ph-muted text-xs")
+            with theme.link_card("/sleep", pad=20, accent=theme.PRIMARY,
+                                 mark="link-sleep"):
+                ui.label("Sleep").classes("ph-display text-xl")
+                ui.label("how long, how well & when, night by night").classes(
+                    "ph-muted text-xs")
             with theme.link_card("/alcohol", pad=20, accent=BY_KEY["alcohol_g"].color,
                                  mark="link-alcohol"):
                 ui.label("Alcohol").classes("ph-display text-xl")

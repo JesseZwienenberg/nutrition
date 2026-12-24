@@ -30,6 +30,7 @@ from nutrition.pages import week as week_page
 from nutrition.pages import weight as weight_page
 from nutrition.pages import activities as activities_page
 from nutrition.pages import body as body_page
+from nutrition.pages import sleep as sleep_page
 from nutrition.pages import month as month_page
 from nutrition import backup, clock, planner, quick, settings, trends
 from nutrition import ui as app_ui
@@ -331,6 +332,11 @@ def page_body():
 @page("/activities")
 def page_activities():
     activities_page.render(db)
+
+
+@page("/sleep")
+def page_sleep():
+    sleep_page.render(db)
 
 
 @page("/month")

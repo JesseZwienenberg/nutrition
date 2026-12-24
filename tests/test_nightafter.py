@@ -114,8 +114,9 @@ def test_every_night_in_one_query(db):
                                    "status": None, "raw": "{}"}])    # no sleep record
     nights = db.nights()
     assert len(nights) == 16 and nights[0] == {
-        "day": "2026-12-10", "sleep_s": 27100, "score": 80,
-        "start_local": "2026-12-09 23:30:00", "end_local": "2026-12-10 07:00:00",
+        "day": "2026-12-10", "sleep_s": 27100, "deep_s": 1, "light_s": 1, "rem_s": 1,
+        "awake_s": 1, "score": 80, "start_local": "2026-12-09 23:30:00",
+        "end_local": "2026-12-10 07:00:00", "avg_hr": 55.0, "awake_count": 2,
         "hrv": 62.0, "resting_hr": 51}
     assert (nights[-1]["sleep_s"], nights[-1]["hrv"]) == (None, 50.0)
 
