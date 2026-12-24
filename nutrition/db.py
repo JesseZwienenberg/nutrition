@@ -2113,6 +2113,14 @@ class NutritionDB:
             "WHERE h.last_night_avg IS NOT NULL OR d.resting_hr IS NOT NULL "
             "ORDER BY x.day")
 
+    def watch_days(self) -> list[dict]:
+        """Every day the watch has a summary of, oldest first: ``day``,
+        ``active_kcal``, ``resting_kcal``, ``steps``, ``resting_hr``; any can
+        be None. One query, no raw records."""
+        return self.db.query(
+            "SELECT day, active_kcal, resting_kcal, steps, resting_hr "
+            "FROM garmin_days ORDER BY day")
+
     def nights(self) -> list[dict]:
         """Every night the watch has anything of, oldest first, under the day
         he woke up: ``sleep_s``, the stages (``deep_s``, ``light_s``,

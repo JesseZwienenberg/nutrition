@@ -2,9 +2,10 @@
 the heart rate and the calories; the sports side by side; the sessions that
 stand out; and every session, with how he said it went.
 
-Four queries at most (every whole workout with its details and rating, the
-day activities count from, and for "The night after" the watch's nights and
-the glasses per day); the sums are ``activities.py``'s, and a tap on a range
+Seven queries at most (every whole workout with its details and rating, the
+day activities count from, and for "The night after" and "Food and training"
+the watch's nights and days, the daily totals, the days not fully logged and
+the entries with a time); the sums are ``activities.py``'s, and a tap on a range
 or a measure asks nothing. Numbers are over the workouts that count ("Count
 activities from" in Settings); the list at the bottom shows them all.
 It shows and does not judge: the watch's calories are its own estimate.
@@ -17,7 +18,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import activities, clock, garmin, garmin_sync, nightafter, workoutrating
+from .. import (activities, clock, foodsleep, garmin, garmin_sync, nightafter,
+                trainingfood, workoutrating)
 from .. import ui as app_ui
 from ..db import NutritionDB
 from ..nutrients import STANDARD_GLASS_G
@@ -300,6 +302,94 @@ def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, fl
              "rest day in more than the sport.").style("margin-left:4px")
 
 
+def _n(count: int, word: str) -> str:
+    return f"{count} {word}" + ("" if count == 1 else "s")
+
+
+def _too_early(one: str, other: str) -> str:
+    from ..experiments import MIN_DAYS
+    return (f"Too early to tell: {one} and {other} so far, and it takes at least "
+            f"{MIN_DAYS} of each.")
+
+
+def _eaten_back(s: foodsleep.Slope | None, when: str) -> str:
+    """ "That day you ate 35 kcal more per 100 kcal the watch counted as
+    active (95% interval 5 to 65)." or that it is not clear, or ""."""
+    if s is None or s.per is None:
+        return ""
+    b, low, high = s.per
+    span = f"{low:+.0f} to {high:+.0f}".replace("-", "−")
+    if not s.clear:
+        return (f"{when}: no clear link with how much you burned "
+                f"({b:+.0f} kcal eaten per 100 kcal active, 95% interval {span})."
+                ).replace("-", "−")
+    return (f"{when} you ate {abs(b):.0f} kcal {'more' if b > 0 else 'less'} per "
+            f"100 kcal the watch counted as active (95% interval {span}).")
+
+
+def _food_and_training(state: dict, workouts: list[dict], since: str,
+                       today: date) -> None:
+    """Eating back, moving less the day after, and fuel before a session:
+    over every day that counts, not the range picked above."""
+    days = state["watch_days"]
+    if not days:
+        return
+    kind = trainingfood.kinds(days, workouts, since, today.isoformat())
+    totals = state["totals"]
+    back = trainingfood.eating_back(days, kind, totals, today.isoformat())
+    moved = trainingfood.moving_after(days, kind)
+    fuel = trainingfood.fuel(trainingfood.sessions(workouts, state["entries"]))
+    if not (back["training"] or back["rest"] or moved["compared"] or fuel["compared"]):
+        return
+    _section("Food and training")
+    if back["training"] or back["rest"]:
+        with theme.card(pad=18, cls="w-full"):
+            ui.label("Eating back").classes("text-sm font-medium")
+            _small(f'{_n(back["training"], "training day")} and '
+                   f'{_n(back["rest"], "rest day")} that you logged in full. The '
+                   'number is the average on a training day.').style("margin:2px 0 6px")
+            app_ui.compared_rows(
+                back["compared"], "on a training day", "on a rest day", "eating-back",
+                of="day", too_early=_too_early(
+                    _n(back["training"], "training day"), _n(back["rest"], "rest day")))
+            for line in (_eaten_back(back["same_day"], "That day"),
+                         _eaten_back(back["next_day"], "The day after")):
+                if line:
+                    _small(line).style("margin-top:6px")
+    if moved["compared"]:
+        with theme.card(pad=18, cls="w-full"):
+            ui.label("A rest day after training").classes("text-sm font-medium")
+            _small(f'{_n(moved["after_training"], "rest day")} after a training day, '
+                   f'{moved["after_rest"]} after another rest day. The number is the '
+                   'average after a training day.').style("margin:2px 0 6px")
+            app_ui.compared_rows(
+                moved["compared"], "after a training day", "after a rest day",
+                "moving-after", of="day", too_early=_too_early(
+                    _n(moved["after_training"], "rest day") + " after training",
+                    f'{moved["after_rest"]} after a rest day'))
+    if fuel["compared"]:
+        hours = f"{trainingfood.FED_HOURS:.0f}"
+        note = {}
+        if fuel["per_carbs"] is not None and fuel["per_carbs"].clear:
+            note = {"rating": [foodsleep.slope_text(
+                fuel["per_carbs"],
+                f"Per {trainingfood.CARB_STEP:.0f} g of carbs in the "
+                f"{trainingfood.FUEL_HOURS:.0f} hours before")]}
+        with theme.card(pad=18, cls="w-full"):
+            ui.label("Fuel before a session").classes("text-sm font-medium")
+            _small(f'{_n(fuel["fed"], "rated session")} with your last bite within '
+                   f'{hours} hours before the start, {fuel["fasted"]} with a longer '
+                   'gap. The number is the average with a recent bite.').style(
+                "margin:2px 0 6px")
+            app_ui.compared_rows(fuel["compared"], "with a bite shortly before",
+                                 "with a longer gap", "fuel", of="session", notes=note)
+    _small("Over every day that counts, not the period picked above. A rest day has "
+           "no workout at all; a day with only a walk is neither. Food counts on "
+           "fully logged days, a bite only with a time (when you started eating), and "
+           "never today. \"Active\" calories are the watch's estimate. Links in your "
+           "own days, not proof.").style("margin-left:4px")
+
+
 def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
               state: dict, refresh) -> None:
     newest = list(reversed(rows))
@@ -338,17 +428,23 @@ def render(db: NutritionDB) -> None:
     today = clock.today()
     since = garmin_sync.count_from(db)
     state = {"days": None, "measure": "sessions", "all": False,
-             "rows": db.all_workouts(), "nights": [], "glasses": {}}
+             "rows": db.all_workouts(), "nights": [], "glasses": {},
+             "watch_days": [], "totals": {}, "entries": []}
     if state["rows"]:
         state["nights"] = db.nights()
-    if state["nights"]:
-        # the evening before the first night; a day without a log has no glasses
-        first = (date.fromisoformat(state["nights"][0]["day"])
-                 - timedelta(days=1)).isoformat()
-        state["glasses"] = {
-            r["day"]: (r["alcohol_g"] or 0.0) / STANDARD_GLASS_G
-            for r in db.daily_totals_range(first, today.isoformat(),
-                                           include_partial=True)}
+        state["watch_days"] = db.watch_days()
+        # from the day before the first workout or night: its evening counts.
+        # A day without a log has no glasses; a day not fully logged has
+        # glasses (a night out is often that day) but no totals to compare.
+        first = (date.fromisoformat(min(
+            [state["rows"][0]["day"]] + [n["day"] for n in state["nights"][:1]]))
+            - timedelta(days=1)).isoformat()
+        logged = db.daily_totals_range(first, today.isoformat(), include_partial=True)
+        partial = db.partial_days()
+        state["glasses"] = {r["day"]: (r["alcohol_g"] or 0.0) / STANDARD_GLASS_G
+                            for r in logged}
+        state["totals"] = {r["day"]: r for r in logged if r["day"] not in partial}
+        state["entries"] = db.timed_entries(first, today.isoformat())
 
     with theme.page_shell("Activities", subtitle="Each sport: how often, how long, "
                           "how hard, and how it went", active="activities"):
@@ -394,6 +490,8 @@ def render(db: NutritionDB) -> None:
                 _records(rows, today)
             _night_after(state["nights"], activities.counted(state["rows"], since),
                          state["glasses"], since)
+            _food_and_training(state, activities.counted(state["rows"], since),
+                               since, today)
             _section("Every session")
             listed = [w for w in state["rows"] if w["day"] >= start]
             if listed:

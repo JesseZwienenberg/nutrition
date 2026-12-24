@@ -69,6 +69,7 @@ nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, wh
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
 nutrition/sleep.py       the Sleep page's sums: averages, clock times across midnight, stages, a moving average  pure
 nutrition/foodsleep.py   food against sleep: a late last bite and the night, a short night and the next day's food  pure
+nutrition/trainingfood.py  food against training: eating back, a rest day after training, fuel before a session  pure
 nutrition/activities.py  the Activities page's sums: per sport, side by side, sessions that stand out  pure
 nutrition/nightafter.py  the night after a sport, and after late against early training: groups, intervals  pure
 nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
@@ -755,6 +756,18 @@ What the tests are:
   group), and a difference is only called one when its interval leaves zero out. It
   is over every night, not the range picked on the page. Tests:
   `tests/test_nightafter.py`.
+  **Food and training (24 December)** on that page (`trainingfood.py`, pure; the page
+  is now seven queries at most: `db.watch_days`, `daily_totals_range` with partial
+  days (the glasses) filtered by `db.partial_days` for the totals, `db.timed_entries`).
+  `kinds`: "training" / "rest" per day the watch was worn, up to yesterday, nothing
+  before "Count activities from"; a rest day has no workout at all. `eating_back`:
+  training against rest days on what he ate that day and the next, and
+  `same_day` / `next_day`, calories eaten per 100 active kcal (the share eaten back).
+  `moving_after`: steps on a rest day after training against after another rest day
+  (only rest days: a session brings its own steps). `sessions` / `fuel`: for rated
+  workouts the hours since the last bite and the carbs in the `FUEL_HOURS` before,
+  fed (`FED_HOURS`) against a longer gap on the rating. Tests:
+  `tests/test_trainingfood.py`.
 - **The Sleep page (24 December)** (`pages/sleep.py`, `/sleep`): one query
   (`db.nights()`: a night under the day he woke up, with stages, score, `start_local`
   and `end_local`, HRV and resting heart rate), the sums in `sleep.py` (pure), and a tap

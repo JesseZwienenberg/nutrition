@@ -300,6 +300,15 @@ everything else.
   difference one only when its 95% interval leaves no difference out. Nights
   after an evening with a drink are left out, and so are days before "Count
   activities from". A link in your own nights, not proof.
+  **Food and training** asks three things of your own days. *Eating back*:
+  what you ate on training days against rest days (that day and the day
+  after), and how many calories you ate per 100 kcal the watch counted as
+  active. *A rest day after training*: your steps and active calories on a
+  rest day after a training day against a rest day after another rest day
+  (only rest days, because a session brings its own steps). *Fuel before a
+  session*: how you said you felt when your last bite was within three hours
+  before the start against a longer gap. Food counts on fully logged days, a
+  bite only with a time, and never today.
   **Every session** lists them all, with a cross to take one out. Pick 30
   days, 90 days, a year or everything at the top. The numbers count from the
   day under "Count activities from" in Settings; earlier sessions stay in the
