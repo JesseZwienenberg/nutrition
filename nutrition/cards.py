@@ -895,6 +895,10 @@ def verdict_facts(db: NutritionDB, today: date, experiment: dict) -> dict:
     out["daily_grade"] = row(r.daily)
     out["nutrients"] = [line for x in r.rows if (line := row(x))]
     out["followed_food_grams_per_day"] = row(r.food)
+    watch = [line for x in experiments.watch_rows(experiment, db.nights(), today)
+             if (line := row(x))]
+    if watch:
+        out["the_watch_the_night_after_each_day"] = watch
     return out
 
 
@@ -913,6 +917,11 @@ he changed; with a followed food, start from its grams per day.
 towards or away from his healthy range.
 - Say plainly when a difference is too small to tell from day-to-day noise \
 ("clear" is false), and when there were few days.
+- "the_watch_the_night_after_each_day", when it is there: his Garmin's sleep, \
+sleep score, overnight HRV and resting heart rate on the nights after the \
+days before against the nights after the days during. Mention it only when a \
+difference there is clear, or when the experiment was about sleep. It has no \
+"moved": do not call a change in it good or bad for him.
 
 Rules:
 - Every number must be in the data; you may round it. Never work out a new one.
