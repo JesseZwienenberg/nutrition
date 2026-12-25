@@ -596,7 +596,10 @@ What the tests are:
   cards of this conversation put in his log (`ask.added_so_far`), and
   `chat_actions.drop_added` takes those off a new card (unless an item says `again`, or
   nothing new is left). `chat.means_today`: when he says "vandaag" and names no other
-  day, the card is for today whatever page the chat is open on. A `propose_log` item may
+  day, the card is for today whatever page the chat is open on. A card that replaces one
+  still open keeps that one's day when the model says today and he said nothing about when
+  (`chat.keeps_the_day`, with `waiting=` from `chat_simple.still_open`; 25 December: "Melk"
+  moved a card for 1 December to today). A `propose_log` item may
   name its own `day`: `chat_actions.by_day` splits the call, `Reply.more` holds the
   cards for the other days, and the panel shows each as a message of its own
   (`ask._history` joins them into one turn). `pieces` on a new food makes one piece its

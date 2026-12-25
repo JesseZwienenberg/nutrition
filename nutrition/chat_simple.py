@@ -657,6 +657,28 @@ def _shown_day(path: str, today: date) -> date | None:
         return today
 
 
+def still_open(messages: Sequence[dict], path: str = "") -> dict | None:
+    """The one card he has not added yet, for ``chat.ask``: what replaces it
+    stays on its day. None when there are more (a card per day), or when he
+    went to the page of another day since (``path`` against the ``path`` kept
+    with his question): then he may mean that day."""
+    today = clock.today()
+    asked_on, found = None, []
+    for m in messages:
+        if m["role"] == "user":
+            asked_on = m.get("path")
+        elif m.get("proposal") and m.get("proposal_state", "open") == "open":
+            found.append((m["proposal"], asked_on))
+    if len(found) != 1:
+        return None
+    card, asked_on = found[0]
+    here = _shown_day(path, today)
+    if asked_on is not None and here and here.isoformat() != card["day"] and (
+            here != _shown_day(asked_on, today)):
+        return None
+    return card
+
+
 def _with_the_card(card: dict, said: _Said, items: list[_Item],
                    library: list[_Known]) -> dict[int, float] | None:
     """What is on the card he has not added yet together with what he names

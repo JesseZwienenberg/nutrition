@@ -286,7 +286,7 @@ def _iso(value: str) -> str | None:
 
 def where_text(path: str, detail: str = "") -> str:
     """The page at ``path`` in words, for the chat: "Today, the day
-    2026-12-01", "the Weekly review of the week from 2026-11-24". ``detail``:
+    2026-12-25", "the log of the day 2026-12-01 (not today)", "the Weekly review of the week from 2026-11-24". ``detail``:
     what the page itself says it shows (a food's name, the range picked on
     Trends). "" for an address that is no page of the app."""
     parts = [p for p in (path or "/").split("/") if p]
@@ -297,8 +297,11 @@ def where_text(path: str, detail: str = "") -> str:
     day = _iso(parts[1]) if len(parts) > 1 else None
     if head == "today":
         day = day or clock.today_iso()
+        # "Today" is only that page's name on today's date: called "Today, the
+        # day 2026-12-01" on the 25th, the chat wrote "vandaag, 1 december"
         text = (f"Insights for the day {day}" if "insights" in parts[2:]
-                else f"Today, the day {day}")
+                else f"Today, the day {day}" if day == clock.today_iso()
+                else f"the log of the day {day} (not today)")
     elif head == "plan":
         text = f"Plan a day, for {day or clock.today_iso()}"
     elif head == "week":
@@ -445,7 +448,9 @@ stored it (portion_is says what it is, often a slice): use it only when it \
 is the same thing he names, never as the weight of the whole.
 - When he corrects something on a card that is still open (an amount, a \
 food), call propose_log again with the whole corrected list: the new card \
-replaces the old one. Do not ask him to change it on the card himself. \
+replaces the old one. It stays on the day of the card it replaces, also when \
+that is not today: give that day again, unless he names another. \
+Do not ask him to change it on the card himself. \
 A card that was added is in his log: a new card holds only what he asks \
 for now, never those items again (to change them: propose_changes).
 - When he names several days in one message ("gisteren een appel, vandaag \
@@ -890,6 +895,26 @@ def means_today(question: str) -> bool:
     on the page of another day."""
     return bool(_TODAY_WORDS.search(question or "")
                 and not _OTHER_DAY_WORDS.search(question or ""))
+
+
+# "Net", "nu": today, or part of naming a day ("de dag die ik nu open heb").
+_NOW_WORDS = re.compile(r"\b(net|nu|now|just)\b", re.I)
+
+
+def keeps_the_day(question: str, arguments: dict, waiting: dict | None) -> bool:
+    """Whether a ``propose_log`` call for today belongs on the day of the card
+    that is still open (``waiting``), which it replaces. He corrected a card
+    for 1 December with just "Melk", and the new one came on today (25
+    December). Not when he says anything about when, when one is a plan and
+    the other is not, or when the call comes instead of a logged entry."""
+    return bool(waiting and arguments.get("day") == clock.today_iso()
+                and waiting["day"] != arguments["day"]
+                and bool(waiting.get("planned")) == bool(arguments.get("planned"))
+                and not arguments.get("replaces")
+                and not any(words.search(question or "") for words in
+                            (_TODAY_WORDS, _OTHER_DAY_WORDS, _NOW_WORDS)))
+
+
 _DUTCH = set("ik een het de en heb gegeten gedronken met van op gisteren vandaag mijn "
              "wat niet voor ook nog net was waren bij als dit dat deze zet voeg "
              "toe hoeveel welke plan morgen eergisteren haal eruit".split())
@@ -1074,7 +1099,8 @@ def note_as_the_card(note: str, cards: list[dict], new_food: dict | None = None,
 async def ask(db: NutritionDB, history: list[dict], question: str,
               client=None, photos: list[dict] | None = None, where: str = "",
               added: list[dict] | None = None, foods: list[dict] | None = None,
-              estimate_later: bool = False, strongest: bool = False) -> Reply:
+              estimate_later: bool = False, strongest: bool = False,
+              waiting: dict | None = None) -> Reply:
     """Answer ``question``. ``history`` is the earlier conversation as
     ``[{"role": "user" | "assistant", "content": text}, ...]``; the caller
     appends the new question and the answer afterwards. ``photos`` go with
@@ -1092,7 +1118,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     ``Reply.finish`` fills the values in afterwards (the panel shows the card
     meanwhile).
     ``strongest``: this one question goes to the strongest model
-    (``STRONGEST``), whatever Settings says. Never raises:
+    (``STRONGEST``), whatever Settings says.
+    ``waiting``: the card he has not added yet (``chat_simple.still_open``);
+    one that replaces it stays on its day (``keeps_the_day``). Never raises:
     what goes wrong comes back as a ``Reply`` with ``error=True``."""
     question = (question or "").strip()
     if not question:
@@ -1397,6 +1425,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     parts = [] if wrong else chat_actions.by_day(arguments)
                     if isinstance(parts, str):
                         wrong, parts = parts, []
+                    if len(parts) == 1 and keeps_the_day(question, parts[0], waiting):
+                        parts[0]["day"] = waiting["day"]
+                        said = ""     # it may say the card is for today
                     cards, skipped = [], []
                     result = {"error": wrong} if wrong else {}
                     for part in parts:

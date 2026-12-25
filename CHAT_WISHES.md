@@ -209,6 +209,15 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   and Add checks the amounts. (#30)
 - **A correction replaces the card.** The chat makes a new card instead of
   asking him to edit the old one, so only one Add is ever open. (#59)
+- **And it stays on that card's day.** He asked for a chocolate letter on the
+  day he had open, 1 December, and got the right card. After his "Melk" the new
+  card was for today, 25 December: "na de correctie heeft hij het bij vandaag
+  toegevoegd." So a card that replaces one still open keeps its day, unless he
+  names another day or went to another day's page. The chat was also told
+  that page was "Today, the day 2026-12-01" and wrote "vandaag, 1 december";
+  another day's page is now called "the log of the day … (not today)".
+  (25 December; in code: `chat.keeps_the_day`, `chat_simple.still_open`; bench
+  `correctie-andere-dag`, not run yet against the real model)
 - **The whole as one product.** "Het lijkt me een goed idee om altijd de optie
   te geven om het geheel als 1 product toe te voegen in plaats van allemaal
   losse dingen." A card with two or more lines has an "As one product" switch,

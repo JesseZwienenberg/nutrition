@@ -32,7 +32,7 @@ from pathlib import Path
 os.environ.setdefault("NUTRITION_DATA", tempfile.mkdtemp(prefix="chat-bench-data-"))
 os.environ.pop("DATABASE_URL", None)
 
-from nutrition import chat, chat_actions, chat_photos, importer  # noqa: E402
+from nutrition import chat, chat_actions, chat_photos, chat_simple, importer  # noqa: E402
 from nutrition.db import NutritionDB  # noqa: E402
 
 from . import library  # noqa: E402
@@ -121,13 +121,14 @@ async def run_case(case: Case, template: Path, ids: dict, client, folder: Path) 
             photos = chat_photos.going_along(photos, fresh, messages)
             where = chat.where_text(turn.where) if turn.where else chat.where_text("/")
             earlier, foods = _history(messages), chat_photos.foods_here(messages)
+            waiting_card = chat_simple.still_open(messages, turn.where)
             asked = time.monotonic()
             asked_with.append(question + "".join(f" [foto: {k}]" for k in turn.photos))
-            messages.append({"role": "user", "text": question,
+            messages.append({"role": "user", "text": question, "path": turn.where,
                              **({"photos": list(turn.photos)} if fresh else {})})
             reply = await chat.ask(db, earlier, question, client=client, photos=photos,
                                    foods=foods, where=where, added=_added(messages[:-1]),
-                                   estimate_later=True)
+                                   estimate_later=True, waiting=waiting_card)
             shown.append(time.monotonic() - asked)     # the card is on his screen
             extra = 0.0
             if reply.finish:            # as the panel: the estimate after the card

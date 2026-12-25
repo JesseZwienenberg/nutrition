@@ -1766,11 +1766,12 @@ def install(db: NutritionDB) -> None:
         state["last_photos"] = photos             # they go along with follow-ups too
         earlier = _history(state["messages"])
         foods = chat_photos.foods_here(state["messages"])
+        waiting_card = chat_simple.still_open(state["messages"], here["path"])
         # "Nog een banaan", "3 pannenkoeken gisteren": from his library, at once
         # and for free. What that does not understand goes to Claude.
         # So does a message he wants the strongest model for.
         reply = None if fresh or strong else without_ai(question)
-        state["messages"].append({"role": "user", "text": question,
+        state["messages"].append({"role": "user", "text": question, "path": here["path"],
                                   **({"strongest": True} if strong else {}),
                                   **({"photos": [_small(p) for p in fresh]}
                                      if fresh else {})})
@@ -1782,7 +1783,8 @@ def install(db: NutritionDB) -> None:
                 reply = await chat.ask(db, earlier, question, photos=photos, foods=foods,
                                        where=chat.where_text(here["path"], here["detail"]),
                                        added=added_so_far(state["messages"]),
-                                       estimate_later=True, strongest=strong)
+                                       estimate_later=True, strongest=strong,
+                                       waiting=waiting_card)
             except Exception as problem:        # chat.ask should not raise; be sure
                 reply = chat.Reply(f"Something went wrong: {problem}", error=True)
         # Into the stored conversation first: if you moved to another page

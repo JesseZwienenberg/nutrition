@@ -83,7 +83,7 @@ async def test_the_box_on_today_sends_to_the_chat_and_undo_puts_back_what_was_re
     await user.should_see(f"Add to {SOON}", retries=20)          # the chat opened itself
     await user.should_see("Instead of Chicken breast, 150 g")
     assert "De kip was eigenlijk een banaan" in str(sent[0].sent[0]["messages"][-1])
-    assert f"Today, the day {SOON}" in instructions(sent[0].sent[0])   # it knows the day
+    assert f"the log of the day {SOON}" in instructions(sent[0].sent[0])   # it knows the day
     user.find(marker="ask-add").click()
     await user.should_see("Added 1 line from the chat", retries=20)
     assert [r["food_id"] for r in db.entries_for_day(SOON)] == [ids["banana"]]
