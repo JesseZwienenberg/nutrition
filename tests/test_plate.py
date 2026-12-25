@@ -174,6 +174,37 @@ async def test_a_plate_is_logged_with_the_amounts_you_set(seeded, user, monkeypa
     assert db.get_food(rows[1]["food_id"])["is_custom"] == 1
 
 
+async def test_he_had_more_than_the_one_on_the_photo(seeded, user, monkeypatch):
+    """One on the photo, three eaten: + on its line, for a new food and for one
+    of his library; the sizes keep the count (25 December)."""
+    db, ids = seeded
+    _scripted(ids, monkeypatch)
+    await user.open("/library")
+    await _send_photo(user)
+
+    def shown(marker: str):
+        return next(iter(user.find(marker=marker).elements))
+    assert [shown(f"ask-times-{n}").text for n in (0, 1)] == ["1×", "1×"]
+    assert not shown("ask-remove-one-0").enabled
+    await user.should_not_see(marker="ask-size-small-0")      # sizes: a new food's only
+    user.find(marker="ask-add-one-0").click()
+    user.find(marker="ask-add-one-1").click()
+    user.find(marker="ask-add-one-1").click()
+    assert (shown("ask-times-0").text, shown("ask-grams-0").value) == ("2×", 300)
+    assert (shown("ask-times-1").text, shown("ask-grams-1").value) == ("3×", 1350)
+    user.find(marker="ask-size-small-1").click()
+    assert (shown("ask-times-1").text, shown("ask-grams-1").value) == ("3×", 945)
+    user.find(marker="ask-size-normal-1").click()
+    user.find(marker="ask-remove-one-0").click()
+    before = len(db.entries_for_day(today_iso()))
+    user.find(marker="ask-once-1").click()
+    user.find(marker="ask-add").click()
+    await user.should_see("Added")
+    rows = db.entries_for_day(today_iso())[before:]
+    assert [r["grams"] for r in rows] == [150, 1350]
+    assert db.get_food(rows[1]["food_id"])["serving_grams"] == 450      # 3 portions
+
+
 async def test_a_new_food_can_go_into_the_library_first(seeded, user, monkeypatch):
     db, ids = seeded
     _scripted(ids, monkeypatch)

@@ -641,7 +641,11 @@ What the tests are:
   the dot comes when they are in. Add waits for it (`ask.ESTIMATE_WAIT`). The estimator also gives
   `uncertainty_pct` (kept from 5 to 60), shown as a range (`chat_actions.kcal_range`).
   `ask.SIZES` are the Small / Normal / Large buttons on a new food's line (from
-  `base_grams`). After Add the panel closes, leaves `just_added` (day and entry ids) in
+  `base_one`, one time's grams). Next to them − and + say how many times he had it
+  (`chat_actions.set_times`, `times_of`; 25 December: a photo of one kransje, three
+  eaten): the grams on the card stay those of all of them, a named count (`pieces`)
+  is where it starts, and `portion_of` divides by it. A library food has it only on a
+  card made with a photo (`proposal["from_photo"]`). After Add the panel closes, leaves `just_added` (day and entry ids) in
   the tab store and opens the day: `pages/today.py` takes it once
   (`ask.take_just_added`), lights those tiles (`.ph-just-added`), scrolls to them
   (`_TO_WHAT_WAS_ADDED`) and shows an Undo that
