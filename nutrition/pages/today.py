@@ -747,6 +747,18 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 kind_again = _day_kind_row(db, state["day"])
                 note_top = ui.column().classes("w-full gap-0")   # a written note
 
+                # One portion of the meals logged with kinds picked from their
+                # choices, by entry (db.picked_servings); eaten() fills it.
+                as_picked: dict[int, float] = {}
+
+                def tweaked(r: dict) -> bool:
+                    """Ingredients changed by hand, not just kinds picked."""
+                    return bool(r["customized"]) and r["entry_id"] not in as_picked
+
+                def portions_eaten(r: dict) -> float:
+                    return r["grams"] / (as_picked.get(r["entry_id"])
+                                         or r["serving_grams"] or 100)
+
                 def entry_tile(r: dict, *, planned: bool = False,
                                solo: bool = False) -> None:
                     style = "padding:10px;cursor:pointer;position:relative"
@@ -773,7 +785,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                             f'entry-{r["entry_id"]}'
                             + (" just-added" if r["entry_id"] in state["lit"] else "")):
                         food_square(r, radius=14)
-                        if r["customized"]:
+                        if tweaked(r):
                             with ui.element("div").style(
                                     "position:absolute;top:16px;left:16px;"
                                     f"background:{theme.ACCENT};color:{theme.ON_SIGNAL};"
@@ -796,7 +808,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                     f"font-size:16px;color:{theme.MUTED}")
                         ui.label(variation_label(r)).classes(
                             "text-sm font-medium").style("margin-top:6px")
-                        count = r["grams"] / (r["serving_grams"] or 100)
+                        count = portions_eaten(r)
                         ui.label(f'{fmt(r["grams"], "g")} g · '
                                  f'{fmt(count, "x")}x').classes(
                             "ph-muted text-xs ph-num")
@@ -835,14 +847,14 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                                 "text-sm font-medium w-full").style(
                                 "overflow:hidden;text-overflow:ellipsis;"
                                 "white-space:nowrap")
-                            count = r["grams"] / (r["serving_grams"] or 100)
+                            count = portions_eaten(r)
                             with ui.row().classes("items-center").style(
                                     "gap:2px 8px"):
                                 ui.label(f'{fmt(r["grams"], "g")} g · '
                                          f'{fmt(count, "x")}x').classes(
                                     "ph-muted ph-num").style(
                                     "font-size:11px;white-space:nowrap")
-                                if r["customized"]:
+                                if tweaked(r):
                                     ui.label("TWEAKED").classes("ph-num").style(
                                         f"background:{theme.ACCENT};color:{theme.ON_SIGNAL};"
                                         "border-radius:6px;padding:0 6px;"
@@ -883,6 +895,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                 @ui.refreshable
                 def eaten() -> None:
                     rows = db.entries_for_day(state["day"], include_planned=True)
+                    as_picked.clear()
+                    as_picked.update(db.picked_servings(rows))
                     actual = mealtimes.in_order([r for r in rows if not r["planned"]])
                     planned = [r for r in rows if r["planned"]]
                     if draw_usual:

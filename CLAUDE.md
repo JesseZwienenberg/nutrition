@@ -225,6 +225,14 @@ What the tests are:
   so they keep their values and name and count as the other everywhere a query maps
   versions. `last_meal_parts` falls back to the recipe of the last entry's food, so
   a merged meal's last log gives its kinds.
+  **Tweaked is only for changes by hand (25 December).** Picks are logged as an entry's
+  own amounts too, so `customized` on a row does not mean he changed something:
+  `db.picked_servings(rows)` (two queries, none without a customized row) has the ones
+  that are only picks, with the grams of one portion of them, worked out by
+  `mealchoice.picks_of` from the amounts and the meal as it is now; nothing is stored.
+  Today's TWEAKED and portion count and Plan a day's (`as_picked`) use it. An entry
+  from before a recipe was corrected for every day no longer matches, so it shows as
+  tweaked.
   **On the meal's page (25 December)** `food_detail._ingredients_section` shows the
   recipe to read, from `db.meal_slots`: the amounts as typed (the whole recipe), "or" /
   "and/or" its choices, "with" what comes along, and above them the name he gave an

@@ -529,6 +529,8 @@ last time; tap another kind to switch. A portion is then what the picked kinds
 weigh, so two boterhammen with pindakaas are still two, just lighter. The
 meal's own values in the library, and everything that picks foods for you
 (the quick-log page, the chat, Plan a day), use the recipe as you made it. **Again from yesterday** copies what you picked.
+Kinds you picked are not a change: **Tweaked** on Today (and "Ingredients tweaked" in Plan
+a day) only shows on a meal whose ingredients or amounts you changed by hand.
 
 **A name for the choices.** An ingredient with choices can have a name for all
 of them together, such as *Brood* or *Beleg*: type it in **Name of these
