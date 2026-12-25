@@ -143,6 +143,10 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 - **A count is portions.** Two cupcakes that aren't in his library are one
   line of both together, and one cupcake is the food's portion: 2 portions,
   not 1. (12 December; `pieces` on the card, `chat_actions.portion_of`)
+  Drinks too: "drie glazen pinot noir" was logged as 1x 450 g; it is 3x a
+  glass of 150 g. When the model leaves out a count he named, the app sends
+  its call back once. (25 December; `chat_simple.count_said`, bench
+  `glazen-wijn`, not run yet against the real model)
 - **A share is part of a portion.** 60% of a white chocolate letter of 200 g
   that isn't in his library is 120 g, and the whole letter is the food's
   portion: 0.6 portion, not 1 portion of 120 g. When there is no clear

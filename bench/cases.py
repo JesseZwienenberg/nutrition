@@ -538,6 +538,10 @@ def cases() -> list[Case]:
               portion("cupcake", 2), has_new("carpaccio", 50, 200),
               has_new("eiersalade", 50, 200), lines(3)],
              "12 dec: bolletjes"),
+        Case("glazen-wijn", "Drie glazen zijn drie porties: één glas is de portie",
+             [Turn("drie glazen pinot noir")],
+             [card(), has_new("pinot|wijn", 300, 600), portion("pinot|wijn", 3), lines(1)],
+             "25 dec: drie glazen"),
         Case("al-toegevoegd-bolletjes", "Wat al is toegevoegd komt niet terug; twee "
              "broodjes elk als één product",
              [Turn(BOLLETJES(), then=("add", ["cupcake"])),

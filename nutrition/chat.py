@@ -453,6 +453,8 @@ een banaan"), still call propose_log once: give each item of another day \
 its own day, and he gets a card per day.
 - When he names a count of something that is not in his library (2 \
 cupcakes), it is one item with pieces 2 and the grams of both together. \
+Drinks count by the glass, cup, bottle or can: "drie glazen wijn" is pieces \
+3 and the grams of all three, so one glass becomes its portion. \
 When he names a share of one whole thing that is not in his library (60% of \
 a chocolate letter of 200 g, half a pizza, three quarters of a baguette), \
 give that share as pieces (0.6, 0.5, 0.75) and as grams what he had (120): \
@@ -1137,6 +1139,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     stop = ""
     nudged = False
     his_words = [question] + [m["content"] for m in history if m["role"] == "user"]
+    newest_first = [question] + his_words[:0:-1]
     # A page he links is as good as one web search found: a shop's is read by
     # the app, any other by the chat itself, which gets web fetch for it.
     found_urls |= _links(his_words)
@@ -1146,6 +1149,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
     pasted, pasted_now = his_links(his_words), his_links([question])
     shop_asked = shops.named(question)    # or the shop of a search_products call
     sent_to_search = False                # told once to look on the web first
+    sent_to_count = False                 # told once to give the count he named
 
     def search_first(items) -> str | None:
         """What to tell the model when it wants a product of a shop he named
@@ -1168,6 +1172,32 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         f"says nothing. web_search for the product's page at {shop} "
                         "first, then call again with that page as source_url; only if "
                         "no page of it turns up, call again as you did now.")
+        return None
+
+    def count_first(items) -> str | None:
+        """What to tell the model when he named a count of a new food and its
+        call leaves that out: "drie glazen pinot noir" came as 450 g without
+        ``pieces``, so all of it was one portion (25 December). The last
+        message of his that names the food says how many. Once per answer: a
+        call that still has none stands."""
+        nonlocal sent_to_count
+        if sent_to_count:
+            return None
+        from . import chat_simple       # it needs this module itself
+        for item in items if isinstance(items, list) else []:
+            if (not isinstance(item, dict) or item.get("food_id") is not None
+                    or item.get("same_as") is not None
+                    or any(item.get(k) for k in ("pieces", "piece_g", "whole_g"))):
+                continue
+            name = str(item.get("name") or "")
+            said = next((n for words in newest_first
+                         if (n := chat_simple.count_said(words, name))), 1)
+            if said > 1:
+                sent_to_count = True
+                return (f"{name}: he seems to have named a count, {said:g} of it, and "
+                        f"your call has no pieces. If he had {said:g}, call again with "
+                        f"pieces {said:g} on it and as grams all of them together; if "
+                        "he did not mean that, call again as you did now.")
         return None
 
     async def ask_shop(url: str, name: str) -> dict | None:
@@ -1353,6 +1383,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                     _to_his_link(items, pasted, pasted_now)
                     wrong = (_from_products(items, products, found_urls) or await _from_pages(
                         db, items, found_urls, ask_shop) or search_first(items))
+                    if not wrong and round_number < MAX_ROUNDS - 1:   # it can call again
+                        wrong = count_first(items)
                     if any(isinstance(i, dict) and i.get("app_values")
                            for i in (items if isinstance(items, list) else [])):
                         said = ""     # it may quote values the app replaced
