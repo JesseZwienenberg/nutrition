@@ -974,8 +974,9 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     n = len(ids)
                     undo_bar(f"Added {n} {'line' if n == 1 else 'lines'} {how}".strip(),
                              undo, seconds=12)
-                    # once the browser has drawn the new lines
-                    ui.run_javascript(f"setTimeout(() => {{{_TO_WHAT_WAS_ADDED}}}, 250)")
+                    with ui.context.client.content:   # once the new lines are drawn
+                        ui.timer(0.25, lambda: ui.run_javascript(_TO_WHAT_WAS_ADDED),
+                                 once=True)
 
                 def from_the_chat() -> None:
                     """What a chat card just did on this day (then the chat
