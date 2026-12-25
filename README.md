@@ -513,6 +513,10 @@ in Today logs the whole thing at its default serving = the total recipe weight,
 and you can still adjust the amount). Editing a product updates the meals made
 with it straight away.
 
+A meal's page lists its **Ingredients** with their amounts, the choices of each
+and what comes along with them. When the recipe makes more than one portion, the
+amount per portion is under each.
+
 **Choices: pick the kind when you log it.** An ingredient can have a list of
 choices, other foods it can be: one meal *Boterham* made of volkoren brood
 (or wit brood, or spelt) with kaas (or pindakaas, hagelslag, ham) covers every
