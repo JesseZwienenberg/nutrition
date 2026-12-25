@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 
 from nutrition import chat
+from nutrition.db import today_iso
 from nutrition.pages import ask
 from tests.test_chat import Scripted, response, text
 
@@ -196,3 +197,107 @@ async def test_no_dot_when_he_watches_the_values_come(seeded, user, monkeypatch)
     user.find(marker="ask-close").click()
     await user.should_not_see(marker="ask-unread")
     await user.should_not_see(marker="ask-busy")
+
+
+# --- away while it answers: the card's values still come (25 December) -----------------------
+async def _ask_for_a_new_food(user, monkeypatch, client) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-box").type("Kapsalon gegeten")
+    user.find(marker="ask-send").click()
+
+
+def _a_new_food(kind):
+    from tests.test_chat import use
+    from tests.test_chat_after_add import _estimate
+    from tests.test_plate import KAPSALON
+    return kind(response(use("propose_log", {"items": [KAPSALON]}), stop="tool_use"),
+                _estimate())
+
+
+async def _add_it(db, user) -> dict:
+    user.find(marker="ask-once-0").click()
+    user.find(marker="ask-add").click()
+    for _ in range(100):
+        if rows := [r for r in db.entries_for_day(today_iso()) if r["name"] == "Kapsalon"]:
+            return rows[0]
+        await asyncio.sleep(0.02)
+    raise AssertionError("nothing was added")
+
+
+async def test_the_values_come_when_his_page_was_gone_at_the_answer(
+        seeded, user, monkeypatch):
+    """Jesse: "it is stuck on estimating its values forever (…) because I
+    minimized the app. But now I can not add it." """
+    db, _ = seeded
+    client = _a_new_food(Held)
+    await _ask_for_a_new_food(user, monkeypatch, client)
+    await user.should_see("Looking it up…")
+    gone = user.client
+    await user.open("/today")
+    for socket in list(gone._socket_to_document_id):       # that page has no connection
+        gone.handle_disconnect(socket)
+    assert not gone.has_socket_connection
+    client.release()
+    await user.should_see("Not in your library · estimated by Claude", retries=30)
+    await user.should_not_see(marker="ask-estimating-0")
+    assert (await _add_it(db, user))["energy_kcal"] > 0
+
+
+async def test_back_from_the_background_the_page_shows_what_came_meanwhile(
+        seeded, user, monkeypatch):
+    """The phone drops the connection and the same page gets it back."""
+    db, _ = seeded
+    client = _a_new_food(EstimateHeld)
+    await _ask_for_a_new_food(user, monkeypatch, client)
+    await user.should_see(marker="ask-estimating-0", retries=20)
+    page, tab = user.client, user.client.tab_id
+    (socket, document), = page._socket_to_document_id.items()
+    page.handle_disconnect(socket)
+    client.release()
+    await asyncio.sleep(0.3)
+    assert len(client.sent) == 2
+    await page.handle_handshake("again", tab, None, document, None)
+    await user.should_see("Not in your library · estimated by Claude", retries=20)
+    await user.should_not_see(marker="ask-estimating-0")
+
+
+async def test_a_card_nobody_estimates_any_more_gets_its_values_when_it_is_opened(
+        seeded, user, monkeypatch):
+    """The server stopped before the values were in: the conversation kept
+    for a day still has the card waiting."""
+    from nutrition import chat_actions, chat_history
+    from tests.test_chat_after_add import _estimate
+    from tests.test_plate import KAPSALON
+    db, _ = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    client = Scripted(_estimate())
+    monkeypatch.setattr(chat, "_client", lambda: client)
+    card = {**chat_actions.check(db, {"items": [KAPSALON]})["proposal"],
+            "estimating": True, "estimate_id": "of the server before"}
+    messages = [{"role": "user", "text": "Kapsalon gegeten"},
+                {"role": "assistant", "text": "Een kapsalon.", "error": False,
+                 "lookups": [], "cost": 0.0, "proposal": card}]
+    db.save_conversation("kept", "Kapsalon gegeten", chat_history.for_keeping(messages))
+    await user.open("/library")
+    user.find(marker="ask-open").click()
+    user.find(marker="ask-history").click()
+    user.find(marker="ask-history-0").click()
+    await user.should_see("Not in your library · estimated by Claude", retries=30)
+    assert len(client.sent) == 1
+    assert (await _add_it(db, user))["energy_kcal"] > 0
+
+
+async def test_without_budget_a_card_left_waiting_says_so(seeded, monkeypatch):
+    from nutrition import chat_actions
+    from tests.test_plate import KAPSALON
+    db, _ = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.setenv("NUTRITION_ASSISTANT_BUDGET", "0.000001")
+    chat._add_usage(db, 10, 10, 1.0, "")
+    card = {**chat_actions.check(db, {"items": [KAPSALON]})["proposal"], "estimating": True}
+    wrong, dollars = await chat.fill_in_again(db, card)
+    assert "budget" in wrong and dollars == 0
+    assert "estimating" not in card and card["estimate_failed"] == wrong
