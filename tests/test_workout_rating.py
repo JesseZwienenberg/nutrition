@@ -33,7 +33,7 @@ def watch(db, monkeypatch):
 @pytest.mark.parametrize("type_key, asked", [
     ("running", True), ("lap_swimming", True), ("strength_training", True),
     ("hiit", True), ("other", False), (None, False),
-    ("padel", False), ("Padel", False), ("walking", False), ("casual_walking", False)])
+    ("paddelball", False), ("padel", False), ("Padel", False), ("walking", False), ("casual_walking", False)])
 def test_every_sport_but_padel_walks_and_other(type_key, asked):
     assert workoutrating.asked_about(type_key) is asked
     assert workoutrating.asked_about(type_key, {"rowing": True}) is asked
@@ -173,7 +173,7 @@ async def test_skip_leaves_it_empty_and_the_next_one_comes(watch, user: User):
 @pytest.mark.workout_question
 async def test_no_question_about_padel_a_walk_other_or_an_old_one(watch, user: User):
     watch.save_garmin("garmin_workouts", [
-        workout(1, "2026-12-24 18:00:00", "padel"),
+        workout(1, "2026-12-24 18:00:00", "paddelball"),
         workout(2, "2026-12-24 12:00:00", "walking"),
         workout(3, "2026-12-21 18:00:00"),
         workout(4, "2026-12-24 15:00:00", "other")])
@@ -192,8 +192,8 @@ async def test_the_switches_in_settings(watch, user: User):
     await user.open("/settings")
     await user.should_see("Ask how it went")
     on = {key: next(iter(user.find(marker=f"rating-type-{key}").elements)).value
-          for key in ("padel", "walking", "other", "running")}
-    assert on == {"padel": False, "walking": False, "other": False, "running": True}
+          for key in ("paddelball", "walking", "other", "running")}
+    assert on == {"paddelball": False, "walking": False, "other": False, "running": True}
     assert garmin_sync.may_have_to_rate() is False            # that look found nothing
     user.find(marker="rating-type-other").click()
     assert garmin_sync.rating_choices(watch) == {"other": True}

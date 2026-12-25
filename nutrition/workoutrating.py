@@ -12,7 +12,8 @@ knows. A rating cannot be filled in later, for the same reason.
 Which types of activity are asked about is his to choose (Settings, Garmin;
 ``garmin_sync.rating_choices``). Until he does, three are not: padel (his play
 depends too much on opponents, partner and game plan, so a rating would say
-nothing about him), walks, and "other" (25 December).
+nothing about him), walks, and "other" (25 December). Garmin calls his padel
+"paddelball" (Jesse, 25 December), which does not have "padel" in it.
 """
 from __future__ import annotations
 
@@ -25,9 +26,10 @@ SCALE = {1: "Terrible", 2: "Worse than usual", 3: "Normal",
          4: "Better than usual", 5: "Great"}
 ASK_HOURS = 48
 WALKS = {"walking", "casual_walking", "speed_walking", "indoor_walking"}
+PADEL = ("paddelball", "padel")       # Garmin's name for it first
 # Always a switch in Settings, also before the watch recorded one: the types
 # that are off by themselves.
-ALWAYS_LISTED = ("padel", "walking", "other")
+ALWAYS_LISTED = (PADEL[0], "walking", "other")
 
 
 def asked_about(type_key: str | None, choices: dict[str, bool] | None = None) -> bool:
@@ -38,7 +40,8 @@ def asked_about(type_key: str | None, choices: dict[str, bool] | None = None) ->
     if choices and key in choices:
         return choices[key]
     key = key.lower()
-    return "padel" not in key and key not in WALKS and key != "other"
+    return (not any(name in key for name in PADEL)
+            and key not in WALKS and key != "other")
 
 
 def _start(workout: dict) -> datetime | None:
