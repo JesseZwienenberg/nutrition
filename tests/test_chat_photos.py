@@ -51,7 +51,7 @@ def test_a_new_photo_joins_the_earlier_ones_until_the_card_is_added():
 
 def test_photos_without_a_word():
     asked = chat_photos.question_for
-    assert asked(1, []) == "What is on my plate? Estimate it for my log."
+    assert asked(1, []) == "What is in this picture? Estimate it for my log."
     assert asked(2, []) == "What is on these photos? Put it on a card for my log."
     talk = [{"role": "user", "text": "hoi"}, {"role": "assistant", "text": "hoi"}]
     assert asked(1, talk) == asked(1, [])

@@ -901,7 +901,7 @@ foods, not an estimate.
 ### A photo of your plate
 
 The camera and gallery buttons next to the chat's text box add a photo of your
-plate or meal to your next message (with no text, it asks "What is on my plate?").
+plate or meal to your next message (with no text, it asks "What is in this picture?").
 Claude names what it sees, estimates the grams, and looks each part up in
 your library. Then it shows the foods to add, as with logging by chat, but
 now with an amount you can change on every line, and a cross to leave a line
