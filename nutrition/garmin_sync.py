@@ -67,6 +67,22 @@ def rate_later() -> None:
     _to_rate.update(maybe=False, again_at=time.monotonic() + ASK_AGAIN_SECONDS)
 
 
+def rating_choices(db: NutritionDB) -> dict[str, bool]:
+    """Per type of workout what he chose in Settings: ask how it went, or
+    don't. Only the types he set; ``workoutrating.asked_about`` knows the rest."""
+    return settings.switches(settings.get_text(db, "rating_types"))
+
+
+def set_rating_choice(db: NutritionDB, type_key: str, on: bool) -> None:
+    """Ask about this type of workout from now on, or stop asking. Ratings
+    already given stay. Switched on, pages look again at once: there may be
+    one of the last two days."""
+    settings.set_text(db, "rating_types",
+                      json.dumps({**rating_choices(db), type_key: bool(on)}))
+    if on:
+        _to_rate.update(maybe=True, again_at=0.0)
+
+
 _running = threading.Lock()
 _look_again = {"at": 0.0}      # time.monotonic(): no need to look before this
 

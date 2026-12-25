@@ -8,7 +8,7 @@ from nicegui import run, ui
 from nutrition.core import theme, timing
 
 from .. import (backlog, bloodalcohol, cards, chat, clock, daytypes,
-                garmin_sync, planner, settings)
+                garmin_sync, planner, settings, workoutrating)
 from .. import ui as ui_
 from ..db import NutritionDB
 
@@ -188,10 +188,31 @@ def _training_types(db: NutritionDB) -> None:
                       ).mark(f"training-type-{key}")
 
 
+def _rating_types(db: NutritionDB) -> None:
+    """Which types of activity the app asks about ("How strong did you
+    feel?"): a switch for each one the watch recorded, and for the ones that
+    are off by themselves."""
+    types = sorted({*db.workout_types(), *workoutrating.ALWAYS_LISTED},
+                   key=lambda t: ui_.workout_name({"type_key": t}).casefold())
+    choices = garmin_sync.rating_choices(db)
+    ui.label("Ask how it went").classes("text-sm").style(
+        "font-weight:600;margin-top:14px")
+    ui.label("After these activities the app asks how strong you felt. Switch one "
+             "off and it never asks about that kind; ratings you gave already "
+             "stay. A new kind of activity is on until you switch it off."
+             ).classes("ph-muted text-xs")
+    with ui.column().classes("w-full gap-0").mark("rating-types"):
+        for key in types:
+            ui.switch(ui_.workout_name({"type_key": key}),
+                      value=workoutrating.asked_about(key, choices),
+                      on_change=lambda e, k=key: garmin_sync.set_rating_choice(
+                          db, k, e.value)).mark(f"rating-type-{key}")
+
+
 def _garmin_card(db: NutritionDB) -> None:
     """The watch: whether a key is set, the last sync, what is stored, the
-    last error, the first watch day, from which day activities count, the
-    key's last day and "Sync now"."""
+    last error, the first watch day, from which day activities count,
+    which ones the app asks about, the key's last day and "Sync now"."""
     busy = {"on": False}
 
     async def sync_now() -> None:
@@ -279,6 +300,7 @@ def _garmin_card(db: NutritionDB) -> None:
             ui.button("Save", on_click=lambda: save_date(
                 garmin_sync.set_count_from, since.value)).props(
                 "flat no-caps dense color=primary").mark("garmin-count-save")
+        _rating_types(db)
         ui.label("Key runs out on").classes("text-sm").style(
             "font-weight:600;margin-top:14px")
         ui.label("Garmin does not tell the app when your key runs out (a year "

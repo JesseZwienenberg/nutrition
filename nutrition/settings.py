@@ -7,6 +7,7 @@ it always was".
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import date
 
@@ -102,6 +103,7 @@ TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me",
              "garmin_sync",      # garmin_sync.py: when it last ran, any error
              "activities_from",  # garmin_sync.count_from
              "training_types",   # daytypes.py: which workouts make a training day
+             "rating_types",     # garmin_sync.rating_choices: which workouts to ask about
              "height_cm", "birth_date")   # his body, for bloodalcohol.py
 ABOUT_ME_MAX = 1000       # characters of "About you" the assistant gets
 
@@ -132,6 +134,16 @@ def set_text(db: NutritionDB, key: str, value: str) -> None:
         "INSERT INTO settings(key, value, updated_at) VALUES(?,?,?) "
         "ON CONFLICT(key) DO UPDATE SET value=?, updated_at=?",
         (key, value, now, value, now))
+
+
+def switches(stored: str) -> dict[str, bool]:
+    """A text setting that holds switches (JSON, name -> on or off); empty
+    when nothing usable is stored."""
+    try:
+        found = json.loads(stored or "{}")
+    except ValueError:
+        return {}
+    return {str(k): bool(v) for k, v in found.items()} if isinstance(found, dict) else {}
 
 
 def about_me(db: NutritionDB) -> str:

@@ -32,10 +32,20 @@ def watch(db, monkeypatch):
 # --- which workouts ------------------------------------------------------------------
 @pytest.mark.parametrize("type_key, asked", [
     ("running", True), ("lap_swimming", True), ("strength_training", True),
-    ("hiit", True), ("other", True), (None, True),
+    ("hiit", True), ("other", False), (None, False),
     ("padel", False), ("Padel", False), ("walking", False), ("casual_walking", False)])
-def test_every_sport_but_padel_and_walks(type_key, asked):
+def test_every_sport_but_padel_walks_and_other(type_key, asked):
     assert workoutrating.asked_about(type_key) is asked
+    assert workoutrating.asked_about(type_key, {"rowing": True}) is asked
+
+
+def test_what_he_chose_wins():
+    choices = {"running": False, "padel": True, "other": True}
+    assert not workoutrating.asked_about("running", choices)
+    assert workoutrating.asked_about("padel", choices)
+    assert workoutrating.asked_about(None, choices)            # no type is "other"
+    rows = [workout(1, "2026-12-24 18:00:00"), workout(2, "2026-12-24 19:00:00", "padel")]
+    assert [w["activity_id"] for w in workoutrating.to_ask(rows, NOW, choices)] == [2]
 
 
 def test_asked_for_two_days_oldest_first():
@@ -89,6 +99,14 @@ def test_a_sync_never_touches_a_rating(db):
 def test_a_backup_holds_the_ratings():
     from nutrition import schema
     assert schema.workout_ratings in schema.COPY_ORDER
+
+
+def test_the_choices_are_kept(db):
+    assert garmin_sync.rating_choices(db) == {}
+    garmin_sync.set_rating_choice(db, "running", False)
+    garmin_sync.set_rating_choice(db, "other", True)
+    garmin_sync.set_rating_choice(db, "other", False)
+    assert garmin_sync.rating_choices(db) == {"running": False, "other": False}
 
 
 # --- when a page looks ---------------------------------------------------------------
@@ -153,15 +171,40 @@ async def test_skip_leaves_it_empty_and_the_next_one_comes(watch, user: User):
 
 
 @pytest.mark.workout_question
-async def test_no_question_about_padel_a_walk_or_an_old_one(watch, user: User):
+async def test_no_question_about_padel_a_walk_other_or_an_old_one(watch, user: User):
     watch.save_garmin("garmin_workouts", [
         workout(1, "2026-12-24 18:00:00", "padel"),
         workout(2, "2026-12-24 12:00:00", "walking"),
-        workout(3, "2026-12-21 18:00:00")])
+        workout(3, "2026-12-21 18:00:00"),
+        workout(4, "2026-12-24 15:00:00", "other")])
     await user.open("/today")
     await user.should_see("Add food")
     await user.should_not_see("How strong did you feel?")
     assert garmin_sync.may_have_to_rate() is False            # the next page does not look
+
+
+@pytest.mark.workout_question
+async def test_the_switches_in_settings(watch, user: User):
+    watch.save_garmin("garmin_workouts", [workout(1, "2026-12-24 18:00:00", "other")])
+    watch.rate_workout(1, 4)
+    watch.save_garmin("garmin_workouts", [workout(2, "2026-12-24 19:00:00", "other"),
+                                          workout(3, "2026-12-20 19:00:00", "running")])
+    await user.open("/settings")
+    await user.should_see("Ask how it went")
+    on = {key: next(iter(user.find(marker=f"rating-type-{key}").elements)).value
+          for key in ("padel", "walking", "other", "running")}
+    assert on == {"padel": False, "walking": False, "other": False, "running": True}
+    assert garmin_sync.may_have_to_rate() is False            # that look found nothing
+    user.find(marker="rating-type-other").click()
+    assert garmin_sync.rating_choices(watch) == {"other": True}
+    await user.open("/today")                                 # looks again, and asks
+    await user.should_see("Other · today 19:00 · 42 min")
+    user.find(marker="rate-3").click()
+    await user.should_see("3 · Normal")
+    await user.open("/settings")
+    user.find(marker="rating-type-other").click()
+    assert garmin_sync.rating_choices(watch) == {"other": False}
+    assert watch.workout_ratings() == {1: 4, 2: 3}            # given ratings stay
 
 
 @pytest.mark.workout_question

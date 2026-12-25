@@ -1054,8 +1054,10 @@ sleep, overnight HRV and resting heart rate.
   3) and the app won't ask about that workout again; **Later**, or tapping
   beside it, asks again in an hour. After two days it stops asking: by then
   you no longer know, which is also why a rating can't be filled in
-  afterwards. No question about padel (how you play depends too much on
-  others) or walks, nor about workouts before "Count activities from".
+  afterwards. Settings → Garmin → **Ask how it went** has a switch per kind of
+  activity. Padel (how you play depends too much on others), walks and "other"
+  are off, everything else is on until you switch it off. No question either
+  about workouts before "Count activities from".
 - **Warnings.** Garmin does not tell the app when your key runs out, so
   enter its last day in Settings → Garmin: from two weeks before, Home and
   Settings say so. Home also says when Garmin refused the key, or when
