@@ -443,9 +443,10 @@ async def test_his_link_in_an_earlier_message_counts_too(seeded):
     history = [{"role": "user", "content": CHEESE + " Ik bedoelde deze."},
                {"role": "assistant", "content": "Ik nam het hele pak van 190 g."}]
     reply = await chat.ask(db, history, "Nee, maar 2 plakken, 40 g", client=Scripted(
-        cheese_card(grams=40), fetched(CHEESE_PAGE)))
+        cheese_card(grams=40, pieces=2), fetched(CHEESE_PAGE)))
     item, = reply.proposal["items"]
     assert (item["values_from"], item["kcal_per_100"], item["grams"]) == ("jumbo", 390, 40)
+    assert item["portion_g"] == 20                            # one slice
 
 
 async def test_a_link_of_another_site_is_read_by_the_chat_itself(seeded):

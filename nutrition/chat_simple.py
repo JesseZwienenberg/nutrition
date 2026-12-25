@@ -177,6 +177,75 @@ def _number(word: str) -> float | None:
     return float(word) if re.fullmatch(r"\d+(\.\d{1,2})?", word) else None
 
 
+# --- how many of a food he named, for the chat's own cards -------------------------------
+# A number in front of one of these counts no food: "om 3 uur", "2 dagen geleden".
+_NO_COUNT = frozenset(
+    "uur uren minuten kwartier dag dagen week weken maand maanden jaar kcal calorieen "
+    "personen mensen euro procent hour hours oclock am pm minutes day days weeks months "
+    "years calories people persons euros percent januari februari maart april mei juni juli "
+    "augustus september oktober november december jan feb mrt apr jun jul aug sep okt nov dec "
+    "january february march may june july august october".split())
+_JOINS = ("en", "met", "with")       # what comes behind it is another food
+
+
+def _small_forms(word: str) -> list[str]:
+    """The word, and what it is the small form of: "kroketjes" kroket."""
+    one = word.removesuffix("s")
+    return [word] + [one[:-len(end)] for end in ("je", "tje", "etje")
+                     if one.endswith(end) and len(one) - len(end) > 2]
+
+
+def _alike(a: str, b: str) -> bool:
+    """``_same``, and the small form too: "kroketjes" are of his Kroket."""
+    return any(_same(x, y) for x in _small_forms(a) for y in _small_forms(b))
+
+
+def _counts(words: list[str], at: int) -> float | None:
+    """The number at ``at`` when it can count a food: not "250 g", "3 uur"."""
+    number = _number(words[at])
+    behind = words[at + 1] if at + 1 < len(words) else ""
+    if number is None or behind in _WEIGHTS or behind in _NO_COUNT:
+        return None
+    return number
+
+
+def count_said(text: str, name: str) -> float | None:
+    """How many of the food called ``name`` he had by his own words: 3 for
+    "drie glazen pinot noir" and Pinot noir (rode wijn), 1 when he names it
+    without a count, None when he does not name it. Only whole counts up to
+    ``MAX_COUNT``. When he names several foods, the part of his message with
+    most of the name's words is about it. Meant as a question to the model
+    (``chat.ask``: "you left out the count"), never to fill anything in."""
+    own = [w for w in _words(name) if len(w) > 2 and _number(w) is None
+           and w not in _SMALL + _STORES + _JOINS]
+    telling = [w for w in own if w not in _KINDS]          # "rode" alone names no wine
+    parts: list[list[str]] = [[]]
+    text = re.sub(r"\S*(?://|www\.)\S*", " ", text or "")    # a link counts nothing
+    for word in _words(re.sub(r"[.!?:]+(?=\s|$)", ", ", text)):
+        if word in _JOINS:
+            parts.append([])
+        else:
+            parts[-1].append(word)
+    best, most = None, 0
+    for part in parts:
+        if any(_alike(w, t) for w in part for t in telling):
+            named = sum(any(_alike(w, o) for w in part) for o in own)
+            if named > most:
+                best, most = part, named
+    if best is None:
+        return None
+    hits = [i for i, w in enumerate(best) if any(_alike(w, t) for t in telling)]
+    found = next((n for i in range(hits[0] - 1, -1, -1)
+                  if (n := _counts(best, i)) is not None), None)
+    behind = best[hits[-1] + 1:]
+    if found is None and behind:                           # "pinot noir 3 glazen", "cola x2"
+        behind = behind[1:] if behind[0] == "x" else behind
+        if 1 <= len(behind) <= 2:
+            found = _counts(behind, 0)
+    whole = found is not None and found == int(found) and 1 < found <= MAX_COUNT
+    return found if whole and f"{found:g}" not in _words(name) else 1.0
+
+
 # --- the sentence: which day, and the words about each food ------------------------------
 @dataclass(frozen=True)
 class _Said:

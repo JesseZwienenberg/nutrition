@@ -7,8 +7,9 @@ from datetime import date, timedelta
 
 import pytest
 
-from nutrition import chat, chat_actions, portions, settings
+from nutrition import chat, chat_actions, chat_simple, portions, settings
 from nutrition.db import today_iso
+from nutrition.nutrients import NUTRIENT_KEYS
 from nutrition.pages import ask
 from tests.scenario import day
 from tests.test_chat import Scripted, instructions, response, use
@@ -134,6 +135,92 @@ def test_two_cupcakes_are_two_portions(seeded):
         plain = chat_actions.check(db, {"items": [{**CUPCAKES, "name": "Muffin",
                                                    "pieces": odd}]})["proposal"]
         assert "portion_g" not in plain["items"][0]
+
+
+PINOT = {"name": "Pinot noir (rode wijn)", "grams": 450,
+         "description": "three glasses of 150 ml"}
+
+
+@pytest.mark.parametrize("words, name, count", [
+    ("drie glazen pinot noir", "Pinot noir (rode wijn)", 3),
+    ("3 glazen van 150 ml pinot noir", "Pinot noir (rode wijn)", 3),
+    ("Gisteren om 8 uur twee wijntjes gedronken", "Rode wijn", 2),
+    ("pinot noir 3 glazen", "Pinot noir", 3),
+    ("cola x2", "Cola", 2),
+    ("two bottles of Belgian beer", "Belgian beer", 2),
+    ("Pizza en 2 kroketjes", "Kroket", 2),
+    ("Pizza en 2 kroketjes", "Pizza", 1),
+    ("een glas witte wijn en drie glazen rode wijn", "Witte wijn", 1),
+    ("een glas witte wijn en drie glazen rode wijn", "Rode wijn", 3),
+    ("Twee biertjes. Pizza gegeten.", "Pizza", 1),
+    # a number that counts no food
+    ("een glas pinot noir", "Pinot noir", 1),
+    ("pinot noir", "Pinot noir", 1),
+    ("250 g kwark", "Kwark", 1),
+    ("3 dl pinot noir", "Pinot noir", 1),
+    ("om 3 uur pizza gegeten", "Pizza", 1),
+    ("2 dagen geleden pizza", "Pizza", 1),
+    ("pizza om 3 uur", "Pizza", 1),
+    ("5 december pizza", "Pizza", 1),
+    ("een halve pizza", "Pizza", 1),
+    ("pizza https://www.ah.nl/producten/product/wi1/2-pizzas", "Pizza", 1),
+    ("5 granen brood", "5 granen brood", 1),
+    # not about it
+    ("de glazen waren 200 ml", "Pinot noir (rode wijn)", None),
+    ("drie rode appels", "Rode wijn", None),
+    ("", "Pizza", None), ("pizza", "", None),
+])
+def test_how_many_he_named(words, name, count):
+    assert chat_simple.count_said(words, name) == count
+
+
+async def _pinot(db, question, *calls, history=()):
+    client = Scripted(*(response(use("propose_log", {"items": [c]}), stop="tool_use")
+                        for c in calls))
+    reply = await chat.ask(db, list(history), question, client=client, estimate_later=True)
+    return reply, client
+
+
+async def test_three_glasses_are_three_portions(seeded):
+    """Jesse, 25 December: "drie glazen pinot noir" was logged as 450 g, 1x."""
+    db, _ = seeded
+    reply, client = await _pinot(db, "drie glazen pinot noir", PINOT, {**PINOT, "pieces": 3})
+    assert "by the glass" in instructions(client.sent[0])
+    assert len(client.sent) == 2 and "pieces 3" in str(client.sent[1]["messages"][-1])
+    item, = reply.proposal["items"]
+    assert (item["grams"], item["pieces"], item["portion_g"]) == (450, 3, 150)
+    # its values come in, and it is logged: 3x on Today
+    chat_actions.fill_estimates(reply.proposal, [
+        {**dict.fromkeys(NUTRIENT_KEYS, 0), "energy_kcal": 74}], "Balanced")
+    item["choice"] = "once"
+    chat_actions.apply(db, reply.proposal)
+    entry = db.entries_for_day(reply.proposal["day"])[-1]
+    assert portions.portions_of(entry["grams"], entry["serving_grams"]) == 3
+
+
+async def test_the_count_is_asked_for_once_and_only_when_it_is_missing(seeded):
+    db, _ = seeded
+    reply, client = await _pinot(db, "drie glazen pinot noir", {**PINOT, "pieces": 3})
+    assert len(client.sent) == 1 and reply.proposal["items"][0]["pieces"] == 3
+    reply, client = await _pinot(db, "een glas pinot noir", {**PINOT, "grams": 150})
+    assert len(client.sent) == 1 and reply.proposal
+    # it sticks to its call: that card stands
+    reply, client = await _pinot(db, "drie glazen pinot noir", PINOT, PINOT)
+    assert len(client.sent) == 2 and "portion_g" not in reply.proposal["items"][0]
+
+
+async def test_a_corrected_card_keeps_the_count_he_named_before(seeded):
+    db, _ = seeded
+    history = [{"role": "user", "content": "drie glazen pinot noir"},
+               {"role": "assistant", "content": "3 glazen van 150 ml."}]
+    bigger = {**PINOT, "grams": 600}
+    reply, client = await _pinot(db, "De glazen waren 200 ml", bigger,
+                                 {**bigger, "pieces": 3}, history=history)
+    assert len(client.sent) == 2 and reply.proposal["items"][0]["portion_g"] == 200
+    # the last time he names it counts: this is one more glass
+    one = {**PINOT, "grams": 150, "again": True}
+    _, client = await _pinot(db, "Nog een glas pinot noir", one, history=history)
+    assert len(client.sent) == 1
 
 
 LETTER = {"name": "Witte chocoladeletter", "grams": 120, "pieces": 0.6,
