@@ -35,6 +35,8 @@ nutrition/foodsearch.py  ranking foods for what was typed                       
 nutrition/levers.py      which foods move the day grade                             pure
 nutrition/review.py      the weekly review                                          pure
 nutrition/body.py        weight trend and energy-use estimate                       pure
+nutrition/scalejumps.py  why the scale jumped: how much can be body mass, the day before against his usual,
+                         and the morning after a day high or low in salt, carbs, calories   pure
 nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/alcoholcurve.py  the night after a drink: the watch's HRV and resting heart rate per glass  pure
 nutrition/bloodalcohol.py  how much alcohol is still in his blood, in promille: Watson body water ->
@@ -839,6 +841,21 @@ What the tests are:
   schedule (`_schedule`) and today's and tomorrow's side, Home's row says today's, and
   the verdict's facts get `design` with how to read it. Running it longer keeps every
   earlier day's side. Tests: `tests/test_coin_flip.py`.
+- **Scale jumps (25 December)** on the Weight page (`scalejumps.py`, pure;
+  `weight._jumps`: `daily_totals_range` from eight weeks before the first weigh-in, and
+  with a watch `watch_days`, `count_from` and `all_workouts`). `surprises`: a weigh-in
+  minus the trend *as it stood before it* (`off_kg`; a falling weight sits under a
+  trailing average all the time, which is the same on both sides and drops out), none
+  after a gap over `MAX_GAP_DAYS`. `mornings` joins each with the day before when that
+  is fully logged. `factors`: mornings after his own top third of days against his
+  bottom third (`_thirds`; nothing under `MIN_MORNINGS`, 9) for `EATEN`, after a drink
+  against none, after a training day against a rest day; `verdict` words it. `latest`:
+  the last change, `body_mass` (what food minus `body.energy_estimate` over the days
+  between accounts for, with the estimate's range; None when a day between is not
+  fully logged or the estimate is not ok) and `the_day_before` against `usual` (the
+  middle half of the `USUAL_DAYS` before). Assumed and said on the page: a weigh-in is
+  a morning one, and salt, carbs and calories overlap, so their differences are never
+  added up. Tests: `tests/test_scalejumps.py`.
 - **Training and rest days from the watch (23 December).** `daytypes.from_watch` works
   them out when asked and never stores them; `day_flags.kind` holds only what he tapped:
   NULL is "ask the watch", "" is "no label here" (`daytypes.after_tap`). So read labels

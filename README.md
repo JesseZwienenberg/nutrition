@@ -262,6 +262,19 @@ everything else.
   intake minus what your weight says you stored or lost), with its uncertainty. The interval allows for water
   swings that stay on the scale for days, so it is wider than a plain
   straight-line fit would give.
+  **Scale jumps** on that page explains why the scale says something else than
+  yesterday. For the last weigh-in: the change since the one before, how much
+  of it your food and your estimated energy use can account for as body mass
+  (a few tens of grams, as a rule; an estimate, with its range), and so how
+  much is water and what is still in your gut; and the day before set against
+  your usual of the last eight weeks: salt, carbs, calories and fiber as
+  higher, lower or as usual, plus alcohol and training. Under it, over all
+  your weigh-ins: how far the scale was from your trend line on mornings after
+  your top third of days for salt, carbs, calories and fiber against your
+  bottom third, after a drink against none, and (with a watch) after a
+  training day against a rest day, each with its 95% interval. Salt, carbs and
+  calories go together on a big day, so their differences overlap. It reads a
+  weigh-in as a morning one, before eating, and uses only fully logged days.
 - **Month in review** — once a month has ended, Claude's strongest model looks at
   it against the month before: what got better, what got worse, what to try, and
   how last month's suggestions went. With a watch it also looks at that month's
