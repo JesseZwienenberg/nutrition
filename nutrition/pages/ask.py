@@ -654,7 +654,7 @@ def install(db: NutritionDB) -> None:
             with ui.row().classes("w-full items-end gap-1 no-wrap"):
                 ui.button(icon="photo_camera").props(
                     'flat round dense color=primary '
-                    'aria-label="Take a photo of your plate"').style(
+                    'aria-label="Take a photo of your food"').style(
                     "flex:0 0 auto;margin-bottom:4px").on(
                     "click", js_handler=f"() => runMethod({camera.id}, 'pickFiles', [])"
                     ).mark("ask-photo")
@@ -761,9 +761,9 @@ def install(db: NutritionDB) -> None:
                          "secret.").classes("ph-muted text-sm").mark("ask-no-key")
             if not state["messages"]:
                 ui.label("Ask anything about what you logged, tell it what you "
-                         "ate, or send photos: your plate, or a product and its label. "
-                         "It reads your data; anything it wants to add you confirm "
-                         "first.").classes(
+                         "ate, or send photos: what you eat or drink, or a product and "
+                         "its label. It reads your data; anything it wants to add "
+                         "you confirm first.").classes(
                     "ph-muted text-sm")
                 for suggestion in suggestions(here["path"]):
                     ui.button(suggestion,

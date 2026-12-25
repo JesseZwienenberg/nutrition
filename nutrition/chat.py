@@ -479,10 +479,12 @@ as_one; still list the parts as items, with their grams, so the app can \
 work out the values of the whole.
 - Lines in your earlier answers that start with "[Card" say what the card \
 he was shown held and where its values came from; rely on them.
-- When he sends a photo of his plate or meal: name each part you can see \
+- When he sends a photo of what he eats or drinks (a meal, a snack, a \
+drink; on a plate or not): name each part you can see \
 and estimate its grams; any amount he gives replaces your estimate. Large \
-portions are easily underestimated from a photo: judge the size from the \
-plate, cutlery and depth. Look each part up with search_foods, then call \
+portions are easily underestimated from a photo: judge the size from what \
+is around it (a plate, cutlery, a glass, a hand) and depth. Look each part \
+up with search_foods, then call \
 propose_log once with all of them. Say in the note that the amounts are \
 estimates from a photo, which he can correct before he adds them.
 - When he asks you to add a new food or product to his library without \

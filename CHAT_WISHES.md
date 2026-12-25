@@ -240,10 +240,11 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   is as one product, no photo is looked up for its parts, only for the whole
   (or his own photo is its picture); switched off, the parts get theirs then.
   (18 December)
-- **A photo of his plate:** each part named, with estimated grams (large
-  portions are easily underestimated), on one card, and said to be estimates.
+- **A photo of what he eats or drinks,** on a plate or not: each part named,
+  with estimated grams (large portions are easily underestimated), on one card, and said to be estimates.
   (#30) A photo sent without words asks "What is in this picture?", not "on my
-  plate": "It is not always on a plate." (25 December)
+  plate": "It is not always on a plate." The shortcut, the camera button, the
+  chat's own words and its instructions say food too. (25 December)
 - **What something really was, in one card.** "De kip van gisteren was
   eigenlijk zalm": one card that comes instead of the logged entry
   (`replaces`); Add swaps them, and the Undo on the day puts the old one
@@ -508,13 +509,13 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   icon opens the camera at once and a gallery icon the photos already taken.
   With one icon Samsung Internet opened only the gallery ("Ik wil ook de
   optie hebben om de camera te openen", 15 December). The shortcut "Photo of
-  my plate" opens the camera.
+  my food" opens the camera.
 - **The question box is never under the keyboard.** The panel moves up with
   the phone's keyboard and back down when it closes. Before, "Change with the
   chat" opened the chat with the keyboard over the box (14 December): the
   browser only scrolls a box into view when he taps it himself.
 - **Shortcuts on the home screen:** "Tell the chat" opens Today with the chat
-  ready to type; "Photo of my plate" also asks for a photo (a browser may
+  ready to type; "Photo of my food" also asks for a photo (a browser may
   want a tap for that). They appear after the app is installed again or
   updated, and only if Samsung Internet shows shortcuts. (13 December)
 - **A dot on the chat button when the answer is ready.** "I often minimize
