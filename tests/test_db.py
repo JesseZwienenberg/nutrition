@@ -674,6 +674,39 @@ def test_when_an_entry_was_eaten(seeded, monkeypatch):
     assert {"12:34", "18:05"} <= {r["eaten_at"] for r in db.entries_for_range(today, today)}
 
 
+def test_an_entry_moved_to_another_day_loses_its_time(seeded):
+    from datetime import date, timedelta
+    db, ids = seeded
+    today = date.today().isoformat()
+    yesterday, tomorrow = ((date.today() + timedelta(days=n)).isoformat() for n in (-1, 1))
+
+    def time_of(entry_id: int, day: str):
+        rows = db.entries_for_day(day, include_planned=True)
+        return next(r["eaten_at"] for r in rows if r["entry_id"] == entry_id)
+
+    for other in (yesterday, tomorrow):
+        entry = db.add_entry(today, ids["chicken"], 100)
+        assert time_of(entry, today) == "12:00"
+        copy = db.copy_entry_to_day(entry, other)
+        assert time_of(copy, other) is None
+        db.move_entry_to_day(entry, today)                   # it is there already
+        assert time_of(entry, today) == "12:00"
+        db.move_entry_to_day(entry, other)
+        assert time_of(entry, other) is None
+        db.move_entry_to_day(entry, today)                   # back: still not known
+        assert time_of(entry, today) is None
+
+    # a time he filled in himself on a past day stays when that day is picked again
+    db.set_entry_time(copy, "19:30")
+    db.move_entry_to_day(copy, tomorrow)
+    assert time_of(copy, tomorrow) == "19:30"
+
+    # the chat's "move" goes the same way
+    entry = db.add_entry(today, ids["chicken"], 100)
+    db.apply_entry_changes([{"entry_id": entry, "action": "move", "day": yesterday}])
+    assert time_of(entry, yesterday) is None
+
+
 def test_several_foods_are_logged_together_or_not_at_all(seeded, monkeypatch):
     db, ids = seeded
     new = db.add_entries("2031-07-01", [(ids["chicken"], 100), (ids["lettuce"], 30)])
