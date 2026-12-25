@@ -225,6 +225,10 @@ What the tests are:
   so they keep their values and name and count as the other everywhere a query maps
   versions. `last_meal_parts` falls back to the recipe of the last entry's food, so
   a merged meal's last log gives its kinds.
+  **On the meal's page (25 December)** `food_detail._ingredients_section` shows the
+  recipe to read, from `db.meal_slots`: the amounts as typed (the whole recipe), "or" /
+  "and/or" its choices, "with" what comes along. What the builder can hold per
+  ingredient must show there too. Tests: `tests/test_meal_page.py`.
 - **Theme.** Colours and CSS live in `core/theme.py` (`theme.PRIMARY`, `MUTED`, `LINE`, …;
   `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`
   and use `theme.card`, `link_card`, `big_button`, `auto_grid` and the widgets in `ui.py`.

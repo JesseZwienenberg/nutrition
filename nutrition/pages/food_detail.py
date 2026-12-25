@@ -180,6 +180,74 @@ def _ingredient_pie(db: NutritionDB, meal_id: int) -> None:
     draw_chart()
 
 
+def _portions_text(food: dict, grams: float) -> str:
+    """An amount in the food's own portions, "2 × 35 g", as Customize
+    ingredients writes it; "" when that says no more than the grams: one
+    portion, no portion of its own (100 g without a name), or no whole
+    number of quarter portions."""
+    serving = float(food.get("serving_grams") or 100)
+    if serving == 100 and not food.get("serving_label"):
+        return ""
+    count = portions.portions_of(grams, serving)
+    if count in (0, 1) or count * portions.QUARTERS % 1:
+        return ""
+    return f'{count:g} × {fmt(serving, "g")} g'
+
+
+def _ingredient_line(food: dict, grams: float, recipe_portions: float, *,
+                     before: str = "") -> None:
+    """One ingredient: its photo, name and amount in the recipe, with the
+    amount per portion under it when the recipe makes more than one.
+    ``before``: the word in front of what is not the recipe's own food ("or"
+    a choice, "with" what comes along); such a line is smaller and indented."""
+    with ui.row().classes("items-center gap-3 w-full no-wrap").style(
+            "padding:4px 0 4px 52px" if before else "padding:4px 0").mark(
+            f'recipe-line-{food["id"]}'):
+        food_thumb(food, size=28 if before else 40, radius=8 if before else 12)
+        with ui.column().classes("gap-0 grow").style("min-width:0"):
+            with ui.row().classes("items-baseline no-wrap").style("gap:5px"):
+                if before:
+                    ui.label(before).classes("ph-muted text-xs")
+                ui.label(variation_label(food)).classes("text-sm").style(
+                    "min-width:0;line-height:1.25;overflow-wrap:anywhere")
+            if own := _portions_text(food, grams):
+                ui.label(own).classes("ph-num ph-muted text-xs")
+        with ui.column().classes("gap-0 items-end").style(
+                "flex:0 0 auto;white-space:nowrap"):
+            ui.label(f'{fmt(grams, "g")} g').classes("ph-num text-sm")
+            if recipe_portions != 1:
+                ui.label(f'{fmt(grams / recipe_portions, "g")} g per portion').classes(
+                    "ph-num ph-muted text-xs")
+
+
+def _ingredients_section(slots: list[dict], recipe_portions: float) -> None:
+    """What the meal is made of, to read without opening the meal builder:
+    every ingredient with its amount as typed there (for the whole recipe),
+    then what comes along with it and the choices it has when the meal is
+    logged. ``slots``: ``NutritionDB.meal_slots``."""
+    ui.label("Ingredients").classes("ph-display text-xl").style(
+        "margin-top:22px").mark("meal-ingredients")
+    with theme.card(pad=16, cls="w-full"):
+        if recipe_portions != 1:
+            # without what comes along: that is not in the meal's own portion
+            total = sum(slot["grams"] for slot in slots)
+            ui.label(f'The whole recipe: {recipe_portions:g} portions, '
+                     f'{fmt(total, "g")} g').classes("ph-muted text-xs").style(
+                "padding-bottom:6px")
+        for i, slot in enumerate(slots):
+            with ui.column().classes("w-full gap-0").style(
+                    "padding:4px 0" + ("" if i == 0 else
+                                       ";border-top:1px solid var(--ph-line)")):
+                for j, option in enumerate(mealchoice.options(slot)):
+                    # one of them is picked when it is logged, or several
+                    other = "and/or" if slot["multi"] else "or"
+                    _ingredient_line(option["food"], option["grams"], recipe_portions,
+                                     before=other if j else "")
+                    for extra in option["extras"]:
+                        _ingredient_line(extra["food"], float(extra["grams"]),
+                                         recipe_portions, before="with")
+
+
 def _rank_cell(rank: tuple[int, int] | None, style: str) -> None:
     """A rank colored green->red by how good it is, or a dash when absent."""
     if rank:
@@ -795,6 +863,9 @@ def render(db: NutritionDB, food_id: int) -> None:
             with ui.column().classes("gap-1").style("flex:1 1 220px;min-width:200px"):
                 ui.label("Macros").classes("ph-muted text-xs")
                 _macro_pie(food)
+
+        if is_meal and (slots := db.meal_slots(food_id)):
+            _ingredients_section(slots, float(food["recipe_portions"] or 1))
 
         if stats["total"]:
             ui.label("Average intake").classes(
