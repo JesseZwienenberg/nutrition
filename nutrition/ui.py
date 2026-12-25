@@ -274,7 +274,8 @@ def ask_about_workout(db) -> None:
     answers, one tap (``workoutrating``: which workouts, the words). Called
     for every page by the page wrapper; it asks the database only while
     ``garmin_sync.may_have_to_rate()`` (after a start, after a sync that
-    stored workouts), one query, and never twice on one page. The answer is
+    stored workouts), one query (a second, for the types he switched off, when
+    there is a workout without an answer), and never twice on one page. The answer is
     saved at the tap; heart rate and calories show only after it, so they do
     not colour the answer. Skip saves "asked, left empty"; closing it asks
     again in an hour."""
@@ -285,7 +286,8 @@ def ask_about_workout(db) -> None:
     if getattr(client, "ph_workout_asked", False):
         return
     now = clock.now()
-    left = workoutrating.to_ask(db.unrated_workouts(workoutrating.since_day(now)), now)
+    unrated = db.unrated_workouts(workoutrating.since_day(now))
+    left = unrated and workoutrating.to_ask(unrated, now, garmin_sync.rating_choices(db))
     if not left:
         garmin_sync.nothing_to_rate()
         return

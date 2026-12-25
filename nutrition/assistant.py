@@ -806,7 +806,7 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
     per session the day, start, sport, minutes, average and highest heart
     rate, calories, Garmin's training load and how he said he felt (1
     terrible to 5 great, against a normal session of that sport; null when
-    not asked or skipped; padel is never asked), plus the numbers per sport.
+    not asked or skipped; he chooses which sports are asked about), plus the numbers per sport.
     Default: the last 14 days. The per-sport numbers leave out sessions
     before the day his activities count from; a workout's calories are part
     of the day's burn, never extra, and are the watch's estimate."""

@@ -65,26 +65,18 @@ def set_kinds(db: NutritionDB, names: list[str]) -> list[str]:
 
 
 # --- from the watch -------------------------------------------------------------
-def _choices(stored: str) -> dict[str, bool]:
-    try:
-        found = json.loads(stored or "{}")
-    except ValueError:
-        return {}
-    return {str(k): bool(v) for k, v in found.items()} if isinstance(found, dict) else {}
-
-
 def _counts(type_key: str, choices: dict[str, bool]) -> bool:
     return choices.get(type_key, type_key not in NOT_TRAINING)
 
 
 def counts(db: NutritionDB, types: list[str]) -> dict[str, bool]:
     """Per type of workout whether it makes a day a training day."""
-    choices = _choices(settings.get_text(db, "training_types"))
+    choices = settings.switches(settings.get_text(db, "training_types"))
     return {t: _counts(t, choices) for t in types}
 
 
 def set_counts(db: NutritionDB, type_key: str, on: bool) -> None:
-    choices = _choices(settings.get_text(db, "training_types"))
+    choices = settings.switches(settings.get_text(db, "training_types"))
     settings.set_text(db, "training_types", json.dumps({**choices, type_key: bool(on)}))
 
 
@@ -103,7 +95,7 @@ def from_watch(db: NutritionDB, start: str, end: str) -> dict[str, str]:
     then a late workout may still have to come in with a sync."""
     text = settings.get_texts(db, "day_kinds", "training_types", "activities_from")
     names = {n.casefold(): n for n in _kinds(text["day_kinds"])}
-    choices = _choices(text["training_types"])
+    choices = settings.switches(text["training_types"])
     start = max(start, text["activities_from"])
     workouts = db.workout_types_by_day(start, end)
     worn = db.worn_days(start)

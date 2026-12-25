@@ -9,8 +9,7 @@ side (``nightafter.compare``) and, where it is the point, a slope:
 - **Moving less afterwards.** On rest days: the steps and active calories
   after a training day against those after another rest day. Only rest
   days are compared, because a session brings its own steps.
-- **Fuel before a session.** For the sessions he rated (workoutrating.py;
-  never padel): how he felt when his last bite was within ``FED_HOURS``
+- **Fuel before a session.** For the sessions he rated (workoutrating.py): how he felt when his last bite was within ``FED_HOURS``
   before the start against a longer gap, and per ``CARB_STEP`` g of carbs in
   the ``FUEL_HOURS`` before it.
 

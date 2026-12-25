@@ -9,8 +9,10 @@ load for that), nor the result. Skipping leaves the rating empty, never a 3.
 The app asks for two days and then lets it go, because by then he no longer
 knows. A rating cannot be filled in later, for the same reason.
 
-Not asked: padel (his play depends too much on opponents, partner and game
-plan, so a rating would say nothing about him) and walks.
+Which types of activity are asked about is his to choose (Settings, Garmin;
+``garmin_sync.rating_choices``). Until he does, three are not: padel (his play
+depends too much on opponents, partner and game plan, so a rating would say
+nothing about him), walks, and "other" (25 December).
 """
 from __future__ import annotations
 
@@ -23,13 +25,20 @@ SCALE = {1: "Terrible", 2: "Worse than usual", 3: "Normal",
          4: "Better than usual", 5: "Great"}
 ASK_HOURS = 48
 WALKS = {"walking", "casual_walking", "speed_walking", "indoor_walking"}
+# Always a switch in Settings, also before the watch recorded one: the types
+# that are off by themselves.
+ALWAYS_LISTED = ("padel", "walking", "other")
 
 
-def asked_about(type_key: str | None) -> bool:
-    """Whether a workout of this type gets the question: every sport except
-    padel and walks. A type Garmin did not give ("other") is asked about."""
-    key = (type_key or "").lower()
-    return "padel" not in key and key not in WALKS
+def asked_about(type_key: str | None, choices: dict[str, bool] | None = None) -> bool:
+    """Whether a workout of this type gets the question: what he chose for it
+    (``choices``, type -> on), else every type except padel, walks and "other"
+    (also what a workout without a type is)."""
+    key = type_key or "other"
+    if choices and key in choices:
+        return choices[key]
+    key = key.lower()
+    return "padel" not in key and key not in WALKS and key != "other"
 
 
 def _start(workout: dict) -> datetime | None:
@@ -40,14 +49,15 @@ def _start(workout: dict) -> datetime | None:
         return None
 
 
-def to_ask(workouts: list[dict], now: datetime) -> list[dict]:
+def to_ask(workouts: list[dict], now: datetime,
+           choices: dict[str, bool] | None = None) -> list[dict]:
     """Of whole workouts without an answer yet, the ones to ask about now,
-    oldest first: a sport that is asked about, started in the last
+    oldest first: a type that is asked about (``choices``), started in the last
     ``ASK_HOURS`` and not in the future (a clock that is off)."""
     out = []
     for workout in workouts:
         start = _start(workout)
-        if (start is not None and asked_about(workout.get("type_key"))
+        if (start is not None and asked_about(workout.get("type_key"), choices)
                 and now - timedelta(hours=ASK_HOURS) <= start <= now):
             out.append(workout)
     return sorted(out, key=lambda w: (w["start_local"], w["activity_id"]))

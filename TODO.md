@@ -49,7 +49,7 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **The night after** on the Alcohol page, once the watch has a few nights: do the nights and glasses per group look right against what you remember, and does it say "too early to tell" while there are few?
 
-- [ ] **How strong did you feel?** after your next workout (not padel, not a walk): does the question come by itself once the watch has synced, on the page you are on or the next one you open? Tap an answer and see the heart rate and calories appear; try **Skip** on another one, and **Later** (it should stay away for an hour).
+- [ ] **How strong did you feel?** after your next workout (not padel, a walk or "other", unless you switch those on in Settings → Garmin): does the question come by itself once the watch has synced, on the page you are on or the next one you open? Tap an answer and see the heart rate and calories appear; try **Skip** on another one, and **Later** (it should stay away for an hour).
 
 - [ ] **The night after** on the Activities page, once there are a few nights after sport and after rest days: do the nights per sport look right, and are the evenings with a drink left out?
 - [ ] **Food and sleep** (bottom of Sleep) and **Food and training** (on Activities), once there are a few weeks: do the counts of nights and days look right against what you remember?
