@@ -123,7 +123,7 @@ async def test_a_shortcut_opens_the_chat_at_once(seeded, user, monkeypatch):
     from nutrition import main        # here: the page tests run main.py anew each time
     shortcuts = {s["name"]: s["url"] for s in main.MANIFEST["shortcuts"]}
     assert shortcuts["Tell the chat"] == "/today?ask=1"
-    assert shortcuts["Photo of my plate"] == "/today?ask=photo"
+    assert shortcuts["Photo of my food"] == "/today?ask=photo"
     assert shortcuts["Log food"] == "/quick/"                       # still the first
     assert list(shortcuts)[0] == "Log food"
 

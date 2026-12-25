@@ -102,7 +102,7 @@ async def test_a_photo_goes_with_the_question_only(seeded):
     assert image == {"type": "image", "source": {"type": "base64",
                                                  "media_type": "image/webp", "data": "AAAA"}}
     assert words == {"type": "text", "text": "What is on my plate?"}
-    assert "photo of his plate" in instructions(first)
+    assert "photo of what he eats or drinks" in instructions(first)
     history = [{"role": "user", "content": "What is on my plate?"},
                {"role": "assistant", "content": reply.text}]
     await chat.ask(db, history, "The rice was 300 g", client=client)

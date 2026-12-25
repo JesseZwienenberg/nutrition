@@ -565,7 +565,7 @@ def render(db: NutritionDB) -> None:
                     "margin:4px 0 0 -6px").mark("about-save")
                 estimate = chat.cost(chat.MODELS["balanced"], 3_000, 1_000)
                 ui.label("A food that isn't in your library (from a photo of your "
-                         "plate, or a dish you name) is always estimated by Balanced, "
+                         "food, or a dish you name) is always estimated by Balanced, "
                          "or by Best when the chat uses Best: Fast's estimates were "
                          f"too far off. About ${estimate:.2f} per estimate (an "
                          "estimate itself), on top of the question.").classes(

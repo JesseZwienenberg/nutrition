@@ -898,10 +898,10 @@ the meal builder filled in; nothing is saved until you save it there. After
 that you log it like any meal, and its values are the sum of your own
 foods, not an estimate.
 
-### A photo of your plate
+### A photo of your food
 
-The camera and gallery buttons next to the chat's text box add a photo of your
-plate or meal to your next message (with no text, it asks "What is in this picture?").
+The camera and gallery buttons next to the chat's text box add a photo of what
+you eat or drink to your next message (with no text, it asks "What is in this picture?").
 Claude names what it sees, estimates the grams, and looks each part up in
 your library. Then it shows the foods to add, as with logging by chat, but
 now with an amount you can change on every line, and a cross to leave a line
