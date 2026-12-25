@@ -214,6 +214,7 @@ def page(path: str):
                     app_ui.popup_scripts()   # a pop-up's script: with the page, not at the tap
                     app_ui.ask_about_workout(db)   # a new workout: how did it go?
                     app_ui.garmin_in_background(db)   # the watch: at most once an hour
+                    app_ui.backup_in_background(db)   # a copy of everything, once a week
                 return result
         return ui.page(path)(build)
     return decorate

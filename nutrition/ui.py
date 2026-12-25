@@ -220,6 +220,24 @@ def garmin_in_background(db) -> None:
     background_tasks.create(fetch(), name="garmin sync")
 
 
+BACKUP_AFTER_SECONDS = 90      # the page he opened first gets the server to itself
+
+
+def backup_in_background(db) -> None:
+    """The weekly backup (autobackup.py), in a task of its own and only once
+    the page has long been there: copying everything keeps the server's one
+    CPU busy for a while. Called for every page; costs no query."""
+    from nutrition import autobackup
+    if not autobackup.may_be_due():
+        return
+
+    async def copy() -> None:
+        await asyncio.sleep(BACKUP_AFTER_SECONDS)
+        await run.io_bound(autobackup.run, db)
+
+    background_tasks.create(copy(), name="automatic backup")
+
+
 def compared_rows(rows: list, after_what: str, against_what: str, mark: str,
                   of: str = "night", notes: dict[str, list[str]] | None = None,
                   too_early: str = "") -> None:
