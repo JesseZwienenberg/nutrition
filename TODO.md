@@ -57,6 +57,10 @@ to be checked on the phone adds its item here, not under its own section.
 - [ ] **The Sleep page** (More → Sleep): do the times you fell asleep and woke up match Garmin Connect (also a night that started after midnight), and do the three charts read well on your phone?
 - [ ] **The Activities page** (More → Activities): do the sports, times and heart rates match Garmin Connect, is padel named "Padel", and does the page read well on your phone with your real numbers?
 
+### Weight
+
+- [ ] **Scale jumps** on the Weight page: does the change since your last weigh-in look right, is "the day before against your usual" what you remember of that day, and do the mornings after a salty or a big day come out heavier?
+
 ### The quick-log page, offline
 
 - [ ] Open `/quick/` once online, then again in flight mode, and after the app has been quiet for a while (cold start).
@@ -269,7 +273,9 @@ short bike rides to the supermarket). Each step is its own PR.
      running fitness as an outcome.
    - Per-sport calorie correction: does the watch overestimate padel more
      than running?
-   - Scale jumps explained: salt, carbs and training load, water against fat.
+   - ~~Scale jumps explained: salt, carbs and training load, water against fat.~~
+     Done (25 December): "Scale jumps" on the Weight page. Training is a
+     training day against a rest day, not yet Garmin's training load.
 
    With one person most patterns are noise. Big effects (alcohol on HRV)
    should show within weeks; eating back and the per-sport correction take
