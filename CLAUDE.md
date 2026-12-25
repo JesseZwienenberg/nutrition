@@ -37,6 +37,8 @@ nutrition/review.py      the weekly review                                      
 nutrition/body.py        weight trend and energy-use estimate                       pure
 nutrition/scalejumps.py  why the scale jumped: how much can be body mass, the day before against his usual,
                          and the morning after a day high or low in salt, carbs, calories   pure
+nutrition/usualmeals.py  foods he logs together again and again around a time of day: sittings, sets that
+                         come back, what of them is still to log today   pure
 nutrition/mealtimes.py   when you eat: calories by hour and part of the day        pure
 nutrition/alcoholcurve.py  the night after a drink: the watch's HRV and resting heart rate per glass  pure
 nutrition/bloodalcohol.py  how much alcohol is still in his blood, in promille: Watson body water ->
@@ -261,6 +263,17 @@ What the tests are:
   switch on the page; list is the default). `entry_row` and `entry_tile` in
   `pages/today.py` must stay each other's equal: same taps, same marks (`entry-<id>`,
   `just-added`, `add-planned`), so a feature added to one goes into the other.
+- **Usual meals on Today (25 December)** (`usualmeals.py`, pure; `today._usual_meals`):
+  sets of two or more foods that came back in sittings around this time of day
+  (`NEAR_HOURS`) in the last `LOOK_BACK_DAYS`, at most `MOST`, only on today's own
+  page. Add copies the entries of the last time (`db.copy_entries_to_day`), so
+  amounts and ingredient tweaks come along; Undo takes them out (`show_added`, shared
+  with the chat). Variations of a product are one food. An entry without a time is
+  never used. The history is one query when the page opens
+  (`db.eaten_with_time`), plus one for "Not now" (`usual_meals_away`); `draw(rows)`
+  is called by `eaten` with the rows it has, so a tap costs no extra query. A handler
+  that clears the card first works inside `holder`: the tapped button is gone by then.
+  Tests: `tests/test_usualmeals.py`.
 - **The Diary has the same kind of switch** (`diary_view`: "cards", the default, or
   "days"): `diary._draw_day` is a card of photo tiles, `diary._draw_row` one row per
   day (grade badge, kcal, `ROW_PHOTOS` small photos and "+3"; a tap opens the day).

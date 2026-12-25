@@ -16,6 +16,10 @@ to be checked on the phone adds its item here, not under its own section.
 - [ ] **A photo of your plate** in the chat, with real meals: how close the amounts are (weigh a few plates to compare), and whether Fast recognises your food well enough or the chat should use Balanced for photos. The values of foods that aren't in the library always come from Balanced (Best when the chat is on Best): check that they look right and what one estimate costs.
 - [ ] **Read a label** with real labels, on the Fast model first (Settings → Assistant → Reading a label). Watch for kJ taken as kcal, the per-portion column taken for per 100 g, and sugar or saturated fat mixed up. If Fast gets them wrong, try Balanced.
 
+### Today
+
+- [ ] **Often together around this time** (built 25 December): whether what it offers on Today is what you are about to log, at breakfast, lunch and dinner, on a weekday and at the weekend. Too much or too little? The limits are at the top of `usualmeals.py`.
+
 ### Backups
 
 - [ ] **Automatic backup** (built 25 December): make the bucket once (README.md, Backups), tap Settings → Backup → Back up now, and see the file in the Google Cloud console. Then put one back on your PC once, to know that it works.

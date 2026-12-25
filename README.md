@@ -139,6 +139,12 @@ everything else.
   walking don't, unless you switch them on. On any other day (the arrows beside the date, the calendar,
   or a day opened from Trends or the Diary), **Go to today** next to "4 days
   ago" brings you back to today.
+- **Often together around this time**, on Today: foods you logged together on at
+  least three days in the last four weeks, around the time it is now, with one
+  **Add** for all of them (and an Undo). Amounts are those of the last time. At
+  most two meals are offered; weekdays count more on a weekday, weekends at the
+  weekend. It goes away once you logged two foods around now, and the cross
+  hides it for three hours. Only foods logged with a time count.
 - **Foods** — your library as a photo grid, with a search field (tapping it
   brings it to the top of the screen, so what it finds shows above the phone's
   keyboard). Add a food

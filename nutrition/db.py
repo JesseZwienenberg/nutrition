@@ -1637,6 +1637,29 @@ class NutritionDB:
                 ORDER BY e.day DESC, e.created_at ASC, e.id ASC""",
             (start, end))
 
+    def eaten_with_time(self, start: str, end: str) -> list[dict]:
+        """Every entry eaten *with a time* from ``start`` to ``end`` whose food
+        is still in the library, with what a list shows of it (name, amount,
+        photo, calories), newest first: for the meals that come back
+        (usualmeals.py). One query."""
+        return self.db.query(
+            f"""{self._override_ctes()}
+                SELECT e.day, e.id AS entry_id, e.eaten_at, e.grams,
+                       COALESCE(f.version_of, f.id) AS base_id, f.group_id,
+                       COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
+                       p.name AS group_name, f.image_path, f.icon,
+                       COALESCE(ct.energy_kcal, nt.energy_kcal,
+                                f.energy_kcal * e.grams / 100.0) AS energy_kcal
+                FROM log_entries e JOIN foods f ON f.id = e.food_id
+                JOIN foods base ON base.id = COALESCE(f.version_of, f.id)
+                LEFT JOIN products p ON p.id = f.group_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
+                WHERE e.day BETWEEN ? AND ? AND e.planned = 0
+                  AND e.eaten_at IS NOT NULL AND base.archived = 0
+                ORDER BY e.day DESC, e.id DESC""",
+            (start, end))
+
     def timed_entries(self, start: str, end: str) -> list[dict]:
         """What he ate *with a time* from ``start`` to ``end``: ``day``,
         ``eaten_at`` ("HH:MM", when he started eating), ``energy_kcal``,
