@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from nutrition import bloodalcohol, clock, garmin, schema, storage
+from nutrition import bloodalcohol, clock, garmin, mealchoice, schema, storage
 from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
@@ -1071,6 +1071,99 @@ class NutritionDB:
                  "multi": bool(r["part_multi"]),
                  "extras": along.get((r["component_id"], r["id"]), []),
                  "choices": by_part.get(r["component_id"], [])} for r in parts]
+
+    def _meal_options(self, meal_ids) -> dict[int, dict]:
+        """``{meal_id: {"slots", "portions"}}`` for several meals: slots as
+        ``meal_slots`` gives them, but each food only as ``{"id"}`` (an earlier
+        version as the food it is one of), with choices and extras that have
+        left the library since. An earlier version of a meal keeps its recipe
+        but not its choices (``_copy_food``), so an ingredient there takes
+        those the meal has now for the same ingredient. One query."""
+        ids = sorted({int(i) for i in meal_ids})
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        wanted = (f"(m.id IN ({marks}) OR m.id IN "
+                  f"(SELECT version_of FROM foods WHERE id IN ({marks})))")
+        rows = self.db.query(
+            f"""SELECT 0 AS kind, mc.id AS row_id, m.id AS meal_id, m.version_of,
+                       m.recipe_portions, mc.id AS component_id, mc.multi,
+                       0 AS option_id, f.id AS own_id,
+                       COALESCE(f.version_of, f.id) AS food_id, mc.grams
+                FROM meal_components mc JOIN foods m ON m.id = mc.meal_id
+                JOIN foods f ON f.id = mc.food_id WHERE {wanted}
+                UNION ALL
+                SELECT 1, ch.id, m.id, m.version_of, m.recipe_portions, mc.id, 0,
+                       0, f.id, COALESCE(f.version_of, f.id), ch.grams
+                FROM meal_choices ch JOIN meal_components mc ON mc.id = ch.component_id
+                JOIN foods m ON m.id = mc.meal_id
+                JOIN foods f ON f.id = ch.food_id WHERE {wanted}
+                UNION ALL
+                SELECT 2, x.id, m.id, m.version_of, m.recipe_portions, mc.id, 0,
+                       x.option_food_id, f.id, COALESCE(f.version_of, f.id), x.grams
+                FROM meal_extras x JOIN meal_components mc ON mc.id = x.component_id
+                JOIN foods m ON m.id = mc.meal_id
+                JOIN foods f ON f.id = x.food_id WHERE {wanted}
+                ORDER BY kind, row_id""", (*ids, *ids) * 3)
+        meals: dict[int, dict] = {}
+        slots: dict[int, dict] = {}                      # by component
+        found: dict[tuple[int, int], dict] = {}          # by component and own food id
+        for r in rows:
+            part = {"food": {"id": r["food_id"]}, "grams": float(r["grams"])}
+            if r["kind"] == 2:
+                if option := found.get((r["component_id"], r["option_id"])):
+                    option["extras"].append(part)
+                continue
+            part["extras"] = []
+            if r["kind"] == 1:
+                slots[r["component_id"]]["choices"].append(part)
+            else:
+                part |= {"multi": bool(r["multi"]), "choices": []}
+                slots[r["component_id"]] = part
+                meals.setdefault(r["meal_id"], {
+                    "slots": [], "portions": float(r["recipe_portions"] or 1),
+                    "version_of": r["version_of"]})["slots"].append(part)
+            found[(r["component_id"], r["own_id"])] = part
+        for meal in meals.values():
+            now = meals.get(meal["version_of"])
+            if not now or mealchoice.has_choices(meal["slots"]):
+                continue
+            by_food = {s["food"]["id"]: s for s in now["slots"]}
+            meal["slots"] = [{**by_food.get(s["food"]["id"], s), "grams": s["grams"]}
+                             for s in meal["slots"]]
+        return {i: meals[i] for i in ids if i in meals}
+
+    def servings_as_picked(self, logged: dict) -> dict:
+        """Which meals with ingredient amounts of their own are just the kinds
+        picked from the meal's choices, not changed by hand: ``{key: grams of
+        one portion with those kinds}``, without the ones changed by hand.
+        ``logged`` is ``{key: (meal_id, [{"food_id", "grams"}])}``. One query,
+        none for nothing."""
+        meals = self._meal_options(meal_id for meal_id, _ in logged.values())
+        out = {}
+        for key, (meal_id, parts) in logged.items():
+            if not (meal := meals.get(meal_id)):
+                continue
+            picks = mealchoice.picks_of(meal["slots"], parts)
+            if picks is not None:
+                out[key] = mealchoice.serving(meal["slots"], picks, meal["portions"])
+        return out
+
+    def picked_servings(self, entries: list[dict]) -> dict[int, float]:
+        """``servings_as_picked`` for log rows (``entries_for_day``), by entry
+        id. A ``customized`` row that is not in it was changed by hand
+        ("Tweaked"). Two queries, none when no row is customized."""
+        rows = {r["entry_id"]: r["food_id"] for r in entries if r["customized"]}
+        if not rows:
+            return {}
+        parts: dict[int, list[dict]] = {}
+        for c in self.db.query(
+                f"""SELECT lec.entry_id, COALESCE(f.version_of, f.id) AS food_id, lec.grams
+                    FROM log_entry_components lec JOIN foods f ON f.id = lec.food_id
+                    WHERE lec.entry_id IN ({','.join('?' * len(rows))})
+                    ORDER BY lec.id""", tuple(rows)):
+            parts.setdefault(c["entry_id"], []).append(c)
+        return self.servings_as_picked({i: (rows[i], p) for i, p in parts.items()})
 
     def last_meal_parts(self, meal_id: int) -> set[int]:
         """The foods of the last time this meal was eaten (not planned; its

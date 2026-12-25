@@ -28,7 +28,9 @@ Pure: no database, no UI.
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
+from itertools import combinations, islice, product
 
 from .nutrients import NUTRIENT_KEYS
 
@@ -167,6 +169,57 @@ def last_picks(slots: list[dict], eaten: Iterable[int] | None) -> list[list[int]
             hits = hits[:1]
         picks.append(hits or [0])
     return picks
+
+
+MOST_TRIED = 500    # combinations of picks compared with one entry
+
+
+def picks_of(slots: list[dict], parts: list[dict]) -> list[list[int]] | None:
+    """The picks that give these ingredient amounts (``parts``, an entry's own:
+    ``[{"food_id", "grams"}]``) at some amount of the meal, or None when no
+    picks do: then an ingredient or an amount was changed by hand. The
+    recipe's own picks count too. Amounts may differ by what rounding each to
+    0.1 g does, or by 1%."""
+    eaten: dict[int, float] = {}
+    for p in parts:
+        if p["grams"] > 0:
+            eaten[p["food_id"]] = eaten.get(p["food_id"], 0.0) + float(p["grams"])
+    total = sum(eaten.values())
+    if not slots or total <= 0:
+        return None
+
+    def same(picks: list[list[int]]) -> bool:
+        want = {o["food"]["id"]: o["grams"] for o in picked(slots, picks) if o["grams"] > 0}
+        if want.keys() != eaten.keys():
+            return False
+        batch = sum(want.values())
+        for food_id, grams in want.items():
+            share = grams / batch
+            slack = max(0.06 + 0.05 * len(want) * share, 0.01 * share * total)
+            if abs(eaten[food_id] - share * total) > slack:
+                return False
+        return True
+
+    # Where a food can come from: one that is in the recipe in one place only
+    # was picked there, so few combinations are left to try.
+    places = Counter(f["id"] for s in slots for o in options(s)
+                     for f in (o["food"], *(x["food"] for x in o["extras"])))
+    tries = []
+    for slot in slots:
+        opts = options(slot)
+        hits = [j for j, o in enumerate(opts)
+                if o["food"]["id"] in eaten or o["grams"] <= 0]
+        if not slot.get("multi"):
+            tries.append([[j] for j in hits])
+            continue
+        sure = [j for j in hits if opts[j]["grams"] > 0 and places[opts[j]["food"]["id"]] == 1]
+        maybe = [j for j in hits if j not in sure]
+        tries.append([sorted([*sure, *some]) for n in range(len(maybe), -1, -1)
+                      for some in combinations(maybe, n) if sure or some])
+    for picks in islice(product(*tries), MOST_TRIED):
+        if same(list(picks)):
+            return list(picks)
+    return None
 
 
 def default_choice_grams(ingredient_grams: float, ingredient_serving: float,

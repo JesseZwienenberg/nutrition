@@ -334,6 +334,8 @@ def render(db: NutritionDB, day: str | None = None,
                                  "this food instead", type="warning")
                         return
                     p["comps"] = kept
+                    p["as_picked"] = db.servings_as_picked(
+                        {0: (p["food_id"], kept)}).get(0)
                     p["grams"] = sum(c["grams"] for c in kept)
                     dialog.close()
                     refresh_all()
@@ -390,7 +392,7 @@ def render(db: NutritionDB, day: str | None = None,
                                 ui.label(f'From {_day_label(p["loaded_day"])} '
                                         f'{kind}').classes(
                                     "text-xs").style(f"color:{color}")
-                            if p.get("comps"):
+                            if p.get("comps") and not p.get("as_picked"):
                                 ui.label("Ingredients tweaked").classes(
                                     "text-xs").style(f"color:{theme.ACCENT}")
                             elif p.get("nutrients"):
@@ -399,7 +401,7 @@ def render(db: NutritionDB, day: str | None = None,
                         with ui.row().classes(
                                 "ph-plan-amount items-center gap-3 no-wrap"):
                             portion_inputs(
-                                food["serving_grams"], p["grams"],
+                                p.get("as_picked") or food["serving_grams"], p["grams"],
                                 lambda gv, key=p["key"]: set_grams(key, gv))
                         with ui.row().classes(
                                 "ph-plan-actions items-center gap-3 no-wrap"):
@@ -895,13 +897,16 @@ def render(db: NutritionDB, day: str | None = None,
             nutrition would be lost, and the plan would silently fall back
             to the food's standard recipe/nutrients instead, or leave the
             entry out. A food already in the plan is not loaded again.
-            One query per tweaked entry for its tweak. Shared by the "Load today's log"
+            One query per tweaked entry for its tweak, and two for which
+            of them are only kinds picked from a meal's choices
+            (``as_picked``: one portion of those, in grams). Shared by the "Load today's log"
             button and by opening /plan/<day> straight from a day's Today
             page."""
             entries = db.entries_for_day(load_day, include_planned=load_planned)
             if not entries:
                 return None
             by_entry = {e["entry_id"]: e for e in entries}
+            as_picked = db.picked_servings(entries)
             in_plan = {p["food_id"] for p in state["picked"]}
             added = 0
             # A plan uses foods as they are now, also for an entry of an
@@ -916,6 +921,7 @@ def render(db: NutritionDB, day: str | None = None,
                 if e is not None and e["customized"]:
                     item["comps"] = [dict(c) for c in
                                      db.entry_components(e["entry_id"])]
+                    item["as_picked"] = as_picked.get(e["entry_id"])
                 elif e is not None:
                     existing = db.entry_nutrients(e["entry_id"])
                     if existing:
@@ -1034,6 +1040,10 @@ def render(db: NutritionDB, day: str | None = None,
                     if existing:
                         p["nutrients"] = {k: existing[k] for k in NUTRIENT_KEYS}
                 picked.append(p)
+            as_picked = db.servings_as_picked(
+                {p["key"]: (p["food_id"], p["comps"]) for p in picked if p.get("comps")})
+            for p in picked:
+                p["as_picked"] = as_picked.get(p["key"])
             state["picked"] = picked
             state["declined"] = set()
             state["checked"] = set()
