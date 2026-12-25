@@ -29,6 +29,7 @@ PAGES = {
     "/alcohol": "Alcohol",
     "/settings": "Day grade",
     "/weight": "Weigh in",
+    "/health": "Your watch, your weight and what you drink",
     "/body": "The last seven days",
     "/activities": "Garmin not connected",
     "/sleep": "Garmin not connected",

@@ -375,6 +375,16 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 .ph-seg-full {{ display:flex; width:100%; }}
 .ph-seg-full .ph-seg-btn {{ flex:1 1 0; min-width:0; padding:0 4px !important;
   white-space:nowrap; }}
+/* from one health page to the other (theme.health_switch): equal parts, a line
+   under the one you are on */
+.ph-switch {{ display:flex; width:100%; border-bottom:1px solid var(--ph-line); }}
+.ph-switch a {{ flex:1 1 0; min-width:0; min-height:44px; display:flex;
+  align-items:center; justify-content:center; font-size:13px; white-space:nowrap;
+  color:var(--ph-muted) !important; text-decoration:none !important;
+  border-bottom:2px solid transparent; margin-bottom:-1px; }}
+.ph-switch a.on {{ color:var(--ph-ink) !important; font-weight:600;
+  border-bottom-color:var(--ph-primary); }}
+@media (min-width:600px) {{ .ph-switch a {{ flex:0 0 auto; padding:0 18px; font-size:14px; }} }}
 /* a page's headline numbers (ui.stat_grid, ui.stat) */
 .ph-stats {{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
   gap:20px 16px; padding:4px 2px; }}
@@ -924,29 +934,43 @@ _NAV = [("home", "home", "/", "Home"), ("today", "wb_sunny", "/today", "Today"),
         ("patterns", "insights", "/patterns", "Patterns"),
         ("leaderboards", "leaderboard", "/leaderboards", "Leaderboards"),
         ("goals", "flag", "/goals", "Goals"),
-        ("alcohol", "wine_bar", "/alcohol", "Alcohol"),
-        ("weight", "monitor_weight", "/weight", "Weight"),
-        ("body", "monitor_heart", "/body", "Body"),
-        ("activities", "directions_run", "/activities", "Activities"),
-        ("sleep", "bedtime", "/sleep", "Sleep"),
+        ("health", "favorite", "/health", "Health"),
         ("experiments", "science", "/experiments", "Experiments"),
         ("settings", "settings", "/settings", "Settings")]
+# The pages behind Health, each its own. The bars show Health lit on all of
+# them, and ``health_switch`` at their top goes from one to the other.
+HEALTH = [("sleep", "bedtime", "/sleep", "Sleep"),
+          ("activities", "directions_run", "/activities", "Activities"),
+          ("body", "monitor_heart", "/body", "Body"),
+          ("weight", "monitor_weight", "/weight", "Weight"),
+          ("alcohol", "wine_bar", "/alcohol", "Alcohol")]
 # Phones get a bar at the bottom instead: four labelled tabs, and everything
 # else (also the pages that are not in the top row) under "More".
-_TABS = ["today", "foods", "patterns", "trends"]
-_MORE = [("home", "Home", "/"), ("event_note", "Weekly review", "/week"),
+_TABS = ["today", "foods", "patterns", "health"]
+_MORE = [("home", "Home", "/"), ("show_chart", "Trends", "/trends"),
+         ("event_note", "Weekly review", "/week"),
          ("calendar_month", "Month in review", "/month"),
          ("menu_book", "Diary", "/diary"),
          ("edit_calendar", "Plan a day", "/plan"),
          ("leaderboard", "Leaderboards", "/leaderboards"),
          ("compare_arrows", "Compare foods", "/compare"),
-         ("flag", "Goals", "/goals"), ("wine_bar", "Alcohol", "/alcohol"),
-         ("monitor_weight", "Weight", "/weight"),
-         ("monitor_heart", "Body", "/body"),
-         ("directions_run", "Activities", "/activities"),
-         ("bedtime", "Sleep", "/sleep"),
+         ("flag", "Goals", "/goals"),
          ("science", "Experiments", "/experiments"),
          ("settings", "Settings", "/settings")]
+
+
+def _bar_key(active: str) -> str:
+    """The entry of the bars that a page belongs to."""
+    return "health" if active in {key for key, *_ in HEALTH} else active
+
+
+def health_switch(active: str) -> None:
+    """The five health pages in one row, at the top of each of them."""
+    with ui.element("nav").classes("ph-switch").props('aria-label="Health pages"'):
+        for key, _icon, url, label in HEALTH:
+            on = key == active
+            ui.link(label, url).classes("on" if on else "").props(
+                'aria-current="page"' if on else "").mark(f"switch-{key}")
 
 
 def logo() -> None:
@@ -970,6 +994,8 @@ def page_shell(title: str, *, subtitle: str = "", active: str = "",
         tab_bar(active)
         with ui.element("div").classes("ph-content"):
             with ui.column().classes("w-full gap-5"):
+                if active in {key for key, *_ in HEALTH}:
+                    health_switch(active)
                 if show_title and title:
                     with ui.column().classes("gap-0").style("margin-bottom:2px"):
                         ui.label(title).classes("ph-display text-4xl leading-none")
@@ -984,7 +1010,7 @@ def nav_cluster(active: str = "") -> None:
     and for screen readers. Hidden on a phone, which has ``tab_bar``."""
     with ui.element("div").classes("ph-nav"):
         for key, icon, url, label in _NAV:
-            on = key == active
+            on = key == _bar_key(active)
             b = ui.button(icon=icon, on_click=lambda u=url: ui.navigate.to(u)).props(
                 f'round flat aria-label="{label}"').classes("ph-navdot").tooltip(label)
             if on:
@@ -998,6 +1024,7 @@ def tab_bar(active: str = "") -> None:
     thumb, with a label under every icon (see .ph-tabbar; shown below 600 px).
     Pages without a tab of their own light up "More"."""
     by_key = {key: (icon, url, label) for key, icon, url, label in _NAV}
+    active = _bar_key(active)
 
     def tab(icon: str, label: str, on: bool, mark: str):
         el = ui.element("div").classes(f'ph-tab{" on" if on else ""}').props(

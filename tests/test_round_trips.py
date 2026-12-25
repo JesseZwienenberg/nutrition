@@ -86,7 +86,7 @@ def test_breakdowns_match_one_at_a_time(seeded):
 
 
 PAGES = ["/", "/today", "/library", "/trends", "/goals", "/leaderboards", "/compare",
-         "/patterns", "/plan", "/diary", "/alcohol", "/settings", "/weight", "/body", "/activities", "/sleep", "/month", "/week", "/experiments"]
+         "/patterns", "/plan", "/diary", "/alcohol", "/settings", "/weight", "/health", "/body", "/activities", "/sleep", "/month", "/week", "/experiments"]
 
 
 @pytest.mark.parametrize("url", PAGES)

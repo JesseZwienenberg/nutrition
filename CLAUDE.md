@@ -73,6 +73,7 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
 nutrition/findings.py    the watch against food and training as plain data, for the chat and the Pattern card  uses db, no UI
+nutrition/health.py      a line with the number of the moment per health page, for Health and Home   pure
 nutrition/sleep.py       the Sleep page's sums: averages, clock times across midnight, stages, a moving average  pure
 nutrition/foodsleep.py   food against sleep: a late last bite and the night, a short night and the next day's food  pure
 nutrition/trainingfood.py  food against training: eating back, a rest day after training, fuel before a session  pure
@@ -336,6 +337,14 @@ What the tests are:
   first/last meal in `mealtimes`. Tests reset it to midnight (`conftest`).
 - **Statistics skip days marked "not fully logged".** `db.daily_totals_range` leaves them
   out unless `include_partial=True` (the calendar and the Diary want every day).
+- **Health (25 December)** (`pages/health.py`, `/health`) is only the way in to the five
+  pages in `theme.HEALTH` (Sleep, Activities, Body, Weight, Alcohol), which stay
+  separate pages with their own addresses (Jesse). They are in neither `_NAV` nor
+  `_MORE`: `page_shell` draws `health_switch` at their top and lights Health in both
+  bars. `health.lines` (pure) makes one line per page and Home's card draws the same
+  lines (`home_rows`, each its own link); five queries on either page. The numbers show
+  and never judge, and unknown is None, never 0. A new health page: an entry in
+  `theme.HEALTH` and a line in `health.py`. Tests: `tests/test_health_page.py`.
 - **Navigation** is `theme._NAV` (top bar on wide screens), `theme._TABS` and `_MORE`
   (bottom bar below 600 px). A new page goes in `_NAV` or `_MORE`, or both.
 - **Icon-only buttons and photos.** `ui.button` is `theme.Button`, which names an
