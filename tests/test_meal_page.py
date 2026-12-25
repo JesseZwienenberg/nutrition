@@ -64,6 +64,36 @@ async def test_choices_and_what_comes_along_are_listed_too(db, user: User):
     assert _line(user, butter) == ["with", "Boter", "2 × 5 g", "10 g"]
 
 
+def _labels(user: User) -> list[str]:
+    return [e.text for e in sorted(user.find(marker="recipe-label").elements,
+                                   key=lambda e: e.id)]
+
+
+async def test_the_choices_are_under_the_name_he_gave_them(db, user: User):
+    bread, white, cheese, ham, butter = (
+        db.upsert_food({"name": name, "serving_grams": 20, **nutrients(energy_kcal=300)})
+        for name in ("Volkoren", "Wit", "Kaas", "Ham", "Boter"))
+    meal = db.save_meal("Boterham", "", [
+        {"food_id": bread, "grams": 70, "label": "Brood",
+         "choices": [{"food_id": white, "grams": 60}]},
+        {"food_id": cheese, "grams": 20, "label": "Beleg",
+         "choices": [{"food_id": ham, "grams": 15}]},
+        {"food_id": butter, "grams": 5}])
+    await user.open(f"/food/{meal}")
+    assert _labels(user) == ["Brood", "Beleg"]
+    assert _line(user, bread)[0] == "Volkoren"                   # the default line stays
+
+
+async def test_choices_without_a_name_show_none(db, user: User):
+    bread, white = (db.upsert_food({"name": name, **nutrients(energy_kcal=300)})
+                    for name in ("Volkoren", "Wit"))
+    meal = db.save_meal("Boterham", "", [
+        {"food_id": bread, "grams": 70, "choices": [{"food_id": white, "grams": 60}]}])
+    await user.open(f"/food/{meal}")
+    await user.should_see(marker="meal-ingredients")
+    await user.should_not_see(marker="recipe-label")
+
+
 async def test_a_food_that_is_no_meal_has_no_ingredients(seeded, user: User):
     _, ids = seeded
     await user.open(f'/food/{ids["chicken"]}')

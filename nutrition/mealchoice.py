@@ -11,13 +11,14 @@ along whenever it is picked ("boter" with "hagelslag", not with "kaas").
 
 The slots come from ``NutritionDB.meal_slots``::
 
-    [{"food": <food row>, "grams": float, "multi": bool,
+    [{"food": <food row>, "grams": float, "label": str, "multi": bool,
       "extras": [{"food": row, "grams": float}],          # with option 0
       "choices": [{"food": row, "grams": float, "extras": [...]}]}]
 
 ``picks`` holds, per slot, a list of the picked option indexes (0 = the
 recipe's own food): exactly one for an ordinary slot, one or more for a
-``multi`` one.
+``multi`` one. ``label`` is what he calls the ingredient and its choices
+together ("Brood", "Beleg"; "" without a name), only for showing.
 
 A portion is the same share of the recipe whatever is picked, so picking a
 lighter kind makes the portion lighter: two portions of "Brood met beleg" are

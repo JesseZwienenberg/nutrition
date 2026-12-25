@@ -83,6 +83,8 @@ meal_components = sa.Table(
     sa.Column("grams", sa.Float, nullable=False),
     # 1 = pick one or more of its choices when the meal is logged, not just one
     sa.Column("multi", sa.Integer, server_default="0"),
+    # what he calls an ingredient with choices ("Beleg"); "" = no name
+    sa.Column("label", sa.Text, server_default=""),
     sa.Index("idx_mc_meal", "meal_id"),
 )
 
