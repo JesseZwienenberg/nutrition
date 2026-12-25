@@ -227,7 +227,9 @@ What the tests are:
   a merged meal's last log gives its kinds.
   **On the meal's page (25 December)** `food_detail._ingredients_section` shows the
   recipe to read, from `db.meal_slots`: the amounts as typed (the whole recipe), "or" /
-  "and/or" its choices, "with" what comes along. What the builder can hold per
+  "and/or" its choices, "with" what comes along, and above them the name he gave an
+  ingredient with choices ("Brood", "Beleg"; `meal_components.label`, migration 0025,
+  "" for none, saved only with choices like `multi`). What the builder can hold per
   ingredient must show there too. Tests: `tests/test_meal_page.py`.
 - **Theme.** Colours and CSS live in `core/theme.py` (`theme.PRIMARY`, `MUTED`, `LINE`, …;
   `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`
@@ -1103,7 +1105,7 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 + `meal_extras`, 0019 `garmin_days`, `garmin_workouts`, `garmin_sleep`, `garmin_hrv`, 0020 salt and sodium as one
 value (changes values, no tables), 0021 `garmin_workouts.removed`, 0022 details of a
 workout and a night in columns (filled from `raw`), 0023 `workout_ratings`, 0024
-`experiments.design` and `seed`. All others additive.
+`experiments.design` and `seed`, 0025 `meal_components.label`. All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

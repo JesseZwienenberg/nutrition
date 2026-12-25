@@ -15,7 +15,7 @@ from nutrition.core import config, theme
 from .. import (chat, checkup, clock, foodsearch, importer, labels, mealchoice,
                photopick, scan)
 from ..portions import portions_of
-from ..db import (NutritionDB, display_name, price_per_100g, recipe_differs,
+from ..db import (LABEL_LENGTH, NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
 from ..nutrients import (ALCOHOL_DENSITY_G_PER_ML, ALCOHOL_KCAL_PER_G, BY_KEY,
                          CURRENCY, NUTRIENT_KEYS, NUTRIENTS, SODIUM_MG_PER_SALT_G,
@@ -1089,13 +1089,19 @@ def _choice_rows(db, comp: dict, food_for, redraw, *, mark: str) -> None:
     can be when the meal is logged (see ``mealchoice``), each with its own
     amount for the whole recipe and a cross, and "Add a choice". A new choice
     starts at as many of its portions as the ingredient has of its own. Once
-    it has choices: "Pick one or more" (``multi``: kaas, tomaat and kip
+    it has choices: a name for them all together ("Beleg"; ``label``, may stay
+    empty), "Pick one or more" (``multi``: kaas, tomaat and kip
     together) and, for the ingredient and each choice, "With…": what always
     comes along with it (boter with hagelslag)."""
     choices = comp.setdefault("choices", [])
     with ui.column().classes("w-full").style(
             "gap:2px;padding:0 0 6px 32px").mark(f"choices-{mark}"):
         if choices:
+            ui.input("Name of these choices", value=comp.get("label") or "",
+                     placeholder='e.g. "Brood", "Beleg"',
+                     on_change=lambda e: comp.update(label=e.value or "")).props(
+                f"outlined dense maxlength={LABEL_LENGTH}").classes("w-full").mark(
+                f"label-{mark}")
             with ui.row().classes("items-center w-full no-wrap justify-between"):
                 ui.switch("Pick one or more", value=bool(comp.get("multi")),
                           on_change=lambda e: comp.update(multi=bool(e.value))).props(

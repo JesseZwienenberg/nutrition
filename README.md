@@ -514,7 +514,7 @@ and you can still adjust the amount). Editing a product updates the meals made
 with it straight away.
 
 A meal's page lists its **Ingredients** with their amounts, the choices of each
-and what comes along with them. When the recipe makes more than one portion, the
+and what comes along with them, under the name you gave them. When the recipe makes more than one portion, the
 amount per portion is under each.
 
 **Choices: pick the kind when you log it.** An ingredient can have a list of
@@ -529,6 +529,11 @@ last time; tap another kind to switch. A portion is then what the picked kinds
 weigh, so two boterhammen with pindakaas are still two, just lighter. The
 meal's own values in the library, and everything that picks foods for you
 (the quick-log page, the chat, Plan a day), use the recipe as you made it. **Again from yesterday** copies what you picked.
+
+**A name for the choices.** An ingredient with choices can have a name for all
+of them together, such as *Brood* or *Beleg*: type it in **Name of these
+choices** in the meal builder. The meal's page shows it above them. Leave it
+empty for no name.
 
 **One or more, and what comes with it.** Switch on **Pick one or more** under
 an ingredient with choices, and when you log the meal you tap as many of its

@@ -209,6 +209,10 @@ def _clean_extras(option_food_id: int, extras) -> list[dict]:
     return out
 
 
+# How long the name of an ingredient with choices ("Beleg") can be.
+LABEL_LENGTH = 40
+
+
 def _clean_choices(component: dict) -> list[dict]:
     """A meal ingredient's choices as they are saved (see ``save_meal``):
     ``[{food_id, grams, extras}]`` without the ingredient itself, without a
@@ -904,7 +908,8 @@ class NutritionDB:
         when logged) and ``extras``: ``[{food_id, grams}]`` that come along
         with its own food when that is picked; a choice may carry ``extras``
         too ("boter" with "hagelslag"). Extras don't change the meal's own
-        values either.
+        values either. ``label`` is what he calls that ingredient and its
+        choices together ("Beleg"), at most ``LABEL_LENGTH`` characters.
         """
         portions = portions or 1.0
         if meal_id:
@@ -932,14 +937,16 @@ class NutritionDB:
             choices = _clean_choices(c)
             own_extras = _clean_extras(c["food_id"], c.get("extras")) if choices else []
             multi = int(bool(c.get("multi")) and bool(choices))
+            label = " ".join((c.get("label") or "").split())[:LABEL_LENGTH].strip()
             if not choices:
                 self.db.execute(
                     "INSERT INTO meal_components(meal_id, food_id, grams) VALUES(?,?,?)",
                     (mid, c["food_id"], float(c["grams"])))
                 continue
             component_id = self.db.insert(
-                "INSERT INTO meal_components(meal_id, food_id, grams, multi) VALUES(?,?,?,?)",
-                (mid, c["food_id"], float(c["grams"]), multi))
+                "INSERT INTO meal_components(meal_id, food_id, grams, multi, label) "
+                "VALUES(?,?,?,?,?)",
+                (mid, c["food_id"], float(c["grams"]), multi, label))
             extras = [(int(c["food_id"]), x) for x in own_extras]
             for ch in choices:
                 self.db.execute(
@@ -968,15 +975,16 @@ class NutritionDB:
     def meal_choices(self, meal_id: int) -> list[dict]:
         """For each of the meal's ingredients, in recipe order (as
         ``meal_components``), what it can be when the meal is logged:
-        ``{"multi": bool, "extras": [...], "choices": [{food_id, grams, name,
-        image_path, group_name, serving_grams, extras}, ...]}``. ``multi``:
-        one or more of its options are picked; ``extras`` (``[{food_id,
+        ``{"label": str, "multi": bool, "extras": [...], "choices": [{food_id,
+        grams, name, image_path, group_name, serving_grams, extras}, ...]}``.
+        ``label``: its name, "" without one; ``multi``: one or more of its
+        options are picked; ``extras`` (``[{food_id,
         grams, name, image_path, group_name, serving_grams}]``) come along
         with its own food, a choice's ``extras`` with that choice. In the
         order they were added; a food removed from the library is left out.
         Two queries."""
         rows = self.db.query(
-            """SELECT mc.id AS component_id, mc.food_id AS own_id, mc.multi,
+            """SELECT mc.id AS component_id, mc.food_id AS own_id, mc.multi, mc.label,
                       ch.food_id, ch.grams, f.name, f.image_path, f.serving_grams,
                       f.archived, p.name AS group_name
                FROM meal_components mc
@@ -1000,6 +1008,7 @@ class NutritionDB:
         out: dict[int, dict] = {}
         for r in rows:
             part = out.setdefault(r["component_id"], {
+                "label": r["label"] or "",
                 "multi": bool(r["multi"]),
                 "extras": along.get((r["component_id"], r["own_id"]), []),
                 "choices": []})
@@ -1012,7 +1021,7 @@ class NutritionDB:
     def meal_slots(self, meal_id: int) -> list[dict]:
         """The meal's ingredients in recipe order, for picking a kind of each
         when it is logged (``mealchoice``): ``[{"food": <food row>, "grams":
-        float, "multi": bool, "extras": [{"food": row, "grams": float}],
+        float, "label": str, "multi": bool, "extras": [{"food": row, "grams": float}],
         "choices": [{"food": <food row>, "grams": float, "extras": [...]}]}]``.
         Rows are whole food rows (``f.*``, with ``group_name``), so the
         values of any pick are known without asking again. Foods removed from
@@ -1020,6 +1029,7 @@ class NutritionDB:
         (one for a meal that has no ingredients)."""
         parts = self.db.query(
             """SELECT mc.id AS component_id, mc.grams AS part_grams, mc.multi AS part_multi,
+                      mc.label AS part_label,
                       f.*, p.name AS group_name
                FROM meal_components mc JOIN foods f ON f.id = mc.food_id
                LEFT JOIN products p ON p.id = f.group_id
@@ -1045,7 +1055,8 @@ class NutritionDB:
 
         def food(row: dict) -> dict:
             return {k: v for k, v in row.items()
-                    if k not in ("component_id", "part_grams", "part_multi", "option_food_id")}
+                    if k not in ("component_id", "part_grams", "part_multi", "part_label",
+                                 "option_food_id")}
         along: dict[tuple[int, int], list[dict]] = {}
         for x in extras:
             along.setdefault((x["component_id"], x["option_food_id"]), []).append(
@@ -1056,6 +1067,7 @@ class NutritionDB:
                 {"food": food(r), "grams": float(r["part_grams"]),
                  "extras": along.get((r["component_id"], r["id"]), [])})
         return [{"food": food(r), "grams": float(r["part_grams"]),
+                 "label": r["part_label"] or "",
                  "multi": bool(r["part_multi"]),
                  "extras": along.get((r["component_id"], r["id"]), []),
                  "choices": by_part.get(r["component_id"], [])} for r in parts]

@@ -224,7 +224,7 @@ def _ingredients_section(slots: list[dict], recipe_portions: float) -> None:
     """What the meal is made of, to read without opening the meal builder:
     every ingredient with its amount as typed there (for the whole recipe),
     then what comes along with it and the choices it has when the meal is
-    logged. ``slots``: ``NutritionDB.meal_slots``."""
+    logged, under the name he gave them ("Beleg"), if any. ``slots``: ``NutritionDB.meal_slots``."""
     ui.label("Ingredients").classes("ph-display text-xl").style(
         "margin-top:22px").mark("meal-ingredients")
     with theme.card(pad=16, cls="w-full"):
@@ -238,6 +238,10 @@ def _ingredients_section(slots: list[dict], recipe_portions: float) -> None:
             with ui.column().classes("w-full gap-0").style(
                     "padding:4px 0" + ("" if i == 0 else
                                        ";border-top:1px solid var(--ph-line)")):
+                if slot["label"]:
+                    ui.label(slot["label"]).classes("ph-muted text-xs").style(
+                        "font-weight:600;padding-top:4px;overflow-wrap:anywhere").mark(
+                        "recipe-label")
                 for j, option in enumerate(mealchoice.options(slot)):
                     # one of them is picked when it is logged, or several
                     other = "and/or" if slot["multi"] else "or"

@@ -407,6 +407,36 @@ def test_extras_and_one_or_more_need_choices(db):
     assert db.db.query_one("SELECT COUNT(*) AS n FROM meal_extras")["n"] == 1
 
 
+def test_the_name_of_the_choices_is_kept(db):
+    k = _boterham(db)
+    assert [ch["label"] for ch in db.meal_choices(k["meal"])] == ["", ""]
+    db.save_meal("Boterham", "", [
+        {"food_id": k["volkoren"], "grams": 70, "label": "Brood"},      # no choices: no name
+        {"food_id": k["kaas"], "grams": 20, "label": "  Beleg   erop " + "x" * 60,
+         "choices": [{"food_id": k["pindakaas"], "grams": 15}]}], k["meal"], "boterham")
+    db.recompute_meal(k["meal"])                                        # keeps it
+    bread, beleg = db.meal_choices(k["meal"])
+    assert bread["label"] == ""
+    assert beleg["label"].startswith("Beleg erop x") and len(beleg["label"]) == 40
+    slots = db.meal_slots(k["meal"])
+    assert [s["label"] for s in slots] == ["", beleg["label"]]
+    assert "part_label" not in slots[1]["food"]
+
+
+async def test_the_builder_names_the_choices(db, user: User):
+    k = _boterham(db)
+    db.add_entry(day(3), k["meal"], 90)                 # a name is no change of the recipe
+    await user.open(f'/food/{k["meal"]}')
+    user.find("Edit").click()
+    await user.should_see("Edit meal")
+    user.find(marker="label-0").type("Brood")
+    user.find(marker="label-1").type("Beleg")
+    user.find(marker="meal-save").click()
+    await user.should_see("Meal saved")
+    assert [ch["label"] for ch in db.meal_choices(k["meal"])] == ["Brood", "Beleg"]
+    assert [len(ch["choices"]) for ch in db.meal_choices(k["meal"])] == [1, 1]
+
+
 def test_a_backup_keeps_the_extras(db, tmp_path):
     k = _brood(db)
     path = tmp_path / "backup.db"
