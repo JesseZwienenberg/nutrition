@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, clock, day_notes, experiments, garmin_sync, planner, review
+from .. import autobackup, body, clock, day_notes, experiments, garmin_sync, planner, review
 from .. import ui as ui_
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
@@ -167,18 +167,20 @@ def _notes_card(db: NutritionDB, day: str) -> None:
                 extra=offers, style="margin-bottom:18px", foldable=True)
 
 
-def _garmin_notices(lines: list[str]) -> None:
+def _garmin_notices(lines: list[str], *, icon: str = "watch",
+                    mark: str = "garmin-notice") -> None:
     """What is wrong with the watch's sync (the key runs out soon, Garmin
     refused it, nothing came in for a day), with the way to Settings: nothing
-    when all is well or no key is set."""
+    when all is well or no key is set. Also draws the automatic backup's
+    (autobackup.notices)."""
     if not lines:
         return
     with ui.element("div").classes("w-full").style(
             f"background:{theme.rgba(theme.WARN, .1)};border:1px solid {theme.WARN};"
-            "border-radius:18px;padding:12px 16px").mark("garmin-notice"):
+            "border-radius:18px;padding:12px 16px").mark(mark):
         for line in lines:
             with ui.row().classes("items-start gap-2 no-wrap w-full"):
-                ui.icon("watch").style(f"color:{theme.WARN};font-size:20px")
+                ui.icon(icon).style(f"color:{theme.WARN};font-size:20px")
                 ui.label(line).classes("text-sm").style("min-width:0")
         ui.link("Open Settings", "/settings").classes("text-sm").style(
             f"color:{theme.PRIMARY};font-weight:600;margin-left:28px")
@@ -273,6 +275,7 @@ def render(db: NutritionDB) -> None:
             ui.element("div").classes("ph-home w-full"):
         _notes_reminder(day_notes.days_with_notes(db, limit=NOTES_LISTED))
         _garmin_notices(garmin_sync.notices(db))
+        _garmin_notices(autobackup.notices(db), icon="cloud_off", mark="backup-notice")
         _week_link(db, all_goals)
         _experiment_links(db)
         _pattern_card(db, day)

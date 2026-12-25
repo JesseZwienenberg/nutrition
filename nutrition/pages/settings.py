@@ -7,7 +7,7 @@ from nicegui import run, ui
 
 from nutrition.core import theme, timing
 
-from .. import (backlog, bloodalcohol, cards, chat, clock, daytypes,
+from .. import (autobackup, backlog, bloodalcohol, cards, chat, clock, daytypes,
                 garmin_sync, planner, settings, workoutrating)
 from .. import ui as ui_
 from ..db import NutritionDB
@@ -163,6 +163,73 @@ def _stored_text(status: dict) -> str:
     workouts = status["workouts"]
     return (f'{days} {"day" if days == 1 else "days"} stored ({span}), '
             f'{workouts} {"workout" if workouts == 1 else "workouts"}.')
+
+
+def _size(count: int) -> str:
+    return f"{count / 1_000_000:.1f} MB" if count >= 100_000 else f"{count / 1000:.0f} kB"
+
+
+def _auto_backup(db: NutritionDB) -> None:
+    """The weekly backup to his own Google storage (autobackup.py): the last
+    one, what is wrong, and "Back up now". Nothing where it is not set up at
+    all (on his PC)."""
+    if not autobackup.bucket():
+        return
+    busy = {"on": False}
+
+    async def now() -> None:
+        if busy["on"]:
+            return
+        busy["on"] = True
+        content.refresh()
+        try:
+            result = await run.io_bound(autobackup.run, db, force=True)
+        finally:
+            busy["on"] = False
+        content.refresh()
+        with holder:           # the button that was tapped is gone with the refresh
+            if result == "ok":
+                ui.notify("Backed up", type="positive")
+            elif result == "running":
+                ui.notify("A backup is already running.")
+
+    @ui.refreshable
+    def content() -> None:
+        state = autobackup.status(db)
+        if state["last_ok"]:
+            ui.label(f'Last automatic backup: {_when(state["last_ok"])}.').classes(
+                "text-sm").mark("auto-backup-last")
+            ui.label(f'{state["entries"]:,} logged foods and {state["photos"]:,} photos, '
+                     f'{_size(state["bytes"])}, as {state["file"]}.').classes(
+                "ph-muted text-xs")
+        else:
+            ui.label("No automatic backup yet.").classes("text-sm").mark(
+                "auto-backup-last")
+        if state["error"]:
+            with ui.row().classes("items-start gap-2 no-wrap w-full").style(
+                    "margin-top:8px").mark("auto-backup-error"):
+                ui.icon("cloud_off").style(f"font-size:20px;color:{theme.WARN}")
+                ui.label(state["error"] + (
+                    " It has to be made once: the steps are in README.md under Backups."
+                    if state["error_kind"] == "setup" else "")).classes("text-sm").style(
+                    f"color:{theme.WARN};min-width:0")
+        button = ui.button("Backing up…" if busy["on"] else "Back up now",
+                           icon="cloud_upload", on_click=now, color=None).props(
+            "outline no-caps").style(
+            f"color:{theme.PRIMARY};border-radius:14px;padding:8px 18px;"
+            "margin-top:10px").mark("auto-backup-now")
+        if busy["on"]:
+            button.disable()
+
+    ui.label("Automatic, every week").classes("text-sm").style(
+        "font-weight:600;margin-top:18px")
+    ui.label("The same file goes to your own Google storage by itself, in the "
+             "background when you use the app. Each one is a new file; the app can "
+             "add backups there but not change or delete them.").classes(
+        "ph-muted text-xs").style("margin-bottom:8px")
+    holder = ui.column().classes("w-full gap-0")
+    with holder:
+        content()
 
 
 def _training_types(db: NutritionDB) -> None:
@@ -590,3 +657,4 @@ def render(db: NutritionDB) -> None:
                 ui.label("The file is a complete nutrition database. Putting "
                          "one back is described in README.md under Backups."
                          ).classes("ph-muted text-xs").style("margin-top:10px")
+                _auto_backup(db)

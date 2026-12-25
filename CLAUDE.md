@@ -63,6 +63,7 @@ nutrition/backup.py      copy a whole database into another; export_file for Set
                          source's own food_photos are read PHOTO_BATCH at a time and copied as
                          stored, never shrunk again: that took 2 minutes of Cloud Run's one CPU and
                          the app answered "Rate exceeded" meanwhile (19 December)
+nutrition/autobackup.py  once a week that copy to a private bucket in his Google Cloud Storage; never raises  uses db, no UI
 nutrition/day_notes.py   the note per day
 nutrition/logo.py        the logo: three hearts, the last half full, mint on the dark tile; svg() for
                          the header badge (theme.logo). scripts/make_icons.py draws static/'s icons
@@ -738,6 +739,17 @@ What the tests are:
   numbers changed a little (the repo is public; keep it that way for new samples). How
   they differ from the examples is in `garmin.py`'s docstring. Not seen yet: a Mixed
   Session (his HYROX), i.e. whether its parts come as activities with `parentId`.
+- **Automatic backups (25 December).** `autobackup.run` sends `backup.export_file`'s
+  file to the bucket in `NUTRITION_BACKUP_BUCKET` (deploy.yml sets it; nothing runs
+  without it) with `requests` and the service account's token from the metadata
+  server, no key. The page wrapper calls `ui.backup_in_background`
+  (`autobackup.may_be_due()` costs no query), which waits `BACKUP_AFTER_SECONDS`
+  first; the state is JSON in the `auto_backup` text setting: due `EVERY_DAYS` (7)
+  after the last success, a failed try again after `RETRY_HOURS`. It never deletes
+  and never overwrites (`ifGenerationMatch=0`), looks whether the bucket answers
+  before copying, and checks the copy before and after sending: keep all of that.
+  Home shows `autobackup.notices` (one query, none without a bucket). Tests:
+  `tests/test_autobackup.py`, whose `Storage` stands in for Google.
 - **How a workout went (24 December).** One question after a sync brings a workout,
   "How strong did you feel?", 1 to 5 against a normal session of that sport
   (`workoutrating.py`: `QUESTION`, `GUIDE`, `SCALE`; Jesse's rules are in its docstring

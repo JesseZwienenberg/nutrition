@@ -1092,6 +1092,33 @@ versions (at most 800 px); locally your originals stay in `data/food_images`.
 Both ways are covered by a test (`tests/test_backup.py`), but try one yourself
 once, so you know it works before you need it.
 
+**Automatic, every week (online)**
+
+Online, the app puts the same file in your own Google Cloud Storage once a
+week, in the background, while you use the app. Settings → Backup shows the
+last one and has **Back up now**; Home says so when none has worked for two
+weeks. Every backup is a new file, `healthbar-<date>-<time>.db`, checked before
+and after it is sent. The app never deletes one, so they add up. You find them
+in the Google Cloud console under Cloud Storage → Buckets; to use one, download
+it and put it back as above.
+
+It needs a private bucket, made once. In the Google Cloud console open Cloud
+Shell (the `>_` button at the top) and paste:
+
+```sh
+BUCKET=gs://personal-apps-515116-healthbar-backups
+APP=serviceAccount:apps-runtime@personal-apps-515116.iam.gserviceaccount.com
+gcloud storage buckets create $BUCKET --project=personal-apps-515116 --location=europe-west4 --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets add-iam-policy-binding $BUCKET --member=$APP --role=roles/storage.objectCreator
+gcloud storage buckets add-iam-policy-binding $BUCKET --member=$APP --role=roles/storage.objectViewer
+```
+
+Then tap **Back up now** in Settings. Those two roles let the app add and read
+backups, not change or delete them. Other apps that run under the same service
+account (`apps-runtime`) get the same access. The deploy workflow tells the app
+the bucket's name (`NUTRITION_BACKUP_BUCKET`); without that variable, as on your
+PC, there are no automatic backups.
+
 ---
 
 ## Where your data lives

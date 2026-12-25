@@ -162,6 +162,6 @@ jobs:
             --session-affinity \
             --cpu-boost \
             --no-cpu-throttling \
-            --set-env-vars="IDLE_MINUTES=20,NUTRITION_PHOTOS=database" \
+            --set-env-vars="IDLE_MINUTES=20,NUTRITION_PHOTOS=database,NUTRITION_BACKUP_BUCKET=$PROJECT_ID-healthbar-backups" \
             --set-secrets="DATABASE_URL=nutrition-database-url:latest,ANTHROPIC_API_KEY=nutrition-anthropic-key:latest,GARMIN_PERSONAL_API_KEY=nutrition-garmin-key:latest" \
             --quiet
