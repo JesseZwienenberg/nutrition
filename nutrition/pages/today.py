@@ -8,7 +8,7 @@ from nicegui import ui
 from nutrition.core import theme
 
 from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, mealchoice,
-               mealtimes, newfood, planner, portions, settings)
+               mealtimes, newfood, planner, portions, settings, usualmeals)
 from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
                   variation_label)
@@ -528,6 +528,99 @@ def _strip_macro(n, grams: float, goal: dict | None) -> None:
                 f"background:{n.color}")
 
 
+def _usual_meals(db: NutritionDB, day: str, added):
+    """The foods he often logs together around this time (usualmeals.py), each
+    meal with one Add. Returns ``draw(rows)``, to be called with the day's
+    entries whenever the list is drawn: it asks the database nothing more, and
+    the card goes once the meal is logged. ``added(ids)`` is told what Add
+    logged. "Not now" keeps it away for ``AWAY_HOURS``."""
+    today = clock.today()
+    history = db.eaten_with_time(
+        (today - timedelta(days=usualmeals.LOOK_BACK_DAYS)).isoformat(),
+        (today - timedelta(days=1)).isoformat())
+    holder = ui.column().classes("w-full gap-0")
+    away = {"until": _away_until(settings.get_text(db, "usual_meals_away"), day)
+            if history else 0.0}
+    holder.set_visibility(False)
+
+    def hours_now() -> float:
+        return clock.day_hours(f"{clock.now():%H:%M}")
+
+    def not_now() -> None:
+        away["until"] = hours_now() + AWAY_HOURS
+        settings.set_text(db, "usual_meals_away", f'{day} {away["until"]:.2f}')
+        holder.clear()
+        holder.set_visibility(False)
+
+    def add(meal: usualmeals.Usual) -> None:
+        ids = [r["entry_id"] for r in meal.rows]
+        holder.clear()                       # a second tap finds nothing to add
+        holder.set_visibility(False)
+        with holder:                         # the button that was tapped is gone
+            if len(db.entries_by_id(ids)) < len(ids):   # taken out meanwhile
+                ui.notify("Those lines are no longer in your log. Open the page "
+                          "again.", type="warning")
+                return
+            added(db.copy_entries_to_day(ids, day))
+
+    def draw(rows: list[dict]) -> None:
+        now = hours_now()
+        meals = (usualmeals.to_offer(history, rows, day, now)
+                 if history and day == today_iso() and now >= away["until"] else [])
+        holder.clear()
+        holder.set_visibility(bool(meals))
+        if not meals:
+            return
+        with holder, theme.card(pad=16, cls="w-full"):
+            with ui.row().classes("items-center justify-between w-full no-wrap"):
+                ui.label("Often together around this time").classes("ph-muted text-sm")
+                ui.button(icon="close", on_click=not_now).props(
+                    'flat round dense color=dark aria-label="Hide the usual meals for now"'
+                    ).mark("usual-away")
+            for n, meal in enumerate(meals):
+                kcal = sum(r["energy_kcal"] or 0 for r in meal.rows)
+                with ui.column().classes("gap-2 w-full").style(
+                        "padding-top:8px" + (
+                            f";margin-top:12px;border-top:1px solid {theme.LINE}"
+                            if n else "")).mark("usual-meal"):
+                    with ui.row().classes("items-center gap-3 w-full no-wrap"):
+                        with ui.element("div").style("display:flex;flex:0 0 auto"):
+                            for place, r in enumerate(meal.rows[:4]):   # overlapping
+                                with ui.element("div").style(
+                                        f"border:2px solid {theme.SURFACE};"
+                                        f"background:{theme.SURFACE};border-radius:12px"
+                                        + (";margin-left:-10px" if place else "")):
+                                    food_thumb(r, size=38, radius=10)
+                        ui.label(f'{fmt(kcal, "kcal")} kcal · {meal.days} of '
+                                 f'{meal.of_days} days').classes(
+                            "ph-muted text-xs grow").style("min-width:0")
+                        ui.button("Add", icon="add", color=None,
+                                  on_click=lambda m=meal: add(m)).props(
+                            "unelevated no-caps no-wrap aria-label=\"Add " + ", ".join(
+                                variation_label(r) for r in meal.rows).replace('"', "")
+                            + '"').style(
+                            f"background:{theme.PRIMARY_SOFT};color:{theme.PRIMARY};"
+                            "border-radius:14px;padding:8px 12px;min-height:44px;"
+                            "flex:0 0 auto").mark("usual-add")
+                    ui.label(", ".join(f'{variation_label(r)} {fmt(r["grams"], "g")}\u00a0g'
+                                       for r in meal.rows)).classes("text-sm").style(
+                        "line-height:1.35")
+    return draw
+
+
+AWAY_HOURS = 3.0           # "Not now" on the usual meals: past this meal
+
+
+def _away_until(kept: str, day: str) -> float:
+    """Until when (hours of ``day``) the usual meals stay away; 0 when they
+    don't, or when it was another day."""
+    on, _, hours = kept.partition(" ")
+    try:
+        return float(hours) if on == day else 0.0
+    except ValueError:
+        return 0.0
+
+
 def _evening_card(db: NutritionDB, day: str, refresh_all) -> None:
     """The evening top-up (cards.py): from 17:00, what today still lacks once
     the planned foods are eaten too, and one or two foods from your evenings
@@ -645,7 +738,11 @@ def render(db: NutritionDB, day: str | None = None) -> None:
 
                 if chat.available():
                     _chat_box(state)
+                draw_usual = None
                 if state["day"] == today_iso():
+                    draw_usual = _usual_meals(
+                        db, state["day"],
+                        lambda ids: show_added(ids))
                     _evening_card(db, state["day"], refresh_all)
                 kind_again = _day_kind_row(db, state["day"])
                 note_top = ui.column().classes("w-full gap-0")   # a written note
@@ -788,6 +885,8 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     rows = db.entries_for_day(state["day"], include_planned=True)
                     actual = mealtimes.in_order([r for r in rows if not r["planned"]])
                     planned = [r for r in rows if r["planned"]]
+                    if draw_usual:
+                        draw_usual(rows)
                     as_list = settings.get(db, "today_view") == "list"
                     if actual or planned:
                         view_switch("list" if as_list else "cards", len(actual))
@@ -857,6 +956,28 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                               lambda: (workouts.refresh(), kind_again()))
                 workouts()
 
+                def show_added(ids: list[int], how: str = "", was: list[dict] = (),
+                               refresh=refresh_all) -> None:
+                    """Lines that were just logged: lit up, scrolled to, and
+                    an Undo that takes them out again (and puts back what they
+                    replaced, ``was``)."""
+                    state["lit"] = set(ids)
+                    refresh()
+
+                    def undo() -> None:
+                        for entry_id in ids:
+                            db.delete_entry(entry_id)
+                        for snapshot in was:
+                            db.restore_entry(snapshot)
+                        state["lit"] = set()
+                        refresh_all()
+                    n = len(ids)
+                    undo_bar(f"Added {n} {'line' if n == 1 else 'lines'} {how}".strip(),
+                             undo, seconds=12)
+                    with ui.context.client.content:   # once the new lines are drawn
+                        ui.timer(0.25, lambda: ui.run_javascript(_TO_WHAT_WAS_ADDED),
+                                 once=True)
+
                 def from_the_chat() -> None:
                     """What a chat card just did on this day (then the chat
                     goes away and this page opens): the page scrolls to its
@@ -866,21 +987,12 @@ def render(db: NutritionDB, day: str | None = None) -> None:
                     got = take_just_added()
                     if not got or got.get("day") != state["day"] or not got.get("ids"):
                         return
-                    ids = list(got["ids"])
-                    state["lit"] = set(ids)
-                    eaten.refresh()
-
-                    def undo() -> None:
-                        for entry_id in ids:
-                            db.delete_entry(entry_id)
-                        for snapshot in got.get("was") or []:   # what it replaced
-                            db.restore_entry(snapshot)
-                        state["lit"] = set()
-                        refresh_all()
                     if "was" in got:                # added, not changed or given a photo
-                        n = len(ids)
-                        undo_bar(f"Added {n} {'line' if n == 1 else 'lines'} from the chat",
-                                 undo, seconds=12)
+                        show_added(list(got["ids"]), "from the chat",
+                                   got.get("was") or [], refresh=eaten.refresh)
+                        return
+                    state["lit"] = set(got["ids"])
+                    eaten.refresh()
                     ui.run_javascript(_TO_WHAT_WAS_ADDED)
                 ui.timer(0, from_the_chat, once=True)
 

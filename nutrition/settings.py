@@ -102,6 +102,7 @@ def set_value(db: NutritionDB, key: str, value: str) -> str:
 TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me",
              "garmin_sync",      # garmin_sync.py: when it last ran, any error
              "activities_from",  # garmin_sync.count_from
+             "usual_meals_away", # Today: "Not now" on the usual meals, until when
              "auto_backup",      # autobackup.py: the last one, any error
              "training_types",   # daytypes.py: which workouts make a training day
              "rating_types",     # garmin_sync.rating_choices: which workouts to ask about
