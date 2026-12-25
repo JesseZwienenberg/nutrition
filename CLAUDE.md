@@ -638,7 +638,15 @@ What the tests are:
   (`chat_actions.fill_estimate`, then `progress()` redraws; 18 December); a failure
   leaves those lines without values and `estimate_failed`. Meanwhile the tab store's
   `estimating` counts the answers still estimating: the button keeps its spinner, and
-  the dot comes when they are in. Add waits for it (`ask.ESTIMATE_WAIT`). The estimator also gives
+  the dot comes when they are in. Add waits for it (`ask.ESTIMATE_WAIT`).
+  **He may be gone when the answer comes (25 December):** a phone that puts the app
+  away drops the connection, and the values must come all the same (`ask.fill_in` in
+  `send` runs before and apart from any drawing; it used to be skipped, and the card
+  waited for ever). Without a connection there is no tab store to draw from, so what
+  changes then sets `missed` and `back_again` draws it on reconnect. A card that waits
+  while nobody estimates for it (`estimate_id` not in `ask._AT_WORK`: the server
+  stopped, or a kept conversation) is estimated when the chat shows it (`pick_up` ->
+  `chat.fill_in_again`). Tests: `tests/test_chat_unread.py`. The estimator also gives
   `uncertainty_pct` (kept from 5 to 60), shown as a range (`chat_actions.kcal_range`).
   `ask.SIZES` are the Small / Normal / Large buttons on a new food's line (from
   `base_one`, one time's grams). Next to them − and + say how many times he had it

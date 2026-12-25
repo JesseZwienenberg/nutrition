@@ -1098,6 +1098,78 @@ def note_as_the_card(note: str, cards: list[dict], new_food: dict | None = None,
     return out if kept_any else ""
 
 
+async def fill_in(db: NutritionDB, card: dict, *, estimator: str, client, question: str,
+                  photos: list[dict] | None = None, progress=None) -> tuple[str | None, float]:
+    """Estimate the new foods of a card that was shown without waiting
+    for them (``estimating``): their values are filled in, in place.
+    They are split over at most ``ESTIMATE_REQUESTS`` requests side by
+    side (one food each when there are no more than that), and the
+    lines of a request are filled in as soon as it is in (then
+    ``progress()`` is called): nine parts of a salad no longer wait for
+    one answer that thinks about and writes out all nine (18 December),
+    and one that goes wrong is asked again with only its own group.
+    Returns what went wrong (the card then keeps ``estimate_failed``,
+    and those lines have no values) or None, and what it cost. Never
+    raises."""
+    unknown = chat_actions.new_foods(card)
+    if not unknown:
+        card.pop("estimating", None)
+        return None, 0.0
+    label = MODEL_LABELS.get(estimator, "")
+
+    async def group(items: list[dict]) -> estimates.Estimate:
+        made = await estimates.refine(
+            db, [{"name": i["name"], "description": i["description"],
+                  "grams": i["grams"]} for i in items],
+            model=estimator, client=client, question=question, photos=photos)
+        if made.values is not None:
+            for item, values in zip(items, made.values):
+                # he may have taken the line off the card meanwhile
+                if any(i is item for i in card["items"]):
+                    chat_actions.fill_estimate(card, item, values, label)
+            if progress is not None:
+                try:
+                    progress()
+                except Exception:  # noqa: BLE001 - the screen, never the values
+                    pass
+        return made
+
+    groups = estimate_groups(unknown)
+    made = await asyncio.gather(*(group(g) for g in groups))
+    tokens_in = sum(m.tokens_in for m in made)
+    tokens_out = sum(m.tokens_out for m in made)
+    dollars = cost(estimator, tokens_in, tokens_out)
+    if tokens_in or tokens_out:
+        _add_usage(db, tokens_in, tokens_out, dollars, "")
+    card.pop("estimating", None)
+    wrong = next((", ".join(i["name"] for i in g) + ": "
+                  + (m.error or "no estimate came back")
+                  for g, m in zip(groups, made) if m.values is None), None)
+    if wrong:
+        card["estimate_failed"] = wrong
+    return wrong, dollars
+
+
+async def fill_in_again(db: NutritionDB, card: dict, *, question: str = "",
+                        photos: list[dict] | None = None,
+                        progress=None) -> tuple[str | None, float]:
+    """``fill_in`` for a card whose own answer is gone, and its ``finish``
+    with it: the server stopped before the values were in, or the card comes
+    from a kept conversation. Never raises."""
+    wrong = None
+    if not available():
+        wrong = "there is no API key"
+    elif usage(db)["cost"] >= budget():
+        wrong = "this month's budget is used up"
+    if wrong:
+        card.pop("estimating", None)
+        card["estimate_failed"] = wrong
+        return wrong, 0.0
+    return await fill_in(db, card, estimator=estimate_model(model_for(db, photos or [], False)),
+                         client=await asyncio.to_thread(_client), question=question,
+                         photos=photos, progress=progress)
+
+
 async def ask(db: NutritionDB, history: list[dict], question: str,
               client=None, photos: list[dict] | None = None, where: str = "",
               added: list[dict] | None = None, foods: list[dict] | None = None,
@@ -1279,54 +1351,9 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         return fresh, result
 
     async def finish(card: dict, progress=None) -> tuple[str | None, float]:
-        """Estimate the new foods of a card that was shown without waiting
-        for them (``estimating``): their values are filled in, in place.
-        They are split over at most ``ESTIMATE_REQUESTS`` requests side by
-        side (one food each when there are no more than that), and the
-        lines of a request are filled in as soon as it is in (then
-        ``progress()`` is called): nine parts of a salad no longer wait for
-        one answer that thinks about and writes out all nine (18 December),
-        and one that goes wrong is asked again with only its own group.
-        Returns what went wrong (the card then keeps ``estimate_failed``,
-        and those lines have no values) or None, and what it cost. Never
-        raises."""
-        unknown = chat_actions.new_foods(card)
-        if not unknown:
-            card.pop("estimating", None)
-            return None, 0.0
-        label = MODEL_LABELS.get(estimator, "")
-
-        async def group(items: list[dict]) -> estimates.Estimate:
-            made = await estimates.refine(
-                db, [{"name": i["name"], "description": i["description"],
-                      "grams": i["grams"]} for i in items],
-                model=estimator, client=client, question=question, photos=photos)
-            if made.values is not None:
-                for item, values in zip(items, made.values):
-                    # he may have taken the line off the card meanwhile
-                    if any(i is item for i in card["items"]):
-                        chat_actions.fill_estimate(card, item, values, label)
-                if progress is not None:
-                    try:
-                        progress()
-                    except Exception:  # noqa: BLE001 - the screen, never the values
-                        pass
-            return made
-
-        groups = estimate_groups(unknown)
-        made = await asyncio.gather(*(group(g) for g in groups))
-        tokens_in = sum(m.tokens_in for m in made)
-        tokens_out = sum(m.tokens_out for m in made)
-        dollars = cost(estimator, tokens_in, tokens_out)
-        if tokens_in or tokens_out:
-            _add_usage(db, tokens_in, tokens_out, dollars, "")
-        card.pop("estimating", None)
-        wrong = next((", ".join(i["name"] for i in g) + ": "
-                      + (m.error or "no estimate came back")
-                      for g, m in zip(groups, made) if m.values is None), None)
-        if wrong:
-            card["estimate_failed"] = wrong
-        return wrong, dollars
+        """``fill_in`` for a card of this answer."""
+        return await fill_in(db, card, estimator=estimator, client=client,
+                             question=question, photos=photos, progress=progress)
 
     def tools_now(no_tools: bool) -> dict:
         """The tools of a request. On the last rounds none may run, but

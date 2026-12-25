@@ -202,6 +202,10 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   in as soon as its own request is in; one that goes wrong is asked again on
   its own. Not one request for each of nine parts, because each sends the
   photo again. (18 December)
+- **Also when he minimizes the app.** "It is stuck on estimating its values
+  forever. Probably because I minimized the app. But now I can not add it."
+  The values come whether he is there or not, and a card that was left
+  waiting gets them when he opens it. (25 December)
 - **Small, Normal, Large.** One tap on a new food's line for a smaller or
   larger portion than the chat took, because the amount of something eaten
   out is a guess. (13 December)

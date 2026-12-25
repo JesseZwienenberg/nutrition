@@ -15,7 +15,9 @@ history button in the panel's header opens one of those again.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
+import uuid
 from datetime import date, datetime, timezone
 
 from nicegui import Client, app, background_tasks, run, ui
@@ -539,6 +541,11 @@ UNREAD_LABEL = "Ask the assistant: a new answer is ready"
 BUSY_LABEL = "Ask the assistant: an answer is on its way"
 
 
+# The cards whose values this server is estimating now (``estimate_id``): one
+# that still waits and is not in here would wait for ever (``pick_up``).
+_AT_WORK: set[str] = set()
+
+
 def _store() -> dict:
     """This tab's conversation: ``{"open": bool, "busy": bool, "messages":
     [{"role", "text", "lookups", "cost", "error"}]}``, ``"unread"`` while
@@ -920,11 +927,14 @@ def install(db: NutritionDB) -> None:
         if not messages:
             ui.notify("That conversation is no longer kept.")
             return
+        for message in messages:       # a copy: nobody estimates for this one
+            (message.get("proposal") or {}).pop("estimate_id", None)
         state["messages"] = messages
         state["conversation_id"] = conversation_id
         state["kept"] = chat_history.for_keeping(messages)
         state.pop("last_photos", None)
         state.pop("photos", None)
+        pick_up()
         draw()
 
     # Photos he picked that are not here yet (one from the phone can take some
@@ -1719,7 +1729,10 @@ def install(db: NutritionDB) -> None:
         """An answer came to a question asked on another page of this tab (he
         moved on while it was coming): in the panel when that is open here,
         else as the dot on the button."""
-        if panel.is_deleted or not client.has_socket_connection:
+        if panel.is_deleted:
+            return
+        if not client.has_socket_connection:
+            missed["it"] = True
             return
         with panel:
             state = _store()
@@ -1738,6 +1751,7 @@ def install(db: NutritionDB) -> None:
                           "messages)"):
             panel.set_visibility(True)
             launcher.set_visibility(False)
+            pick_up()
             draw()
 
     def put_away() -> None:
@@ -1844,69 +1858,114 @@ def install(db: NutritionDB) -> None:
             state["unread"] = True      # put away while it answered: a dot on the button
         # The card's values may still be coming: the button keeps its
         # spinner until they are in, and the dot comes then (18 December).
-        waiting = reply.finish is not None and any(
-            (m.get("proposal") or {}).get("estimating")
-            for m in state["messages"][answered:answered + 1 + len(reply.more)])
+        # The stored copies: the tab's store keeps its own (observable) copy.
+        answers = state["messages"][answered:answered + 1 + len(reply.more)]
+        waiting = False
+        for message in answers:
+            if reply.finish and (message.get("proposal") or {}).get("estimating"):
+                waiting = True
+                message["proposal"]["estimate_id"] = uuid.uuid4().hex
+                _AT_WORK.add(message["proposal"]["estimate_id"])
         if waiting:
             state["estimating"] = state.get("estimating", 0) + 1
 
-        def tell_the_tab() -> None:
-            """Show it on this page's button and on the other pages of this
-            tab: he may be on another page of the app by now."""
-            if not panel.is_deleted:
-                show_status(state)
-            if tab is not None:
-                for other in list(Client.instances.values()):
-                    if other is not client and other.tab_id == tab:
-                        if tell := getattr(other, "ph_ask_answered", None):
-                            tell()
+        tell_the_tab(state, tab)
+        # Their values are estimated whether or not he is still there: it used
+        # to stop here when the phone had put the app away, and the card then
+        # waited for values that never came (25 December).
+        jobs = [fill_in(state, tab, answers, reply.finish)] if waiting else []
+        if client.has_socket_connection and not panel.is_deleted:
+            with panel:
+                draw()
+            jobs += [job(message["proposal"]) for message in answers
+                     for job in (find_photos, find_whole_photo) if message.get("proposal")]
+        else:
+            missed["it"] = True
+        await asyncio.gather(*jobs)
 
-        tell_the_tab()
-        if not client.has_socket_connection or panel.is_deleted:
-            if waiting:                 # no estimate will run from this page
-                state["estimating"] = max(0, state.get("estimating", 1) - 1)
+    # Something changed while the phone had put the app away: drawn when the
+    # connection is back (without one there is no tab to read it from).
+    missed = {"it": False}
+
+    def redraw() -> None:
+        if panel.is_deleted:
+            return
+        if not client.has_socket_connection:
+            missed["it"] = True
             return
         with panel:
             draw()
-        if reply.proposal:
-            # the stored copies: the tab's store keeps its own (observable) copy
-            answer = state["messages"][answered]
 
-            def redraw() -> None:
-                if client.has_socket_connection and not panel.is_deleted:
-                    with panel:
-                        draw()
+    def back_again() -> None:
+        if missed["it"] and not panel.is_deleted:
+            missed["it"] = False
+            with panel:
+                state = _store()
+                if state["open"]:
+                    draw()
+                show_status(state)
+    client.on_connect(back_again)
 
-            async def estimate(stored: dict) -> None:
-                """The values of the card's new foods, after the card is up:
-                each line as soon as its own values are in."""
-                if not (reply.finish and stored.get("estimating")):
-                    return
-                try:
-                    _, dollars = await reply.finish(stored, progress=redraw)
-                except Exception as problem:      # finish should not raise; be sure
-                    stored.pop("estimating", None)
-                    stored["estimate_failed"] = str(problem)
-                    dollars = 0.0
-                answer["cost"] = (answer.get("cost") or 0.0) + dollars
-                redraw()
+    def tell_the_tab(state: dict, tab: str | None) -> None:
+        """Show it on this page's button and on the other pages of this
+        tab: he may be on another page of the app by now."""
+        if not panel.is_deleted:
+            show_status(state)
+        if tab is not None:
+            for other in list(Client.instances.values()):
+                if other is not client and other.tab_id == tab:
+                    if tell := getattr(other, "ph_ask_answered", None):
+                        tell()
 
-            async def estimates_then_the_dot() -> None:
-                try:
-                    await asyncio.gather(*(
-                        estimate(message["proposal"]) for message in
-                        state["messages"][answered:answered + 1 + len(reply.more)]))
-                finally:
-                    if waiting:
-                        state["estimating"] = max(0, state.get("estimating", 1) - 1)
-                        if not state["open"]:
-                            state["unread"] = True   # put away meanwhile: now the dot
-                        tell_the_tab()
+    async def fill_in(state: dict, tab: str | None, cards: list[dict], finish) -> None:
+        """The values of the new foods on ``cards`` (messages from the store),
+        after the cards are up: each line as soon as its own values are in
+        (``finish(card, progress=)``), then the dot. ``state["estimating"]``
+        counts this one already."""
+        async def one(message: dict) -> None:
+            card = message.get("proposal") or {}
+            if not card.get("estimating"):
+                return
+            try:
+                _, dollars = await finish(card, progress=redraw)
+            except Exception as problem:      # finish should not raise; be sure
+                card.pop("estimating", None)
+                card["estimate_failed"] = str(problem)
+                dollars = 0.0
+            finally:
+                _AT_WORK.discard(card.get("estimate_id"))
+            message["cost"] = (message.get("cost") or 0.0) + dollars
+            redraw()
 
-            await asyncio.gather(estimates_then_the_dot(), *(
-                job(message["proposal"])
-                for message in state["messages"][answered:answered + 1 + len(reply.more)]
-                for job in (find_photos, find_whole_photo)))
+        try:
+            await asyncio.gather(*(one(message) for message in cards))
+        finally:
+            state["estimating"] = max(0, state.get("estimating", 1) - 1)
+            if not state["open"]:
+                state["unread"] = True   # put away meanwhile: now the dot
+            tell_the_tab(state, tab)
+
+    def pick_up() -> None:
+        """Cards still waiting for values that nobody is estimating any more
+        (the server stopped meanwhile, or a kept conversation is opened):
+        estimated now, instead of waiting for ever."""
+        state = _store()
+        question = ""
+        for message in state["messages"]:
+            if message["role"] == "user":
+                question = message["text"]
+            card = message.get("proposal") or {}
+            if (not card.get("estimating") or card.get("estimate_id") in _AT_WORK
+                    or message.get("proposal_state", "open") != "open"):
+                continue
+            card["estimate_id"] = uuid.uuid4().hex
+            _AT_WORK.add(card["estimate_id"])
+            state["estimating"] = state.get("estimating", 0) + 1
+            background_tasks.create(
+                fill_in(state, client.tab_id, [message], functools.partial(
+                    chat.fill_in_again, db, question=question,
+                    photos=list(state.get("last_photos") or []))),
+                name="values for a card that was left waiting")
 
     async def find_whole_photo(proposal: dict) -> None:
         """A photo for the whole, when it is logged as one product and there
