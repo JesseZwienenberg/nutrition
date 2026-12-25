@@ -555,3 +555,49 @@ async def test_the_answer_with_an_estimated_card_does_not_name_a_page(seeded):
     assert reply.proposal["estimating"]
     assert "Jumbo-pagina" not in reply.text and "390" not in reply.text
     assert reply.text.startswith("Ik nam het hele pak van 190 g. Let op: de waarden")
+
+
+# --- how many times (25 December) ------------------------------------------------------------
+KRANSJE = {"name": "Chocolade kransje", "grams": 8, "description": "small, dark chocolate",
+           "per_100g": {"energy_kcal": 500, "protein_g": 5, "carbs_g": 60, "fat_g": 26}}
+
+
+def test_three_of_the_one_on_the_photo_are_three_portions(seeded):
+    """Jesse: a photo of one kransje, three eaten."""
+    db, _ = seeded
+    said = {k: v for k, v in KRANSJE.items() if k != "per_100g"}
+    card = chat_actions.check(db, {"items": [said]})["proposal"]
+    item, = card["items"]
+    assert chat_actions.times_of(item) == 1
+    chat_actions.set_times(item, 3)
+    assert (item["grams"], chat_actions.times_of(item), chat_actions.portion_of(item)) == (24, 3, 8)
+    assert "24 g (3 × 8 g)" in chat_actions.card_note({"proposal": card})
+    chat_actions.fill_estimates(card, [chat_actions.check_food(
+        db, {**KRANSJE, "estimate": True}, for_form=True)["proposal"]], "Balanced")
+    item["choice"] = "once"
+    chat_actions.apply(db, card)
+    entry = db.entries_for_day(today_iso())[-1]
+    serving = db.get_food(entry["food_id"])["serving_grams"]
+    assert (entry["grams"], portions.portions_of(entry["grams"], serving)) == (24, 3)
+
+
+def test_times_goes_by_the_amount_on_the_card():
+    item = {"grams": 25, "times": 3}              # typed for all three together
+    chat_actions.set_times(item, 4)
+    assert item["grams"] == 33.3
+    chat_actions.set_times(item, 3)
+    assert item["grams"] == 25 and portions.portions_of(25, chat_actions.portion_of(item)) == 3
+    chat_actions.set_times(item, 0)               # never less than one
+    assert (item["times"], item["grams"]) == (1, 8.3)
+    emptied = {"grams": 0, "base_one": 8}
+    chat_actions.set_times(emptied, 2)
+    assert emptied["grams"] == 16
+
+
+def test_a_named_count_is_where_it_starts():
+    glasses = {"grams": 450, "pieces": 3, "portion_g": 150}
+    assert chat_actions.times_of(glasses) == 3
+    chat_actions.set_times(glasses, 4)
+    assert (glasses["grams"], chat_actions.portion_of(glasses)) == (600, 150)
+    letter = {"grams": 120, "pieces": 0.6, "portion_g": 200}      # a share is one time
+    assert chat_actions.times_of(letter) == 1 and chat_actions.times_of({"pieces": 2.5}) == 1

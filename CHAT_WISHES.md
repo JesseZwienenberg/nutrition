@@ -205,6 +205,12 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
 - **Small, Normal, Large.** One tap on a new food's line for a smaller or
   larger portion than the chat took, because the amount of something eaten
   out is a guess. (13 December)
+- **How many he had of what is on the photo.** He took a photo of one kransje
+  and ate three. He can type 24 g instead of 8, "maar ik zou liever in dit menu
+  aangeven dat ik 3 porties heb gehad van wat er in de foto staat." So − and +
+  behind the sizes: 3× makes the grams 24, and one kransje of 8 g is the
+  portion. On a new food's line, and on a food from his library when a photo
+  went along. (25 December; `chat_actions.set_times`)
 - **The card can be edited:** amounts can be changed, ✕ leaves a line out,
   and Add checks the amounts. (#30)
 - **A correction replaces the card.** The chat makes a new card instead of

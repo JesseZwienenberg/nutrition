@@ -907,6 +907,8 @@ your library. Then it shows the foods to add, as with logging by chat, but
 now with an amount you can change on every line, and a cross to leave a line
 out. Tell it amounts you know ("the rice was 250 g"), because amounts from a
 photo are rough: large portions in particular are easily underestimated.
+Had more than one of what is on the photo? **−** and **+** on its line say how
+many times: a photo of one biscuit of 8 g at **3×** logs 24 g, as three portions.
 
 A part that isn't in your library (a restaurant dish, a snack-bar meal,
 something you cooked) comes with estimated values (from Balanced or Best, see

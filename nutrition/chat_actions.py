@@ -44,6 +44,7 @@ from .shops import SHOPS
 
 MAX_ITEMS = 12
 MAX_GRAMS = 10_000.0
+MAX_TIMES = 100          # of one thing on a card, as many as a count he names
 MAX_DAYS_BACK = 366
 FOOD_VALUES = [k for k in NUTRIENT_KEYS if k != "sodium_mg"]   # sodium follows salt
 PER_100G = {"type": "object",
@@ -851,6 +852,8 @@ def card_note(message: dict) -> str:
         parts = []
         for item in proposal["items"]:
             text = f'{item["name"]} {item["grams"]:g} g'
+            if item.get("times", 1) > 1:       # he set it on the card
+                text += f' ({item["times"]} × {item["grams"] / item["times"]:.3g} g)'
             if item.get("food_id"):
                 text += f' (food_id {item["food_id"]})'
             elif item.get("new"):
@@ -914,14 +917,33 @@ def energy_mismatch(values: dict, tolerance: float = 0.15) -> str | None:
     return None
 
 
+def times_of(item: dict) -> int:
+    """How many times he had what a line of a card stands for: what he set
+    with its − and +, else the count he named (three glasses), else once."""
+    if item.get("times"):
+        return int(item["times"])
+    pieces = item.get("pieces") or 1
+    return int(pieces) if pieces >= 1 and pieces == int(pieces) else 1
+
+
+def set_times(item: dict, times: int) -> None:
+    """He had it ``times`` times (one kransje on the photo, three eaten): the
+    grams on the card are of all of them, so they follow. A typed amount or
+    a size is for all of them too, and is kept per time."""
+    times = max(1, min(int(times), MAX_TIMES))
+    one = (item.get("grams") or 0) / times_of(item) or item.get("base_one") or 0
+    item.update(times=times, grams=round(one * times, 1))
+
+
 def portion_of(item: dict) -> float:
     """One portion of a new food on a card: one piece when he named a count
     (and still has at least that much on the card), the whole piece when he
     named a share of it (60% of a chocolate letter of 200 g: 200 g, whatever
-    the grams on the card), else all he had."""
+    the grams on the card), else all he had, divided by how many times he
+    said he had it (three kransjes of 8 g: 8 g)."""
     piece = item.get("portion_g")
     if not piece:
-        return item["grams"]
+        return round(item["grams"] / times_of(item), 2)
     share = 0 < (item.get("pieces") or 0) < 1
     return piece if share or piece <= item["grams"] else item["grams"]
 

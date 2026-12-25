@@ -1221,15 +1221,18 @@ def install(db: NutritionDB) -> None:
                                           ).props('flat round dense color=grey-7 '
                                                   'aria-label="Leave this one out"').mark(
                                     f"ask-leave-{index}")
-                    if new and is_open:
+                    if is_open and (new or proposal.get("from_photo")):
                         # One tap for a smaller or larger portion than the chat
                         # took: the amount of something eaten out is a guess.
-                        base = item.setdefault("base_grams", item["grams"])
-                        with ui.row().classes("gap-1 no-wrap items-center").style(
+                        # And how many of them: he takes a photo of one and eats
+                        # three (25 December), also of a food he has already.
+                        times = chat_actions.times_of(item)
+                        with ui.row().classes("gap-1 w-full items-center").style(
                                 "margin-top:4px"):
                             ui.label("Portion").classes("text-xs ph-muted")
-                            for text, factor in SIZES:
-                                grams = _size(base, factor)
+                            one = item.setdefault("base_one", item["grams"] / times)
+                            for text, factor in SIZES if new else ():
+                                grams = round(_size(one, factor) * times, 1)
                                 on = abs((item["grams"] or 0) - grams) < 0.05
                                 ui.button(text, on_click=lambda g=grams, it=item: (
                                     it.update(grams=g), draw())).props(
@@ -1238,6 +1241,21 @@ def install(db: NutritionDB) -> None:
                                         else "flat color=primary")).style(
                                     "padding:0 8px;border-radius:10px").mark(
                                     f"ask-size-{text.lower()}-{index}")
+                            with ui.row().classes("gap-1 no-wrap items-center").style(
+                                    "margin-left:auto"):
+                                for icon, by, name in (("remove", -1, "One less"),
+                                                       ("add", 1, "One more")):
+                                    if by == 1:
+                                        ui.label(f"{times}×").classes(
+                                            "ph-num text-sm").style(
+                                            "min-width:28px;text-align:center").mark(
+                                            f"ask-times-{index}")
+                                    ui.button(icon=icon, on_click=lambda n=times + by, it=item: (
+                                        chat_actions.set_times(it, n), draw())).props(
+                                        f'outline round dense size=sm color=primary '
+                                        f'aria-label="{name}"').mark(
+                                        f"ask-{icon}-one-{index}").set_enabled(
+                                        1 <= times + by <= chat_actions.MAX_TIMES)
                     if new and is_open and not as_one:
                         choice = item.get("choice")
                         if item.get("variation_of"):
@@ -1800,6 +1818,10 @@ def install(db: NutritionDB) -> None:
         # a photo. A cross on the card leaves either out.
         # A supermarket's own product keeps the shop's photo (chat_photos.his_for).
         chat_photos.hand_out(photos, [p for p in (reply.proposal, *reply.more) if p])
+        if photos and not reply.without_ai:       # its lines ask how many he had
+            for card in (reply.proposal, *reply.more):
+                if card:
+                    card["from_photo"] = True
         his_photo = chat_photos.his_for(photos, reply.new_food or {})
         state["messages"].append({
             "role": "assistant", "text": reply.text, "error": reply.error,
