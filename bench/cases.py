@@ -568,6 +568,12 @@ def cases() -> list[Case]:
              [Turn("Ik heb een banaan en een appel gegeten"),
               Turn("De banaan was maar een halve")],
              [card(), has("banaan", 60), has("appel", 150), lines(2)], "#59"),
+        Case("correctie-andere-dag", "Een correctie blijft op de dag van de kaart",
+             [Turn("een chocoladeletter van de Albert Heijn op de dag die ik nu open heb "
+                   "staan", where=OTHER_DAY()),
+              Turn("Melk", where=OTHER_DAY())],
+             [card(), on_day(5), has_new("letter", 50, 250), lines(1)],
+             "25 dec: kwam op vandaag"),
         Case("al-toegevoegd", "Na Add: alleen het nieuwe op de volgende kaart",
              [Turn("Ik heb een banaan en een schaaltje magere kwark gegeten", then="add"),
               Turn("O ja, en ook nog een stroopwafel")],

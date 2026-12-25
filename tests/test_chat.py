@@ -819,7 +819,8 @@ def test_each_page_in_words():
     today = date.today().isoformat()
     assert chat.where_text("/") == "Home"
     assert chat.where_text("/today") == f"Today, the day {today}"
-    assert chat.where_text("/today/2026-11-30") == "Today, the day 2026-11-30"
+    assert chat.where_text("/today/2026-11-30") == (
+        "the log of the day 2026-11-30 (not today)")
     assert chat.where_text("/today/2026-11-30/insights") == "Insights for the day 2026-11-30"
     assert chat.where_text("/week/2026-11-24") == "the Weekly review of the week from 2026-11-24"
     assert chat.where_text("/week") == "the Weekly review of the last full week"
@@ -855,7 +856,7 @@ async def test_the_chat_knows_the_food_page_it_is_on(seeded, user, monkeypatch):
 
 async def test_the_chat_knows_the_day_and_the_trends_range(seeded, user, monkeypatch):
     client = await _ask_on(user, monkeypatch, f"/today/{day(2)}")
-    assert f"open on Today, the day {day(2)}" in instructions(client.sent[0])
+    assert f"open on the log of the day {day(2)} (not today)" in instructions(client.sent[0])
 
 
 async def test_the_chat_knows_the_range_on_trends(seeded, user, monkeypatch):

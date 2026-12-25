@@ -49,6 +49,73 @@ async def test_vandaag_is_today_whatever_page_the_chat_is_open_on(seeded):
     assert reply.proposal["day"] == day(5)
 
 
+# --- a correction stays on the day of the card it replaces -----------------------------
+@pytest.mark.parametrize("words, planned, call, kept", [
+    ("Melk", False, {}, True),                               # 25 December
+    ("Het was de helft", False, {"day": "today"}, True),
+    ("Melk, en het was vandaag", False, {}, False),
+    ("Nee, het was gisteren", False, {}, False),
+    ("Ik heb net ook een appel gegeten", False, {}, False),
+    ("Melk", False, {"day": YESTERDAY}, False),              # a day the model worked out
+    ("Ik heb een appel gegeten", True, {}, False),           # the open card is a plan
+    ("Het was eigenlijk kip", False, {"replaces": [1]}, False),
+])
+def test_when_a_new_card_keeps_the_day_of_the_open_one(words, planned, call, kept):
+    waiting = {"day": day(5), "planned": planned, "items": []}
+    arguments = chat_actions.by_day({"items": [{"food_id": 1, "grams": 1}], **call})[0]
+    assert chat.keeps_the_day(words, arguments, waiting) is kept
+    assert not chat.keeps_the_day(words, arguments, None)
+
+
+async def test_a_correction_stays_on_the_day_of_its_card(seeded):
+    db, ids = seeded
+    call = {"day": "today", "items": [{"food_id": ids["chicken"], "grams": 150}],
+            "note": "Vorige kaart stond op 1 december; deze staat op vandaag."}
+    client = Scripted(response(use("propose_log", call), stop="tool_use"))
+    waiting = {"day": day(5), "planned": False, "items": []}
+    reply = await chat.ask(db, [], "Kip", client=client, waiting=waiting)
+    assert reply.proposal["day"] == day(5)
+    assert "vandaag" not in reply.text                   # the model's line said today
+    assert "stays on the day of the card" in instructions(client.sent[0])
+
+
+def test_the_open_card_and_the_page_he_is_on():
+    there, card = f"/today/{day(5)}", {"day": day(5), "items": []}
+    asked = {"role": "user", "text": "kip", "path": there}
+    answer = {"role": "assistant", "text": "", "proposal": card}
+    assert chat_simple.still_open([asked, answer], there) == card
+    assert chat_simple.still_open([asked, answer], "/library") == card
+    assert chat_simple.still_open([asked, answer], f"/today/{day(2)}") is None   # he moved
+    assert chat_simple.still_open([asked, answer], "/today") is None
+    # "gisteren kip" asked on Today itself: still there, so it is that card
+    assert chat_simple.still_open([{**asked, "path": "/today"}, answer], "/today") == card
+    assert chat_simple.still_open([{"role": "user", "text": "kip"}, answer], "/today") == card
+    assert chat_simple.still_open([asked, {**answer, "proposal_state": "added"}], there) is None
+    assert chat_simple.still_open([asked, answer, answer], there) is None        # one per day
+
+
+async def test_a_correction_in_the_panel_stays_on_the_day(seeded, user, monkeypatch):
+    db, ids = seeded
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    calls = [{"day": day(5), "items": [{"food_id": ids["banana"], "grams": 120}]},
+             {"items": [{"food_id": ids["chicken"], "grams": 150}]}]
+    monkeypatch.setattr(chat, "_client", lambda: Scripted(response(
+        use("propose_log", calls.pop(0)), stop="tool_use")))
+    await user.open(f"/today/{day(5)}")
+    user.find(marker="ask-open").click()
+    for words in ("Iets lekkers op de dag die ik nu open heb staan", "Toch die andere"):
+        user.find(marker="ask-box").type(words)
+        user.find(marker="ask-send").click()
+        await user.should_see(words)
+        await user.should_see(f"Add to {day(5)}")
+    await user.should_see("Replaced by the newer proposal below.")
+    await user.should_not_see("Add to today")
+    before = len(db.entries_for_day(day(5)))
+    user.find(marker="ask-add").click()
+    await user.should_see("Added 1 line from the chat")
+    assert len(db.entries_for_day(day(5))) == before + 1
+
+
 # --- already added ----------------------------------------------------------------------
 async def test_what_a_card_already_added_does_not_come_back(seeded):
     db, ids = seeded
