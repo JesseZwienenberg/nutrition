@@ -74,8 +74,8 @@ Postgres alone; GitHub runs that next to the SQLite half.
 
 On a computer you move around with the round icons at the top right (each has
 a tooltip) and the logo at the top left, which goes Home. On a phone there is a
-bar at the bottom instead: **Today, Foods, Patterns, Trends** and **More** for
-everything else.
+bar at the bottom instead: **Today, Foods, Patterns, Health** and **More** for
+everything else (Trends is there too).
 
 - **Home** — live, clickable panels: the **calorie ring** opens today's log
   (beside it today's **day grade** as ten segments, grey "so far" until 20:00
@@ -292,6 +292,11 @@ everything else.
   named under it. The latest month is written when you open the page (about
   $0.28, an estimate, once per month); an earlier month only when you tap
   **Write it**. Switch it off under Settings → Claude's cards.
+- **Health** — the way in to **Sleep, Activities, Body, Weight** and **Alcohol**,
+  each with its number of the moment: last night, the workouts of the last
+  seven days, resting heart rate, the trend of your weight, and glasses. Tap one
+  to open its page. A row at the top of each of the five goes to the others. The
+  same five are on Home, each straight to its page.
 - **Body** — what your Garmin watch recorded next to what you ate. The last
   seven days (sleep, HRV, resting heart rate, training, steps, calories burned,
   and calories, carbs, protein, alcohol and the last bite) each against your own

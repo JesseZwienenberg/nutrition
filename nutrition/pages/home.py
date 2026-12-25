@@ -7,10 +7,10 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import autobackup, body, clock, day_notes, experiments, garmin_sync, planner, review
+from .. import autobackup, clock, day_notes, experiments, garmin_sync, planner, review
 from .. import ui as ui_
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
-from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
+from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
 from ..trends import stats
 from ..trends.data import TrendData, iso_days, shift_days
 from ..trends.explorer import BAND_COLOR, ROLLING_DAYS
@@ -18,6 +18,7 @@ from ..trends.headlines import TONE_COLOR, headlines
 from ..trends.relations import _grade_color
 from ..ui import (day_is_early, fmt, fmt_price, food_square, grade_band, grade_look,
                   mini_intake_bar, open_day_picker)
+from . import health as health_page
 
 
 NOTES_SHOWN = 4      # days with a note listed before the card is opened
@@ -315,6 +316,17 @@ def render(db: NutritionDB) -> None:
                 ui.label("7-day averages · today not included").classes(
                     "ph-muted text-xs")
                 _week_delta(db)
+            with theme.card(pad=20):
+                with ui.link(target="/health").classes("w-full").style(
+                        "text-decoration:none;color:inherit;display:block").mark(
+                        "link-health"):
+                    with ui.row().classes("items-start justify-between w-full no-wrap"):
+                        with ui.column().classes("gap-0"):
+                            ui.label("Health").classes("ph-display text-xl")
+                            ui.label("your watch, weight & drinks").classes(
+                                "ph-muted text-xs")
+                        ui.icon("arrow_outward").style(f"color:{theme.PRIMARY}")
+                health_page.home_rows(db)
             with theme.link_card("/diary", pad=20, accent=theme.BLUE, mark="link-diary"):
                 ui.label("Diary").classes("ph-display text-xl")
                 ui.label("your eating history").classes("ph-muted text-xs")
@@ -334,32 +346,9 @@ def render(db: NutritionDB) -> None:
                 ui.label("Leaderboards").classes("ph-display text-xl")
                 ui.label("best per nutrient & value").classes("ph-muted text-xs")
                 _leaderboard_mini(db)
-            with theme.link_card("/weight", pad=20, accent=theme.PRIMARY,
-                                 mark="link-weight"):
-                ui.label("Weight").classes("ph-display text-xl")
-                ui.label("trend & energy use").classes("ph-muted text-xs")
-                _weight_teaser(db)
             with theme.link_card("/month", pad=20, accent=theme.PRIMARY, mark="link-month"):
                 ui.label("Month in review").classes("ph-display text-xl")
                 ui.label("the month against the one before").classes("ph-muted text-xs")
-            with theme.link_card("/body", pad=20, accent=theme.PRIMARY, mark="link-body"):
-                ui.label("Body").classes("ph-display text-xl")
-                ui.label("sleep, training & what you burned").classes("ph-muted text-xs")
-            with theme.link_card("/activities", pad=20, accent=theme.PRIMARY,
-                                 mark="link-activities"):
-                ui.label("Activities").classes("ph-display text-xl")
-                ui.label("each sport, side by side & your best sessions").classes(
-                    "ph-muted text-xs")
-            with theme.link_card("/sleep", pad=20, accent=theme.PRIMARY,
-                                 mark="link-sleep"):
-                ui.label("Sleep").classes("ph-display text-xl")
-                ui.label("how long, how well & when, night by night").classes(
-                    "ph-muted text-xs")
-            with theme.link_card("/alcohol", pad=20, accent=BY_KEY["alcohol_g"].color,
-                                 mark="link-alcohol"):
-                ui.label("Alcohol").classes("ph-display text-xl")
-                ui.label("grams, glasses & drinking days").classes("ph-muted text-xs")
-                _alcohol_teaser(db)
             with theme.link_card("/library", pad=20, accent=theme.PRIMARY):
                 ui.label("Foods").classes("ph-display text-xl")
                 ui.label("your library").classes("ph-muted text-xs")
@@ -696,70 +685,6 @@ def _leaderboard_mini(db: NutritionDB) -> None:
                         "overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
                     ui.label(value).classes("ph-num text-xs").style(
                         f"color:{color};white-space:nowrap")
-
-
-def _weight_teaser(db: NutritionDB) -> None:
-    start = (clock.today() - timedelta(days=60)).isoformat()
-    weights = db.weights(start=start)
-    if not weights:
-        ui.label("Weigh in to see what your intake does").classes(
-            "ph-muted text-sm").style("margin-top:10px")
-        return
-    trend = body.trend(weights)
-    now = trend[-1]["trend_kg"]
-    week_ago = (date.fromisoformat(weights[-1]["day"])
-                - timedelta(days=7)).isoformat()
-    earlier = [t["trend_kg"] for t in trend if t["day"] <= week_ago]
-    with ui.column().classes("w-full gap-0").style("margin-top:14px"):
-        ui.label(f"{now:.1f} kg").classes("ph-num text-2xl font-medium")
-        if earlier:
-            delta = now - earlier[-1]
-            ui.label(f"{'+' if delta > 0 else '−' if delta < 0 else ''}"
-                     f"{abs(delta):.1f} kg in 7 days · trend").classes(
-                "ph-muted text-xs")
-        else:
-            ui.label("trend").classes("ph-muted text-xs")
-        days = (clock.today() - date.fromisoformat(weights[-1]["day"])).days
-        if days >= 3:
-            ui.label(f"last weigh-in {days} days ago").classes("ph-muted text-xs")
-
-
-def _alcohol_teaser(db: NutritionDB) -> None:
-    end = clock.today()
-    start = end - timedelta(days=29)
-    rows = db.daily_totals_range(start.isoformat(), end.isoformat())
-    if not any((r["alcohol_g"] or 0) > 0 for r in rows):
-        ui.label("Nothing logged in the last 30 days").classes(
-            "ph-muted text-sm").style("margin-top:10px")
-        return
-    # A day only counts as "drinking" past DRINKING_DAY_MIN_G (e.g. a single
-    # alcohol-free beer doesn't) — but total_g still sums every row, so that
-    # small amount still counts toward the average below, it just doesn't
-    # count the day itself.
-    total_g = sum(r["alcohol_g"] or 0 for r in rows)
-    drinking_days = [r for r in rows
-                     if (r["alcohol_g"] or 0) >= DRINKING_DAY_MIN_G]
-    # "days" here is days with any food logged, same denominator the
-    # dedicated Alcohol page's own "Avg per day" stat uses — a non-drinking
-    # logged day still counts (as 0 glasses), a day with nothing logged at
-    # all doesn't.
-    logged_days = db.log_summary(start.isoformat(), end.isoformat())["days"]
-    avg_per_day = total_g / logged_days / STANDARD_GLASS_G if logged_days else 0
-    color = BY_KEY["alcohol_g"].color
-    n = len(drinking_days)
-    with ui.column().classes("w-full gap-3").style("margin-top:14px"):
-        ui.label("Last 30 days").classes("text-xs ph-muted")
-        with ui.column().classes("gap-1 w-full"):
-            ui.label("Avg per day").classes("text-xs ph-muted")
-            with ui.row().classes("items-baseline justify-between w-full no-wrap"):
-                ui.label(f'{fmt(avg_per_day, "glass")} glasses').classes(
-                    "ph-num text-sm font-medium").style("white-space:nowrap")
-        with ui.column().classes("gap-1 w-full"):
-            ui.label("Drinking days").classes("text-xs ph-muted")
-            with ui.row().classes("items-baseline justify-between w-full no-wrap"):
-                ui.label(f'{n}/{logged_days}').classes(
-                    "ph-num text-sm font-medium").style(
-                    f"color:{color};white-space:nowrap")
 
 
 def _patterns_mini(db: NutritionDB, goals: dict) -> None:

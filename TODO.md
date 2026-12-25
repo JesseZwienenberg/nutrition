@@ -62,8 +62,10 @@ to be checked on the phone adds its item here, not under its own section.
 - [ ] **The night after** on the Activities page, once there are a few nights after sport and after rest days: do the nights per sport look right, and are the evenings with a drink left out?
 - [ ] **Food and sleep** (bottom of Sleep) and **Food and training** (on Activities), once there are a few weeks: do the counts of nights and days look right against what you remember?
 - [ ] **A coin-flip experiment** (Experiments → Let the app pick the days): start a short one and see that Home and the page say what today is, and that tomorrow's side is what the page said the day before.
-- [ ] **The Sleep page** (More → Sleep): do the times you fell asleep and woke up match Garmin Connect (also a night that started after midnight), and do the three charts read well on your phone?
-- [ ] **The Activities page** (More → Activities): do the sports, times and heart rates match Garmin Connect, is padel named "Padel", and does the page read well on your phone with your real numbers?
+- [ ] **The Sleep page** (Health → Sleep): do the times you fell asleep and woke up match Garmin Connect (also a night that started after midnight), and do the three charts read well on your phone?
+- [ ] **The Activities page** (Health → Activities): do the sports, times and heart rates match Garmin Connect, is padel named "Padel", and does the page read well on your phone with your real numbers?
+
+- [ ] **Health** (25 December; the tab where Trends was, which is under More now): do the five numbers match what their own pages say, and is hopping between the pages with the row at the top handy, or do you miss something?
 
 ### Weight
 
