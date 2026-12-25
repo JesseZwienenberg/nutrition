@@ -1055,8 +1055,8 @@ sleep, overnight HRV and resting heart rate.
   beside it, asks again in an hour. After two days it stops asking: by then
   you no longer know, which is also why a rating can't be filled in
   afterwards. Settings → Garmin → **Ask how it went** has a switch per kind of
-  activity. Padel (how you play depends too much on others), walks and "other"
-  are off, everything else is on until you switch it off. No question either
+  activity. Padel (Garmin calls it "Paddelball"; how you play depends too much on
+  others), walks and "other" are off, everything else is on until you switch it off. No question either
   about workouts before "Count activities from".
 - **Warnings.** Garmin does not tell the app when your key runs out, so
   enter its last day in Settings → Garmin: from two weeks before, Home and

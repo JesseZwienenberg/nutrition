@@ -748,7 +748,8 @@ What the tests are:
   "Count activities from" on, started in the last `ASK_HOURS` (48), of a type that is
   switched on: Settings → Garmin → "Ask how it went" (25 December; the `rating_types`
   setting, `garmin_sync.rating_choices` / `set_rating_choice`), and for a type he never
-  touched every one except padel, walks and "other" (`asked_about`). `ui.ask_about_workout(db)` is called by the page
+  touched every one except padel (Garmin's type is "paddelball", not "padel":
+  `workoutrating.PADEL`), walks and "other" (`asked_about`). `ui.ask_about_workout(db)` is called by the page
   wrapper for every page and by `ui.garmin_in_background` when its sync is done (the
   page that is open then). It costs one query (`db.unrated_workouts`; the setting is a second one, only when there
   is a workout without an answer) and only while
