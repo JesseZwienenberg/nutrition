@@ -532,8 +532,8 @@ meal's own values in the library, and everything that picks foods for you
 
 **A name for the choices.** An ingredient with choices can have a name for all
 of them together, such as *Brood* or *Beleg*: type it in **Name of these
-choices** in the meal builder. The meal's page shows it above them. Leave it
-empty for no name.
+choices** in the meal builder. The meal's page shows it above them, and so do
+the buttons when you log the meal. Leave it empty for no name.
 
 **One or more, and what comes with it.** Switch on **Pick one or more** under
 an ingredient with choices, and when you log the meal you tap as many of its

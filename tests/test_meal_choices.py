@@ -437,6 +437,29 @@ async def test_the_builder_names_the_choices(db, user: User):
     assert [len(ch["choices"]) for ch in db.meal_choices(k["meal"])] == [1, 1]
 
 
+async def test_the_names_are_above_the_buttons_when_logging(db, user: User):
+    k = _boterham(db)
+    parts = [{"food_id": k["volkoren"], "grams": 70, "label": "Brood",
+              "choices": [{"food_id": k["wit"], "grams": 60}]},
+             {"food_id": k["kaas"], "grams": 20, "label": "Beleg", "multi": True,
+              "choices": [{"food_id": k["pindakaas"], "grams": 15}]}]
+    db.save_meal("Boterham", "", parts, k["meal"], "boterham")
+    await user.open(f'/food/{k["meal"]}')
+    user.find(marker="food-log-today").click()
+    await user.should_see(marker="pick-label-0")
+    names = [next(iter(user.find(marker=f"pick-label-{i}").elements)).text for i in (0, 1)]
+    assert names == ["Brood", "Beleg"]
+    await user.should_see("· one or more")
+    # one name taken off: that row is as it was before there were names
+    parts[1]["label"] = ""
+    db.save_meal("Boterham", "", parts, k["meal"], "boterham")
+    await user.open(f'/food/{k["meal"]}')
+    user.find(marker="food-log-today").click()
+    await user.should_see("One or more")
+    await user.should_see(marker="pick-label-0")
+    await user.should_not_see(marker="pick-label-1")
+
+
 def test_a_backup_keeps_the_extras(db, tmp_path):
     k = _brood(db)
     path = tmp_path / "backup.db"

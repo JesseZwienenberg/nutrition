@@ -229,7 +229,8 @@ What the tests are:
   recipe to read, from `db.meal_slots`: the amounts as typed (the whole recipe), "or" /
   "and/or" its choices, "with" what comes along, and above them the name he gave an
   ingredient with choices ("Brood", "Beleg"; `meal_components.label`, migration 0025,
-  "" for none, saved only with choices like `multi`). What the builder can hold per
+  "" for none, saved only with choices like `multi`; `ui.meal_picks` shows it above
+  the buttons in the same small grey, "Beleg · one or more", Jesse's pick of three). What the builder can hold per
   ingredient must show there too. Tests: `tests/test_meal_page.py`.
 - **Theme.** Colours and CSS live in `core/theme.py` (`theme.PRIMARY`, `MUTED`, `LINE`, …;
   `ph-card`, `ph-grid`, `ph-muted`, `ph-lift` classes). Pages start with `theme.page_shell(...)`

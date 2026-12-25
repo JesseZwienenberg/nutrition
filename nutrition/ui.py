@@ -1122,7 +1122,8 @@ def meal_picks(slots: list[dict], picks: list[list[int]], on_change) -> None:
     food first, the picked ones filled. Tapping one changes ``picks`` in place
     (``mealchoice.toggle``: one per ingredient, or one or more for a ``multi``
     one, which says so and marks its picks with a tick), redraws that row's
-    buttons and calls ``on_change()``. Ingredients without choices show
+    buttons and calls ``on_change()``. The name he gave an ingredient's
+    choices ("Beleg") is above its buttons. Ingredients without choices show
     nothing. The add sheet on Today and "Log today" on a food's page share
     it."""
     rows: dict[int, list] = {}
@@ -1154,7 +1155,14 @@ def meal_picks(slots: list[dict], picks: list[list[int]], on_change) -> None:
             first = False
             with ui.row().classes("items-center w-full").style(
                     f"gap:6px;flex-wrap:wrap;{divider}"):
-                if multi:
+                if name := slot.get("label"):
+                    with ui.row().classes("items-baseline w-full").style("gap:0 6px"):
+                        ui.label(name).classes("ph-muted text-xs").style(
+                            "font-weight:600;min-width:0;overflow-wrap:anywhere").mark(
+                            f"pick-label-{i}")
+                        if multi:
+                            ui.label("· one or more").classes("ph-muted text-xs")
+                elif multi:
                     ui.label("One or more").classes("ph-muted text-xs w-full")
                 rows[i] = []
                 for j, option in enumerate(mealchoice.options(slot)):
