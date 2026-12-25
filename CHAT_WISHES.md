@@ -232,7 +232,8 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   (18 December)
 - **A photo of his plate:** each part named, with estimated grams (large
   portions are easily underestimated), on one card, and said to be estimates.
-  (#30)
+  (#30) A photo sent without words asks "What is in this picture?", not "on my
+  plate": "It is not always on a plate." (25 December)
 - **What something really was, in one card.** "De kip van gisteren was
   eigenlijk zalm": one card that comes instead of the logged entry
   (`replaces`); Add swaps them, and the Undo on the day puts the old one

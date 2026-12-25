@@ -22,7 +22,7 @@ from .foodsearch import normalize
 MAX_PHOTOS = 4            # that go along with one question, the newest
 
 # What photos are sent with when nothing is typed.
-PLATE_QUESTION = "What is on my plate? Estimate it for my log."
+PHOTO_QUESTION = "What is in this picture? Estimate it for my log."
 PHOTOS_QUESTION = "What is on these photos? Put it on a card for my log."
 
 EARLIER_PHOTO = ("(The photo is the one I sent earlier in this conversation; "
@@ -61,7 +61,7 @@ def question_for(count: int, messages: list[dict]) -> str:
     if any(m.get("photos") or _state(m) for m in messages):
         return ("Here is one more photo." if count == 1
                 else f"Here are {count} more photos.")
-    return PLATE_QUESTION if count == 1 else PHOTOS_QUESTION
+    return PHOTO_QUESTION if count == 1 else PHOTOS_QUESTION
 
 
 def image(photo: dict) -> dict:

@@ -149,7 +149,7 @@ async def test_a_plate_is_logged_with_the_amounts_you_set(seeded, user, monkeypa
     await _send_photo(user)
     sent = clients[0].sent[0]["messages"][-1]["content"]
     assert sent[0]["type"] == "image" and sent[0]["source"]["media_type"] == "image/webp"
-    assert sent[1]["text"] == "What is on my plate? Estimate it for my log."
+    assert sent[1]["text"] == "What is in this picture? Estimate it for my log."
     # a photo is looked at by Balanced, also when the chat is on Fast (18 December);
     # the kapsalon's values came from Balanced too, with the photo
     assert clients[0].sent[0]["model"] == chat.MODELS["balanced"]
@@ -208,7 +208,7 @@ async def test_a_photo_can_be_taken_off_before_sending(seeded, user, monkeypatch
     user.find(marker="ask-photo-remove").click()
     await user.should_not_see("Goes with your next message.")
     user.find(marker="ask-send").click()                    # nothing typed, no photo
-    await user.should_not_see("What is on my plate?")
+    await user.should_not_see("What is in this picture?")
 
 
 # --- his own values, the photo kept and put on the food ------------------------------
