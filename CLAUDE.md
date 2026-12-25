@@ -324,7 +324,8 @@ What the tests are:
 - **`log_entries.eaten_at`** is the local time of day ("HH:MM") an entry was eaten, or
   NULL when not known. `add_entry` fills it in only for something logged on today's
   date; entries added to another day, planned entries and everything from before
-  migration 0007 have none. Never invent one (not from `created_at` either: that is when
+  migration 0007 have none. Moving one to any day but today takes its time off
+  (`move_entry_to_day`, Jesse, 25 December); he can still fill one in by hand. Never invent one (not from `created_at` either: that is when
   it was typed in). Analyses use the timed entries and say what share they cover
   (`mealtimes.summarize`).
 - **"Today" comes from `clock.py`.** `clock.today()` / `today_iso()` (also as

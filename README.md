@@ -101,7 +101,8 @@ everything else.
   for a meal, **Customize ingredients** sets each ingredient in grams or in
   its own portions ("3 × 35 g"), whichever is easier. After removing, **Undo** stays on screen for a few seconds. What you log
   on the day itself gets the time you logged it; tap an entry to correct or
-  clear its **Eaten at** time. The **day grade** is for what you have logged
+  clear its **Eaten at** time. What you log on, copy to or move to another day
+  has no time. The **day grade** is for what you have logged
   so far, as if you ate nothing more that day, so it starts low and climbs as
   you eat. Until 20:00 a grade that is only low because food is still to come
   is grey with "so far" instead of red, and the card names what is still to

@@ -1412,8 +1412,16 @@ class NutritionDB:
 
     def move_entry_to_day(self, entry_id: int, day: str) -> None:
         """Re-dates an entry — its components/nutrients stay keyed to the
-        same entry_id, so they just come along for free."""
-        self.db.execute("UPDATE log_entries SET day=? WHERE id=?", (day, entry_id))
+        same entry_id, so they just come along for free. The time it was
+        eaten does not: only today's entries get one, so an entry that goes
+        to any other day loses it (Jesse, 25 December)."""
+        if day == today_iso():
+            self.db.execute("UPDATE log_entries SET day = ? WHERE id = ?",
+                            (day, entry_id))
+            return
+        self.db.execute(        # picked the day it is on already: nothing changes
+            "UPDATE log_entries SET eaten_at = CASE WHEN day = ? THEN eaten_at "
+            "ELSE NULL END, day = ? WHERE id = ?", (day, day, entry_id))
 
     @_atomic
     def copy_entry_to_day(self, entry_id: int, day: str) -> int:
