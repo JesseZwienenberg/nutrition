@@ -20,6 +20,10 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **Often together around this time** (built 25 December): whether what it offers on Today is what you are about to log, at breakfast, lunch and dinner, on a weekday and at the weekend. Too much or too little? The limits are at the top of `usualmeals.py`.
 
+### Home
+
+- [ ] **Health and stamina bars** (built 26 December): does Stamina match Body Battery in Garmin Connect, and do the rows behind a tap fit the day you had?
+
 ### Backups
 
 - [ ] **Automatic backup** (built 25 December): make the bucket once (README.md, Backups), tap Settings → Backup → Back up now, and see the file in the Google Cloud console. Then put one back on your PC once, to know that it works.
