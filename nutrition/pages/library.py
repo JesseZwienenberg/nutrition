@@ -14,6 +14,7 @@ from nutrition.core import config, theme
 
 from .. import (chat, checkup, clock, foodsearch, importer, labels, mealchoice,
                photopick, scan)
+from ..photo_crop import open_crop_picked
 from ..portions import portions_of
 from ..db import (LABEL_LENGTH, NutritionDB, display_name, price_per_100g, recipe_differs,
                   today_iso, values_differ, variation_label)
@@ -527,8 +528,21 @@ def _photo_chooser(db, food: dict, on_pick) -> None:
 def _photo_picker(current: dict, lookup=None, db=None):
     """The photo part of a form. ``lookup()``: the food as typed so far
     (name, brand, source, product_id); with ``db`` it offers "Find a photo
-    online" (``_photo_chooser``)."""
-    holder = ui.element("div").classes("w-full")
+    online" (``_photo_chooser``). Tapping the photo crops it; like any choice
+    here, the crop is kept only when the form is saved."""
+    with ui.element("div").classes("w-full"):
+        holder = ui.element("div").classes("w-full")
+        # outside ``holder``: a redraw must not take an open crop dialog along
+        crop_holder = ui.element("div")
+
+    def crop() -> None:
+        def cropped(name: str) -> None:
+            current.update(image_path=name)
+            if not holder.is_deleted:
+                draw()
+        crop_holder.clear()
+        with crop_holder:
+            open_crop_picked(current.get("image_path", ""), cropped)
 
     def use_url(value: str):
         value = (value or "").strip()
@@ -569,10 +583,21 @@ def _photo_picker(current: dict, lookup=None, db=None):
             # Without that the row squeezed the photo away and pushed the
             # buttons past the dialog's edge: Quasar's uploader is 320px wide.
             with ui.row().classes("items-center gap-3 w-full"):
-                with ui.element("div").style("width:96px;flex:none"):
+                with ui.element("div").style(
+                        "width:96px;flex:none;position:relative") as photo:
                     food_square({"image_path": current.get("image_path", ""),
                                  "name": current.get("name", "?"),
                                  "icon": current.get("icon", "")})
+                    if shown:
+                        photo.style("cursor:pointer").props(
+                            'role="button" tabindex="0" aria-label="Crop photo"').on(
+                            "click", crop).on("keydown.enter", crop).mark("picker-crop")
+                        with ui.element("div").style(
+                                "position:absolute;right:4px;bottom:4px;width:24px;"
+                                "height:24px;border-radius:50%;background:rgba(0,0,0,.55);"
+                                "color:white;display:flex;align-items:center;"
+                                "justify-content:center"):
+                            ui.icon("crop").classes("text-sm")
                 with ui.column().classes("gap-2").style("flex:1 1 240px;min-width:0"):
                     async def handle_photo(e):
                         current.update(image_path=await _save_upload(e))

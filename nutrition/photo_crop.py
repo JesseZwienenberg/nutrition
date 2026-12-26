@@ -18,17 +18,20 @@ The dialog (``open_crop_dialog``) lets you drag a box over the picture and
 resize it from its corners — by touch or mouse — and turn the picture a quarter
 to the right with **Rotate** (the box turns along, so it stays on the same
 part). It hands the box, as fractions of the turned picture's width and height,
-and the number of quarter turns to ``crop_food_photo``.
+and the number of quarter turns to ``crop_food_photo``. In a form, where the
+photo belongs to no saved food yet, ``open_crop_picked`` shows the same dialog
+and writes the crop like an upload (``crop_picked_photo``).
 """
 from __future__ import annotations
 
 import io
+from uuid import uuid4
 
 import requests
 from nicegui import run, ui
 
 from nutrition import storage
-from nutrition.core import theme
+from nutrition.core import config, theme
 
 from .db import NutritionDB, local_image_filename
 
@@ -125,6 +128,33 @@ class NotDownloaded(ValueError):
         self.url = url
 
 
+def _crop_path(path: str, box, data: bytes | None, turns: int) -> tuple[bytes, str]:
+    """The photo ``path`` (or ``data``, its bytes had another way) turned and
+    cropped, as ``(bytes, extension)``. Raises like ``crop_food_photo``."""
+    box = parse_box(box)
+    turns = parse_turns(turns)
+    if data is None:
+        data = load_photo(path)
+    if not data:
+        if path.startswith(("http://", "https://")):
+            raise NotDownloaded(path)
+        raise ValueError("this food has no photo that can be loaded")
+    return crop_image(data, box, turns)
+
+
+def crop_picked_photo(image_path: str, box, data: bytes | None = None,
+                      turns: int = 0) -> str:
+    """Crop a photo that is only picked in a form so far. The crop is written
+    to the photo folder like an upload, so saving the form keeps it and
+    cancelling changes nothing. Returns its name; raises like
+    ``crop_food_photo``."""
+    cropped, ext = _crop_path(image_path, box, data, turns)
+    name = f"{uuid4().hex}{ext}"
+    config.IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    (config.IMAGES_DIR / name).write_bytes(cropped)
+    return name
+
+
 def crop_food_photo(db: NutritionDB, food_id: int, box, data: bytes | None = None,
                     turns: int = 0) -> str:
     """Replace the photo of food ``food_id`` by its crop to ``box``, after
@@ -134,19 +164,10 @@ def crop_food_photo(db: NutritionDB, food_id: int, box, data: bytes | None = Non
     the photo is a web address the server couldn't download, and ValueError if
     the food has no photo that can be loaded, or the box, turns or picture is
     unusable."""
-    box = parse_box(box)
-    turns = parse_turns(turns)
     food = db.get_food(food_id)
     if not food:
         raise ValueError("this food has no photo that can be loaded")
-    path = food.get("image_path") or ""
-    if data is None:
-        data = load_photo(path)
-    if not data:
-        if path.startswith(("http://", "https://")):
-            raise NotDownloaded(path)
-        raise ValueError("this food has no photo that can be loaded")
-    cropped, ext = crop_image(data, box, turns)
+    cropped, ext = _crop_path(food.get("image_path") or "", box, data, turns)
     name = storage.photos.save(cropped, ext)
     storage.photos.adopt(name)
     db.db.execute("UPDATE foods SET image_path = ? WHERE id = ?", (name, food_id))
@@ -263,9 +284,25 @@ _JS = """
 
 def open_crop_dialog(db: NutritionDB, food: dict, on_saved) -> None:
     """A dialog to crop ``food``'s photo; ``on_saved()`` runs after it was saved."""
+    _crop_dialog(food.get("image_path") or "",
+                 lambda box, data, turns: crop_food_photo(db, food["id"], box, data, turns),
+                 lambda _name: on_saved())
+
+
+def open_crop_picked(image_path: str, on_cropped) -> None:
+    """The same dialog for a photo picked in a form that is not saved yet;
+    ``on_cropped(name)`` gets the crop, stored like an upload."""
+    _crop_dialog(image_path,
+                 lambda box, data, turns: crop_picked_photo(image_path, box, data, turns),
+                 on_cropped)
+
+
+def _crop_dialog(image_path: str, crop, on_saved) -> None:
+    """The crop dialog for ``image_path``. ``crop(box, data, turns)`` makes and
+    stores the crop, in a thread, and returns its name for ``on_saved(name)``."""
     from .ui import image_src, photo_from_browser
 
-    src = image_src(food.get("image_path"))
+    src = image_src(image_path)
     if not src:
         ui.notify("This food has no photo to crop", type="warning")
         return
@@ -313,20 +350,20 @@ def open_crop_dialog(db: NutritionDB, food: dict, on_saved) -> None:
             save_btn.props("loading")
             try:
                 try:
-                    await run.io_bound(crop_food_photo, db, food["id"], box, None, turns)
+                    name = await run.io_bound(crop, box, None, turns)
                 except NotDownloaded as exc:
                     # the website refuses the server: crop the browser's copy
                     data = await photo_from_browser(exc.url)
                     if not data:
                         raise
-                    await run.io_bound(crop_food_photo, db, food["id"], box, data, turns)
+                    name = await run.io_bound(crop, box, data, turns)
             except ValueError as exc:
                 save_btn.props(remove="loading")
                 ui.notify(f"Couldn't crop: {exc}", type="negative")
                 return
             dialog.close()
             ui.notify("Photo cropped", type="positive")
-            on_saved()
+            on_saved(name)
         save_btn.on_click(save)
     dialog.open()
     ui.timer(0.25, lambda: ui.run_javascript(_JS), once=True)

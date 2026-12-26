@@ -47,6 +47,39 @@ async def test_the_photo_of_a_food_logged_once_can_be_changed_on_today(seeded, u
     assert (food["is_custom"], food["archived"], food["energy_kcal"]) == (1, 1, 250)
 
 
+async def test_a_photo_just_uploaded_is_cropped_by_tapping_it_before_saving(seeded, user):
+    db, _ = seeded
+    entry, food_id = _custom(db)
+    before = _give_photo(db, food_id)
+    user.javascript_rules[re.compile(r".*window\.__crop\b")] = lambda _: [0.25, 0, 0.75, 1]
+    await user.open("/today")
+    user.find(marker=f"entry-{entry}").click()
+    user.find(marker="entry-photo").click()
+    await user.should_see(marker="picker-crop")
+    picker = next(iter(user.find(kind=ui.upload).elements))
+    await picker.handle_uploads([SmallFileUpload(name="kapsalon.jpg",
+                                                 content_type="image/jpeg", _data=_jpeg())])
+    user.find(marker="picker-crop").click()
+    await user.should_see(marker="save-crop")
+    user.find(marker="save-crop").click()
+    await user.should_see("Photo cropped")
+    assert db.get_food(food_id)["image_path"] == before     # nothing kept before Save
+    user.find(marker="photo-save").click()
+    await user.should_see("Photo saved")
+    data, _ = db.photos.read(db.get_food(food_id)["image_path"])
+    assert Image.open(io.BytesIO(data)).size == (200, 300)     # of 400 × 300
+
+
+async def test_a_form_without_a_photo_has_nothing_to_crop(seeded, user):
+    db, _ = seeded
+    entry, _ = _custom(db)
+    await user.open("/today")
+    user.find(marker=f"entry-{entry}").click()
+    user.find(marker="entry-photo").click()
+    await user.should_see(marker="photo-save")
+    await user.should_not_see(marker="picker-crop")
+
+
 def _give_photo(db, food_id: int) -> str:
     name = db.photos.save(_jpeg(), ".jpg")
     db.set_food_photo(food_id, name)
