@@ -1,0 +1,223 @@
+"""The two bars at the top of Home: health, which is today's day grade, and
+stamina, which is Garmin's Body Battery (``stamina.py``). A tap on one opens
+what is behind it, in place; only then are its rows and its last seven days
+loaded, so Home itself costs one query more (the week of Body Battery).
+
+Without Body Battery in the last seven days (no watch) there is no stamina
+bar at all.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date, timedelta
+
+from nicegui import ui
+
+from nutrition.core import theme
+
+from .. import clock, planner, stamina
+from ..db import NutritionDB
+from ..logo import HEART
+from ..nutrients import DISPLAY_NUTRIENTS
+from ..ui import day_is_early, fmt, grade_look, workout_duration, workout_name
+
+WEEK_BAR = 52               # px: the height of a full bar in the last seven days
+
+
+def render(db: NutritionDB, day: str, totals: dict, goals: dict) -> None:
+    watch_today = clock.calendar_today()
+    battery = db.battery_days((watch_today - timedelta(days=stamina.DAYS - 1)).isoformat(),
+                              watch_today.isoformat())
+    with ui.element("div").classes("ph-card ph-home-bars w-full").style("padding:6px 20px"):
+        with ui.element("div").classes("ph-bars w-full"):
+            _health(db, day, totals, goals)
+            if battery:
+                _stamina(db, battery, watch_today)
+
+
+def _bar(key: str, name: str, value: str | None, unit: str, share: float, color: str,
+         *, icon: Callable[[], None], spoken: str, detail: Callable[[], None],
+         value_mark: str) -> None:
+    """One bar with its heading; the heading is a button that opens
+    ``detail``, drawn at the first tap."""
+    with ui.element("div").style("padding:6px 0 14px;min-width:0"):
+        with ui.element("button").classes("ph-bar-head").props(
+                f'type=button aria-expanded=false aria-label="{spoken}"').mark(
+                f"bar-{key}") as head:
+            icon()
+            ui.label(name).style("font-size:15px;font-weight:600;flex:1;min-width:0")
+            ui.label(value or "–").classes("ph-num").style(
+                f"font-size:20px;color:{theme.INK if value else theme.MUTED}").mark(
+                value_mark if value else f"{key}-unknown")
+            ui.label(unit).classes("ph-num ph-muted text-xs")
+            chevron = ui.icon("expand_more").style(f"color:{theme.MUTED};font-size:20px")
+        with ui.element("div").classes("w-full").style(
+                f"position:relative;height:16px;border-radius:5px;overflow:hidden;"
+                f"background:{theme.TRACK};margin-top:2px").props('aria-hidden="true"'):
+            ui.element("div").style(
+                f"height:16px;width:{max(0.0, min(1.0, share)) * 100:.0f}%;"
+                f"background:{color}")
+            for n in range(1, 10):          # ten segments
+                ui.element("div").style(
+                    f"position:absolute;top:0;bottom:0;left:{n * 10}%;width:2px;"
+                    f"margin-left:-1px;background:{theme.SURFACE}")
+        holder = ui.element("div").classes("w-full").style("margin-top:14px").mark(
+            f"bar-{key}-detail")
+        holder.set_visibility(False)
+
+    def toggle() -> None:
+        opening = not holder.visible
+        if opening and not holder.default_slot.children:
+            with holder:
+                detail()
+        holder.set_visibility(opening)
+        head.props(f'aria-expanded={"true" if opening else "false"}')
+        chevron.props(f'name={"expand_less" if opening else "expand_more"}')
+
+    head.on("click", toggle)
+
+
+def _row(label: str, under: str, points: str, share: float, color: str) -> None:
+    with ui.row().classes("items-center w-full no-wrap").style(
+            f"gap:12px;padding:9px 0;border-top:1px solid {theme.LINE}"):
+        with ui.column().classes("gap-0").style("flex:1;min-width:0"):
+            ui.label(label).classes("text-sm font-medium")
+            if under:
+                ui.label(under).classes("ph-muted text-xs")
+        with ui.element("div").style(
+                f"flex:0 0 64px;height:5px;border-radius:3px;background:{theme.TRACK}"
+                ).props('aria-hidden="true"'):
+            ui.element("div").style(
+                f"height:5px;border-radius:3px;background:{color};"
+                f"width:{max(0.0, min(1.0, share)) * 100:.0f}%")
+        ui.label(points).classes("ph-num text-sm").style(
+            "flex:0 0 38px;text-align:right;white-space:nowrap")
+
+
+def _note(text: str) -> None:
+    ui.label(text).classes("ph-muted text-xs").style(
+        f"padding:9px 0 14px;border-top:1px solid {theme.LINE};line-height:1.45")
+
+
+def _week(rows: list[tuple[date, float | None, float | None]], full: float, color: str,
+          say: Callable[[float], str], mark: str) -> None:
+    """The last seven days as bars: (day, a lighter bar behind it or None,
+    the bar). A day without a number keeps its place."""
+    with ui.element("div").classes("w-full").style(
+            "display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;"
+            "margin-top:8px").mark(mark):
+        for n, (day, behind, value) in enumerate(rows):
+            tone = theme.INK if n == len(rows) - 1 else theme.MUTED
+            with ui.column().classes("items-center gap-1").style("min-width:0"):
+                ui.label("–" if value is None else say(value)).classes("ph-num").style(
+                    f"font-size:12px;color:{tone}")
+                with ui.element("div").classes("w-full").style(
+                        f"position:relative;height:{WEEK_BAR}px"):
+                    for height, shade in ((behind, theme.rgba(color, .28)), (value, color)):
+                        if height is not None:
+                            ui.element("div").style(
+                                "position:absolute;left:0;right:0;bottom:0;border-radius:4px;"
+                                f"height:{height / full * WEEK_BAR:.0f}px;background:{shade}")
+                ui.label(f"{day:%a}").style(f"font-size:12px;color:{tone}")
+
+
+def _link(text: str, url: str) -> None:
+    ui.link(text, url).classes("text-sm").style(
+        f"display:inline-block;padding:14px 0 4px;color:{theme.PRIMARY};font-weight:600;"
+        "text-decoration:none")
+
+
+# --- health ---------------------------------------------------------------------
+def _health(db: NutritionDB, day: str, totals: dict, goals: dict) -> None:
+    grade = planner.day_grade(totals, goals) if totals["energy_kcal"] > 0 else None
+    early = day_is_early(day)
+    color = theme.PRIMARY
+    if grade is not None:
+        # early in the day a low grade is food still to come, not a red bar
+        look = grade_look(grade, early)[1]
+        color = theme.PRIMARY if look in (theme.MUTED, theme.GOOD) else look
+
+    def icon() -> None:
+        ui.html(f'<svg viewBox="0 0 100 90" width="18" height="17" aria-hidden="true">'
+                f'<path d="{HEART}" fill="{theme.PRIMARY}"/></svg>', sanitize=False)
+
+    _bar("health", "Health" + (" · so far" if grade is not None and early else ""),
+         f"{grade.score:.1f}" if grade is not None else None, "/10",
+         grade.score / 10 if grade is not None else 0, color, icon=icon,
+         spoken=(f"Health, today's grade: {grade.score:.1f} out of 10"
+                 if grade is not None else "Health: nothing logged yet"),
+         detail=lambda: _health_detail(db, day, totals, goals, grade, early),
+         value_mark="home-grade")
+
+
+def _against(nutrient, value: float, goal: dict) -> str:
+    """ "27.9 g, healthy up to 20 g" """
+    unit = nutrient.unit
+    short = value < goal["healthy_low"]
+    edge = goal["healthy_low"] if short else goal["healthy_high"]
+    return (f'{fmt(value, unit)} {unit}, healthy {"from" if short else "up to"} '
+            f"{fmt(edge, unit)} {unit}")
+
+
+def _health_detail(db: NutritionDB, day: str, totals: dict, goals: dict, grade,
+                   early: bool) -> None:
+    if grade is None:
+        _note("Nothing logged yet. The bar is today's day grade, and it fills as you eat."
+              if totals["energy_kcal"] <= 0 else "No goals are on, so there is no day grade.")
+    else:
+        by_label = {n.label: n for n in DISPLAY_NUTRIENTS}
+        most = max((points for _, points in grade.losses), default=1.0)
+        for label, points in grade.losses:
+            nutrient = by_label[label]
+            to_come = early and label in grade.short
+            under = _against(nutrient, totals[nutrient.key], goals[nutrient.key])
+            _row(label, under + (" · still to come" if to_come else ""),
+                 f"−{points:.1f}", points / most, theme.MUTED if to_come else theme.WARN)
+        _note("Everything else is in its healthy range." if grade.losses
+              else "Everything is in its healthy range.")
+    today = date.fromisoformat(day)
+    first = today - timedelta(days=6)
+    rows = {r["day"]: r for r in db.daily_totals_range(first.isoformat(), day)}
+    week = []
+    for n in range(7):
+        d = first + timedelta(days=n)
+        row = rows.get(d.isoformat())
+        of_day = planner.day_grade(row, planner.day_goals(goals, row)) if row else None
+        week.append((d, None, of_day.score if of_day else None))
+    ui.label("Last 7 days").classes("text-sm").style("font-weight:600")
+    _week(week, 10, theme.PRIMARY, lambda v: f"{v:.1f}", "health-week")
+    _link("Open today's totals", f"/today/{day}/insights")
+
+
+# --- stamina --------------------------------------------------------------------
+def _stamina(db: NutritionDB, battery: list[dict], today: date) -> None:
+    row = next((r for r in battery if r["day"] == today.isoformat()), None)
+    now = stamina.level(row["bb_latest"]) if row else None
+    _bar("stamina", "Stamina", None if now is None else str(now), f"/{stamina.FULL}",
+         (now or 0) / stamina.FULL, theme.BLUE,
+         icon=lambda: ui.icon("bolt").style(f"color:{theme.BLUE};font-size:20px"),
+         spoken=("Stamina: nothing from the watch yet today" if now is None else
+                 f"Stamina, your watch's Body Battery: {now} out of {stamina.FULL}"),
+         detail=lambda: _stamina_detail(db, battery, row, today), value_mark="home-stamina")
+
+
+def _stamina_detail(db: NutritionDB, battery: list[dict], row: dict | None,
+                    today: date) -> None:
+    if row is None:
+        _note("Nothing from the watch yet today.")
+    else:
+        start = stamina.start_level(row)
+        if start is not None:
+            _row("At midnight", "", str(start), start / stamina.FULL, theme.BLUE)
+        for part in stamina.parts(row, db.garmin_workouts(today.isoformat()), workout_name):
+            _row(part.label, workout_duration(part.seconds),
+                 f'{"+" if part.points > 0 else "−" if part.points < 0 else ""}'
+                 f"{abs(part.points)}", abs(part.points) / stamina.FULL,
+                 theme.BLUE if part.points > 0 else theme.ACCENT)
+        _note("Garmin's Body Battery, as of the watch's last sync. Garmin works it out from "
+              "heart rate, stress, sleep and activity.")
+    ui.label("Last 7 days").classes("text-sm").style("font-weight:600")
+    ui.label("Light: the day's highest. Solid: where it ended, or is now.").classes(
+        "ph-muted text-xs")
+    _week(stamina.week(battery, today), stamina.FULL, theme.BLUE, str, "stamina-week")
+    _link("Open Sleep", "/sleep")

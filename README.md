@@ -77,11 +77,15 @@ a tooltip) and the logo at the top left, which goes Home. On a phone there is a
 bar at the bottom instead: **Today, Foods, Patterns, Health** and **More** for
 everything else (Trends is there too).
 
-- **Home** — live, clickable panels: the **calorie ring** opens today's log
-  (beside it today's **day grade** as ten segments, grey "so far" until 20:00
-  like on Today, and the calories left; under it protein, carbs and fat),
+- **Home** — at the top two bars: **Health** is today's **day grade** ("so far"
+  until 20:00, like on Today) and **Stamina** is your watch's **Body Battery**
+  as of its last sync (no bar without one). Tap a bar to see what is behind it: which
+  nutrients cost points, or what sleep, each activity and the rest of the day
+  did, and the last seven days of either. Below them live, clickable panels:
+  the **calorie ring** opens today's log (beside it the calories left; under it
+  protein, carbs and fat),
   the **trends card** opens Trends and **This week vs last week** compares calories, protein, sugar and fiber (both right under Today), the **food-photo mosaic** opens your
-  library, and so on. At the top: a row to the **weekly review** with last week's grade and how it compares with the week before, a row per running experiment (day 9 of 14), and a
+  library, and so on. Around them: a row to the **weekly review** with last week's grade and how it compares with the week before, a row per running experiment (day 9 of 14), and a
   reminder when a day still has a note to enter. It lists the newest four;
   tap its heading or **Show … more** to see every day with a note.
 - **Today** — what you ate, as a list (time, photo, name, amount and kcal on a
