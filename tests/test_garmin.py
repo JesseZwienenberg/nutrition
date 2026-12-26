@@ -757,6 +757,28 @@ def test_the_migration_fills_the_details_of_what_was_stored(db, key, monkeypatch
     assert night == {"sleep_s": 22021, "score": None, "start_local": None}
 
 
+def test_the_migration_fills_body_battery_of_what_was_stored(db, key, monkeypatch):
+    """0026 on a database that already holds days: the new columns come from
+    ``raw``, and nothing that was there changes."""
+    answer_with_samples(monkeypatch)
+    garmin_sync.set_first_day(db, "2026-12-19")
+    garmin_sync.sync(db)
+    db.db.execute("INSERT INTO garmin_days(day, steps, raw, fetched_at) VALUES(?,?,?,?)",
+                  ("2026-12-01", 5, "not json", "x"))         # must not stop the start
+    old = "day, active_kcal, resting_kcal, steps, resting_hr, raw, fetched_at"
+    battery = ", ".join(garmin.BATTERY_DETAILS)
+    before = db.db.query(f"SELECT {old} FROM garmin_days ORDER BY day")
+    synced = db.db.query(f"SELECT {battery} FROM garmin_days ORDER BY day")
+    cfg = core_db.alembic_config(db.db.engine)
+    command.downgrade(cfg, "0025")
+    assert "bb_latest" not in db.db.query_one("SELECT * FROM garmin_days LIMIT 1")
+    command.upgrade(cfg, "0026")
+    assert db.db.query(f"SELECT {old} FROM garmin_days ORDER BY day") == before
+    assert db.db.query(f"SELECT {battery} FROM garmin_days ORDER BY day") == synced
+    assert synced[0]["bb_latest"] is None
+    assert synced[1:] == [garmin.battery_details(r) for r in SAMPLES["daily"]["data"]]
+
+
 def test_a_sync_on_real_answers(db, key, monkeypatch):
     asked = answer_with_samples(monkeypatch)
     garmin_sync.set_first_day(db, "2026-12-19")

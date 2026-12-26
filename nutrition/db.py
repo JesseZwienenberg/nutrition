@@ -2264,6 +2264,15 @@ class NutritionDB:
             "SELECT day, active_kcal, resting_kcal, steps, resting_hr "
             "FROM garmin_days ORDER BY day")
 
+    def battery_days(self, start: str, end: str) -> list[dict]:
+        """Garmin's Body Battery per day from ``start`` to ``end``, oldest
+        first (``garmin.BATTERY_DETAILS``), for days that have a level. One
+        query, no raw records."""
+        return self.db.query(
+            f"SELECT day, {', '.join(garmin.BATTERY_DETAILS)} FROM garmin_days "
+            "WHERE day BETWEEN ? AND ? AND bb_latest IS NOT NULL ORDER BY day",
+            (start, end))
+
     def nights(self) -> list[dict]:
         """Every night the watch has anything of, oldest first, under the day
         he woke up: ``sleep_s``, the stages (``deep_s``, ``light_s``,
@@ -2694,7 +2703,8 @@ class NutritionDB:
 
     # ---- the watch: what garmin_sync fetched (schema.py: garmin_*) -------------
     _GARMIN = {
-        "garmin_days": ("day", ("active_kcal", "resting_kcal", "steps", "resting_hr")),
+        "garmin_days": ("day", ("active_kcal", "resting_kcal", "steps", "resting_hr",
+                                *garmin.BATTERY_DETAILS)),
         "garmin_workouts": ("activity_id", ("parent_id", "day", "start_local", "type_key",
                                             "name", "duration_s", "kcal", "avg_hr",
                                             *garmin.WORKOUT_DETAILS)),

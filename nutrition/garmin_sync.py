@@ -276,7 +276,8 @@ def _fetch(start: str, end: str) -> dict[str, list[dict]]:
                 out.append({**row, **more,
                             "raw": json.dumps(record, separators=(",", ":"))})
         return out
-    return {"garmin_days": rows(garmin.daily_summaries(start, end), garmin.day_row),
+    return {"garmin_days": rows(garmin.daily_summaries(start, end), garmin.day_row,
+                                garmin.battery_details),
             "garmin_workouts": rows(garmin.activities(start, end), garmin.workout_row,
                                     garmin.workout_details),
             "garmin_sleep": rows(garmin.sleep_summaries(start, end), garmin.sleep_row,

@@ -16,9 +16,10 @@ from ..trends.data import TrendData, iso_days, shift_days
 from ..trends.explorer import BAND_COLOR, ROLLING_DAYS
 from ..trends.headlines import TONE_COLOR, headlines
 from ..trends.relations import _grade_color
-from ..ui import (day_is_early, fmt, fmt_price, food_square, grade_band, grade_look,
-                  mini_intake_bar, open_day_picker)
+from ..ui import (fmt, fmt_price, food_square, grade_band, mini_intake_bar,
+                  open_day_picker)
 from . import health as health_page
+from . import home_bars
 
 
 NOTES_SHOWN = 4      # days with a note listed before the card is opened
@@ -274,6 +275,7 @@ def render(db: NutritionDB) -> None:
 
     with theme.page_shell(_nice_date(day), active="home"), \
             ui.element("div").classes("ph-home w-full"):
+        home_bars.render(db, day, totals, goals)
         _notes_reminder(day_notes.days_with_notes(db, limit=NOTES_LISTED))
         _garmin_notices(garmin_sync.notices(db))
         _garmin_notices(autobackup.notices(db), icon="cloud_off", mark="backup-notice")
@@ -284,7 +286,7 @@ def render(db: NutritionDB) -> None:
         # One set of balanced columns, each card at its own height (the cards
         # used to sit in rows, stretched to the tallest one and half empty).
         # On a phone it is one column, in this order, except that Today
-        # (``ph-home-today``) moves above everything, so the ring shows without
+        # (``ph-home-today``) moves above everything but the two bars, so the ring shows without
         # scrolling (CSS in core/theme.py).
         with ui.element("div").classes("ph-masonry"):
             with theme.link_card("/today", pad=20, accent=theme.PRIMARY,
@@ -298,7 +300,7 @@ def render(db: NutritionDB) -> None:
                 with ui.row().classes("items-center w-full no-wrap").style(
                         "gap:18px;margin-top:14px"):
                     _calorie_ring(totals["energy_kcal"], goals.get("energy_kcal"))
-                    _today_grade(day, totals, goals)
+                    _calories_left(totals["energy_kcal"], goals.get("energy_kcal"))
                 with ui.element("div").classes("w-full").style(
                         "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));"
                         f"gap:16px;margin-top:18px;padding-top:16px;"
@@ -416,37 +418,18 @@ def _calorie_ring(total: float, goal: dict | None) -> None:
             ui.label(subtext).style(f"font-size:11px;color:{theme.MUTED}")
 
 
-def _today_grade(day: str, totals: dict, goals: dict) -> None:
-    """Beside the ring: today's grade with its look of the moment (a grey
-    "so far" early in the day, see ``ui.grade_look``), ten segments for the
-    ten points, and the calories still to go. Nothing logged: no grade."""
-    kcal, goal = totals["energy_kcal"], goals.get("energy_kcal")
+def _calories_left(kcal: float, goal: dict | None) -> None:
+    """Beside the ring: the calories still to go, or over. The day grade that
+    stood here is the health bar above (``home_bars``)."""
+    if not (goal and goal["enabled"] and goal["target"]):
+        return
+    left = goal["target"] - kcal
     with ui.column().classes("gap-1").style("flex:1 1 0;min-width:0"):
-        if kcal > 0:
-            grade = planner.day_grade(totals, goals)
-            early = day_is_early(day)
-            word, color = grade_look(grade, early)
-            ui.label("Day grade" + (" · so far" if early else "")).classes(
-                "ph-muted text-xs")
-            with ui.row().classes("items-baseline gap-1 no-wrap"):
-                ui.label(f"{grade.score:.1f}").classes(
-                    "ph-display leading-none").style(
-                    f"font-size:40px;color:{theme.INK if early and color == theme.MUTED else color}"
-                    ).mark("home-grade")
-                ui.label("/10").classes("ph-num ph-muted text-sm")
-            with ui.element("div").classes("w-full").style(
-                    "display:flex;gap:3px;margin-top:4px").props('aria-hidden="true"'):
-                for i in range(10):
-                    ui.element("div").style(
-                        "flex:1;height:4px;border-radius:2px;background:"
-                        f"{(theme.PRIMARY if color in (theme.MUTED, theme.GOOD) else color) if i < round(grade.score) else theme.TRACK}")
-        else:
-            ui.label("Day grade").classes("ph-muted text-xs")
-            ui.label("Nothing logged yet").classes("text-sm")
-        if goal and goal["enabled"] and goal["target"]:
-            left = goal["target"] - kcal
-            ui.label(f'{fmt(abs(left), "kcal")} kcal {"left" if left >= 0 else "over"}'
-                     ).classes("ph-num text-sm").style("margin-top:6px")
+        ui.label("Left today" if left >= 0 else "Over today").classes("ph-muted text-xs")
+        with ui.row().classes("items-baseline gap-1"):
+            ui.label(fmt(abs(left), "kcal")).classes("ph-display leading-none").style(
+                f"font-size:36px;color:{theme.INK}").mark("home-kcal-left")
+            ui.label("kcal").classes("ph-num ph-muted text-sm")
 
 
 _COLD_FLAME = "#6ab9e8"  # streak intact but today not logged yet — flame "gone cold"

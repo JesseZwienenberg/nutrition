@@ -470,6 +470,20 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
    spaces its rows like the page column it sits in (gap-5), so wider screens
    look exactly as before; on a phone 4px + the gap keeps the cards 24px apart. */
 .ph-home {{ display:flex; flex-direction:column; align-items:flex-start; gap:1.25rem; }}
+/* the health and stamina bars at its top (pages/home_bars.py): side by side on
+   a wide screen, under each other with a line between them on a phone. */
+.ph-bars {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr));
+  column-gap:40px; align-items:start; }}
+.ph-bar-head {{ display:flex; align-items:center; gap:8px; width:100%; min-height:44px;
+  padding:0; margin:0; border:0; background:none; color:inherit; font:inherit;
+  text-align:left; cursor:pointer; }}
+@media (max-width:759px) {{
+  .ph-bars {{ grid-template-columns:minmax(0,1fr); }}
+  .ph-bars > * + * {{ border-top:1px solid {LINE}; }}
+}}
+@media (max-width:599px) {{
+  .ph-home .ph-home-bars {{ order:-2; }}
+}}
 @media (max-width:599px) {{
   .ph-home > .ph-masonry {{ display:contents; }}
   .ph-home > .ph-masonry > * {{ margin-bottom:4px; }}

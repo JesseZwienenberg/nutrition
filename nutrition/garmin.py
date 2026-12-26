@@ -262,6 +262,34 @@ def day_row(record: dict) -> dict | None:
             "resting_hr": _whole(_part(record, "heartRate").get("restingValue"))}
 
 
+# A day's Body Battery, in columns since migration 0026: the column and the
+# field of ``bodyBattery`` it is read from. Seen in real answers from the
+# Venu 4, where the highest level was once 102.
+BATTERY_LEVELS = {"bb_latest": "latestValue", "bb_max": "maxValue", "bb_min": "minValue",
+                  "bb_charged": "chargedValue", "bb_drained": "drainedValue"}
+BATTERY_DETAILS = (*BATTERY_LEVELS, "bb_events")
+
+
+def battery_details(record: dict) -> dict:
+    """The Body Battery of a daily summary: its levels, and ``bb_events``, a
+    JSON list of what each event (``type``: "SLEEP", "ACTIVITY") did to it:
+    ``impact``, ``start`` (his own clock) and ``seconds``."""
+    battery = _part(record, "bodyBattery")
+    found = battery.get("activityEvents")
+    events = []
+    for event in found if isinstance(found, list) else []:
+        impact = _whole(event.get("bodyBatteryImpact")) if isinstance(event, dict) else None
+        if impact is None:
+            continue
+        kind, start = event.get("eventType"), event.get("eventStartTimeLocal")
+        ms = _number(event.get("durationInMillis"))
+        events.append({"type": kind if isinstance(kind, str) else "", "impact": impact,
+                       "start": start[:19].replace("T", " ") if isinstance(start, str) else None,
+                       "seconds": None if ms is None else ms / 1000})
+    return {**{column: _whole(battery.get(field)) for column, field in BATTERY_LEVELS.items()},
+            "bb_events": json.dumps(events, separators=(",", ":")) if events else None}
+
+
 def workout_row(record: dict) -> dict | None:
     """An activity from the search: type, local start, duration (seconds on
     the timer), calories and average heart rate; ``parent_id`` for a part of

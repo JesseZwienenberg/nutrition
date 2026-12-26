@@ -313,6 +313,13 @@ garmin_days = sa.Table(
     sa.Column("resting_kcal", sa.Float),
     sa.Column("steps", sa.Integer),
     sa.Column("resting_hr", sa.Integer),                         # beats a minute
+    # Body Battery, read from ``raw`` (migration 0026; garmin.battery_details)
+    sa.Column("bb_latest", sa.Integer),                          # as of the last sync
+    sa.Column("bb_max", sa.Integer),
+    sa.Column("bb_min", sa.Integer),
+    sa.Column("bb_charged", sa.Integer),                         # since midnight
+    sa.Column("bb_drained", sa.Integer),
+    sa.Column("bb_events", sa.Text),                             # JSON: sleep, activities
     *_garmin_raw(),
 )
 

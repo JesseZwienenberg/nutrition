@@ -297,9 +297,9 @@ async def test_the_totals_pages_show_their_grade(seeded, user: User):
         await user.should_see(label)
 
 
-async def test_home_shows_todays_grade_beside_the_ring(seeded, user: User):
-    """Home's Today card: the grade of what is logged, the same number as on
-    Today, and the calories on the ring."""
+async def test_home_shows_todays_grade_as_the_health_bar(seeded, user: User):
+    """Home's health bar: the grade of what is logged, the same number as on
+    Today; the Today card has the calories on its ring and what is left."""
     db, _ = seeded
     from nutrition import planner
     totals = db.totals_for_day(day(0))
@@ -308,11 +308,14 @@ async def test_home_shows_todays_grade_beside_the_ring(seeded, user: User):
     shown, = user.find(marker="home-grade").elements
     assert shown.text == f"{grade.score:.1f}"
     await user.should_see(marker="ring-kcal")
+    await user.should_see(marker="home-kcal-left")
 
 
 async def test_home_has_no_grade_before_anything_is_logged(db, user: User):
     await user.open("/")
     await user.should_not_see(marker="home-grade")
+    await user.should_see(marker="health-unknown")
+    user.find(marker="bar-health").click()
     await user.should_see("Nothing logged yet")
 
 
