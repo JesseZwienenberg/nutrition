@@ -21,7 +21,8 @@ nutrition/legacy.py      one-time completion of pre-Alembic SQLite files        
 nutrition/storage.py     photo backends (local folder / database) + shrink()
 nutrition/photo_crop.py  crop (and turn, quarters to the right) a food's photo on the server
                          (Pillow) + the crop dialog; a web photo the server can't download is
-                         cropped from the browser's copy
+                         cropped from the browser's copy. A photo just picked in a form is cropped
+                         there too (open_crop_picked): written like an upload, kept only on Save
 nutrition/importer.py    Open Food Facts, Albert Heijn, Jumbo; never raises        no DB, no UI
 nutrition/shops.py       supermarkets: which one he names, finding a product in Checkjebon's
                          open list, reading the label/photo/price on its page        no DB, no UI

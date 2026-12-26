@@ -450,6 +450,8 @@ full app.
 Each food can have a photo. In the food form, **Choose photo** uploads an image
 from your device; it's saved into `data/food_images/` (or into the database,
 see [Photo storage](#photo-storage)) and shown everywhere that food appears. Foods without a photo get a coloured initial as a placeholder.
+Tap the photo in the form to crop or turn it right after choosing it; like the
+photo itself, the crop is kept when you save.
 Supermarket imports pull in the product photo automatically when one is
 available.
 
