@@ -17,7 +17,7 @@ var WAITS = [0, 2000, 5000];        // before each new try
 var RUN_MS = 60000;                 // errors this close together are one run
 var STORE = 'signin-retry';
 var KEY = '/signin-retry';          // a name in the cache, never fetched
-var HOME = '/today';
+var HOME = '/';
 var ERROR = 'There was a problem with your request';
 // Not pages: files, some of which take minutes (the backup)
 var LEAVE = /^\/(quick|api|static|food-images|backup|_nicegui)(\/|$)/;

@@ -20,7 +20,8 @@ async def test_the_manifest_lists_icons_that_exist_in_the_stated_size(db, user: 
     await user.open("/settings")
     from nutrition import main
     manifest = main.MANIFEST
-    assert manifest["display"] == "standalone" and manifest["start_url"] == "/today"
+    assert manifest["display"] == "standalone" and manifest["start_url"] == "/"
+    assert manifest["id"] == "/today"       # else phones take it for another app
     assert {"192x192", "512x512"} <= {i["sizes"] for i in manifest["icons"]}
     assert any(i.get("purpose") == "maskable" for i in manifest["icons"])
     for icon in manifest["icons"]:

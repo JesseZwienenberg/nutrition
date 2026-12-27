@@ -52,7 +52,10 @@ app.add_static_files("/static", str(STATIC_DIR), max_cache_age=86400)
 MANIFEST = {
     "name": theme.APP_NAME, "short_name": theme.APP_NAME,
     "description": "Food, goals and how your days add up",
-    "start_url": "/today", "scope": "/", "display": "standalone",
+    # It opens on Home (27 December). The id stays the address it opened on
+    # before: that was its id without one being named, and a phone takes a
+    # manifest with another id for another app, not for an update of this one.
+    "id": "/today", "start_url": "/", "scope": "/", "display": "standalone",
     # the startup screen of the installed app: the dark page background, as
     # that is the theme it is mostly used in (a white flash was too bright,
     # 20 December). The page itself sets the colour of the status bar per

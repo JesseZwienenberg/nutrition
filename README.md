@@ -77,7 +77,9 @@ a tooltip) and the logo at the top left, which goes Home. On a phone there is a
 bar at the bottom instead: **Today, Foods, Patterns, Health** and **More** for
 everything else (Trends is there too).
 
-- **Home** — at the top two bars: **Health** is today's **day grade** ("so far"
+- **Home** — where the app opens. On a phone a round **+** at the bottom right
+  adds a food to today, and then Today opens at the new line, with an Undo.
+  At the top two bars: **Health** is today's **day grade** ("so far"
   until 20:00, like on Today) and **Stamina** is your watch's **Body Battery**
   as of its last sync (no bar without one). Tap a bar to see what is behind it: which
   nutrients cost points, or what sleep, each activity and the rest of the day
@@ -421,9 +423,9 @@ so you never tap on a page that isn't listening. After a longer absence the
 online version loads the page again by itself as soon as you return, so there
 is no need to close the app and open it again.
 
-The back gesture goes to the page you were on before. The page the app
-opened on (Today, or Weight from its shortcut) has none, so there back goes
-to Home, and back on Home closes the app. Right after opening, before you've
+The back gesture goes to the page you were on before. The app opens
+on Home, and back on Home closes it. Any other page it opened on (Weight, from
+its shortcut) has none before it, so there back goes to Home. Right after opening, before you've
 touched the screen, this needs the app installed through **Chrome**: in
 Samsung Internet back then closes the app. If back misbehaves, **Settings →
 Diagnostics → Back on the phone** shows what the page saw (the last 8 times,
