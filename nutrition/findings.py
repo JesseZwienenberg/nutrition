@@ -91,11 +91,11 @@ def watch(db: NutritionDB, today: date) -> dict:
     groups = nightafter.split(nights, workouts, glasses, since)
     after = []
     for sport, rows in sorted(groups["sports"].items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        found = _group(f"nights after a day with {sport.replace('_', ' ')}",
+        found = _group(f"nights after a day with {activities.sport_name(sport)}",
                        "nights after a rest day",
                        nightafter.compare(rows, groups["rest"]))
         if found:
-            after.append({"sport": sport.replace("_", " "), **found})
+            after.append({"sport": activities.sport_name(sport), **found})
     if after:
         out["the_night_after_a_sport"] = after
     if (found := _group(

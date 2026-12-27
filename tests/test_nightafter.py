@@ -90,7 +90,7 @@ def a_fortnight(db) -> None:
         day = f"2026-12-{n}"
         padel = n % 3 == 0                                  # padel the evening before
         if padel:
-            sport.append(stored(workout(n, f"2026-12-{n - 1} 20:30:00", "padel", 90)))
+            sport.append(stored(workout(n, f"2026-12-{n - 1} 20:30:00", "paddelball", 90)))
         raw = {"raw": json.dumps({})}
         sleep.append({"day": day, "sleep_s": 27000 - (1800 if padel else 0) + n * 10,
                       "deep_s": 1, "light_s": 1, "rem_s": 1, "awake_s": 1,

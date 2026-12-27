@@ -191,6 +191,8 @@ async def test_the_switches_in_settings(watch, user: User):
                                           workout(3, "2026-12-20 19:00:00", "running")])
     await user.open("/settings/garmin")
     await user.should_see("Ask how it went")
+    await user.should_see("Padel")
+    await user.should_not_see("Paddelball")
     on = {key: next(iter(user.find(marker=f"rating-type-{key}").elements)).value
           for key in ("paddelball", "walking", "other", "running")}
     assert on == {"paddelball": False, "walking": False, "other": False, "running": True}

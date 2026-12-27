@@ -820,7 +820,7 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
     for w in rows[-MAX_ROWS:]:
         out["sessions"].append({
             "day": w["day"], "started_at": (w.get("start_local") or "")[11:16] or None,
-            "sport": activities.sport_of(w).replace("_", " "),
+            "sport": activities.sport_name(activities.sport_of(w)),
             "minutes": None if not w.get("duration_s") else round(w["duration_s"] / 60),
             "average_heart_rate": None if w.get("avg_hr") is None else round(w["avg_hr"]),
             "highest_heart_rate": None if w.get("max_hr") is None else round(w["max_hr"]),
@@ -833,7 +833,7 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
     days = activities.span_days(counted, since, s, date.fromisoformat(e))
     for sport in activities.per_sport(counted, days, date.fromisoformat(e)):
         out["per_sport"].append({
-            "sport": sport["type_key"].replace("_", " "), "sessions": sport["sessions"],
+            "sport": activities.sport_name(sport["type_key"]), "sessions": sport["sessions"],
             "sessions_per_week": None if sport["per_week"] is None
             else round(sport["per_week"], 1),
             "mean_minutes": None if sport["avg_seconds"] is None
