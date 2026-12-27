@@ -539,9 +539,11 @@ def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
     bare, anonymous percentage — otherwise a large slice with no photo is
     indistinguishable from any other at a glance.
 
-    The photo has no border: when ECharts squeezes a label that doesn't fit
-    beside the pie, the picture can shrink to almost nothing, and a white
-    border around it then showed up as a lone vertical white line."""
+    The label has a width of its own (the photo's): without one ECharts
+    squeezes a label that it finds too wide for the room beside the pie, and
+    on a phone the photos of the slices to the left and right, the largest
+    ones, shrank to nothing (27 December). ``pie_responsive`` leaves the room
+    for the largest photo."""
     share = value / grand_total if grand_total else 0.0
     if share < _ICON_MIN_SHARE:
         return {"show": False}
@@ -552,12 +554,17 @@ def pie_slice_label(value: float, grand_total: float, image_path: str) -> dict:
                     (_ICON_MAX_SHARE - _ICON_MIN_SHARE), 0.0), 1.0)
         size = round(_ICON_BASE_SIZE * (1 + 0.6 * t))
         return {
-            "show": True, "position": "outside", "formatter": "{img|}\n{d}%",
+            "show": True, "position": "outside", "formatter": "{img|}\n{pct|{d}%}",
             "fontSize": 11, "color": theme.MUTED, "align": "center",
+            "width": size,
             "rich": {"img": {"height": size, "width": size,
                              "borderRadius": round(size * 0.24),
                              "backgroundColor": {"image": uri},
-                             "align": "center"}},
+                             "align": "center"},
+                     # the edge keeps it readable where it touches a slice
+                     "pct": {"fontSize": 11, "color": theme.MUTED,
+                             "textBorderColor": theme.SURFACE,
+                             "textBorderWidth": 3, "align": "center"}},
         }
     return {"show": True, "position": "outside", "formatter": "{b}\n{d}%",
             "fontSize": 11, "color": theme.MUTED}
@@ -675,9 +682,9 @@ def pie_responsive() -> tuple[dict, dict]:
     series = {
         # whole percentages: "11%" reads faster than "10.78%" and is as true
         "percentPrecision": 0,
-        ":radius": _by_width(["26%", "58%"], ["20%", "62%"]),
+        ":radius": _by_width(["23%", "52%"], ["20%", "62%"]),
         ":center": _by_width(["50%", "50%"], ["42%", "50%"]),
-        ":labelLine": _by_width({"length": 6, "length2": 4},
+        ":labelLine": _by_width({"length": 8, "length2": 2},
                               {"length": 10, "length2": 8}),
     }
     return chart, series
