@@ -140,7 +140,7 @@ everything else (Trends is there too).
   kinds of day. With a watch, Training and Rest come by themselves: Training
   with an activity that counts, Rest when the day is over without one. A label
   you tap wins (Party on a day you trained is Party); tap it off to go back to
-  the watch's. Settings → Kinds of day says which activities count: "other" and
+  the watch's. Settings → Your days → Kinds of day says which activities count: "other" and
   walking don't, unless you switch them on. On any other day (the arrows beside the date, the calendar,
   or a day opened from Trends or the Diary), **Go to today** next to "4 days
   ago" brings you back to today.
@@ -261,7 +261,7 @@ everything else (Trends is there too).
   which ones are too small to tell from day-to-day noise. It uses only the
   page's numbers, is written once per experiment (again if you run it
   longer), and can be switched off in Settings.
-- **When your day ends** (Settings) — if you eat or log after midnight, set
+- **When your day ends** (Settings → Your days) — if you eat or log after midnight, set
   it to, say, 04:00: a snack at 00:30 then counts for the day before, Today
   stays on that day until 04:00, and the when-you-eat analysis puts it at the
   end of that day. Midnight is the default.
@@ -397,8 +397,12 @@ everything else (Trends is there too).
   without one particular day (the Goals page itself, the shaded bands on a
   Trends chart) shows the grams at your calorie goal. Switching a goal's unit
   converts its numbers, so it means the same on a day at your calorie goal.
-- **Settings** — **Appearance**: light, dark, or follow your device.
-  **Day grade**: the classic formula or the new one (a miss far past the
+- **Settings** — a list of topics, each opening a page of its own: Garmin,
+  Your days, Your body, Assistant, Claude's cards, Appearance, Backup and
+  Diagnostics. The list itself says when the watch last synced and when the
+  last backup was made, and whether the last try failed.
+  **Appearance**: light, dark, or follow your device.
+  **Your days → Day grade**: the classic formula or the new one (a miss far past the
   unhealthy edge counts less and less). Both are saved with your data, so they
   are the same on every device, and you can switch back at any time.
   **Your body**: your height, date of birth and sex. Only the blood-alcohol
@@ -501,7 +505,7 @@ Wikimedia rather than through Openverse's slow resizer.
 **Photos for new foods by themselves.** A food you save without a photo
 (in the food form, or kept from the add sheet) gets one in the background:
 the same search, Claude's pick, cropped. It shows up a little later; one you
-chose yourself in the meantime is never replaced. **Settings → Photos for new
+chose yourself in the meantime is never replaced. **Settings → Assistant → Photos for new
 foods** switches it off. Well under a cent per food (an estimate).
 
 A food you logged just once (**Custom food** in the add sheet) isn't in the
@@ -1008,7 +1012,7 @@ not be written is never tried again by itself; tap **Try again** on it. Once
 you've read it, the chevron at its top right folds it to its first line; it
 stays folded for the rest of the day (tap the line to read it again), and the
 next day's card opens unfolded. Switch it off in
-**Settings → Pattern of the day**. It needs 14 fully logged days in the last
+**Settings → Claude's cards → Pattern of the day**. It needs 14 fully logged days in the last
 eight weeks; before that there is no card and no call.
 
 ---
@@ -1062,7 +1066,8 @@ sleep, overnight HRV and resting heart rate.
   (type, start, duration, average heart rate, calories). A workout with parts
   is one workout with its parts under it. A workout's calories are shown
   only: they are already part of what the watch counts for the day, so they
-  are never added on top. Settings → Garmin shows the last sync, how many
+  are never added on top. The list of settings shows the time of
+  the last sync; Settings → Garmin also shows how many
   days are stored and, when a sync failed, why (a key that expired or was
   refused, for instance).
 - **Count activities from.** A day in Settings → Garmin from which your
@@ -1098,7 +1103,7 @@ sleep, overnight HRV and resting heart rate.
 
 ## Backups
 
-**Settings → Download backup** gives you one file, `nutrition-backup-<date>.db`,
+**Settings → Backup → Download backup** gives you one file, `nutrition-backup-<date>.db`,
 with everything: foods, photos, every day you logged, goals, weigh-ins and
 settings. It works the same locally and online. Keep the file somewhere else
 (another disk, a cloud drive). Settings shows when you last made one.

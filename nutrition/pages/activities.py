@@ -449,7 +449,7 @@ def render(db: NutritionDB) -> None:
     with theme.page_shell("Activities", subtitle="Each sport: how often, how long, "
                           "how hard, and how it went", active="activities"):
         if not state["rows"]:
-            with theme.link_card("/settings", pad=20, mark="activities-none"):
+            with theme.link_card("/settings/garmin", pad=20, mark="activities-none"):
                 ui.label("No workouts from your watch yet" if garmin.connected()
                          else "Garmin not connected").classes("ph-display text-lg")
                 ui.label("A workout shows here after the watch has synced. Settings "

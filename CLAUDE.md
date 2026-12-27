@@ -305,6 +305,12 @@ What the tests are:
   "11,310 kcal" broke over two lines on Jesse's phone, 20 December) and
   `ui.range_picker(...)`, one segmented row that never wraps (marks `range-7` …
   `range-all`). Check such a page with long real numbers, not a demo's short ones.
+- **The Settings page (27 December)** (`pages/settings.py`) is a list of topics
+  (`TOPICS`), each a page at `/settings/<key>`; an unknown key gives the list. A new
+  setting goes in the topic it belongs to, and a link to a setting goes to its topic.
+  The list shows the last Garmin sync and the last backup (`_state`, one query each,
+  at most). A page that shows the last sync hangs its redraw on the client as
+  `ph_garmin_synced`, which `ui.garmin_in_background` calls when its sync is done.
 - **Settings** are key/value text in the `settings` table, read through `settings.get` /
   `get_all` (cached 30 s) and declared in `settings.CHOICES`. The page wrapper in `main.py`
   applies them on every page: `theme.apply_theme(...)` and `planner.set_formula(...)`.

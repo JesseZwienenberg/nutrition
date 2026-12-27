@@ -183,7 +183,7 @@ async def test_removing_a_workout_changes_the_label_on_today(week, user: User):
 
 
 async def test_the_switches_in_settings(week, user: User):
-    await user.open("/settings")
+    await user.open("/settings/days")
     await user.should_see("What counts as training")
     user.find(marker="training-type-other").click()
     assert daytypes.counts(week, ["other"]) == {"other": True}

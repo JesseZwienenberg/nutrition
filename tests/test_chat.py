@@ -807,7 +807,7 @@ def test_about_me_is_trimmed_and_capped(db):
 
 async def test_about_me_is_written_in_settings(seeded, user):
     db, _ = seeded
-    await user.open("/settings")
+    await user.open("/settings/assistant")
     user.find(marker="about-me").type("No pork, please.")
     user.find(marker="about-save").click()
     await user.should_see("Saved")

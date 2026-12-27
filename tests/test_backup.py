@@ -123,7 +123,7 @@ def test_text_settings_are_kept_apart_from_choices(db):
 
 
 async def test_the_download_is_a_database_file_and_is_remembered(seeded, user):
-    await user.open("/settings")
+    await user.open("/settings/backup")
     await user.should_see("No backup downloaded yet.")
     from nutrition import main
     response = main.backup_download()
@@ -133,5 +133,5 @@ async def test_the_download_is_a_database_file_and_is_remembered(seeded, user):
     await response.background()                              # the temporary folder goes
     import os
     assert not os.path.exists(response.path)
-    await user.open("/settings")
+    await user.open("/settings/backup")
     await user.should_see("Last backup: today.")

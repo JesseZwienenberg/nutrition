@@ -299,7 +299,7 @@ async def test_closing_the_page_does_not_stop_the_card(seeded, user: User, monke
 
 async def test_settings_switch_the_card_off(seeded, user: User):
     db, _ = seeded
-    await user.open("/settings")
+    await user.open("/settings/cards")
     user.find(marker="setting-card_pattern-off").click()
     assert settings.get(db, "card_pattern") == "off"
 

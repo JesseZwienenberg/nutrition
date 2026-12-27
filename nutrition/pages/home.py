@@ -170,7 +170,7 @@ def _notes_card(db: NutritionDB, day: str) -> None:
 
 
 def _garmin_notices(lines: list[str], *, icon: str = "watch",
-                    mark: str = "garmin-notice") -> None:
+                    mark: str = "garmin-notice", topic: str = "garmin") -> None:
     """What is wrong with the watch's sync (the key runs out soon, Garmin
     refused it, nothing came in for a day), with the way to Settings: nothing
     when all is well or no key is set. Also draws the automatic backup's
@@ -184,7 +184,7 @@ def _garmin_notices(lines: list[str], *, icon: str = "watch",
             with ui.row().classes("items-start gap-2 no-wrap w-full"):
                 ui.icon(icon).style(f"color:{theme.WARN};font-size:20px")
                 ui.label(line).classes("text-sm").style("min-width:0")
-        ui.link("Open Settings", "/settings").classes("text-sm").style(
+        ui.link("Open Settings", f"/settings/{topic}").classes("text-sm").style(
             f"color:{theme.PRIMARY};font-weight:600;margin-left:28px")
 
 
@@ -278,7 +278,8 @@ def render(db: NutritionDB) -> None:
         home_bars.render(db, day, totals, goals)
         _notes_reminder(day_notes.days_with_notes(db, limit=NOTES_LISTED))
         _garmin_notices(garmin_sync.notices(db))
-        _garmin_notices(autobackup.notices(db), icon="cloud_off", mark="backup-notice")
+        _garmin_notices(autobackup.notices(db), icon="cloud_off", mark="backup-notice",
+                        topic="backup")
         _week_link(db, all_goals)
         _experiment_links(db)
         _pattern_card(db, day)
