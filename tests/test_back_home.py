@@ -431,7 +431,7 @@ async def test_settings_shows_and_copies_the_log(db, user: User):
     answers = {"log": raw}
     user.javascript_rules[re.compile(r".*localStorage\.getItem\('ph-back-log'\)")] = (
         lambda _: answers["log"])
-    await user.open("/settings")
+    await user.open("/settings/diagnostics")
     await user.should_not_see(marker="copy-back-log")
     user.find(marker="show-back-log").click()
     await user.should_see("2.4 s  hidden: the app closed")

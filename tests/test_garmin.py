@@ -549,7 +549,7 @@ def test_words_for_a_workout():
 
 
 async def test_settings_without_a_key(db, user: User):
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     await user.should_see("Garmin not connected")
     await user.should_not_see("Sync now")
 
@@ -564,7 +564,7 @@ async def test_sync_now_in_settings(db, key, monkeypatch, user: User):
                         lambda: datetime(2026, 12, 20, 12, 0) - _OFFSET)
     Garmin(monkeypatch)
     monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})   # not by itself
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     await user.should_see("Not synced yet.")
     await user.should_see("Nothing stored yet.")
     await user.should_see("only today is fetched")
@@ -578,7 +578,7 @@ async def test_settings_shows_why_a_sync_failed(db, key, monkeypatch, user: User
     fake.token_status = 401
     monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
     garmin_sync.sync(db)
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     await user.should_see("Garmin refused the key (HTTP 401)")
     await user.should_see("Not synced yet.")
 
@@ -586,7 +586,7 @@ async def test_settings_shows_why_a_sync_failed(db, key, monkeypatch, user: User
 async def test_the_first_watch_day_is_saved_and_fetched(db, key, monkeypatch, user: User):
     Garmin(monkeypatch)
     monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     user.find(marker="garmin-first-day").type("2026-12-21")
     user.find(marker="garmin-first-save").click()
     await user.should_see("That day is still to come.")
@@ -597,7 +597,7 @@ async def test_the_first_watch_day_is_saved_and_fetched(db, key, monkeypatch, us
 
 async def test_count_activities_from_in_settings(db, key, monkeypatch, user: User):
     monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     user.find(marker="garmin-count-from").type("2026-12-21")
     user.find(marker="garmin-count-save").click()
     await user.should_see("That day is still to come.")
@@ -615,6 +615,35 @@ async def test_opening_the_app_syncs_in_the_background(db, key, monkeypatch, use
             break
         await asyncio.sleep(0.05)
     assert garmin_sync.status(db)["days"] == 1
+
+
+async def test_the_list_of_settings_says_when_it_last_synced(db, key, monkeypatch, user: User):
+    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 20, 12, 0))
+    monkeypatch.setattr(garmin_sync, "_utc_now",
+                        lambda: datetime(2026, 12, 20, 7, 46) - _OFFSET)
+    fake = Garmin(monkeypatch)
+    monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
+    await user.open("/settings")
+    await user.should_see("Not synced yet")
+    garmin_sync.sync(db)
+    await user.open("/settings")
+    await user.should_see("Last sync: today 07:46")
+    await user.should_not_see(marker="settings-garmin-wrong")
+    fake.token_status = 401
+    garmin.forget_token()
+    garmin_sync.sync(db, force=True)
+    await user.open("/settings")
+    await user.should_see("Last sync: today 07:46")
+    await user.should_see("The last try failed.")
+
+
+@pytest.mark.parametrize("url", ["/settings", "/settings/garmin"])
+async def test_a_sync_in_the_background_shows_on_settings(db, key, monkeypatch, user: User, url):
+    """Opening Settings starts the sync that is due: the time on the page is
+    that one's, not the one before."""
+    Garmin(monkeypatch)
+    await user.open(url)
+    await user.should_see("Last sync: ")
 
 
 async def test_today_shows_the_days_workouts(db, user: User):
@@ -801,7 +830,7 @@ async def test_today_with_real_answers(db, key, monkeypatch, user: User):
     await user.should_see("09:42 · 50 min · avg 125 bpm")
     await user.should_see("472 kcal")
     await user.should_not_see("Indoor cardio")                  # that was the 19th
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     await user.should_see("2 days stored (19 Dec 2026 to 20 Dec 2026), 2 workouts.")
 
 
@@ -887,7 +916,7 @@ async def test_home_shows_what_is_wrong_with_the_watch(db, key, monkeypatch, use
 
 async def test_the_keys_last_day_in_settings(db, key, monkeypatch, user: User):
     monkeypatch.setattr(garmin_sync, "_look_again", {"at": float("inf")})
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     await user.should_see("Key runs out on")
     user.find(marker="garmin-key-expiry").type("2026-12-22")
     user.find(marker="garmin-key-save").click()

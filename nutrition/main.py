@@ -356,6 +356,11 @@ def page_settings():
     settings_page.render(db)
 
 
+@page("/settings/{topic}")
+def page_settings_topic(topic: str):
+    settings_page.render(db, topic)
+
+
 def main() -> None:
     asyncio_quiet.install()
     app.on_startup(timing.start_watchdog)

@@ -201,7 +201,8 @@ def garmin_in_background(db) -> None:
     (at most once an hour, see garmin_sync): the page never waits for it and
     shows what was stored before. Called for every page; costs no query. When
     the sync brought a workout to ask about, the question comes on this page
-    (``ask_about_workout``) if it is still open."""
+    (``ask_about_workout``) if it is still open. A page that shows the last
+    sync (Settings) hangs its redraw on the client as ``ph_garmin_synced``."""
     from nutrition import garmin_sync
     if not garmin_sync.may_be_due():
         return
@@ -209,13 +210,16 @@ def garmin_in_background(db) -> None:
 
     async def fetch() -> None:
         result = await run.io_bound(garmin_sync.sync, db)
-        if result != "ok" or not client.has_socket_connection:
+        if result not in ("ok", "failed") or not client.has_socket_connection:
             return
         try:
             with client.content:
-                ask_about_workout(db)
-        except Exception as problem:  # noqa: BLE001 - a question must never break a sync
-            print(f"[nutrition] workout question failed: {problem!r}")
+                if synced := getattr(client, "ph_garmin_synced", None):
+                    synced()
+                if result == "ok":
+                    ask_about_workout(db)
+        except Exception as problem:  # noqa: BLE001 - a page must never break a sync
+            print(f"[nutrition] after the sync: {problem!r}")
 
     background_tasks.create(fetch(), name="garmin sync")
 

@@ -335,7 +335,7 @@ def render(db: NutritionDB) -> None:
     with theme.page_shell("Sleep", subtitle="How long, how well and when, "
                           "night by night", active="sleep"):
         if not nights:
-            with theme.link_card("/settings", pad=20, mark="sleep-none"):
+            with theme.link_card("/settings/garmin", pad=20, mark="sleep-none"):
                 ui.label("No nights from your watch yet" if garmin.connected()
                          else "Garmin not connected").classes("ph-display text-lg")
                 ui.label("A night shows here after the watch has synced. Settings → "

@@ -12,6 +12,8 @@ from nicegui import ui
 from nicegui.testing import User
 from nicegui.testing.user_interaction import UserInteraction
 
+from nutrition import settings
+from nutrition.pages import settings as settings_page
 from tests.scenario import day
 
 # url -> a text that page shows when there is data
@@ -27,7 +29,15 @@ PAGES = {
     "/plan": "Plan",
     "/diary": "Diary",
     "/alcohol": "Alcohol",
-    "/settings": "Day grade",
+    "/settings": "Your days",
+    "/settings/garmin": "Garmin not connected",
+    "/settings/days": "Day grade",
+    "/settings/body": "Date of birth",
+    "/settings/assistant": "Photos for new foods",
+    "/settings/cards": "Pattern of the day",
+    "/settings/appearance": "Follow my device",
+    "/settings/backup": "Download backup",
+    "/settings/diagnostics": "Timing logs on",
     "/weight": "Weigh in",
     "/health": "Your watch, your weight and what you drink",
     "/body": "The last seven days",
@@ -254,9 +264,32 @@ async def test_the_foods_search_goes_to_the_top_of_the_screen(seeded, user: User
     assert room in tile.ancestors()                # what it found is in there too
 
 
+async def test_settings_is_a_list_of_topics(db, user: User):
+    await user.open("/settings")
+    for key, topic in settings_page.TOPICS.items():
+        link = next(iter(user.find(marker=f"settings-{key}").elements))
+        assert link.props["href"] == f"/settings/{key}"
+        await user.should_see(topic.title)
+    await user.should_not_see(marker="settings-back")
+    await user.open("/settings/nothing-here")          # an old or mistyped address
+    await user.should_see(marker="settings-garmin")
+
+
+async def test_every_choice_is_on_one_of_the_topics(db, user: User):
+    found = []
+    for key in settings_page.TOPICS:
+        await user.open(f"/settings/{key}")
+        await user.should_see(marker="settings-back")
+        marks = {m for e in user.client.elements.values() for m in e._markers}
+        found += [c for c in settings.CHOICES
+                  if any(m == f"setting-{c}" or m.startswith(f"setting-{c}-") for m in marks)]
+    # the two views are switched on their own pages
+    assert sorted(found) == sorted(set(settings.CHOICES) - {"today_view", "diary_view"})
+
+
 async def test_about_you_goes_to_the_top_of_the_screen(db, user: User):
     # On a phone the keyboard covered what was being written, and Save under it.
-    await user.open("/settings")
+    await user.open("/settings/assistant")
     assert _goes_to_the_top(next(iter(user.find(marker="about-me").elements)))
 
 

@@ -178,7 +178,7 @@ def test_when_home_says_something(moment):
 
 
 async def test_settings_backs_up_now(db, storage, user: User):
-    await user.open("/settings")
+    await user.open("/settings/backup")
     await user.should_see("No automatic backup yet.")
     user.find(marker="auto-backup-now").click()
     await user.should_see("Backed up")
@@ -189,7 +189,7 @@ async def test_settings_backs_up_now(db, storage, user: User):
 async def test_settings_and_home_say_what_is_wrong(db, storage, moment, user: User):
     storage.status["look"] = 404
     autobackup.run(db)
-    await user.open("/settings")
+    await user.open("/settings/backup")
     await user.should_see("The storage bucket his-backups does not exist yet. It has to "
                           "be made once: the steps are in README.md under Backups.")
     await user.open("/")
@@ -201,7 +201,7 @@ async def test_settings_and_home_say_what_is_wrong(db, storage, moment, user: Us
 
 async def test_nothing_of_it_on_his_pc(db, monkeypatch, user: User):
     monkeypatch.delenv(autobackup.BUCKET_ENV, raising=False)
-    await user.open("/settings")
+    await user.open("/settings/backup")
     await user.should_see("Download backup")
     await user.should_not_see(marker="auto-backup-now")
     assert settings.get_text(db, "auto_backup") == ""

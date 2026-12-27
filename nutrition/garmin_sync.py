@@ -339,6 +339,20 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
         _running.release()
 
 
+def _brief(state: dict) -> dict:
+    return {"connected": garmin.connected(),
+            "key_notice": key_notice(state.get("key_expires") or "",
+                                     clock.calendar_today()),
+            "last_ok": state.get("last_ok") or "",
+            "error": state.get("error") or ""}
+
+
+def brief(db: NutritionDB) -> dict:
+    """For Garmin's row in the list of Settings, in one query: ``connected``,
+    ``last_ok``, ``error`` and ``key_notice``, as in ``status``."""
+    return _brief(_read(db))
+
+
 def status(db: NutritionDB) -> dict:
     """For the Settings card: ``connected`` (a key is set), ``first_day``,
     ``count_from``,
@@ -347,13 +361,9 @@ def status(db: NutritionDB) -> dict:
     ``last_ok`` and ``last_try`` (UTC, "" when never), ``error`` ("" when the
     last sync worked) and what is stored (``db.garmin_stored``)."""
     state = _read(db)
-    return {"connected": garmin.connected(),
+    return {**_brief(state),
             "first_day": state.get("first_day") or "",
             "count_from": count_from(db),
             "key_expires": state.get("key_expires") or "",
-            "key_notice": key_notice(state.get("key_expires") or "",
-                                     clock.calendar_today()),
-            "last_ok": state.get("last_ok") or "",
             "last_try": state.get("last_try") or "",
-            "error": state.get("error") or "",
             **db.garmin_stored()}

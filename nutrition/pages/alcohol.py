@@ -258,7 +258,7 @@ def _in_your_blood(db: NutritionDB) -> None:
                 ui.label("It needs your height and date of birth (and a "
                          "weigh-in) to work out how much water your body "
                          "holds.").classes("text-sm")
-                ui.link("Fill them in under Settings", "/settings").classes(
+                ui.link("Fill them in under Settings", "/settings/body").classes(
                     "text-sm").mark("blood-settings-link")
             return
         if not evenings:

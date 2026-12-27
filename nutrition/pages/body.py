@@ -312,7 +312,7 @@ def render(db: NutritionDB) -> None:
         def content() -> None:
             watch = db.garmin_range(start, end)
             if not watch["days"] and not watch["workouts"] and not watch["sleep"]:
-                with theme.link_card("/settings", pad=20, mark="body-no-watch"):
+                with theme.link_card("/settings/garmin", pad=20, mark="body-no-watch"):
                     ui.label("Nothing from your watch yet" if garmin.connected()
                              else "Garmin not connected").classes("ph-display text-lg")
                     ui.label("Settings → Garmin shows the sync and its last error."

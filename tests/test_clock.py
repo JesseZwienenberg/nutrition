@@ -79,7 +79,7 @@ async def test_the_setting_is_applied_on_every_page(seeded, user, at):
 
 async def test_settings_change_when_the_day_ends(seeded, user):
     db, _ = seeded
-    await user.open("/settings")
+    await user.open("/settings/days")
     await user.should_see("When your day ends")
     box = next(iter(user.find(marker="setting-day_end").elements))
     box.value = "03:00"

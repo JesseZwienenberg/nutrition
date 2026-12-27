@@ -189,7 +189,7 @@ async def test_the_switches_in_settings(watch, user: User):
     watch.rate_workout(1, 4)
     watch.save_garmin("garmin_workouts", [workout(2, "2026-12-24 19:00:00", "other"),
                                           workout(3, "2026-12-20 19:00:00", "running")])
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     await user.should_see("Ask how it went")
     on = {key: next(iter(user.find(marker=f"rating-type-{key}").elements)).value
           for key in ("paddelball", "walking", "other", "running")}
@@ -201,7 +201,7 @@ async def test_the_switches_in_settings(watch, user: User):
     await user.should_see("Other · today 19:00 · 42 min")
     user.find(marker="rate-3").click()
     await user.should_see("3 · Normal")
-    await user.open("/settings")
+    await user.open("/settings/garmin")
     user.find(marker="rating-type-other").click()
     assert garmin_sync.rating_choices(watch) == {"other": False}
     assert watch.workout_ratings() == {1: 4, 2: 3}            # given ratings stay

@@ -454,7 +454,7 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   after that it takes their place. (#58; joining since 15 December)
 - **Photos have to be quick.** Waiting five minutes for Claude's pick was
   "completely unusable". Everything now has a time limit, and a new food saved
-  without a photo gets one in the background (Settings → Photos for new
+  without a photo gets one in the background (Settings → Assistant → Photos for new
   foods). (#67)
 
 ## Voice

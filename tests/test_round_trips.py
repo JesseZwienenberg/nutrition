@@ -12,6 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlalchemy.pool import Pool
 
+from nutrition.pages import settings as settings_page
 from tests.scenario import day
 
 
@@ -86,7 +87,8 @@ def test_breakdowns_match_one_at_a_time(seeded):
 
 
 PAGES = ["/", "/today", "/library", "/trends", "/goals", "/leaderboards", "/compare",
-         "/patterns", "/plan", "/diary", "/alcohol", "/settings", "/weight", "/health", "/body", "/activities", "/sleep", "/month", "/week", "/experiments"]
+         "/patterns", "/plan", "/diary", "/alcohol", "/settings", "/weight", "/health", "/body", "/activities", "/sleep", "/month", "/week", "/experiments",
+         *(f"/settings/{topic}" for topic in settings_page.TOPICS)]
 
 
 @pytest.mark.parametrize("url", PAGES)
