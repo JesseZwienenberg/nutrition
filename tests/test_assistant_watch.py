@@ -52,7 +52,7 @@ def test_his_workouts_and_how_they_went(db):
     db.save_garmin("garmin_workouts", [
         stored(workout(1, "2026-12-20 09:42:00", "lap_swimming", 50, max_hr=154.0,
                        training_load=41.0)),
-        stored(workout(2, "2026-12-22 20:04:00", "padel", 90)),
+        stored(workout(2, "2026-12-22 20:04:00", "paddelball", 90)),
         stored(workout(3, "2026-12-23 18:04:00", "running", 42)),
         stored(workout(4, "2026-11-01 18:04:00", "running", 42))])
     db.rate_workout(3, 4)

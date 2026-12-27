@@ -16,7 +16,7 @@ import re
 import statistics
 from datetime import date, timedelta
 
-from . import body, clock, day_notes, daytypes, experiments, levers, mealtimes
+from . import activities, body, clock, day_notes, daytypes, experiments, levers, mealtimes
 from . import garmin_sync, planner, settings, trainingfood
 from . import sleep as sleep_sums
 from .db import NutritionDB
@@ -390,7 +390,7 @@ def _watch(w: Watch, m: Month) -> dict | None:
         timed = [x for x in rows if x.get("avg_hr") is not None and x.get("duration_s")]
         seconds = sum(x["duration_s"] for x in timed)
         training["per_sport"].append({
-            "sport": sport.replace("_", " "), "sessions": len(rows),
+            "sport": activities.sport_name(sport), "sessions": len(rows),
             "hours": _r(sum(x.get("duration_s") or 0 for x in rows) / 3600),
             "mean_heart_rate": (_r(sum(x["avg_hr"] * x["duration_s"] for x in timed)
                                    / seconds, 0) if seconds else None),

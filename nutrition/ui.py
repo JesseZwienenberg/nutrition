@@ -14,7 +14,7 @@ from nicegui import background_tasks, context, run, ui
 from nutrition import storage
 from nutrition.core import theme
 
-from . import clock, db as _db, foodsearch, mealchoice
+from . import activities, clock, db as _db, foodsearch, mealchoice
 from .portions import grams_of, portions_of, times
 from .db import display_name, local_image_filename, variation_label
 from .nutrients import BY_KEY, CURRENCY
@@ -397,8 +397,8 @@ def ask_about_workout(db) -> None:
 
 def workout_name(workout: dict) -> str:
     """What a workout is called on the page: Garmin's type ("strength_training"
-    -> "Strength training"), else the name it was saved under."""
-    key = (workout.get("type_key") or "").replace("_", " ").strip()
+    -> "Strength training"; ``activities.sport_name``), else the name it was saved under."""
+    key = activities.sport_name(workout.get("type_key") or "")
     return (key[:1].upper() + key[1:]) or workout.get("name") or "Workout"
 
 

@@ -8,7 +8,7 @@ from datetime import date, datetime
 import pytest
 from nicegui.testing import User
 
-from nutrition import activities, clock, garmin, settings
+from nutrition import activities, clock, garmin, settings, ui as ui_
 from nutrition.pages import activities as page
 
 TODAY = date(2026, 12, 24)
@@ -92,6 +92,13 @@ def test_per_sport_the_one_done_most_first():
         ("running", 2), ("padel", 1), ("other", 1)]
 
 
+def test_garmins_paddelball_is_called_padel():
+    assert activities.sport_name("paddelball") == "padel"
+    assert ui_.workout_name({"type_key": "paddelball"}) == "Padel"
+    assert activities.sport_name("strength_training") == "strength training"
+    assert ui_.workout_name({"type_key": None, "name": "Evening"}) == "Evening"
+
+
 def test_side_by_side_only_the_sports_that_have_the_number():
     sports = [{"type_key": "padel", "avg_hr": 130.0, "avg_load": None},
               {"type_key": "running", "avg_hr": 156.0, "avg_load": 80.0},
@@ -165,7 +172,7 @@ def a_week(db) -> None:
         stored(workout(1, "2026-12-19 09:42:00", "lap_swimming", 50, kcal=472.0,
                        avg_hr=125.0, max_hr=154.0, training_load=41.0, bmr_kcal=78.0,
                        fastest_100_s=107.2, swolf=40.7)),
-        stored(workout(2, "2026-12-22 20:04:00", "padel", 90, kcal=811.0, avg_hr=131.0,
+        stored(workout(2, "2026-12-22 20:04:00", "paddelball", 90, kcal=811.0, avg_hr=131.0,
                        max_hr=181.0, training_load=96.0, bmr_kcal=150.0)),
         stored(workout(3, "2026-12-23 18:04:00", "running", 42, kcal=512.0,
                        avg_hr=148.0, max_hr=171.0, training_load=88.0, bmr_kcal=60.0,

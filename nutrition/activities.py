@@ -27,6 +27,16 @@ def sport_of(workout: dict) -> str:
     return workout.get("type_key") or "other"
 
 
+# Garmin's types that Jesse calls something else.
+SPORT_NAMES = {"paddelball": "padel"}
+
+
+def sport_name(type_key: str) -> str:
+    """A type in words, as the pages, the chat and the AI cards say it:
+    "strength_training" -> "strength training", "paddelball" -> "padel"."""
+    return SPORT_NAMES.get(type_key.lower(), type_key.replace("_", " ").strip())
+
+
 def counted(workouts: list[dict], since: str, start: str = "") -> list[dict]:
     """The workouts from ``since`` on ("" for all) that started on ``start``
     or later (the range picked on the page; "" for all)."""

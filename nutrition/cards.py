@@ -312,7 +312,7 @@ def watch_facts(db: NutritionDB, today: date) -> dict | None:
     if sessions:
         out["training_last_4_weeks"] = {
             "sessions": len(sessions),
-            "per_sport": [{"sport": sp["type_key"].replace("_", " "),
+            "per_sport": [{"sport": activities.sport_name(sp["type_key"]),
                            "sessions": sp["sessions"],
                            "mean_minutes": _r((sp["avg_seconds"] or 0) / 60)}
                           for sp in activities.per_sport(sessions, HALF_DAYS, today)]}
