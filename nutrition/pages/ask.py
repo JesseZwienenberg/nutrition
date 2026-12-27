@@ -459,6 +459,12 @@ def change_text(row: dict, day: str) -> str:
             f'entry_id {row["entry_id"]}): ')
 
 
+def leave_just_added(day: str, ids: list[int], **added) -> None:
+    """For the day page that opens next (``take_just_added``): the lines to
+    go to. ``how``: how the Undo says they came, when not from the chat."""
+    _store()["just_added"] = {"day": day, "ids": ids, **added}
+
+
 def take_just_added() -> dict | None:
     """What a chat card just added, changed or gave a photo (``{"day",
     "ids"}``), once: the day page goes to those lines, lit up. ``was`` is only
@@ -1708,9 +1714,8 @@ def install(db: NutritionDB) -> None:
     def to_the_day(day: str, ids: list[int], **added) -> None:
         """Show what a card did: the chat goes away and that day's page opens
         at these lines (``take_just_added``, pages/today.py)."""
-        store = _store()
-        store["open"] = False
-        store["just_added"] = {"day": day, "ids": ids, **added}
+        _store()["open"] = False
+        leave_just_added(day, ids, **added)
         ui.navigate.to(f"/today/{day}")
 
     def show_status(state: dict) -> None:

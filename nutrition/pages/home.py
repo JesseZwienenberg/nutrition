@@ -19,7 +19,7 @@ from ..trends.relations import _grade_color
 from ..ui import (fmt, fmt_price, food_square, grade_band, mini_intake_bar,
                   open_day_picker)
 from . import health as health_page
-from . import home_bars
+from . import home_bars, today
 
 
 NOTES_SHOWN = 4      # days with a note listed before the card is opened
@@ -365,6 +365,7 @@ def render(db: NutritionDB) -> None:
                 ui.label("Goals").classes("ph-display text-xl")
                 ui.label("what to aim for").classes("ph-muted text-xs")
                 _goal_mini(totals, goals)
+    today.add_from_home(db)
 
 
 def _calorie_ring(total: float, goal: dict | None) -> None:

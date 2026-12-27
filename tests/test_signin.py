@@ -79,7 +79,7 @@ def test_the_error_opens_the_app_again_a_few_times(status, method):
              "path": "/_gcp_gatekeeper/authenticate?code=secret"}
     first, second, third, last, later = _run(*(
         {"at": T + ms, **error} for ms in (0, 1_000, 4_000, 10_000, 70_000)))
-    assert first == later == "to /today"
+    assert first == later == "to /"
     assert "setTimeout(go,2000)" in second and "setTimeout(go,5000)" in third
     assert "keeps failing" in last and "setTimeout" not in last      # never round in circles
     assert f"{method} /_gcp_gatekeeper/authenticate, status {status}." in last

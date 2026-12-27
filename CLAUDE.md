@@ -98,7 +98,7 @@ nutrition/core/config.py paths and env vars (NUTRITION_DATA, DATABASE_URL, NUTRI
 nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + Alembic runner
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
 nutrition/core/signin.py online only: a service worker (static/signin-sw.js) every page is loaded through: Google's
-                         "Error code 11" page -> /today again (at once, after 2 s, after 5 s), then a page saying what it saw
+                         "Error code 11" page -> Home again (at once, after 2 s, after 5 s), then a page saying what it saw
 nutrition/core/timing.py timing logs (setting timing_logs, Settings -> Diagnostics): page, chat,
                          slow queries, new connections, blocked event loop; one 'timing ...' line each
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
@@ -292,6 +292,11 @@ What the tests are:
   is called by `eaten` with the rows it has, so a tap costs no extra query. A handler
   that clears the card first works inside `holder`: the tapped button is gone by then.
   Tests: `tests/test_usualmeals.py`.
+- **The app opens on Home (27 December)** (`main.MANIFEST` `start_url`; `HOME` in
+  `static/signin-sw.js`). The manifest's `id` stays "/today", its id from before: with
+  another one a phone takes it for another app and never updates. Home's + on phones is
+  `today.add_from_home`: the same add sheet, then Today at the new lines with an Undo
+  (`ask.leave_just_added`, as after a chat card). Tests: `tests/test_home_add.py`.
 - **The Diary has the same kind of switch** (`diary_view`: "cards", the default, or
   "days"): `diary._draw_day` is a card of photo tiles, `diary._draw_row` one row per
   day (grade badge, kcal, `ROW_PHOTOS` small photos and "+3"; a tap opens the day).

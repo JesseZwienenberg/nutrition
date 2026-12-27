@@ -994,15 +994,15 @@ def render(db: NutritionDB, day: str | None = None) -> None:
 
                 def from_the_chat() -> None:
                     """What a chat card just did on this day (then the chat
-                    goes away and this page opens): the page scrolls to its
-                    lines, lit up for a moment. Lines it added get an Undo
+                    goes away and this page opens), or the + on Home
+                    (``add_from_home``): the page scrolls to its lines, lit up for a moment. Lines it added get an Undo
                     that takes them out again."""
                     from .ask import take_just_added
                     got = take_just_added()
                     if not got or got.get("day") != state["day"] or not got.get("ids"):
                         return
                     if "was" in got:                # added, not changed or given a photo
-                        show_added(list(got["ids"]), "from the chat",
+                        show_added(list(got["ids"]), got.get("how", "from the chat"),
                                    got.get("was") or [], refresh=eaten.refresh)
                         return
                     state["lit"] = set(got["ids"])
@@ -1068,10 +1068,7 @@ def render(db: NutritionDB, day: str | None = None) -> None:
 
         # On a phone the big "Add food" button scrolls away with the list; this
         # one stays under the thumb (see .ph-fab: phones only).
-        ui.button(icon="add", color=None,
-                  on_click=lambda: _open_add_sheet(db, state, refresh_all)).props(
-            'fab aria-label="Add food"').classes("ph-fab").style(
-            f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY}").mark("add-food-fab")
+        _add_fab(lambda: _open_add_sheet(db, state, refresh_all))
 
         # No note yet: the "Add note" card sits at the very bottom of the page.
         note_bottom = ui.column().classes("w-full gap-0")
@@ -1170,6 +1167,31 @@ def _day_header(db, state: dict) -> None:
 
 
 # --- add sheet (bottom-sheet food picker) ------------------------------------
+def _add_fab(on_click) -> None:
+    ui.button(icon="add", color=None, on_click=on_click).props(
+        'fab aria-label="Add food"').classes("ph-fab").style(
+        f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY}").mark("add-food-fab")
+
+
+def add_from_home(db: NutritionDB) -> None:
+    """The same + on Home: the add sheet for today, and once something is
+    added Today opens at the new lines, lit up and with an Undo (it takes
+    them over like a chat card's, ``ask.take_just_added``)."""
+    def open_sheet() -> None:
+        day = today_iso()                  # at the tap: Home may be open since yesterday
+
+        def ids() -> list[int]:
+            return [r["entry_id"] for r in db.entries_for_day(day, include_planned=True)]
+        before = set(ids())
+
+        def to_today() -> None:
+            from .ask import leave_just_added
+            leave_just_added(day, [i for i in ids() if i not in before], was=[], how="")
+            ui.navigate.to("/today" if day == today_iso() else f"/today/{day}")
+        _open_add_sheet(db, {"day": day}, to_today)
+    _add_fab(open_sheet)
+
+
 def _open_add_sheet(db, state, refresh_all, *, planned: bool = False) -> None:
     # every variation too, so a search finds one by its own name
     variations = db.foods(include_variations=True)
