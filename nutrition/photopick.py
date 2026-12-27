@@ -22,6 +22,10 @@ saved here except by ``prepare``, which fetches the photo he chose (cropped
 if he kept the crop) into the photo folder, like an upload, and returns its
 name for the usual machinery (``upsert_food`` / ``set_food_photo``) to keep.
 
+A scanned product that Open Food Facts has no photo of gets Jumbo's own
+first, when Jumbo sells exactly that barcode (``jumbo_photo``, only in
+``auto_photo``); then no pick is needed.
+
 The pick is a suggestion: he can choose any photo, and the crop is a
 switch he can turn off. The call counts toward the assistant's monthly
 budget, as ``photos`` in ``chat.usage``. No UI in here, and no network in
@@ -41,7 +45,7 @@ from uuid import uuid4
 
 import requests
 
-from . import chat
+from . import chat, shops
 from .core import config
 from .db import NutritionDB
 from .photo_crop import crop_image, load_photo, parse_box
@@ -60,6 +64,7 @@ TERMS_SECONDS = 5                  # the search terms (else: the name)
 SEARCH_SECONDS = 7                 # the photo sites (what came back by then)
 PICK_SECONDS = 15                  # Claude's pick, fetching the photos included
 PAGE_SECONDS = 10                  # the page its values come from (as a shop's page)
+JUMBO_PAGES = 4                    # Jumbo's products with the name whose pages are read
 _UA = "PersonalHub-Nutrition/0.1 (personal project)"
 
 SYSTEM = """You choose the photo for a food in someone's personal food log. \
@@ -362,6 +367,57 @@ async def page_photo(db: NutritionDB, url: str, client=None) -> dict | None:
                             what="photos")
 
 
+def _of_barcode(image: str, code: str) -> bool:
+    """Whether a photo at Jumbo is of the product with this barcode: its file
+    name ends in it (".../20102026_1792481596400_1792481601395_5000112668339_1.png",
+    checked on four products, 27 December)."""
+    code = str(code or "").strip().lstrip("0")
+    name = urlparse(image).path.rpartition("/")[2].rpartition(".")[0]
+    return len(code) >= 7 and code in {part.lstrip("0") for part in name.split("_")}
+
+
+async def jumbo_photo(db: NutritionDB, food: dict, client=None) -> str:
+    """The address of Jumbo's own photo of a scanned food, "" when there is
+    none. Scanned Sportdrank of Jumbo got a photo of another drink (27
+    December): Open Food Facts had no photo, and the photo sites only its
+    name. Jumbo's products with that name come from the open list
+    (``shops.find``, free), the pages of the best JUMBO_PAGES are read through
+    Claude's web fetch on Fast (counted as "photos"), and only a photo with the
+    food's own barcode is taken: a name alone could be another flavour. Never
+    raises."""
+    code = str(food.get("product_id") or "")
+    if food.get("source") != "off" or not code.isdigit():
+        return ""
+    if client is None and not chat.available():
+        return ""
+    if chat.usage(db)["cost"] >= chat.budget():
+        return ""
+    used = chat.Tokens()
+
+    async def read(hit: dict) -> str:
+        try:
+            page = await asyncio.wait_for(chat._page_text(client, hit["page"], used),
+                                          PAGE_SECONDS)
+            image = shops.read_page(page, hit["page"], hit["name"])["image"]
+        except Exception as exc:  # noqa: BLE001 - a timeout too: the other pages
+            print(f"[nutrition] no photo from {hit['page']}: {type(exc).__name__}: {exc}")
+            return ""
+        return image if _of_barcode(image, code) else ""
+    try:
+        listed = await asyncio.to_thread(shops.find, "jumbo", query(food), JUMBO_PAGES)
+        if not listed["hits"]:
+            return ""
+        client = client or await asyncio.to_thread(chat._client)
+        return next(filter(None, await asyncio.gather(*map(read, listed["hits"]))), "")
+    except Exception as exc:  # noqa: BLE001 - the photo sites are next
+        print(f"[nutrition] no photo from Jumbo: {type(exc).__name__}: {exc}")
+        return ""
+    finally:
+        if used.all_input or used.output:
+            chat._add_usage(db, used.all_input, used.output, used.cost(MODEL),
+                            what="photos")
+
+
 async def find(db: NutritionDB, food: dict, client=None, pick_it: bool = True) -> Found:
     """Photo candidates for ``food`` (name, brand, source, product_id; and
     ``page``, the web page its values come from) from that page, Open Food
@@ -412,7 +468,8 @@ async def auto_photo(db: NutritionDB, food_id: int, client=None,
     """Give a new food without a photo Claude's pick, cropped, in the
     background (setting ``auto_photo``). Only a food that still has no photo
     when the photo is ready gets it, so one chosen meanwhile is never
-    replaced. ``once``: a food logged just this once from a chat card, added
+    replaced. A scanned food gets Jumbo's photo of that barcode when there is
+    one (``jumbo_photo``). ``once``: a food logged just this once from a chat card, added
     before its photo was found (otherwise such foods are left alone);
     ``page``: the web page its values come from, whose photo is a candidate
     too (``find``). Returns the photo's name, or None. Never raises."""
@@ -427,6 +484,13 @@ async def auto_photo(db: NutritionDB, food_id: int, client=None,
             return None
         if (food.get("archived") or food.get("is_custom")) and not once:
             return None
+        theirs = await jumbo_photo(db, food, client=client)
+        if theirs:
+            try:
+                path = await asyncio.to_thread(prepare, {"full": theirs, "thumb": theirs})
+            except ValueError:          # refused to the server: his browser fetches it
+                path = theirs
+            return path if db.set_food_photo_if_none(food_id, path) else None
         found = await find(db, {**food, "page": page} if page else food,
                            client=client)
         made = found.pick

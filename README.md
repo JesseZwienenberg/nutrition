@@ -504,7 +504,8 @@ Wikimedia rather than through Openverse's slow resizer.
 
 **Photos for new foods by themselves.** A food you save without a photo
 (in the food form, or kept from the add sheet) gets one in the background:
-the same search, Claude's pick, cropped. It shows up a little later; one you
+the same search, Claude's pick, cropped. A product you scanned gets Jumbo's own
+photo first, when Jumbo sells exactly that barcode. It shows up a little later; one you
 chose yourself in the meantime is never replaced. **Settings → Assistant → Photos for new
 foods** switches it off. Well under a cent per food (an estimate).
 
