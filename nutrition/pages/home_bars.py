@@ -2,7 +2,8 @@
 100 instead of 10 (only here: a grade is out of 10 everywhere else), and
 stamina, which is Garmin's Body Battery (``stamina.py``). A tap on one opens
 what is behind it, in place; only then are its rows and its last seven days
-loaded, so Home itself costs one query more (the week of Body Battery).
+loaded. Under stamina the buffs and debuffs of last night (``buffs.py``). Home
+costs one query more (Body Battery), and six for those with a watch.
 
 Without Body Battery in the last seven days (no watch) there is no stamina
 bar at all.
@@ -17,11 +18,12 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock, planner, stamina
+from .. import buffs, clock, garmin_sync, planner, stamina
 from ..db import NutritionDB
 from ..logo import HEART
-from ..nutrients import DISPLAY_NUTRIENTS
-from ..ui import day_is_early, fmt, grade_look, workout_duration, workout_name
+from ..nutrients import DISPLAY_NUTRIENTS, STANDARD_GLASS_G
+from ..ui import (compared_rows, day_is_early, fmt, grade_look, workout_duration,
+                  workout_name)
 
 HEALTH_FULL = 100
 # The hit, as in a fighting game: health went down since this browser last
@@ -48,13 +50,18 @@ WEEK_BAR = 52               # px: the height of a full bar in the last seven day
 
 def render(db: NutritionDB, day: str, totals: dict, goals: dict) -> None:
     watch_today = clock.calendar_today()
-    battery = db.battery_days((watch_today - timedelta(days=stamina.DAYS - 1)).isoformat(),
-                              watch_today.isoformat())
+    week = (watch_today - timedelta(days=stamina.DAYS - 1)).isoformat()
+    battery = db.battery_days(
+        (watch_today - timedelta(days=buffs.LOOK_BACK_DAYS)).isoformat(),
+        watch_today.isoformat())
+    history, battery = battery, [r for r in battery if r["day"] >= week]
     with ui.element("div").classes("ph-card ph-home-bars w-full").style("padding:6px 20px"):
         with ui.element("div").classes("ph-bars w-full"):
             _health(db, day, totals, goals)
             if battery:
-                _stamina(db, battery, watch_today)
+                with ui.element("div").style("min-width:0"):
+                    _stamina(db, battery, watch_today)
+                    _effects(_active(db, history, watch_today))
 
 
 def _bar(key: str, name: str, value: str | None, unit: str, share: float, color: str,
@@ -236,6 +243,74 @@ def _stamina(db: NutritionDB, battery: list[dict], today: date) -> None:
          spoken=("Stamina: nothing from the watch yet today" if now is None else
                  f"Stamina, your watch's Body Battery: {now} out of {stamina.FULL}"),
          detail=lambda: _stamina_detail(db, battery, row, today), value_mark="home-stamina")
+
+
+EFFECT_ICONS = {"short": "bedtime_off", "good": "bedtime", "bite": "restaurant",
+                "training": "fitness_center", "drinks": "local_bar"}
+
+
+def _active(db: NutritionDB, battery: list[dict], today: date) -> list[buffs.Effect]:
+    """What of last night is with him today; six queries, and only one when the
+    watch has no last night yet."""
+    first = (today - timedelta(days=buffs.LOOK_BACK_DAYS)).isoformat()
+    nights = [n for n in db.nights() if n["day"] > first]
+    if not nights or nights[-1]["day"] != today.isoformat():
+        return []
+    logged = db.daily_totals_range(first, today.isoformat(), include_partial=True)
+    partial = db.partial_days()
+    return buffs.active(
+        today.isoformat(), nights, battery, db.timed_entries(first, today.isoformat()),
+        db.all_workouts(),
+        {r["day"]: (r["alcohol_g"] or 0.0) / STANDARD_GLASS_G for r in logged},
+        {r["day"]: r for r in logged if r["day"] not in partial},
+        garmin_sync.count_from(db))
+
+
+def _effects(found: list[buffs.Effect]) -> None:
+    """The buffs and debuffs under the stamina bar: a small label each, with
+    an arrow only when his own days show which way it goes. A tap opens what
+    it does to him, one at a time."""
+    if not found:
+        return
+    open_now: dict = {"key": None}
+    heads: dict[str, ui.element] = {}
+
+    def show(effect: buffs.Effect) -> None:
+        open_now["key"] = None if open_now["key"] == effect.key else effect.key
+        for key, head in heads.items():
+            head.props(f'aria-expanded={"true" if key == open_now["key"] else "false"}')
+        detail.clear()
+        detail.set_visibility(open_now["key"] is not None)
+        if open_now["key"] is None:
+            return
+        with detail:
+            ui.label(effect.label).classes("text-sm").style("font-weight:600")
+            ui.label(effect.now).classes("ph-muted text-xs").style("margin-bottom:8px")
+            if effect.compared:
+                compared_rows(effect.compared, effect.after, effect.against,
+                              "effect-compared", of="day")
+            else:
+                _note("Nothing to compare it with yet.")
+
+    with ui.row().classes("w-full").style("gap:0 8px;margin-top:-8px").mark("effects"):
+        for effect in found:
+            way = effect.direction
+            color = theme.GOOD if way > 0 else theme.WARN if way < 0 else theme.MUTED
+            said = " (a buff)" if way > 0 else " (a debuff)" if way < 0 else ""
+            with ui.element("button").classes("ph-effect").props(
+                    f'type=button aria-expanded=false aria-label="{effect.label}{said}"'
+                    ).mark(f"effect-{effect.key}") as head, \
+                    ui.element("span").style(f"color:{color}"):
+                ui.icon(EFFECT_ICONS[effect.key]).style("font-size:14px")
+                ui.label(effect.label)
+                if way:
+                    ui.icon("arrow_upward" if way > 0 else "arrow_downward").style(
+                        "font-size:13px")
+            heads[effect.key] = head
+            head.on("click", lambda e=effect: show(e))
+    detail = ui.element("div").classes("w-full").style("padding:4px 0 10px").mark(
+        "effect-detail")
+    detail.set_visibility(False)
 
 
 def _stamina_detail(db: NutritionDB, battery: list[dict], row: dict | None,

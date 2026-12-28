@@ -25,6 +25,8 @@ to be checked on the phone adds its item here, not under its own section.
 - [ ] **Health and stamina bars** (built 26 December): does Stamina match Body Battery in Garmin Connect, and do the rows behind a tap fit the day you had?
 - [ ] **The hit on the health bar** (built 28 December): log something that lowers the grade, go back to Home, and see the lost piece drain once.
 
+- [ ] **Buffs and debuffs** under Stamina (built 28 December): do the labels fit the night you had? The limits are in `buffs.py`, `foodsleep.py` and `nightafter.py`. Most comparisons say "too early to tell" until there are more nights.
+
 ### Backups
 
 - [ ] **Automatic backup** (built 25 December): make the bucket once (README.md, Backups), tap Settings → Backup → Back up now, and see the file in the Google Cloud console. Then put one back on your PC once, to know that it works.

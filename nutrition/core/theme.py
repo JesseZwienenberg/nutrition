@@ -477,6 +477,13 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 .ph-bar-head {{ display:flex; align-items:center; gap:8px; width:100%; min-height:44px;
   padding:0; margin:0; border:0; background:none; color:inherit; font:inherit;
   text-align:left; cursor:pointer; }}
+/* a buff or debuff under the stamina bar: a small label in a button that is
+   high enough for a thumb */
+.ph-effect {{ display:inline-flex; align-items:center; min-height:44px; padding:0;
+  margin:0; border:0; background:none; font:inherit; cursor:pointer; }}
+.ph-effect > span {{ display:inline-flex; align-items:center; gap:5px; padding:3px 10px;
+  border:1px solid {LINE}; border-radius:999px; font-size:12px; font-weight:500; }}
+.ph-effect[aria-expanded=true] > span {{ border-color:currentColor; }}
 @media (max-width:759px) {{
   .ph-bars {{ grid-template-columns:minmax(0,1fr); }}
   .ph-bars > * + * {{ border-top:1px solid {LINE}; }}
