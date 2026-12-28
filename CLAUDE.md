@@ -393,8 +393,8 @@ What the tests are:
   compares his days after it with the others (`nightafter.compare`). Buff or debuff is
   never the app's opinion: `Effect.direction` is his own stamina, clearly different, on
   `MIN_FOR_ARROW` days a side. A new one is an entry in `_EFFECTS` and an icon in
-  `home_bars.EFFECT_ICONS`. Tests: `tests/test_buffs.py`. The page costs one query more
-  (`db.battery_days`); what a tap opens is asked at the first tap. Tests:
+  `home_bars.EFFECT_ICONS`. Tests: `tests/test_buffs.py`. Without them the two bars
+  cost Home one query (`db.battery_days`); what a tap opens is asked at the first tap. Tests:
   `tests/test_home_bars.py`.
 - **Navigation** is `theme._NAV` (top bar on wide screens), `theme._TABS` and `_MORE`
   (bottom bar below 600 px). A new page goes in `_NAV` or `_MORE`, or both.
@@ -880,6 +880,10 @@ What the tests are:
   How often a week comes first, the total small beside it (Jesse, 28 December); under
   `SETTLED_DAYS` (28) the page says that it can still change a lot, and `span_days` never
   counts days before the first recorded workout.
+  **Records (28 December):** `best_of_sport` (longest, hardest, a swim's fastest 100 m;
+  within a sport, over all counted sessions and not the picked range, from
+  `MIN_BEFORE_RECORD` earlier ones) and `splits` (a swim against the best before it) are
+  the tags in the list of every session.
   Padel has no rating (not asked unless he switches it on) but is in everything else. It shows and never
   judges, like Body. Tests: `tests/test_activities.py`.
   **The night after (24 December)** on that page (`nightafter.py`, pure; two more

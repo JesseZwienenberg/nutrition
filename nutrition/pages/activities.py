@@ -26,6 +26,7 @@ from ..nutrients import STANDARD_GLASS_G
 from ..ui import workout_duration, workout_line, workout_name, workout_remove_button
 
 RANGES = [(30, "30 days"), (90, "90 days"), (365, "Year"), (None, "All")]
+NEW_DAYS = 7              # how long a record is a new one
 SHOWN = 20                # sessions in the list before "Show all"
 RECORDS = [("strongest", "Felt strongest"), ("hardest", "Hardest"),
            ("longest", "Longest"), ("highest_hr", "Highest heart rate"),
@@ -414,6 +415,25 @@ def _food_and_training(state: dict, workouts: list[dict], since: str,
            "own days, not proof.").style("margin-left:4px")
 
 
+def _record_tag(words: list[str], day: str, today: date) -> None:
+    new = (today - date.fromisoformat(day)).days < NEW_DAYS
+    color = theme.PRIMARY if new else theme.MUTED
+    ui.label(f'{"New record" if new else "Record"}: {", ".join(words)}').classes(
+        "text-xs font-medium").style(
+        f"color:{color};border:1px solid {theme.LINE};border-radius:999px;"
+        "padding:1px 9px").mark("record-tag")
+
+
+def _split(seconds: float, gap: float | None) -> None:
+    """A swim's fastest 100 m, with the gap to the best before it."""
+    with ui.row().classes("items-baseline gap-1"):
+        _small("Fastest 100 m")
+        _small(activities.clock_time(seconds)).classes("ph-num")
+        if gap is not None:
+            ui.label(activities.split_text(gap)).classes("ph-num text-xs").style(
+                f"color:{theme.GOOD if gap < 0 else theme.MUTED}").mark("split")
+
+
 def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
               state: dict, refresh) -> None:
     newest = list(reversed(rows))
@@ -423,17 +443,25 @@ def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
         state["all"] = True
         refresh()
 
+    counts = activities.counted(state["rows"], since)      # over all time, not the range
+    best = activities.best_of_sport(counts)
+    splits = activities.splits(counts)
     with theme.card(pad=18, cls="w-full"):
         with ui.column().classes("w-full gap-0").mark("sessions"):
             for workout in shown:
                 with ui.row().classes("items-center w-full no-wrap gap-3").style(
                         "padding:8px 0").mark(f'session-{workout["activity_id"]}'):
                     with ui.column().classes("gap-0").style("flex:1;min-width:0"):
-                        ui.label(workout_name(workout)).classes("text-sm font-medium")
+                        with ui.row().classes("items-center").style("gap:2px 8px"):
+                            ui.label(workout_name(workout)).classes("text-sm font-medium")
+                            if words := best.get(workout["activity_id"]):
+                                _record_tag(words, workout["day"], today)
                         bits = [_nice(workout["day"], today), workout_line(workout)]
                         if workout["day"] < since:
                             bits.append("not counted")
                         _small(" · ".join(b for b in bits if b))
+                        if workout["activity_id"] in splits:
+                            _split(workout["fastest_100_s"], splits[workout["activity_id"]])
                         if workout.get("rating") is not None:
                             _small(f'Felt: {workoutrating.words(workout["rating"])}')
                     if workout.get("kcal") is not None:
@@ -444,7 +472,12 @@ def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
                 ui.button(f"Show all {len(newest)}", on_click=more).props(
                     "flat no-caps").style("margin-top:6px").mark("sessions-all")
     _small("A workout's calories are part of the day's burn, not extra. The "
-           "cross takes a session out of the app; Garmin keeps it.").style(
+           "cross takes a session out of the app; Garmin keeps it. A record is "
+           "within its own sport and beats at least "
+           f"{activities.MIN_BEFORE_RECORD} earlier sessions; hardest goes by "
+           "training load."
+           + (" Beside a swim's fastest 100 m is the gap to your best before it."
+              if splits else "")).style(
         "margin-left:4px")
 
 

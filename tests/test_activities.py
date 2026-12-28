@@ -271,3 +271,47 @@ def test_the_page_asks_twice_however_many_sessions(db):
     finally:
         db.db.query = real
     assert len(asked) == 1
+
+
+# --- records and splits ----------------------------------------------------------------
+def test_a_record_is_within_its_sport_and_beats_three_before_it():
+    runs = [workout(n, f"2026-12-{n:02d} 10:00:00", minutes=m, training_load=load)
+            for n, m, load in ((1, 40, 90.0), (2, 30, 50.0), (3, 45, 60.0), (4, 50, 80.0))]
+    padel = workout(9, "2026-12-09 10:00:00", "paddelball", 120, training_load=200.0)
+    assert activities.best_of_sport(runs[:3]) == {}                  # two before it
+    # the hardest is his first run: no record, there was nothing to beat
+    assert activities.best_of_sport(runs + [padel]) == {4: ["longest"]}
+    fifth = workout(5, "2026-12-05 10:00:00", minutes=50, training_load=95.0)
+    assert activities.best_of_sport(runs + [fifth]) == {4: ["longest"], 5: ["hardest"]}
+    sixth = workout(6, "2026-12-06 10:00:00", minutes=60, training_load=99.0)
+    assert activities.best_of_sport(runs + [fifth, sixth]) == {6: ["longest", "hardest"]}
+    unknown = workout(7, "2026-12-07 10:00:00", minutes=10)          # no training load
+    assert activities.best_of_sport([unknown] * 5) == {}
+
+
+def _swims(*seconds) -> list[dict]:
+    return [workout(n, f"2026-12-{n:02d} 10:00:00", "lap_swimming", 50, fastest_100_s=s)
+            for n, s in enumerate(seconds, start=1)]
+
+
+def test_a_swim_against_the_best_before_it():
+    swims = _swims(110.0, 107.4, None, 112.0, 104.0)
+    assert activities.splits(swims) == {1: None, 2: -3, 4: 5, 5: -3}
+    assert [activities.split_text(g) for g in (-3, 5, 0, -64)] == [
+        "−0:03", "+0:05", "±0:00", "−1:04"]
+    assert activities.best_of_sport(swims)[5] == ["fastest 100 m"]
+    assert activities.splits([workout(1, "2026-12-01 10:00:00")]) == {}
+
+
+async def test_the_page_tags_a_record_and_shows_the_split(db, user: User, monkeypatch):
+    swims = _swims(110.0, 108.0, 112.0, 104.0)
+    db.save_garmin("garmin_workouts", [stored(s) for s in swims])
+    await user.open("/activities")
+    await user.should_see("Record: fastest 100 m")                   # 20 days ago
+    await user.should_see("−0:04")
+    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 5, 20, 0))
+    await user.open("/activities")
+    await user.should_see("New record: fastest 100 m")
+    db.set_workout_removed(4)
+    await user.open("/activities")
+    await user.should_not_see(marker="record-tag")
