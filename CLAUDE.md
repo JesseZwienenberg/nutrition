@@ -870,13 +870,16 @@ What the tests are:
   removing a session loads again). Every number is over `activities.counted` (from
   "Count activities from" and the picked range); the list at the bottom shows all, with
   "not counted". `summary`: the heart rate is weighted by duration, calories a minute
-  are without `bmr_kcal`, `per_week` is None under `MIN_DAYS_FOR_A_WEEK` (14) days, and
+  are without `bmr_kcal`, `per_week` is None under `MIN_DAYS_FOR_A_WEEK` (7) days, and
   what the watch did not give is None ("–" on the page), never 0. A sport's name on
   screen, in the chat and on the cards comes from `activities.sport_name` (Garmin's
   "paddelball" is "padel"; what is stored and compared stays Garmin's). A new number to set
   sports side by side on is an entry in `activities.MEASURES` and a line in the page's
   `ABOUT`. `records` ranks hard sessions by training load and time in zones 4 and 5
   next to the highest heart rate, because a wrist can read too high for a moment.
+  How often a week comes first, the total small beside it (Jesse, 28 December); under
+  `SETTLED_DAYS` (28) the page says that it can still change a lot, and `span_days` never
+  counts days before the first recorded workout.
   Padel has no rating (not asked unless he switches it on) but is in everything else. It shows and never
   judges, like Body. Tests: `tests/test_activities.py`.
   **The night after (24 December)** on that page (`nightafter.py`, pure; two more

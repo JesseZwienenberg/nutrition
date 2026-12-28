@@ -31,6 +31,7 @@ RECORDS = [("strongest", "Felt strongest"), ("hardest", "Hardest"),
            ("longest", "Longest"), ("highest_hr", "Highest heart rate"),
            ("high_zone", "Most time in zones 4 and 5")]
 ABOUT = {
+    "per_week": "How many times a week on average, and how many times in all.",
     "sessions": "How many times in this period.",
     "avg_seconds": "The average session, on the watch's timer.",
     "avg_hr": "The heart rate of an average minute of the sport: a long session "
@@ -66,16 +67,25 @@ def show(key: str, value: float | None) -> str:
         return "–"
     if key == "avg_seconds":
         return workout_duration(value)
+    if key == "per_week":
+        return _a_week(value)
     if key == "active_per_min":
         return f"{value:.1f}"
     return f"{value:,.0f}"
 
 
-def often(sport: dict) -> str:
-    """ "1.5 a week" once the period is long enough to say, else "3 times"."""
+def _a_week(per_week: float) -> str:
+    """ "1.5"; a sport done once in a long while is "<0.1", never "0.0"."""
+    return "<0.1" if 0 < per_week < 0.05 else f"{per_week:.1f}"
+
+
+def often(sport: dict) -> tuple[str, str, str]:
+    """How often as (number, unit, small print): ("1.5", "a week", "6 times
+    in all"), or ("2", "times", "") while the period is too short to say."""
     if sport["per_week"] is None:
-        return _times(sport["sessions"])
-    return f'{sport["per_week"]:.1f} a week'
+        number, unit = _times(sport["sessions"]).split()
+        return number, unit, ""
+    return _a_week(sport["per_week"]), "a week", f'{_times(sport["sessions"])} in all'
 
 
 def _section(text: str) -> None:
@@ -86,25 +96,29 @@ def _small(text: str) -> ui.label:
     return ui.label(text).classes("ph-muted text-xs")
 
 
-def _headline(rows: list[dict], days: int, today: date, since: str, start: str) -> None:
+def _headline(rows: list[dict], days: int, today: date, since: str, start: str,
+              recorded_from: str) -> None:
     all_of_it = activities.summary(rows, days, today)
     with app_ui.stat_grid():
+        if all_of_it["per_week"] is not None:
+            app_ui.stat("Sessions a week", _a_week(all_of_it["per_week"]))
         app_ui.stat("Sessions", f'{all_of_it["sessions"]:,}')
         app_ui.stat("Trained", workout_duration(all_of_it["seconds"]) or "0 min")
         app_ui.stat("Sports", str(len({activities.sport_of(w) for w in rows})))
-        if all_of_it["per_week"] is not None:
-            app_ui.stat("Sessions a week", f'{all_of_it["per_week"]:.1f}')
-        elif all_of_it["days_since"] is not None:
+        if all_of_it["per_week"] is None and all_of_it["days_since"] is not None:
             app_ui.stat("Last session", _ago(all_of_it["days_since"]).capitalize())
     if days:
-        first = max(since, start)
+        first = max(since or recorded_from, start)
         over = f"Over {days} day{'s' if days != 1 else ''}"
         if first and first == since:
             over += f", from {_nice(since, today)}: the day activities count from (Settings)"
-        elif not first:
+        elif first == recorded_from:
             over += ", from your first recorded workout"
         if days < activities.MIN_DAYS_FOR_A_WEEK:
             over += f". How often a week shows after {activities.MIN_DAYS_FOR_A_WEEK} days"
+        elif days < activities.SETTLED_DAYS:
+            over += (". That is short for an average: how often a week can still "
+                     "change a lot")
         _small(over + ".").style("margin-left:4px").mark("activities-over")
 
 
@@ -126,10 +140,17 @@ def _sport(sport: dict, rows: list[dict]) -> None:
                 ui.label(workout_name(sport)).classes("text-base font-medium").style(
                     "flex:1;min-width:0")
                 _small(f'last: {_ago(sport["days_since"])}')
+            number, unit, in_all = often(sport)
+            with ui.row().classes("items-baseline w-full").style(
+                    "gap:2px 6px;margin-top:10px").mark(f'often-{sport["type_key"]}'):
+                ui.label(number).classes("ph-num ph-stat-value")
+                ui.label(unit).classes("text-sm")
+                if in_all:
+                    ui.label(in_all).classes("ph-muted text-sm").style(
+                        "margin-left:auto")
             with ui.element("div").classes("w-full").style(
-                    "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));"
+                    "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));"
                     "gap:10px;margin-top:12px"):
-                _number("How often", often(sport))
                 _number("Duration", show("avg_seconds", sport["avg_seconds"]))
                 _number("Heart rate", show("avg_hr", sport["avg_hr"]),
                         "bpm" if sport["avg_hr"] is not None else "")
@@ -140,8 +161,6 @@ def _sport(sport: dict, rows: list[dict]) -> None:
             if sport["rated"]:
                 notes.append(f'felt {sport["avg_rating"]:.1f} of 5 '
                              f'({_times(sport["rated"])} asked)')
-            if sport["per_week"] is not None:
-                notes.insert(0, _times(sport["sessions"]))
             if sport["sessions"] == 1:
                 notes.append("one session: its own numbers, not an average yet")
             if notes:
@@ -152,6 +171,8 @@ def _side_by_side(sports: list[dict], state: dict) -> None:
     @ui.refreshable
     def bars() -> None:
         key, _, unit = next(m for m in activities.MEASURES if m[0] == state["measure"])
+        if key == "per_week" and all(s["per_week"] is None for s in sports):
+            key, unit = "sessions", ""             # too few days to say "a week"
         rows = activities.compared(sports, key)
         with ui.column().classes("w-full gap-0").mark("side-by-side"):
             if not rows:
@@ -167,6 +188,9 @@ def _side_by_side(sports: list[dict], state: dict) -> None:
                             "ph-num text-sm font-medium").style("white-space:nowrap")
                         if unit:
                             ui.label(unit).classes("ph-muted text-xs")
+                        if key == "per_week":
+                            ui.label(f'· {_times(row["sessions"])}').classes(
+                                "ph-muted text-xs").style("white-space:nowrap")
                     with ui.element("div").classes("w-full").style(
                             f"height:6px;border-radius:3px;background:{theme.TRACK};"
                             "margin-top:5px"):
@@ -427,7 +451,7 @@ def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
 def render(db: NutritionDB) -> None:
     today = clock.today()
     since = garmin_sync.count_from(db)
-    state = {"days": None, "measure": "sessions", "all": False,
+    state = {"days": None, "measure": "per_week", "all": False,
              "rows": db.all_workouts(), "nights": [], "glasses": {},
              "watch_days": [], "totals": {}, "entries": []}
     if state["rows"]:
@@ -473,9 +497,10 @@ def render(db: NutritionDB) -> None:
         def content() -> None:
             start = activities.range_start(state["days"], today)
             rows = activities.counted(state["rows"], since, start)
-            days = activities.span_days(rows, since, start, today)
+            recorded_from = min((w["day"] for w in state["rows"]), default="")
+            days = activities.span_days(rows, since, start, today, recorded_from)
             sports = activities.per_sport(rows, days, today)
-            _headline(rows, days, today, since, start)
+            _headline(rows, days, today, since, start, recorded_from)
             if not rows:
                 ui.label("No sessions that count in this period.").classes(
                     "ph-muted text-sm").style("margin-top:12px")

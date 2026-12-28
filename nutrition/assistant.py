@@ -812,7 +812,8 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
     of the day's burn, never extra, and are the watch's estimate."""
     s, e = _watch_range(start, end)
     since = garmin_sync.count_from(db)
-    rows = [w for w in db.all_workouts() if s <= w["day"] <= e]
+    every = db.all_workouts()                                # oldest first
+    rows = [w for w in every if s <= w["day"] <= e]
     out: dict = {"start": s, "end": e, "activities_count_from": since or None,
                  "sessions": [], "per_sport": []}
     if not rows:
@@ -830,7 +831,9 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
             "how_he_felt_1_to_5": w.get("rating"),
             "counted": w["day"] >= since})
     counted = activities.counted(rows, since, s)
-    days = activities.span_days(counted, since, s, date.fromisoformat(e))
+    days = activities.span_days(counted, since, s, date.fromisoformat(e),
+                                every[0]["day"])
+    out["per_sport_over_days"] = days
     for sport in activities.per_sport(counted, days, date.fromisoformat(e)):
         out["per_sport"].append({
             "sport": activities.sport_name(sport["type_key"]), "sessions": sport["sessions"],
