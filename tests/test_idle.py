@@ -172,7 +172,7 @@ const card = () => out.push([parts.b.textContent, parts['.ph-offline-text'].text
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 @pytest.mark.parametrize("kept, says", [
-    ('["one", "two", "three", "four", "five", "six"]', r"Tip: (one|two|three|four|five|six)"),
+    ('["one", "two", "three", "four", "five", "six"]', r"(one|two|three|four|five|six)"),
     ("null", "You were away for a while. One moment…"),       # Home was never open here
 ])
 def test_loading_again_is_a_loading_screen(kept, says):

@@ -33,7 +33,7 @@ def trend(days: int, kcal=lambda d: 2000, salt=5.0, grade=lambda d: 7.0) -> Tren
 def test_a_weekday_that_differs():
     found = tips.tips(trend(28, kcal=lambda d: 2700 if d.weekday() == 5 else 2000))
     # 2,700 against an average of 2,100
-    assert found[0] == ("in the last 90 days, you ate 29% more on Saturdays than on "
+    assert found[0] == ("In the last 90 days, you ate 29% more on Saturdays than on "
                         "your average day.")
 
 
@@ -42,11 +42,11 @@ def test_the_grade_the_ranges_and_the_high_score():
     td = trend(35, grade=lambda d: 9.1 if d.isoformat() == best
                else 8.0 if d.weekday() == 1 else 7.0)
     assert tips.tips(td) == [
-        "in the last 90 days, Tuesdays were your best days, with an average grade of 8.2.",
-        "in the last 90 days, you were in range for salt on 35 of 35 logged days.",
-        "your high score is 9.1, set on 8 December 2026."]
+        "In the last 90 days, Tuesdays were your best days, with an average grade of 8.2.",
+        "In the last 90 days, you were in range for salt on 35 of 35 logged days.",
+        "Your high score is 9.1, set on 8 December 2026."]
     td = trend(35, salt=7.0)
-    assert ("in the last 90 days, you were above your range for salt on 35 of 35 logged "
+    assert ("In the last 90 days, you were above your range for salt on 35 of 35 logged "
             "days.") in tips.tips(td)
 
 
@@ -76,8 +76,8 @@ globalThis.localStorage = {getItem: (k) => k in kept ? kept[k] : null,
 
 @pytest.mark.skipif(not NODE, reason="node is not installed")
 @pytest.mark.parametrize("found, days_later, shown", [
-    (['you ate "more"'], 0, 'Tip: you ate "more"'),
-    (["a tip"], 13, "Tip: a tip"),
+    (['you ate "more"'], 0, 'you ate "more"'),
+    (["a tip"], 13, "a tip"),
     (["a tip"], 15, "as it was"),                         # too old
     ([], 0, "as it was"),
     (None, 0, "as it was"),                               # Home was never open here

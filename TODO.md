@@ -27,7 +27,7 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **Buffs and debuffs** under Stamina (built 28 December): do the labels fit the night you had? The limits are in `buffs.py`, `foodsleep.py` and `nightafter.py`. Most comparisons say "too early to tell" until there are more nights.
 
-- [ ] **"Respawning…"** with a tip (built 28 December): come back to the app after a quarter of an hour. Is there time to read the tip?
+- [ ] **"Respawning…"** with a fact from your log (built 28 December): come back to the app after a quarter of an hour. Is there time to read it?
 
 ### Backups
 
