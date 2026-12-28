@@ -83,3 +83,55 @@ async def test_eaten_foods_are_listed_by_the_time_they_were_eaten(seeded, user: 
         shown = [int(m[len("entry-"):]) for el in box.descendants()
                  for m in el._markers if m.startswith("entry-")]
         assert shown[0] == last and shown[-1] == first, view
+
+
+async def _open_eaten(db, user: User) -> tuple[int, ui.input, ui.time]:
+    """The window of the first eaten food: its entry id, the box, the clock."""
+    entry_id = next(r["entry_id"] for r in db.entries_for_day(day(0))
+                    if not r["planned"])
+    await user.open(f"/today/{day(0)}")
+    user.find(marker=f"entry-{entry_id}").click()
+    await user.should_see(marker="entry-time")
+    box, = _marks(user, "entry-time")
+    clock_face, = [
+        e for e in box.client.elements.values() if isinstance(e, ui.time)]
+    return entry_id, box, clock_face
+
+
+def _time_of(db, entry_id: int) -> str | None:
+    return next(r["eaten_at"] for r in db.entries_for_day(day(0))
+                if r["entry_id"] == entry_id)
+
+
+async def test_a_time_on_the_clock_is_kept_by_save_alone(seeded, user: User):
+    """The phone's own clock kept a time to itself until "Set" (28 December)."""
+    db, ids = seeded
+    entry_id, box, clock_face = await _open_eaten(db, user)
+    assert box.props.get("type") != "time"           # that opens the phone's own
+    assert not clock_face.visible
+    user.find(marker="entry-time").trigger("click")
+    assert clock_face.visible
+    clock_face.value = "21:05"
+    assert box.value == "21:05"
+    user.find(marker="entry-save").click()
+    assert _time_of(db, entry_id) == "21:05"
+
+
+async def test_a_time_can_be_typed_and_cleared(seeded, user: User):
+    db, ids = seeded
+    entry_id, box, clock_face = await _open_eaten(db, user)
+    before = _time_of(db, entry_id)
+    box.value = "09:3"                               # not a whole time yet
+    user.find(marker="entry-save").click()
+    await user.should_see("That is not a time of day")
+    assert _time_of(db, entry_id) == before
+    box.value = "09:30"
+    assert clock_face.value == "09:30"
+    user.find(marker="entry-save").click()
+    assert _time_of(db, entry_id) == "09:30"
+
+    entry_id, box, clock_face = await _open_eaten(db, user)
+    box.value = None                                 # the cross
+    assert clock_face.value is None
+    user.find(marker="entry-save").click()
+    assert _time_of(db, entry_id) is None

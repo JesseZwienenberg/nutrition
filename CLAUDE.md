@@ -373,6 +373,10 @@ What the tests are:
   before. A clock time compared within a day goes through `clock.day_hours` (00:30 is
   24.5 when the day ends at 04:00): the evening card, the grade's look before 20:00,
   first/last meal in `mealtimes`. Tests reset it to midnight (`conftest`).
+  **A time is asked with `ui.time_input` (28 December)**, never `type=time`: a phone's
+  own clock keeps the time to itself until "Set", so Jesse's tap on Save only closed it.
+  Its clock (`.ph-clock`) is in the page and every tap is in the box at once; an hour
+  picked on an empty clock is that hour, on the hour. Tests: `tests/test_today_view.py`.
 - **Statistics skip days marked "not fully logged".** `db.daily_totals_range` leaves them
   out unless `include_partial=True` (the calendar and the Diary want every day).
 - **Health (25 December)** (`pages/health.py`, `/health`) is only the way in to the five
