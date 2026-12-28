@@ -298,15 +298,16 @@ async def test_the_totals_pages_show_their_grade(seeded, user: User):
 
 
 async def test_home_shows_todays_grade_as_the_health_bar(seeded, user: User):
-    """Home's health bar: the grade of what is logged, the same number as on
-    Today; the Today card has the calories on its ring and what is left."""
+    """Home's health bar: the grade of what is logged, out of 100 where the
+    rest of the app says it out of 10; the Today card has the calories on its ring and what is left."""
     db, _ = seeded
     from nutrition import planner
     totals = db.totals_for_day(day(0))
     grade = planner.day_grade(totals, planner.day_goals(db.goals(), totals))
     await user.open("/")
     shown, = user.find(marker="home-grade").elements
-    assert shown.text == f"{grade.score:.1f}"
+    assert shown.text == f"{grade.score * 10:.0f}"
+    await user.should_see("/100")
     await user.should_see(marker="ring-kcal")
     await user.should_see(marker="home-kcal-left")
 

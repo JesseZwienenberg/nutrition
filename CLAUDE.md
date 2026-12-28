@@ -374,8 +374,9 @@ What the tests are:
   and never judge, and unknown is None, never 0. A new health page: an entry in
   `theme.HEALTH` and a line in `health.py`. Tests: `tests/test_health_page.py`.
 - **Health and stamina on Home (26 December)** (`pages/home_bars.py`): two bars above
-  everything (on a phone by `order:-2` in `.ph-home`). Health is today's day grade, with
-  `ui.grade_look`'s colour, so the Today card has no grade but the calories left. Stamina
+  everything (on a phone by `order:-2` in `.ph-home`). Health is today's day grade out of
+  100 (28 December: only this bar and what its tap shows, `_health_points`; every other
+  grade in the app stays out of 10, Jesse), with `ui.grade_look`'s colour, so the Today card has no grade but the calories left. Stamina
   is Garmin's Body Battery as Garmin gives it, never an estimate of the app's own:
   `garmin.battery_details` reads it into `garmin_days.bb_*` and `bb_events`, and
   `stamina.parts` makes rows that add up from the level at midnight to the latest one
