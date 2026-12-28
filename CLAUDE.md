@@ -387,7 +387,8 @@ What the tests are:
   (what the events don't explain is "Rest of the day"). Today without a level is "–",
   never yesterday's; no level in seven days is no bar.
   **The hit (28 December):** `home_bars._HIT` keeps the health last shown in the
-  browser (`ph-health-seen`) and drains the lost piece once; no query, no hit on a new day.
+  browser (`ph-health-seen`) and drains the lost piece once, slowly (2 s still, 2.5 s
+  draining: at 1.3 s in all Jesse missed it); no query, no hit on a new day.
   **Buffs and debuffs (28 December)** under stamina: `buffs.active` (pure; six more
   queries, one when last night is not in yet) says what of last night is with him and
   compares his days after it with the others (`nightafter.compare`). Buff or debuff is

@@ -27,7 +27,8 @@ from ..ui import (compared_rows, day_is_early, fmt, grade_look, workout_duration
 
 HEALTH_FULL = 100
 # The hit, as in a fighting game: health went down since this browser last
-# showed it, so the piece that went stays, pale, for a moment and then drains.
+# showed it, so the piece that went stays, pale, for two seconds and then drains
+# in two and a half (it was 1.3 s in all: over before Jesse noticed it).
 # What was shown last is kept in the browser; a new day starts without a hit.
 _HIT = """((day, now) => {
   let last = null;
@@ -40,7 +41,7 @@ _HIT = """((day, now) => {
     if (!piece || !last || last.day !== day || !(last.points > now)) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     piece.animate([{width: (last.points - now) + '%'}, {width: '0%'}],
-                  {duration: 600, delay: 700, easing: 'ease-in', fill: 'backwards'});
+                  {duration: 2500, delay: 2000, easing: 'ease-in-out', fill: 'backwards'});
   };
   document.addEventListener('visibilitychange', play);
   play();
