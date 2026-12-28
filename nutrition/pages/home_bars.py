@@ -1,4 +1,5 @@
-"""The two bars at the top of Home: health, which is today's day grade, and
+"""The two bars at the top of Home: health, which is today's day grade out of
+100 instead of 10 (only here: a grade is out of 10 everywhere else), and
 stamina, which is Garmin's Body Battery (``stamina.py``). A tap on one opens
 what is behind it, in place; only then are its rows and its last seven days
 loaded, so Home itself costs one query more (the week of Body Battery).
@@ -21,6 +22,7 @@ from ..logo import HEART
 from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import day_is_early, fmt, grade_look, workout_duration, workout_name
 
+HEALTH_FULL = 100
 WEEK_BAR = 52               # px: the height of a full bar in the last seven days
 
 
@@ -128,6 +130,12 @@ def _link(text: str, url: str) -> None:
 
 
 # --- health ---------------------------------------------------------------------
+def _health_points(of_grade: float) -> str:
+    """A grade, or the points something costs it, on the bar's own scale: the
+    6.3 the rest of the app shows is 63 here."""
+    return f"{of_grade * HEALTH_FULL / 10:.0f}"
+
+
 def _health(db: NutritionDB, day: str, totals: dict, goals: dict) -> None:
     grade = planner.day_grade(totals, goals) if totals["energy_kcal"] > 0 else None
     early = day_is_early(day)
@@ -142,9 +150,10 @@ def _health(db: NutritionDB, day: str, totals: dict, goals: dict) -> None:
                 f'<path d="{HEART}" fill="{theme.PRIMARY}"/></svg>', sanitize=False)
 
     _bar("health", "Health" + (" · so far" if grade is not None and early else ""),
-         f"{grade.score:.1f}" if grade is not None else None, "/10",
+         _health_points(grade.score) if grade is not None else None, f"/{HEALTH_FULL}",
          grade.score / 10 if grade is not None else 0, color, icon=icon,
-         spoken=(f"Health, today's grade: {grade.score:.1f} out of 10"
+         spoken=(f"Health, from today's grade: {_health_points(grade.score)} "
+                 f"out of {HEALTH_FULL}"
                  if grade is not None else "Health: nothing logged yet"),
          detail=lambda: _health_detail(db, day, totals, goals, grade, early),
          value_mark="home-grade")
@@ -172,7 +181,7 @@ def _health_detail(db: NutritionDB, day: str, totals: dict, goals: dict, grade,
             to_come = early and label in grade.short
             under = _against(nutrient, totals[nutrient.key], goals[nutrient.key])
             _row(label, under + (" · still to come" if to_come else ""),
-                 f"−{points:.1f}", points / most, theme.MUTED if to_come else theme.WARN)
+                 f"−{_health_points(points)}", points / most, theme.MUTED if to_come else theme.WARN)
         _note("Everything else is in its healthy range." if grade.losses
               else "Everything is in its healthy range.")
     today = date.fromisoformat(day)
@@ -185,7 +194,7 @@ def _health_detail(db: NutritionDB, day: str, totals: dict, goals: dict, grade,
         of_day = planner.day_grade(row, planner.day_goals(goals, row)) if row else None
         week.append((d, None, of_day.score if of_day else None))
     ui.label("Last 7 days").classes("text-sm").style("font-weight:600")
-    _week(week, 10, theme.PRIMARY, lambda v: f"{v:.1f}", "health-week")
+    _week(week, 10, theme.PRIMARY, _health_points, "health-week")
     _link("Open today's totals", f"/today/{day}/insights")
 
 

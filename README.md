@@ -79,7 +79,7 @@ everything else (Trends is there too).
 
 - **Home** — where the app opens. On a phone a round **+** at the bottom right
   adds a food to today, and then Today opens at the new line, with an Undo.
-  At the top two bars: **Health** is today's **day grade** ("so far"
+  At the top two bars: **Health** is today's **day grade** out of 100 ("so far"
   until 20:00, like on Today) and **Stamina** is your watch's **Body Battery**
   as of its last sync (no bar without one). Tap a bar to see what is behind it: which
   nutrients cost points, or what sleep, each activity and the rest of the day

@@ -87,7 +87,8 @@ async def test_a_tap_on_health_shows_what_cost_points(seeded, user: User):
     texts = [e.text for e in detail.descendants() if hasattr(e, "text")]
     for label, points in grade.losses:
         assert label in texts
-        assert f"−{points:.1f}" in texts
+        assert f"−{points * 10:.0f}" in texts
+    assert f"{grade.score * 10:.0f}" in texts           # today in the last seven days
     user.find(marker="bar-health").click()
     await user.should_not_see(marker="health-week")
 
