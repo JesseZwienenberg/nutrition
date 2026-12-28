@@ -17,7 +17,8 @@ from __future__ import annotations
 import statistics
 from datetime import date, timedelta
 
-MIN_DAYS_FOR_A_WEEK = 14      # "1.5 a week" only over at least this many days
+MIN_DAYS_FOR_A_WEEK = 7       # "1.5 a week" only over at least this many days
+SETTLED_DAYS = 28             # under this many the page says it can still change a lot
 TOP = 3                       # sessions per list of records
 HIGH_ZONES = ("zone4_s", "zone5_s")
 
@@ -44,13 +45,17 @@ def counted(workouts: list[dict], since: str, start: str = "") -> list[dict]:
     return [w for w in workouts if w["day"] >= first]
 
 
-def span_days(workouts: list[dict], since: str, start: str, today: date) -> int:
+def span_days(workouts: list[dict], since: str, start: str, today: date,
+              recorded_from: str = "") -> int:
     """How many days the numbers are over: from the later of "Count
-    activities from", the range's start and (when neither is set) his first
-    workout, up to today, both counted. 0 without a workout."""
+    activities from" and the range's start, up to today, both counted. 0
+    without a workout. Without "Count activities from" it is from
+    ``recorded_from`` at the earliest, the day of the first workout the watch
+    ever recorded: before it "not recorded" is not "not done", and those
+    days would make every "a week" too low."""
     if not workouts:
         return 0
-    first = max(since, start) or min(w["day"] for w in workouts)
+    first = max(since or recorded_from, start) or min(w["day"] for w in workouts)
     return max(1, (today - date.fromisoformat(first)).days + 1)
 
 
@@ -117,7 +122,7 @@ def per_sport(workouts: list[dict], days: int, today: date) -> list[dict]:
 
 
 # What the sports are set side by side on: (key in a summary, label, unit).
-MEASURES = [("sessions", "Times", ""), ("avg_seconds", "Duration", ""),
+MEASURES = [("per_week", "Times a week", "a week"), ("avg_seconds", "Duration", ""),
             ("avg_hr", "Heart rate", "bpm"), ("avg_kcal", "Calories", "kcal"),
             ("active_per_min", "Per minute", "kcal/min"), ("avg_load", "Load", "")]
 

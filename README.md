@@ -335,11 +335,11 @@ everything else (Trends is there too).
   none; a change per hour or per 100 kcal is added only when it is a clear one.
   Only food logged with a time on a fully logged day counts, and nights after
   an evening with a drink are left out.
-- **Activities** — every sport your watch recorded. Per sport: how often, the
-  average duration, heart rate and calories, when you last did it, and how you
+- **Activities** — every sport your watch recorded. Per sport: how many
+  times a week on average (with the total next to it), the average duration, heart rate and calories, when you last did it, and how you
   said you felt (the one tap after a workout); for swims also your fastest
   100 m and SWOLF, for runs the distance and pace. **Side by side** sets the
-  sports next to each other on one number you pick: times, duration, heart
+  sports next to each other on one number you pick: times a week, duration, heart
   rate, calories, calories a minute (without the resting burn the watch counts
   inside a workout, so sports compare fairly) or training load. **Sessions
   that stand out**: where you felt strongest, the hardest by training load,
@@ -364,8 +364,9 @@ everything else (Trends is there too).
   **Every session** lists them all, with a cross to take one out. Pick 30
   days, 90 days, a year or everything at the top. The numbers count from the
   day under "Count activities from" in Settings; earlier sessions stay in the
-  list as "not counted". "A week" is only said once the period has 14 days,
-  and an average of one session says so. It shows and does not judge.
+  list as "not counted". "A week" is only said once the period has 7 days
+  (until 28 days the page adds that it can still change a lot), and it never
+  counts days from before the watch's first workout. An average of one session says so. It shows and does not judge.
 - **Alcohol** — kept out of the way of everything else: grams and glasses
   over time, drinking days, alcohol-free streaks, by weekday, and which
   drinks it came from. **The night after** compares your watch's night with

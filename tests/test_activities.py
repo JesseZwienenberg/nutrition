@@ -49,6 +49,10 @@ def test_what_counts_and_over_how_many_days():
     assert activities.span_days(rows[1:], "2026-12-22", "", TODAY) == 3
     assert activities.span_days(rows[1:], "2026-12-22", "2026-11-25", TODAY) == 3
     assert activities.span_days(rows, "", "2026-11-25", TODAY) == 30
+    # days before the watch's first workout never thin out "a week"
+    assert activities.span_days(rows, "", "2026-11-25", TODAY, "2026-12-19") == 6
+    assert activities.span_days(rows[2:], "", "2026-12-23", TODAY, "2026-12-19") == 2
+    assert activities.span_days(rows, "2026-12-01", "", TODAY, "2026-12-19") == 24
     assert activities.span_days([], "2026-12-22", "", TODAY) == 0
     assert activities.range_start(30, TODAY) == "2026-11-25"
     assert activities.range_start(None, TODAY) == ""
@@ -70,9 +74,9 @@ def test_a_sport_in_numbers():
     assert (s["last"], s["days_since"]) == ("2026-12-23", 1)
 
 
-def test_nothing_per_week_before_two_weeks_and_none_for_what_is_not_known():
+def test_nothing_per_week_before_a_week_and_none_for_what_is_not_known():
     s = activities.summary([workout(1, "2026-12-24 10:00:00", avg_hr=None, kcal=None)],
-                           13, TODAY)
+                           6, TODAY)
     assert s["per_week"] is None
     assert (s["avg_hr"], s["avg_kcal"], s["active_per_min"], s["avg_load"],
             s["avg_rating"]) == (None,) * 5
@@ -193,7 +197,7 @@ async def test_the_page_with_a_week_of_sport(db, user: User):
     a_week(db)
     await user.open("/activities")
     await user.should_see("Over 6 days, from your first recorded workout. How often "
-                          "a week shows after 14 days.")
+                          "a week shows after 7 days.")
     for text in ("Per sport", "Side by side", "Sessions that stand out", "Every session",
                  "Lap swimming", "Padel", "Running",
                  "Distance 14.1 km · Pace 5:19 /km · felt 4.0 of 5 (1 time asked)",
@@ -202,8 +206,23 @@ async def test_the_page_with_a_week_of_sport(db, user: User):
                  "Felt: 4 · Better than usual", "felt 4 of 5", "load 96", "181 bpm"):
         await user.should_see(text)
     sports = activities.per_sport(db.all_workouts(), 6, clock.today())
-    assert page.often(sports[0]) == "2 times"                 # too early for "a week"
-    assert page.often({**sports[0], "per_week": 1.5}) == "1.5 a week"
+    assert page.often(sports[0]) == ("2", "times", "")        # too early for "a week"
+    assert page.often({**sports[0], "per_week": 1.5}) == ("1.5", "a week", "2 times in all")
+    assert page.often({**sports[0], "per_week": 0.02})[0] == "<0.1"
+
+
+async def test_how_often_a_week_comes_first_and_the_total_beside_it(
+        db, user: User, monkeypatch):
+    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 27, 20, 0))
+    a_week(db)                                               # 4 sessions in 9 days
+    await user.open("/activities")
+    for text in ("Sessions a week", "3.1", "1.6", "2 times in all", "1 time in all",
+                 "How many times a week on average, and how many times in all.",
+                 "Over 9 days, from your first recorded workout. That is short for an "
+                 "average: how often a week can still change a lot."):
+        await user.should_see(text)
+    user.find(marker="range-30").click()                     # still the watch's 9 days
+    await user.should_see("Over 9 days, from your first recorded workout.")
 
 
 async def test_side_by_side_follows_the_measure(db, user: User):
@@ -222,7 +241,7 @@ async def test_numbers_follow_the_day_activities_count_from_and_the_list_does_no
     settings.set_text(db, "activities_from", "2026-12-22")
     await user.open("/activities")
     await user.should_see("Over 3 days, from Tue 22 Dec: the day activities count "
-                          "from (Settings). How often a week shows after 14 days.")
+                          "from (Settings). How often a week shows after 7 days.")
     await user.should_see("Sat 19 Dec · 09:42 · 50 min · avg 125 bpm · not counted")
     await user.should_not_see("Fastest 100 m 1:47")          # no numbers of the swim
 
