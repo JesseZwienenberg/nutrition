@@ -344,6 +344,10 @@ everything else (Trends is there too).
   inside a workout, so sports compare fairly) or training load. **Sessions
   that stand out**: where you felt strongest, the hardest by training load,
   the longest, the highest heart rate and the most time in zones 4 and 5.
+  In the list of every session, a small **New record** tag marks the longest and the
+  hardest of a sport and a swim's fastest 100 m, once there are three earlier sessions
+  to beat (after a week it says Record; it goes when it is beaten). A swim also shows
+  the gap between its fastest 100 m and your best before it, like "−0:03".
   **The night after** sets your sleep, Garmin's sleep score, overnight HRV and
   resting heart rate after a day with a sport (pick one; padel too) against
   the nights after a rest day, and the nights after training that ended less

@@ -74,6 +74,8 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **Health** (25 December; the tab where Trends was, which is under More now): do the five numbers match what their own pages say, and is hopping between the pages with the row at the top handy, or do you miss something?
 
+- [ ] **New record** on Activities (built 28 December): right sessions, and does the gap on a swim match Garmin Connect?
+
 ### Weight
 
 - [ ] **Scale jumps** on the Weight page: does the change since your last weigh-in look right, is "the day before against your usual" what you remember of that day, and do the mornings after a salty or a big day come out heavier?

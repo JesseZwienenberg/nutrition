@@ -20,6 +20,7 @@ from datetime import date, timedelta
 MIN_DAYS_FOR_A_WEEK = 7       # "1.5 a week" only over at least this many days
 SETTLED_DAYS = 28             # under this many the page says it can still change a lot
 TOP = 3                       # sessions per list of records
+MIN_BEFORE_RECORD = 3         # earlier sessions of a sport a record has to beat
 HIGH_ZONES = ("zone4_s", "zone5_s")
 
 
@@ -164,6 +165,54 @@ def records(workouts: list[dict]) -> dict[str, list[dict]]:
         "high_zone": top(high_seconds, [w for w in workouts if high_seconds(w)]),
     }
     return {name: rows for name, rows in lists.items() if rows}
+
+
+# What a session can be the best of its sport in: (key, word, whether less is better).
+BESTS = [("duration_s", "longest", False), ("training_load", "hardest", False),
+         ("fastest_100_s", "fastest 100 m", True)]
+
+
+def best_of_sport(workouts: list[dict]) -> dict[int, list[str]]:
+    """The sessions that hold a record of their own sport, by ``activity_id``:
+    "longest", "hardest" (Garmin's training load), and for swims "fastest 100 m".
+    Only a session that beat at least ``MIN_BEFORE_RECORD`` earlier ones holds one
+    (a first session is not a record), a tie stays with the earlier, and a record
+    that is beaten is gone."""
+    by_sport: dict[str, list[dict]] = {}
+    for workout in sorted(workouts, key=lambda w: w["start_local"]):
+        by_sport.setdefault(sport_of(workout), []).append(workout)
+    out: dict[int, list[str]] = {}
+    for rows in by_sport.values():
+        for key, word, less in BESTS:
+            known = [w for w in rows if w.get(key)]
+            if not known:
+                continue
+            best = (min if less else max)(known, key=lambda w: w[key])  # the first of equals
+            if known.index(best) >= MIN_BEFORE_RECORD:
+                out.setdefault(best["activity_id"], []).append(word)
+    return out
+
+
+def splits(workouts: list[dict]) -> dict[int, float | None]:
+    """Per swim with a fastest 100 m, by ``activity_id``: the seconds between it
+    and the best of the swims before it, as a speedrun shows its splits: below 0
+    is faster than ever, None for the first."""
+    out: dict[int, float | None] = {}
+    best: dict[str, float] = {}
+    for w in sorted(workouts, key=lambda w: w["start_local"]):
+        now = w.get("fastest_100_s")
+        if "swim" not in sport_of(w) or not now:
+            continue
+        before = best.get(sport_of(w))
+        # whole seconds, as they are shown: 1:47 next to 1:44 is 0:03
+        out[w["activity_id"]] = None if before is None else round(now) - round(before)
+        best[sport_of(w)] = now if before is None else min(before, now)
+    return out
+
+
+def split_text(gap: float) -> str:
+    """ "−0:03", "+0:05" or "±0:00"."""
+    return ("−" if gap < 0 else "+" if gap > 0 else "±") + clock_time(abs(gap))
 
 
 def clock_time(seconds: float) -> str:
