@@ -23,6 +23,7 @@ to be checked on the phone adds its item here, not under its own section.
 ### Home
 
 - [ ] **Health and stamina bars** (built 26 December): does Stamina match Body Battery in Garmin Connect, and do the rows behind a tap fit the day you had?
+- [ ] **The hit on the health bar** (built 28 December): log something that lowers the grade, go back to Home, and see the lost piece drain once.
 
 ### Backups
 

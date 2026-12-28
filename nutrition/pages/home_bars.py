@@ -9,6 +9,7 @@ bar at all.
 """
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import date, timedelta
 
@@ -23,6 +24,25 @@ from ..nutrients import DISPLAY_NUTRIENTS
 from ..ui import day_is_early, fmt, grade_look, workout_duration, workout_name
 
 HEALTH_FULL = 100
+# The hit, as in a fighting game: health went down since this browser last
+# showed it, so the piece that went stays, pale, for a moment and then drains.
+# What was shown last is kept in the browser; a new day starts without a hit.
+_HIT = """((day, now) => {
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem('ph-health-seen') || 'null'); } catch (e) {}
+  const play = () => {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', play);
+    try { localStorage.setItem('ph-health-seen', JSON.stringify({day: day, points: now})); } catch (e) {}
+    const piece = document.querySelector('.ph-hit');
+    if (!piece || !last || last.day !== day || !(last.points > now)) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    piece.animate([{width: (last.points - now) + '%'}, {width: '0%'}],
+                  {duration: 600, delay: 700, easing: 'ease-in', fill: 'backwards'});
+  };
+  document.addEventListener('visibilitychange', play);
+  play();
+})"""
 WEEK_BAR = 52               # px: the height of a full bar in the last seven days
 
 
@@ -39,9 +59,10 @@ def render(db: NutritionDB, day: str, totals: dict, goals: dict) -> None:
 
 def _bar(key: str, name: str, value: str | None, unit: str, share: float, color: str,
          *, icon: Callable[[], None], spoken: str, detail: Callable[[], None],
-         value_mark: str) -> None:
+         value_mark: str, hit: bool = False) -> None:
     """One bar with its heading; the heading is a button that opens
-    ``detail``, drawn at the first tap."""
+    ``detail``, drawn at the first tap. ``hit``: with the (empty) piece
+    that ``_HIT`` drains."""
     with ui.element("div").style("padding:6px 0 14px;min-width:0"):
         with ui.element("button").classes("ph-bar-head").props(
                 f'type=button aria-expanded=false aria-label="{spoken}"').mark(
@@ -59,6 +80,11 @@ def _bar(key: str, name: str, value: str | None, unit: str, share: float, color:
             ui.element("div").style(
                 f"height:16px;width:{max(0.0, min(1.0, share)) * 100:.0f}%;"
                 f"background:{color}")
+            if hit:
+                ui.element("div").classes("ph-hit").style(
+                    f"position:absolute;top:0;bottom:0;width:0;"
+                    f"left:{max(0.0, min(1.0, share)) * 100:.0f}%;"
+                    f"background:{theme.rgba(color, .45)}")
             for n in range(1, 10):          # ten segments
                 ui.element("div").style(
                     f"position:absolute;top:0;bottom:0;left:{n * 10}%;width:2px;"
@@ -156,7 +182,9 @@ def _health(db: NutritionDB, day: str, totals: dict, goals: dict) -> None:
                  f"out of {HEALTH_FULL}"
                  if grade is not None else "Health: nothing logged yet"),
          detail=lambda: _health_detail(db, day, totals, goals, grade, early),
-         value_mark="home-grade")
+         value_mark="home-grade", hit=grade is not None)
+    if grade is not None:
+        ui.run_javascript(f"{_HIT}({json.dumps(day)}, {_health_points(grade.score)})")
 
 
 def _against(nutrient, value: float, goal: dict) -> str:

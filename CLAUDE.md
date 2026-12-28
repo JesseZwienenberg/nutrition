@@ -99,6 +99,8 @@ nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + 
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
 nutrition/core/signin.py online only: a service worker (static/signin-sw.js) every page is loaded through: Google's
                          "Error code 11" page -> Home again (at once, after 2 s, after 5 s), then a page saying what it saw
+nutrition/tips.py        the tips on the pause screen (/paused): facts from TrendData, worked out by Home, kept in
+                         the browser and picked there, so that pausing never asks the database   pure
 nutrition/core/timing.py timing logs (setting timing_logs, Settings -> Diagnostics): page, chat,
                          slow queries, new connections, blocked event loop; one 'timing ...' line each
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
@@ -381,7 +383,9 @@ What the tests are:
   `garmin.battery_details` reads it into `garmin_days.bb_*` and `bb_events`, and
   `stamina.parts` makes rows that add up from the level at midnight to the latest one
   (what the events don't explain is "Rest of the day"). Today without a level is "–",
-  never yesterday's; no level in seven days is no bar. The page costs one query more
+  never yesterday's; no level in seven days is no bar.
+  **The hit (28 December):** `home_bars._HIT` keeps the health last shown in the
+  browser (`ph-health-seen`) and drains the lost piece once; no query, no hit on a new day. The page costs one query more
   (`db.battery_days`); what a tap opens is asked at the first tap. Tests:
   `tests/test_home_bars.py`.
 - **Navigation** is `theme._NAV` (top bar on wide screens), `theme._TABS` and `_MORE`

@@ -23,6 +23,7 @@ import os
 from fastapi.responses import HTMLResponse
 from nicegui import Client, app, ui
 
+from nutrition import tips
 from nutrition.core import theme
 
 PAUSED_PATH = "/paused"
@@ -154,19 +155,24 @@ def paused_html(next_url: str) -> str:
   @media (prefers-color-scheme: dark) {{ body {{ background: #18181b; color: #f4f4f5; }} }}
   main {{ text-align: center; padding: 24px; }}
   h1 {{ font-size: 22px; margin: 0 0 8px; }}
-  p {{ margin: 0 0 20px; opacity: .7; }}
-  a {{ display: inline-block; padding: 12px 28px; border-radius: 999px; background: #18181b;
-       color: #fff; text-decoration: none; font-weight: 600; }}
-  @media (prefers-color-scheme: dark) {{ a {{ background: #f4f4f5; color: #18181b; }} }}
+  p {{ margin: 0 auto; max-width: 340px; opacity: .7; line-height: 1.5; }}
+  a {{ display: inline-block; padding: 12px 28px; margin-bottom: 28px; color: inherit;
+       text-decoration: none; font-weight: 600; animation: wait 2.4s ease-in-out infinite; }}
+  @keyframes wait {{ 50% {{ opacity: .35; }} }}
+  @media (prefers-reduced-motion: reduce) {{ a {{ animation: none; }} }}
+  .touch {{ display: none; }}
+  @media (pointer: coarse) {{ .touch {{ display: inline; }} .keys {{ display: none; }} }}
 </style>
 </head>
 <body>
 <main>
   <h1>Paused</h1>
-  <p>This tab was idle, so it took a break.</p>
-  <a id="continue" href="{href}">Continue</a>
+  <a id="continue" href="{href}"><span class="keys">Press any key to continue</span><span
+     class="touch">Tap to continue</span></a>
+  <p id="tip">This tab was idle, so it took a break.</p>
 </main>
 <script>
+  {tips.SHOW_SCRIPT}
   function go() {{ location.replace(document.getElementById('continue').getAttribute('href')); }}
   document.body.addEventListener('click', go);
   document.addEventListener('keydown', go);
