@@ -399,6 +399,18 @@ html.ph-offline #ph-offline {{ display:flex; position:fixed; inset:0; z-index:10
 /* a box brought to the top of the screen when it gets the focus (ui.to_top_on_focus) */
 .ph-to-top {{ scroll-margin-top:8px; }}
 
+/* the clock under a time box (ui.time_input): as wide as its card, a low header */
+.ph-clock.q-time {{ width:100%; min-width:0; max-width:300px; margin:4px auto 0;
+  background:transparent; }}
+.ph-clock.q-time:not(.hidden) {{ display:flex; }}   /* inline-flex does not centre */
+.ph-clock .q-time__header {{ background:transparent; color:var(--ph-primary);
+  padding:4px; min-height:0; }}
+.ph-clock .q-time__header-label {{ font-size:26px; }}
+.ph-clock .q-time__main {{ min-width:0; }}
+.ph-clock .q-time__content {{ padding:4px; }}
+.ph-clock .q-time__container-child {{ background:var(--ph-track); }}
+.ph-clock .q-time__clock-position--active {{ color:var(--ph-on-primary); }}
+
 /* "Removed ... Undo" (ui.undo_bar): inverted colours, above the tab bar; a click on
    it (not on Undo) closes it */
 .ph-undo {{ cursor:pointer; position:fixed; left:50%; transform:translateX(-50%); bottom:24px;

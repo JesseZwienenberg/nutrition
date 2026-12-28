@@ -1681,6 +1681,78 @@ def room_below():
     return ui.column().classes("w-full gap-5").style("min-height:100vh")
 
 
+_HOUR_ALONE = """(e) => {
+  const face = e.currentTarget;
+  setTimeout(() => {
+    const shown = /^(\\d\\d?):--$/.exec(
+      (face.querySelector('.q-time__header-label')?.textContent || '').trim());
+    if (shown) emit(shown[1].padStart(2, '0') + ':00');
+  }, 0);
+}"""
+
+
+def time_input(label: str, value: str | None, *, hint: str = ""):
+    """A box for a time of day ("HH:MM", "" for none) with a clock that folds
+    out under it, in the page. Not ``type=time``: on a phone that opens the
+    browser's own clock over the page, which keeps what is picked to itself
+    until its "Set" is tapped, so a tap on the Save next to it only closed the
+    clock and the time was lost (28 December). Here every tap on the clock is
+    in the box at once. A computer can still type; ``inputmode=none`` keeps a
+    phone's keyboard away."""
+    with ui.row().classes("items-center gap-3 w-full no-wrap"):
+        box = ui.input(label, value=value or "").props(
+            'outlined dense clearable stack-label mask="##:##" inputmode=none '
+            'placeholder="--:--" autocomplete=off input-class=ph-num').style(
+            "flex:0 0 172px")
+        if hint:
+            ui.label(hint).classes("ph-muted text-xs")
+    clock_face = ui.time(value=value or None).props(
+        "format24h flat").classes("ph-clock")
+    clock_face.set_visibility(False)
+
+    def picked(e) -> None:
+        if e.value:
+            box.value = e.value
+
+    def typed(e) -> None:
+        if not e.value or _whole_time(e.value):
+            clock_face.value = e.value or None
+
+    def show(visible: bool) -> None:
+        clock_face.set_visibility(visible)
+        if visible:          # what is under it (Save) stays in sight
+            ui.run_javascript(
+                "setTimeout(() => {"
+                f" const last = getHtmlElement({clock_face.id})?.parentElement"
+                "?.lastElementChild; if (!last) return;"
+                " last.style.scrollMarginBottom = '20px';"
+                " last.scrollIntoView({block: 'end', behavior: 'smooth'}); }, 60)")
+
+    def hour_picked(e) -> None:
+        if not clock_face.value and _whole_time(str(e.args)):
+            clock_face.value = e.args
+
+    clock_face.on_value_change(picked)
+    # An empty clock says nothing until it has the minutes too: "19:--" and then
+    # Save would lose the hour. So the hour alone is that hour, on the hour.
+    for event in ("click", "touchend"):
+        clock_face.on(event, hour_picked, js_handler=_HOUR_ALONE)
+    box.on_value_change(typed)
+    box.on("click", lambda: show(True))
+    with box.add_slot("append"):
+        ui.button(icon="schedule", on_click=lambda: show(not clock_face.visible)).props(
+            'flat round dense size=sm color=dark aria-label="Clock"')
+    return box
+
+
+def _whole_time(value: str) -> bool:
+    """Whether ``value`` is a time typed to its end: "21:3" is not one yet."""
+    try:
+        return _db.clean_time(value) == value
+    except ValueError:
+        return False
+
+
 def macro_line(row: dict) -> str:
     return (f'{fmt(row["energy_kcal"], "kcal")} kcal · '
             f'P {fmt(row["protein_g"], "g")} · C {fmt(row["carbs_g"], "g")} · '

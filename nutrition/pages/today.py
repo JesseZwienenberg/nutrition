@@ -2427,8 +2427,11 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
             if time_input is not None:
                 try:
                     eaten_at = clean_time(time_input.value)
+                    if eaten_at and eaten_at != time_input.value:   # "21:3"
+                        raise ValueError(time_input.value)
                 except ValueError:
-                    ui.notify("That is not a time of day", type="warning")
+                    ui.notify("That is not a time of day (like 09:30)",
+                              type="warning")
                     return
             if state["customize"]:
                 sync_comps(state["refs"])
@@ -2480,13 +2483,10 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
         # empty for anything added afterwards. Not for planned entries.
         time_input = None
         if not row.get("planned"):
-            with ui.row().classes("items-center gap-3 w-full no-wrap").style(
-                    "margin-top:12px"):
-                time_input = ui.input("Eaten at", value=row.get("eaten_at") or "").props(
-                    "type=time outlined dense clearable stack-label").style(
-                    "flex:0 1 170px").mark("entry-time")
-                ui.label("for the when-you-eat chart on Patterns").classes(
-                    "ph-muted text-xs")
+            ui.element("div").style("height:12px")
+            time_input = ui_.time_input(
+                "Eaten at", row.get("eaten_at"),
+                hint="for the when-you-eat chart on Patterns").mark("entry-time")
 
         with ui.row().classes("justify-between w-full no-wrap gap-2").style(
                 "margin-top:14px"):
