@@ -101,8 +101,9 @@ nutrition/core/db.py     Database wrapper (engine, ?-placeholders, dict rows) + 
 nutrition/core/idle.py   online only (IDLE_MINUTES): idle tab -> /paused; lost connection -> reload
 nutrition/core/signin.py online only: a service worker (static/signin-sw.js) every page is loaded through: Google's
                          "Error code 11" page -> Home again (at once, after 2 s, after 5 s), then a page saying what it saw
-nutrition/tips.py        the tips on the pause screen (/paused): facts from TrendData, worked out by Home, kept in
-                         the browser and picked there, so that pausing never asks the database   pure
+nutrition/tips.py        the tips on the pause screen (/paused) and the "Respawning…" card over a page that loads
+                         again: facts from TrendData, worked out by Home, kept in
+                         the browser and picked there, so that neither asks the server anything   pure
 nutrition/core/timing.py timing logs (setting timing_logs, Settings -> Diagnostics): page, chat,
                          slow queries, new connections, blocked event loop; one 'timing ...' line each
 nutrition/core/theme.py  palette, CSS (ph- classes), page_shell, cards, buttons
@@ -1289,8 +1290,9 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   buttons count portions; the grams follow).
 - **A lost connection covers the page** (`theme._CONNECTION_SCRIPT`, `#ph-offline`), and
   a tab that was hidden for more than 15 s reconnects on purpose when it comes back,
-  because a phone can drop the socket without the page noticing. NiceGUI's own
-  "Connection lost" note is hidden. That is the only place that reconnects.
+  because a phone can drop the socket without the page noticing. While a page
+  loads again (`phReloading`) it says "Respawning…" with one tip (`tips.PICK`; Jesse, 28
+  December). NiceGUI's own "Connection lost" note is hidden. That is the only place that reconnects.
 - **Back from the background, online** (`core/idle.py`, 24 December; Jesse was quicker
   closing and reopening the app). A page that slept longer than the server can have kept
   it (`gone_after_ms`) loads again at once; one away for over a minute gets 4 s to
