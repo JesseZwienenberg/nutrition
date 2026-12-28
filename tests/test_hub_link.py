@@ -42,5 +42,6 @@ async def test_without_hub_url_the_address_is_worked_out_in_the_browser(db, user
     ran = []
     monkeypatch.setattr(ui, "run_javascript", lambda code, *a, **k: ran.append(code))
     await user.open("/")
+    ran.clear()                             # Home runs scripts of its own
     user.find(marker="hub-link").click()
     assert ran == [theme._hub_script("8000")]

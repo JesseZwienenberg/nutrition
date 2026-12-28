@@ -7,7 +7,8 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import autobackup, clock, day_notes, experiments, garmin_sync, planner, review
+from .. import (autobackup, clock, day_notes, experiments, garmin_sync, planner, review,
+                tips)
 from .. import ui as ui_
 from ..db import NutritionDB, price_per_100g, today_iso, variation_label
 from ..nutrients import BY_KEY, DISPLAY_NUTRIENTS
@@ -479,6 +480,7 @@ def _trends_preview(db: NutritionDB) -> None:
     average line) above a strip of day-grade squares — a mini calendar.
     Full days only (ending yesterday), same as Trends."""
     td = TrendData.load(db)
+    ui.run_javascript(tips.keep_script(tips.tips(td)))      # for the pause screen
     if td.empty:
         ui.label("Trends appear after your first full day").classes(
             "ph-muted text-sm").style("margin-top:10px")

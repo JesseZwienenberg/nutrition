@@ -83,7 +83,8 @@ everything else (Trends is there too).
   until 20:00, like on Today) and **Stamina** is your watch's **Body Battery**
   as of its last sync (no bar without one). Tap a bar to see what is behind it: which
   nutrients cost points, or what sleep, each activity and the rest of the day
-  did, and the last seven days of either. Below them live, clickable panels:
+  did, and the last seven days of either. When Health went down since you last
+  looked, the piece you lost stays pale for a moment and then drains. Below them live, clickable panels:
   the **calorie ring** opens today's log (beside it the calories left; under it
   protein, carbs and fat),
   the **trends card** opens Trends and **This week vs last week** compares calories, protein, sugar and fiber (both right under Today), the **food-photo mosaic** opens your
@@ -1228,8 +1229,9 @@ The one-time setup is described in the hub repo: `deploy/GO_ONLINE.md`.
 
 Online, the app starts with `python -m nutrition.serve`. That is the same app
 plus one safeguard: a tab left alone for 20 minutes (`IDLE_MINUTES`) moves to a
-small "Paused" page, so a forgotten tab doesn't keep the server running. One
-tap, or coming back to the tab, brings you back. On your PC nothing changes: `run.bat` works as before.
+small "Paused" page, so a forgotten tab doesn't keep the server running. Any
+key, a tap, or coming back to the tab brings you back, and meanwhile it shows a
+tip from your own log, as a game's loading screen would. On your PC nothing changes: `run.bat` works as before.
 
 Now and then Google's sign-in trips while it renews itself ("There was a problem
 with your request … Error code 11"). A small script the app leaves in your browser
