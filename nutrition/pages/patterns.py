@@ -23,6 +23,8 @@ from ..ui import (fmt, food_thumb, grade_band, jitter, pie_responsive,
 _RANGES = [(7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "1 year"),
           (None, "All time")]
 _LIMIT = 10  # rows shown in the most-eaten leaderboard
+# What "Most eaten" counts, and so what it ranks by.
+_MEASURES = {"times": "Times", "grams": "Grams", "portions": "Portions"}
 
 # Same validated categorical palette as the per-day Insights breakdown —
 # fixed order, never cycled; a 7th+ contributor folds into "Other".
@@ -87,9 +89,31 @@ def _dedupe_meal_products(counts: list[dict],
     return result
 
 
+def _most_eaten(foods: list[dict], measure: str) -> list[dict]:
+    """The top of the leaderboard by ``measure`` (a key of ``_MEASURES``).
+    ``foods`` come ordered by times, which settles a tie. ``portions`` is
+    added to each: its grams in the food's own portion (None without one)."""
+    rows = [{**f, "portions": f["grams"] / f["serving_grams"]
+             if f["serving_grams"] else None} for f in foods]
+    return sorted(rows, key=lambda f: -(f[measure] or 0))[:_LIMIT]
+
+
+def _amount_eaten(food: dict, measure: str) -> tuple[str, str]:
+    """(number, small print) of one row: ("12×", ""), ("1,430", "g"), or the
+    portions with what one weighs, ("5.7", "× 250 g")."""
+    if measure == "times":
+        return f'{food["times"]}×', ""
+    if measure == "grams":
+        return fmt(food["grams"], "g"), "g"
+    if food["portions"] is None:
+        return "–", ""
+    return fmt(food["portions"], ""), f'× {fmt(food["serving_grams"], "g")} g'
+
+
 def render(db: NutritionDB) -> None:
     state = {"days": None, "nutrient": "protein_g", "dist_nutrient": "protein_g",
-             "start": "", "end": "", "by_product": True, "group_variations": True}
+             "start": "", "end": "", "by_product": True, "group_variations": True,
+             "measure": "times", "eaten": []}
     goals = db.goals()
     any_goals = any(g["enabled"] for g in goals.values())
 
@@ -105,6 +129,8 @@ def render(db: NutritionDB) -> None:
         ui.label("Most eaten").classes("ph-display text-xl").style(
             "margin-top:22px")
         with theme.card(pad=16, cls="w-full"):
+            measure_row = ui.element("div").classes("ph-seg ph-seg-full").props(
+                'role="group" aria-label="Count by"').style("margin-bottom:8px")
             leaderboard_holder = ui.column().classes("w-full gap-0")
 
         ui.label("Average vs. thresholds").classes(
@@ -202,11 +228,31 @@ def render(db: NutritionDB) -> None:
                                 ui.label(h.text).classes("text-sm").style(
                                     "line-height:1.4")
 
+        def load_leaderboard() -> None:
+            state["eaten"] = _dedupe_meal_products(
+                db.consumption_counts(state["start"], state["end"]),
+                db.meal_component_pairs())
+            draw_leaderboard()
+
+        def pick_measure(measure: str) -> None:
+            state["measure"] = measure
+            draw_measures()
+            draw_leaderboard()
+
+        def draw_measures() -> None:
+            measure_row.clear()
+            with measure_row:
+                for key, label in _MEASURES.items():
+                    on = key == state["measure"]
+                    ui.button(label, color=None,
+                              on_click=lambda k=key: pick_measure(k)).props(
+                        f'flat no-caps dense aria-pressed={"true" if on else "false"}'
+                        ).classes("ph-seg-btn" + (" on" if on else "")).mark(
+                        f"eaten-{key}")
+
         def draw_leaderboard() -> None:
             leaderboard_holder.clear()
-            counts = _dedupe_meal_products(
-                db.consumption_counts(state["start"], state["end"]),
-                db.meal_component_pairs())[:_LIMIT]
+            counts = _most_eaten(state["eaten"], state["measure"])
             with leaderboard_holder:
                 if not counts:
                     ui.label("Nothing logged in this range yet.").classes(
@@ -232,14 +278,17 @@ def render(db: NutritionDB) -> None:
                                 "text-sm font-medium").style(
                                 "max-width:100%;overflow:hidden;"
                                 "text-overflow:ellipsis;white-space:nowrap")
-                            if f["is_meal"]:
-                                ui.label("Meal").classes("ph-muted text-xs")
-                        ui.label(f'{f["times"]}×').classes(
-                            "ph-num text-sm font-semibold").style(
-                            f"color:{theme.PRIMARY};flex:0 0 auto")
-                        ui.label(_relative_day(f["last_day"])).classes(
-                            "ph-muted text-xs").style(
-                            "width:84px;flex:0 0 auto;text-align:right")
+                            when = _relative_day(f["last_day"])
+                            ui.label(f"Meal · {when}" if f["is_meal"] else when
+                                     ).classes("ph-muted text-xs")
+                        number, unit = _amount_eaten(f, state["measure"])
+                        with ui.row().classes("items-baseline no-wrap").style(
+                                "gap:4px;flex:0 0 auto;white-space:nowrap"):
+                            ui.label(number).classes(
+                                "ph-num text-sm font-semibold").style(
+                                f"color:{theme.PRIMARY}").mark("eaten-amount")
+                            if unit:
+                                ui.label(unit).classes("ph-muted text-xs")
 
         def draw_avg_thresholds() -> None:
             avg_holder.clear()
@@ -783,7 +832,7 @@ def render(db: NutritionDB) -> None:
             state["start"], state["end"] = start, end
             draw_stats()
             draw_highlights()
-            draw_leaderboard()
+            load_leaderboard()
             draw_avg_thresholds()
             draw_distribution()
             draw_records()
@@ -806,6 +855,7 @@ def render(db: NutritionDB) -> None:
         with range_row:
             range_picker(_RANGES, state["days"],
                          lambda d: (state.update(days=d), draw_all()))
+        draw_measures()
         draw_nutrient_list()
         draw_dist_nutrient_list()
         draw_all()

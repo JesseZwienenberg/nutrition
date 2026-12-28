@@ -2365,11 +2365,13 @@ class NutritionDB:
         return {"current": current, "best": best}
 
     def consumption_counts(self, start: str, end: str) -> list[dict]:
-        """[{id, name, group_name, image_path, is_meal, times, last_day}, ...]
+        """[{id, name, group_name, image_path, is_meal, serving_grams, times,
+        grams, last_day}, ...]
         of every food effectively eaten in a day range (inclusive),
         most-eaten first. ``times`` counts distinct days, not entries — eating
         a food several times in one day still only counts as one "time
-        eaten" that day.
+        eaten" that day. ``grams`` is everything eaten of it in the range
+        (the same as ``food_consumption_grams``).
 
         Mirrors ``food_log_stats``'s notion of "effectively eaten" but for
         every food at once: a log entry always counts for its own food (a
@@ -2381,41 +2383,49 @@ class NutritionDB:
             f"""WITH override_present AS (
                     SELECT DISTINCT entry_id FROM log_entry_components
                 ),
+                recipe_total AS (
+                    SELECT meal_id, SUM(grams) AS grams FROM meal_components
+                    GROUP BY meal_id
+                ),
                 effective AS (
-                    SELECT e.id AS entry_id, e.food_id AS product_id
+                    SELECT e.id AS entry_id, e.food_id AS product_id, e.grams AS grams
                     FROM log_entries e
                     WHERE e.day BETWEEN ? AND ? AND e.planned = 0
 
                     UNION ALL
 
-                    SELECT e.id, mc.food_id
+                    SELECT e.id, mc.food_id, e.grams * mc.grams / rt.grams
                     FROM log_entries e
                     JOIN foods f ON f.id = e.food_id AND f.is_meal = 1
                     LEFT JOIN override_present op ON op.entry_id = e.id
                     JOIN meal_components mc
                          ON mc.meal_id = e.food_id AND mc.grams > 0
+                    JOIN recipe_total rt ON rt.meal_id = mc.meal_id
                     WHERE op.entry_id IS NULL AND e.day BETWEEN ? AND ?
                           AND e.planned = 0
 
                     UNION ALL
 
-                    SELECT e.id, lec.food_id
+                    SELECT e.id, lec.food_id, lec.grams
                     FROM log_entries e
                     JOIN log_entry_components lec ON lec.entry_id = e.id
                     WHERE lec.grams > 0 AND e.day BETWEEN ? AND ?
                           AND e.planned = 0
                 )
-                SELECT f.id, f.name, f.image_path, f.is_meal, p.name AS group_name,
-                       COUNT(DISTINCT e2.day) AS times, MAX(e2.day) AS last_day
+                SELECT f.id, f.name, f.image_path, f.is_meal, f.serving_grams,
+                       p.name AS group_name, COUNT(DISTINCT e2.day) AS times,
+                       SUM(eff.grams) AS grams, MAX(e2.day) AS last_day
                 FROM effective eff
                 JOIN foods v ON v.id = eff.product_id
                 JOIN foods f ON f.id = COALESCE(v.version_of, v.id)
                 LEFT JOIN products p ON p.id = f.group_id
                 JOIN log_entries e2 ON e2.id = eff.entry_id
                 WHERE f.archived = 0
-                GROUP BY f.id, f.name, f.image_path, f.is_meal, p.name
+                GROUP BY f.id, f.name, f.image_path, f.is_meal, f.serving_grams, p.name
                 ORDER BY f.id""",
             (start, end, start, end, start, end))
+        for r in rows:
+            r["grams"] = round(r["grams"] or 0.0, 1)
         rows.sort(key=lambda r: (-r["times"], _nocase(r["name"])))
         return rows
 

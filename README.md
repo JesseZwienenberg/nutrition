@@ -214,8 +214,8 @@ everything else (Trends is there too).
     most of a nutrient, week by week.
 
   Click any day or food in a chart to open it.
-- **Patterns** — your habits zoomed out: most eaten, averages against your
-  thresholds, what comes from where. **When you eat** shows calories by
+- **Patterns** — your habits zoomed out: most eaten (by times, grams or
+  portions), averages against your thresholds, what comes from where. **When you eat** shows calories by
   hour of the day, your first and last bite and your eating window, once five
   days have times.
 - **Leaderboards** — opens on **What you ate**: the foods that supplied the
