@@ -84,7 +84,12 @@ everything else (Trends is there too).
   as of its last sync (no bar without one). Tap a bar to see what is behind it: which
   nutrients cost points, or what sleep, each activity and the rest of the day
   did, and the last seven days of either. When Health went down since you last
-  looked, the piece you lost stays pale for a moment and then drains. Below them live, clickable panels:
+  looked, the piece you lost stays pale for a moment and then drains. Under Stamina, small labels say
+  what of last night is still with you: **Short night** (under 6 h 30), **Good
+  night** (a sleep score of 80 or more), **Late last bite** (within 2 hours of
+  sleep), **Late training** (within 4 hours) or **Drinks**. Tap one to see what it
+  usually does to your stamina and sleep, from your own days; it gets an arrow up or
+  down only when your own days clearly show one. Below them live, clickable panels:
   the **calorie ring** opens today's log (beside it the calories left; under it
   protein, carbs and fat),
   the **trends card** opens Trends and **This week vs last week** compares calories, protein, sugar and fiber (both right under Today), the **food-photo mosaic** opens your

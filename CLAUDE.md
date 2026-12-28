@@ -82,6 +82,8 @@ nutrition/activities.py  the Activities page's sums: per sport, side by side, se
 nutrition/nightafter.py  the night after a sport, and after late against early training: groups, intervals  pure
 nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
 nutrition/stamina.py     Garmin's Body Battery as rows that add up, for Home's stamina bar  pure
+nutrition/buffs.py       what of last night is with him today (short night, late last bite, …) and what it
+                         usually does to his stamina, for the labels under Home's stamina bar  pure
 nutrition/monthly.py     the month in review: a month's facts against the month before, and the
                          check that every number in the review is one of them        uses db, no UI
 nutrition/sevendays.py   the last seven days against the 30 before: averages, higher/lower/as usual  pure
@@ -385,7 +387,13 @@ What the tests are:
   (what the events don't explain is "Rest of the day"). Today without a level is "–",
   never yesterday's; no level in seven days is no bar.
   **The hit (28 December):** `home_bars._HIT` keeps the health last shown in the
-  browser (`ph-health-seen`) and drains the lost piece once; no query, no hit on a new day. The page costs one query more
+  browser (`ph-health-seen`) and drains the lost piece once; no query, no hit on a new day.
+  **Buffs and debuffs (28 December)** under stamina: `buffs.active` (pure; six more
+  queries, one when last night is not in yet) says what of last night is with him and
+  compares his days after it with the others (`nightafter.compare`). Buff or debuff is
+  never the app's opinion: `Effect.direction` is his own stamina, clearly different, on
+  `MIN_FOR_ARROW` days a side. A new one is an entry in `_EFFECTS` and an icon in
+  `home_bars.EFFECT_ICONS`. Tests: `tests/test_buffs.py`. The page costs one query more
   (`db.battery_days`); what a tap opens is asked at the first tap. Tests:
   `tests/test_home_bars.py`.
 - **Navigation** is `theme._NAV` (top bar on wide screens), `theme._TABS` and `_MORE`
