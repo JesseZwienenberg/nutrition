@@ -1241,7 +1241,8 @@ Online, the app starts with `python -m nutrition.serve`. That is the same app
 plus one safeguard: a tab left alone for 20 minutes (`IDLE_MINUTES`) moves to a
 small "Paused" page, so a forgotten tab doesn't keep the server running. Any
 key, a tap, or coming back to the tab brings you back, and meanwhile it shows a
-tip from your own log, as a game's loading screen would. On your PC nothing changes: `run.bat` works as before.
+tip from your own log, as a game's loading screen would. Such a tip also shows
+while a page loads again after you were away ("Respawning…"). On your PC nothing changes: `run.bat` works as before.
 
 Now and then Google's sign-in trips while it renews itself ("There was a problem
 with your request … Error code 11"). A small script the app leaves in your browser

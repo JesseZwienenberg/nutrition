@@ -1,9 +1,10 @@
-"""The tips on the pause screen (``/paused``), like those on a game's loading
+"""The tips on the pause screen (``/paused``) and on the card over a page that is
+loading again (``theme._CONNECTION_SCRIPT``), like those on a game's loading
 screen, but each one a fact from his own log. Pure.
 
 Home works them out from the ``TrendData`` it has loaded anyway and leaves them
-in the browser (``STORE``); the pause screen picks one there. So pausing asks
-the database nothing, which is what the pause is for.
+in the browser (``STORE``); those screens pick one there. So neither asks the
+server anything, and the tip costs the loading no time.
 
 A tip can be read days after it was written, so each says over which days it is
 or names its date, and none says "now" or "in a row". Like every average in the
@@ -30,7 +31,7 @@ NUTRIENT_OFF = .25
 GRADE_OFF = .5
 OFTEN = .5                    # out of range on this share of the days
 STEADY = .8                   # in range on this share
-KEEP_DAYS = 14                # the pause screen shows none older than this
+KEEP_DAYS = 14                # none older than this is shown
 
 _WEEKDAYS = ["Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays",
              "Saturdays", "Sundays"]
@@ -127,14 +128,19 @@ def keep_script(found: list[str]) -> str:
     return f"try {{ localStorage.setItem('{STORE}', {json.dumps(kept)}); }} catch (e) {{}}"
 
 
-# Puts one of the kept tips in the element ``#tip``, which holds something else
-# to read when there is none.
-SHOW_SCRIPT = f"""(function () {{
+# One of the kept tips as a JavaScript expression; "" when there is none.
+PICK = f"""(function () {{
   try {{
     var kept = JSON.parse(localStorage.getItem('{STORE}') || 'null');
     var tips = kept && Array.isArray(kept.tips) ? kept.tips : [];
-    if (!tips.length || !(Date.now() - Date.parse(kept.day) < {KEEP_DAYS} * 86400000)) return;
-    document.getElementById('tip').textContent =
-      'Tip: ' + tips[Math.floor(Math.random() * tips.length)];
-  }} catch (e) {{}}
+    if (!tips.length || !(Date.now() - Date.parse(kept.day) < {KEEP_DAYS} * 86400000)) return '';
+    return 'Tip: ' + tips[Math.floor(Math.random() * tips.length)];
+  }} catch (e) {{ return ''; }}
+}})()"""
+
+# Puts one in the element ``#tip``, which holds something else to read when
+# there is none.
+SHOW_SCRIPT = f"""(function () {{
+  var tip = {PICK};
+  if (tip) document.getElementById('tip').textContent = tip;
 }})();"""

@@ -27,6 +27,8 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **Buffs and debuffs** under Stamina (built 28 December): do the labels fit the night you had? The limits are in `buffs.py`, `foodsleep.py` and `nightafter.py`. Most comparisons say "too early to tell" until there are more nights.
 
+- [ ] **"Respawning…"** with a tip (built 28 December): come back to the app after a quarter of an hour. Is there time to read the tip?
+
 ### Backups
 
 - [ ] **Automatic backup** (built 25 December): make the bucket once (README.md, Backups), tap Settings → Backup → Back up now, and see the file in the Google Cloud console. Then put one back on your PC once, to know that it works.

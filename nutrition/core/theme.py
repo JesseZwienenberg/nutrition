@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from nicegui import ui
 
 from .. import logo as _logo
+from .. import tips as _tips
 
 # --- palette -----------------------------------------------------------------
 # Two palettes, light and dark. The neutral colours below (ink, paper, surface,
@@ -610,11 +611,13 @@ def _device_scheme() -> str | None:
 # and longer, and one that was under way when the phone froze the page can hang
 # for 20 s, so that one is dropped (disconnect) and a new one started. The
 # server keeps a page for NUTRITION_RECONNECT_SECONDS; after that the reconnect
-# ends in a reload, or core/idle.py reloads at once (phReloading).
-_CONNECTION_SCRIPT = """<script>
+# ends in a reload, or core/idle.py reloads at once (phReloading). While it loads
+# again the card is a game's loading screen: "Respawning…" with one of the tips
+# kept in the browser (tips.py). One tip per card: show() runs four times a second.
+_CONNECTION_SCRIPT = ("""<script>
 (function () {
   var HIDDEN_CHECK_MS = 15000, SHOW_AFTER_MS = 700;
-  var hiddenAt = 0, lostAt = 0, cover = null;
+  var hiddenAt = 0, lostAt = 0, cover = null, tip = null;
   function state() {
     if (navigator.onLine === false) return 'offline';
     var s = window.socket;
@@ -633,12 +636,13 @@ _CONNECTION_SCRIPT = """<script>
       document.body.appendChild(cover);
     }
     var loading = window.phReloading && now !== 'offline';
+    if (loading && tip === null) tip = __TIP__;
     cover.querySelector('.material-icons').textContent = loading ? 'refresh' : 'cloud_off';
     cover.querySelector('b').textContent = now === 'offline' ? 'No internet'
-      : loading ? 'Loading again' : 'Not connected';
+      : loading ? 'Respawning…' : 'Not connected';
     cover.querySelector('.ph-offline-text').textContent = now === 'offline'
       ? 'Waiting for your connection to come back.'
-      : loading ? 'You were away for a while. One moment…' : 'Trying to reconnect…';
+      : loading ? tip || 'You were away for a while. One moment…' : 'Trying to reconnect…';
     document.documentElement.classList.add('ph-offline');
   }
   function check() {
@@ -668,7 +672,7 @@ _CONNECTION_SCRIPT = """<script>
     check();
   });
 })();
-</script>"""
+</script>""").replace("__TIP__", _tips.PICK)
 
 _SCHEME_SCRIPT = """<script>
 (function () {{

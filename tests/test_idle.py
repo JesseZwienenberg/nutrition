@@ -160,6 +160,37 @@ def test_back_from_the_background(steps, expected):
     assert (done[:1] if "wait(21 * 60000)" in steps else done) == expected   # the fake page never leaves
 
 
+CARD = """
+const parts = {}, part = (s) => parts[s] = parts[s] || {addEventListener() {}};
+document.createElement = () => ({setAttribute() {}, querySelector: part});
+const kept = %s;
+globalThis.localStorage = {getItem: () => kept && JSON.stringify(
+  {day: new Date(now).toISOString().slice(0, 10), tips: kept})};
+const card = () => out.push([parts.b.textContent, parts['.ph-offline-text'].textContent]);
+"""
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+@pytest.mark.parametrize("kept, says", [
+    ('["one", "two", "three", "four", "five", "six"]', r"Tip: (one|two|three|four|five|six)"),
+    ("null", "You were away for a while. One moment…"),       # Home was never open here
+])
+def test_loading_again_is_a_loading_screen(kept, says):
+    first, *later = [x for x in _run(
+        CARD % kept + "hide(); sleep(30 * 60000); show(); wait(1000); card();"
+        + "wait(250); card();" * 12) if x != "reload"]
+    assert first[0] == "Respawning…" and re.fullmatch(says, first[1])
+    assert later == [first] * 12                              # the same tip while it loads
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+def test_a_lost_connection_is_still_called_that():
+    said = _run(CARD % '["a tip"]' + "window.socket.connected = false; wait(1500); card();"
+                "navigator.onLine = false; wait(500); card();")
+    assert said == [["Not connected", "Trying to reconnect…"],
+                    ["No internet", "Waiting for your connection to come back."]]
+
+
 def test_the_sleep_that_counts_follows_the_server():
     assert idle.gone_after_ms(120) == 324_000
     assert "ran > 324000;" in idle.script(20)
