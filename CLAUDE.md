@@ -1291,8 +1291,8 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
 - **A lost connection covers the page** (`theme._CONNECTION_SCRIPT`, `#ph-offline`), and
   a tab that was hidden for more than 15 s reconnects on purpose when it comes back,
   because a phone can drop the socket without the page noticing. While a page
-  loads again (`phReloading`) it says "Respawning…" with one tip (`tips.PICK`; Jesse, 28
-  December). NiceGUI's own "Connection lost" note is hidden. That is the only place that reconnects.
+  loads again (`phReloading`) it says "Respawning…" with one line from his log (`tips.PICK`;
+  a fact, so no "Tip:" before it; Jesse, 28 December). NiceGUI's own "Connection lost" note is hidden. That is the only place that reconnects.
 - **Back from the background, online** (`core/idle.py`, 24 December; Jesse was quicker
   closing and reopening the app). A page that slept longer than the server can have kept
   it (`gone_after_ms`) loads again at once; one away for over a minute gets 4 s to

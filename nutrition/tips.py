@@ -9,6 +9,9 @@ server anything, and the tip costs the loading no time.
 A tip can be read days after it was written, so each says over which days it is
 or names its date, and none says "now" or "in a row". Like every average in the
 app they are of fully logged days, up to yesterday.
+
+They are shown without "Tip:" before them, because they are facts and not advice
+(Jesse, 28 December). A line that does say what to do may carry it in its text.
 """
 from __future__ import annotations
 
@@ -70,7 +73,7 @@ def tips(td: TrendData) -> list[str]:
                           td.last_day)
     if len(days) < MIN_DAYS:
         return []
-    over = f"in the last {LOOK_BACK_DAYS} days"
+    over = f"In the last {LOOK_BACK_DAYS} days"
     out = []
 
     found = _furthest(td, "energy_kcal", days)
@@ -114,7 +117,7 @@ def tips(td: TrendData) -> list[str]:
     if td.grades:
         day = max(td.grades, key=lambda d: (td.grades[d], d))
         when = date.fromisoformat(day)
-        out.append(f"your high score is {td.grades[day]:.1f}, set on "
+        out.append(f"Your high score is {td.grades[day]:.1f}, set on "
                    f"{when.day} {when:%B %Y}.")
     return out
 
@@ -134,7 +137,7 @@ PICK = f"""(function () {{
     var kept = JSON.parse(localStorage.getItem('{STORE}') || 'null');
     var tips = kept && Array.isArray(kept.tips) ? kept.tips : [];
     if (!tips.length || !(Date.now() - Date.parse(kept.day) < {KEEP_DAYS} * 86400000)) return '';
-    return 'Tip: ' + tips[Math.floor(Math.random() * tips.length)];
+    return tips[Math.floor(Math.random() * tips.length)];
   }} catch (e) {{ return ''; }}
 }})()"""
 
