@@ -22,7 +22,7 @@ PAGE = ("https://www.jumbo.com/producten/"
 PHOTO = ("https://www.jumbo.com/dam-images/fit-in/360x360/Products/"
          "04032026_1772590310005_208912_STK_07622210410900_H1N1_s03.png")
 NAME = "Liga Evergreen Krenten 6x2 biscuits 225 g"
-SHOP_NAME = "Liga Evergreen Krenten 6x2 biscuits"      # as the card then calls it
+SHOP_NAME = "Evergreen Krenten 6x2 biscuits"      # as the card then calls it
 PRICE = "Prijs: € 2,89\n\n289\n\n€ 12,84 per kilo\n\n12,84/kilo"
 TABLE = """| Voedingswaarden             |  | Per 100 g  | Per 100 g, %ADH | Per 38 g   |
 | --------------------------- | --- | ---------- | --------------- | ---------- |
@@ -259,7 +259,7 @@ async def test_without_the_page_the_card_has_what_the_chat_read(seeded, trouble)
     reply = await chat.ask(db, [], ASKED, client=Scripted(
         found(per_100g=READ, values_from="web", price=2.89, price_grams=225), trouble))
     item, = reply.proposal["items"]
-    assert "image" not in item and item["name"] == "Liga Evergreen krentenbiscuits"
+    assert "image" not in item and item["name"] == "Evergreen krentenbiscuits"
     assert (item["new"]["brand"], item["new"]["price"]) == ("Liga", 2.89)
     assert item["kcal_per_100"] == 400 and chat_actions.source_text(item) == (
         "values from jumbo.com (read by Claude) · € 2.89 for 225 g")

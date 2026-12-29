@@ -38,7 +38,7 @@ from urllib.parse import urlparse
 
 from . import chat_photos, clock
 from .db import NutritionDB, _nocase, today_iso, variation_label
-from .importer import CORE_KEYS, LABEL_KEYS, unsaid
+from .importer import CORE_KEYS, LABEL_KEYS, own_name, unsaid
 from .nutrients import BY_KEY, NUTRIENT_KEYS, salt_and_sodium
 from .shops import SHOPS, shop_of
 
@@ -108,11 +108,18 @@ LABEL_BARCODE = {"type": "string",
                                 "note of search_products says so): the same product's "
                                 "barcode at Open Food Facts, for its label values."}
 
-OWN_NAME = ("Without the shop or the package size: 'Liga Evergreen krentenbiscuits', "
-            "never '… (Jumbo)' or '… 225 g'.")
+OWN_NAME = ("What it is, without its brand (that goes in brand), the shop or the "
+            "package size: 'Kiwi gold', never 'Zespri Kiwi gold'; 'Evergreen "
+            "krentenbiscuits', never '… (Jumbo)' or '… 225 g'.")
 BRAND = {"type": "string",
          "description": "The brand on its package, if it has one (Liga, Calvé). The "
                         "shop's name only when it is the shop's own brand."}
+BRAND_IS_NAME = {"type": "boolean",
+                 "description": "true only when the brand is what this product is "
+                                "called, so it has no other name: Coca-Cola Zero, Red "
+                                "Bull, Snickers, Hertog Jan Pils. The name then keeps "
+                                "it. Not for a kiwi of Zespri or a yoghurt of Arla: "
+                                "the app takes the brand out of those names."}
 
 VARIATION_OF = {"type": "integer",
                 "description": "When this new food is another kind of one of his "
@@ -122,6 +129,17 @@ VARIATION_OF = {"type": "integer",
                                "of it, or in his_products). The card then offers to "
                                "save it as a variation of that product. Leave it out "
                                "when none of his products is the same kind of thing."}
+VARIATION_OF_FOOD = {"type": "integer",
+                     "description": "The same, when what it is another kind of is not a "
+                                    "product but one food in his library (a hit of "
+                                    "search_foods without variation_of: his 'Kiwi' when "
+                                    "this is a gold kiwi): that food's food_id. The card "
+                                    "then offers one product that holds both. Give "
+                                    "product_name with it. Not for a dish that only has "
+                                    "that food in it (a kiwi smoothie)."}
+PRODUCT_NAME = {"type": "string",
+                "description": "With variation_of_food: the general name that covers "
+                               "both, in his language ('Kiwi', 'Pindakaas')."}
 
 NOTE = {"type": "string",
         "description": "One or two short lines for him, in the language he writes "
@@ -272,6 +290,7 @@ PROPOSE_LOG = {
                                                       "in his library. " + OWN_NAME},
                               "brand": {**BRAND, "description": "Only with name. "
                                                  + BRAND["description"]},
+                              "brand_is_name": BRAND_IS_NAME,
                               "description": {
                                   "type": "string",
                                   "description": "Only with name: what it is, what "
@@ -315,7 +334,9 @@ PROPOSE_LOG = {
                               "photo_number": PHOTO_NUMBER,
                               "variation_of": {**VARIATION_OF,
                                                "description": "Only with name. "
-                                               + VARIATION_OF["description"]}},
+                                               + VARIATION_OF["description"]},
+                              "variation_of_food": VARIATION_OF_FOOD,
+                              "product_name": PRODUCT_NAME},
                           "required": ["grams"]}},
         },
         "required": ["items"],
@@ -381,7 +402,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                             "photo_number": photo_number(item.get("photo_number")),
                             "pieces": _pieces(item.get("pieces")),
                             "whole_g": _amount(item.get("whole_g")),
-                            "variation_of": item.get("variation_of")}, grams))
+                            **_kind_of(item)}, grams))
             continue
         name = without_shop(str(item.get("name") or "").strip())
         if not name:
@@ -405,10 +426,13 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                             **_by_the_piece(item)}, grams))
             continue
         brand = str(item.get("brand") or "").strip()[:MAX_NAME]
-        same = _same_name(library, name, "") or _same_name(library, name, brand)
+        said, name = name, _without_brand(name, item)
+        same = _same_name(library, said, "") or _same_name(library, name, brand)
         if same:
             return {"error": f"there is already a food called {variation_label(same)!r} "
-                             f"(id {same['id']}) in his library; use its food_id"}
+                             f"(id {same['id']}) in his library; use its food_id"
+                             + _OTHER_BRAND.format(id=same["id"], brand=brand)
+                             * bool(brand and not same["brand"])}
         same = _same_product(library, item)
         if same:
             return {"error": f"he has that very product in his library as "
@@ -454,7 +478,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                         "pieces": _pieces(item.get("pieces")),
                         "whole_g": _amount(item.get("whole_g")),
                         **_by_the_piece(item),
-                        "variation_of": item.get("variation_of")},
+                        **_kind_of(item)},
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
@@ -504,10 +528,10 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                                price_grams=round(food["price_grams"], 1))
             # the shop's photo is its picture
             out[-1].update({k: food[k] for k in ("brand", "shop", "image") if food.get(k)})
-            if food.get("variation_of") is not None:
+            if any(_kind_of(food).values()):
                 if library is None:
                     library = db.foods(include_variations=True)
-                out[-1].update(variation_of(library, food["variation_of"]))
+                out[-1].update(variation_of(library, **_kind_of(food)))
             if given:                  # values from him, a label or a page: as they are
                 out[-1].update(new={**given, "name": label,
                                     "is_estimate": int(food.get("is_estimate", 0)),
@@ -555,22 +579,40 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                          "as_one": bool(arguments.get("as_one")) and len(out) > 1}}
 
 
-def variation_of(library: list[dict], value) -> dict:
-    """``{"variation_of": product id, "variation_product": its name}`` when
-    ``value`` is one of his products of foods (not meals), else ``{}``. Only
-    a suggestion that his tap decides on, so a wrong one is left out rather
-    than sent back."""
-    if isinstance(value, bool):
-        return {}
+def _kind_of(item: dict) -> dict:
+    """What a call says a new food is another kind of."""
+    return {k: item.get(k) for k in ("variation_of", "variation_of_food", "product_name")}
+
+
+def _id(value) -> int | None:
     try:
-        wanted = int(value)
+        return None if isinstance(value, bool) else int(value)
     except (TypeError, ValueError):
+        return None
+
+
+def variation_of(library: list[dict], variation_of=None, variation_of_food=None,
+                 product_name="") -> dict:
+    """What a new food can become a variation of: ``{"variation_of": product
+    id, "variation_product": its name}`` when the first is one of his
+    products of foods (not meals), or when the food in the second belongs to
+    one. For a food of its own ``{"variation_of_food": its id,
+    "variation_food": its name, "variation_product": a name for the product
+    that will hold both}`` (29 December: a gold kiwi next to his "Kiwi").
+    Else ``{}``: only a suggestion that his tap decides on, so a wrong one is
+    left out rather than sent back."""
+    foods = [f for f in library if not f["is_meal"] and not f.get("archived")]
+    group, food_id = _id(variation_of), _id(variation_of_food)
+    other = next((f for f in foods if food_id is not None and f["id"] == food_id), None)
+    for wanted in (group, other and other.get("group_id")):
+        for f in foods if wanted else []:
+            if f.get("group_id") == wanted and f.get("group_name"):
+                return {"variation_of": wanted, "variation_product": f["group_name"]}
+    if other is None or other.get("group_id"):
         return {}
-    for f in library:
-        if (f.get("group_id") == wanted and f.get("group_name") and not f["is_meal"]
-                and not f.get("archived")):
-            return {"variation_of": wanted, "variation_product": f["group_name"]}
-    return {}
+    return {"variation_of_food": other["id"], "variation_food": other["name"],
+            "variation_product": str(product_name or "").strip()[:MAX_NAME]
+            or other["name"]}
 
 
 def where_from(food: dict) -> dict:
@@ -723,8 +765,10 @@ def drop_added(arguments: dict, added: list[dict]) -> list[str]:
             keep.append(item)
         elif item.get("food_id") is not None and item["food_id"] in had_ids:
             dropped.append(by_id[item["food_id"]])
-        elif item.get("food_id") is None and plain(item.get("name")) in had_names:
-            dropped.append(had_names[plain(item["name"])])
+        elif item.get("food_id") is None and (named := next(
+                (n for n in (plain(item.get("name")), plain(_without_brand(
+                    str(item.get("name") or ""), item))) if n in had_names), None)) is not None:
+            dropped.append(had_names[named])
         else:
             keep.append(item)
     if not dropped or not keep:
@@ -749,7 +793,8 @@ def earlier_food(food: dict) -> dict:
 # values came from and its picture. Not how much he had, nor what he chose.
 _KEPT_ON_CARD = ("name", "description", "new", "kcal_per_100", "values_from", "source",
                  "brand", "shop", "image", "price", "price_grams", "missing", "range_pct",
-                 "estimated_by", "variation_of", "variation_product", "as_variation",
+                 "estimated_by", "variation_of", "variation_of_food", "variation_food",
+                 "variation_product", "as_variation",
                  "photo", "web_photo", "web_box", "no_photo", "image_path")
 
 
@@ -779,7 +824,8 @@ def from_card(items, waiting: dict | None, fresh=lambda item: False) -> str | No
         his = item.get("per_100g") and item.get("values_from") != "web"
         name = _nocase(without_shop(str(item.get("name") or "").strip()))
         source = item.get("source_url") or item.get("barcode") or item.get("label_barcode")
-        line = next((i for i in lines if _nocase(without_shop(i["name"])) == name), None)
+        line = next((i for i in lines if _nocase(without_shop(i["name"])) in (
+            name, _nocase(own_name(name, i.get("brand") or "")))), None)
         if his or source:
             if his or fresh(item):
                 continue
@@ -954,7 +1000,7 @@ def card_note(message: dict) -> str:
     if proposal:
         parts = []
         for item in proposal["items"]:
-            text = f'{item["name"]} {item["grams"]:g} g'
+            text = f'{named(item)} {item["grams"]:g} g'
             if item.get("times", 1) > 1:       # he set it on the card
                 text += f' ({item["times"]} × {item["grams"] / item["times"]:.3g} g)'
             if item.get("food_id"):
@@ -997,10 +1043,11 @@ def card_note(message: dict) -> str:
 def _as_variation(food: dict) -> str:
     """For ``card_note``: the product a new food was offered as a variation
     of, and whether that was switched off."""
-    if not food.get("variation_of"):
+    if not (food.get("variation_of") or food.get("variation_of_food")):
         return ""
     return (f"; offered as a variation of {food.get('variation_product', '')} "
-            f"(variation_of {food['variation_of']})"
+            + (f"(variation_of {food['variation_of']})" if food.get("variation_of") else
+               f"(a new product with variation_of_food {food['variation_of_food']})")
             + ("" if food.get("as_variation", True) else ", he switched that off"))
 
 
@@ -1127,6 +1174,7 @@ PROPOSE_FOOD = {
                      "library, in the language he uses for it (mostly Dutch). "
                      + OWN_NAME},
             "brand": BRAND,
+            "brand_is_name": BRAND_IS_NAME,
             "barcode": {**BARCODE, "description": BARCODE["description"] + " Then no "
                         "per_100g, estimate or price: the app takes them."},
             "label_barcode": LABEL_BARCODE,
@@ -1159,6 +1207,8 @@ PROPOSE_FOOD = {
                                           "photo and the price."},
             "photo_number": PHOTO_NUMBER,
             "variation_of": VARIATION_OF,
+            "variation_of_food": VARIATION_OF_FOOD,
+            "product_name": PRODUCT_NAME,
             "note": NOTE,
         },
         "required": ["name"],
@@ -1175,17 +1225,50 @@ _SHOP_BEHIND = re.compile(
 def without_shop(name: str) -> str:
     """A name without the shop in brackets behind it: "Krentenbiscuits
     (Jumbo)" is "Krentenbiscuits". Where he bought it is not its name, and the
-    model likes to add it. A brand in front ("Jumbo kwark") stays."""
+    model likes to add it. For the brand, see ``_without_brand``."""
     return _SHOP_BEHIND.sub("", name) or name
+
+
+def _without_brand(name: str, food: dict) -> str:
+    """The name of a new food without its brand (``importer.own_name``),
+    whoever put it there: the model, or the shop on its page. Not when the
+    model says that the brand is what the product is called."""
+    if food.get("brand_is_name") is True:
+        return name
+    return own_name(name, str(food.get("brand") or ""))
+
+
+_OTHER_BRAND = (". Only if this is not that same food but another brand's: call again "
+                "with '{brand}' in front of the name and variation_of_food {id}")
+
+
+def named(item: dict) -> str:
+    """A line of a card with the brand of a new food behind its name, which
+    does not hold it."""
+    brand = "" if item.get("food_id") else str(item.get("brand") or (
+        item.get("new") or {}).get("brand") or "")
+    return f'{item["name"]} · {brand}' if brand and _nocase(brand) not in _nocase(
+        item["name"]) else item["name"]
+
+
+def to_estimate(item: dict) -> dict:
+    """A new food as the estimator gets it: with its brand, which is not in
+    its name."""
+    brand, about = str(item.get("brand") or ""), str(item.get("description") or "")
+    if brand and _nocase(brand) not in _nocase(f"{item['name']} {about}"):
+        about = f"{about.rstrip('. ')}. Brand: {brand}" if about else f"Brand: {brand}"
+    return {"name": item["name"], "description": about}
 
 
 def _same_name(library: list[dict], name: str, brand: str) -> dict | None:
     """A library food with this name (or product and variation) and brand;
-    a shop in brackets behind either name makes no difference."""
+    a shop in brackets behind either name makes no difference, nor the brand
+    in the name of the one in his library."""
     wanted = _nocase(without_shop(name))
     for f in library:
         if (wanted in (_nocase(without_shop(f["name"])),
-                       _nocase(without_shop(variation_label(f))))
+                       _nocase(without_shop(variation_label(f))),
+                       _nocase(own_name(without_shop(f["name"]), f["brand"] or "")))
                 and _nocase(brand) == _nocase(f["brand"] or "")):
             return f
     return None
@@ -1278,6 +1361,7 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
     if price and not price_grams:
         return {"error": "give price_grams with the price: how many grams it is for"}
     brand = str(arguments.get("brand") or "").strip()[:MAX_NAME]
+    name = _without_brand(name, arguments)
     library = [] if for_form else db.foods(include_variations=True)
     same = _same_name(library, name, brand) or _same_product(library, arguments)
     if same:
@@ -1291,7 +1375,7 @@ def check_food(db: NutritionDB, arguments: dict, *, for_form: bool = False) -> d
         "price": round(price, 2), "price_grams": round(price_grams, 1) if price else 0,
         **({"source_url": str(arguments["source_url"]).strip()}
            if str(arguments.get("source_url") or "").strip() else {}),
-        **variation_of(library, arguments.get("variation_of")),
+        **variation_of(library, **_kind_of(arguments)),
         **{k: round(v, 3) for k, v in values.items()}}}
 
 

@@ -29,6 +29,7 @@ def values(kcal, protein, carbs, sugar, fat, saturated, fiber, salt, alcohol=0.0
 FOODS = {
     "banaan": ("Banaan", "", 120, "stuk", values(89, 1.1, 23, 12, 0.3, 0.1, 2.6, 0)),
     "appel": ("Appel (Elstar)", "", 150, "stuk", values(54, 0.3, 12, 10.4, 0.2, 0, 2.3, 0)),
+    "kiwi": ("Kiwi", "Zespri", 75, "stuk", values(61, 1.1, 14.7, 9, 0.5, 0, 3, 0)),
     "yoghurt": ("Griekse yoghurt 10%", "AH", 150, "schaaltje",
                 values(120, 3.5, 3.7, 3.7, 10, 6.6, 0, 0.1)),
     "melk": ("Halfvolle melk", "", 250, "glas", values(46, 3.4, 4.7, 4.7, 1.5, 1, 0, 0.1)),

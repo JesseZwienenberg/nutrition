@@ -393,8 +393,8 @@ there, or it is no label: search again), and the price and package size \
 description (what it is, what is in it, how it was made, what the photo \
 shows), and the app has its values estimated by a more capable model; they \
 come back in the tool result. Never give nutrient numbers for it yourself, \
-other than those. Give its brand too when it has one; the shop is never part \
-of its name. The card lets him choose, per food, whether it goes into his \
+other than those. Give its brand too when it has one, as brand and not in \
+the name; the shop is never part of its name either. The card lets him choose, per food, whether it goes into his \
 library or is logged just this once, so do not ask him which. The card says \
 where each food's values come from; you need not repeat it.
 - search_products looks for a shop's products in a list the app keeps, not \
@@ -514,8 +514,10 @@ not, until he saves it.
 - A new food that is another kind of one of his products (another brand, \
 flavour or size: search_foods shows his products as variation_of on their \
 foods and in his_products): give that product's variation_of with it \
-(propose_log item or propose_food), also when he does not ask. The card then \
-offers to save it as a variation; do not ask him. A food already in his \
+(propose_log item or propose_food), also when he does not ask. When it is \
+another kind of one food of his that has no variation_of (a gold kiwi when he \
+has "Kiwi"), give that food's id as variation_of_food, with product_name. The \
+card then offers to save it as a variation; do not ask him. A food already in his \
 library becomes a variation with "Make it a variation of…" on that food's \
 page; you cannot do that for him.
 - The food names in his library are mostly Dutch ("Banaan", "Kwark - Franse \
@@ -1134,8 +1136,7 @@ async def fill_in(db: NutritionDB, card: dict, *, estimator: str, client, questi
 
     async def group(items: list[dict]) -> estimates.Estimate:
         made = await estimates.refine(
-            db, [{"name": i["name"], "description": i["description"],
-                  "grams": i["grams"]} for i in items],
+            db, [{**chat_actions.to_estimate(i), "grams": i["grams"]} for i in items],
             model=estimator, client=client, question=question, photos=photos)
         if made.values is not None:
             for item, values in zip(items, made.values):
@@ -1359,8 +1360,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         elif unknown:
             # their values come from a more capable model
             made = await estimates.refine(
-                db, [{"name": i["name"], "description": i["description"],
-                      "grams": i["grams"]} for i in unknown],
+                db, [{**chat_actions.to_estimate(i), "grams": i["grams"]}
+                     for i in unknown],
                 model=estimator, client=client, question=question, photos=photos)
             extra_in += made.tokens_in
             extra_out += made.tokens_out
@@ -1531,9 +1532,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         # an estimate, not a label: from a more capable model
                         guess = result["proposal"]
                         made = await estimates.refine(
-                            db, [{"name": guess["name"],
-                                  "description": str(arguments.get("description")
-                                                     or guess["brand"] or "")}],
+                            db, [chat_actions.to_estimate({
+                                **guess, "description": arguments.get("description")})],
                             model=estimator, client=client, question=question,
                             photos=photos)
                         extra_in += made.tokens_in
@@ -1545,7 +1545,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         else:
                             kept = {k: guess[k] for k in (
                                 "name", "brand", "price", "price_grams", "source_url",
-                                "image", "shop", "variation_of", "variation_product")
+                                "image", "shop", "variation_of", "variation_of_food",
+                                "variation_food", "variation_product")
                                     if k in guess}
                             if arguments.get("serving_grams"):   # his portion, if he gave one
                                 kept.update(serving_grams=guess["serving_grams"],

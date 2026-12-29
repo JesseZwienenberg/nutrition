@@ -592,6 +592,19 @@ What the tests are:
   opens the food form with that `group_id` (`ask._as_variation`). An existing food
   joins a product only on its own page ("Make it a variation of…", `db.join_product`),
   never through the chat.
+  **Next to a food of its own (29 December):** `variation_of_food` (a food_id, with
+  `product_name`) is for a hit without `variation_of`; for one that is in a product
+  `chat_actions.variation_of` makes it that product. The card has the same switch and a
+  box for the product's name, and after the form's Save `ask._joined` calls
+  `db.join_product`: the one case where his food joins a product through the chat, by
+  his tap.
+  **The brand is not in the name (29 December).** `importer.own_name` takes it out, in
+  `chat_actions.check` and `check_food` (after the shop's page put its name there), and
+  in the form after a scan or Import product; it keeps it when what is left says nothing
+  (`_KIND_ONLY`) and the model can say `brand_is_name`. So a new food's name no longer
+  holds the brand: show it with `chat_actions.named`, hand it to the estimator with
+  `to_estimate`. Names already in his library are never changed. Tests:
+  `tests/test_own_name.py`.
   **Products of supermarkets (16 December).** `shops.SHOPS` has the shops it knows; a new
   one is an entry there (how he names it, its product pages, how it writes prices) and a
   page in `tests/test_shops.py`. When he names one (`shops.named`, in his question or the

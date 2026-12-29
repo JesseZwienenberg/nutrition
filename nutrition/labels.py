@@ -48,8 +48,8 @@ or "sporen" (traces) is 0.
 - For a drink with alcohol, alcohol_g is the ABV (% vol) times 0.789.
 - Leave out any value you cannot read clearly. Never guess a number: a \
 missing value is filled in by hand, a wrong one may not be noticed.
-- name and brand: as printed on the package, if the photo shows them; \
-otherwise leave them out. serving_grams and serving_label: the portion the \
+- name and brand: as printed on the package, if the photo shows them, the \
+brand not in the name; otherwise leave them out. serving_grams and serving_label: the portion the \
 label names ("per portie van 30 g"), if any.
 - Set estimate to false: these are label values.
 - If the photo shows no nutrition table, or it is too blurred to read, do \

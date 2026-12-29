@@ -89,7 +89,7 @@ async def look_up(db: NutritionDB, code: str, *, progress=None, client=None) -> 
     except Exception:  # noqa: BLE001 - a time-out, or anything else
         found = importer.ImportResult(source="off", product_id=code)
         found.warnings.append("Open Food Facts did not answer. Fill it in by hand.")
-    prefill = {"name": found.name, "brand": found.brand, "source": "off",
+    prefill = {"name": importer.own_name(found.name, found.brand), "brand": found.brand, "source": "off",
                "product_id": code, "serving_grams": found.serving_grams or 100, "serving_label": "",
                "image_path": found.image, **found.values}
     if has_label(found.values):
@@ -113,7 +113,7 @@ async def look_up(db: NutritionDB, code: str, *, progress=None, client=None) -> 
     except Exception:  # noqa: BLE001
         shop = importer.ImportResult(source="ah")
         shop.warnings.append("Albert Heijn did not answer in time.")
-    for key, theirs in (("name", shop.name), ("brand", shop.brand),
+    for key, theirs in (("name", importer.own_name(shop.name, shop.brand)), ("brand", shop.brand),
                         ("image_path", shop.image)):
         prefill[key] = prefill[key] or theirs
     extras = _portion_and_price(prefill, shop)

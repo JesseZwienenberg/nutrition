@@ -321,6 +321,13 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   package size there, for a card to log as well as for a new food. The shop
   never goes into a name, and the brand has its own place on the card, whatever
   the values come from. (16 December)
+- **The brand has no place in the name.** "Unless the brand-name is the name of
+  the product of course. But in this case it is just a kiwi gold, from Zespri."
+  The shop's page called it "Zespri Kiwi sungold" and the app copied that. Now the
+  app takes the brand out of every new food's name, whoever put it there, and
+  the card shows it behind the name. It stays when the model says that the brand
+  is what the product is called (`brand_is_name`), or when nothing that says
+  what it is would be left (Coca-Cola Zero). (29 December)
 - **A product of a supermarket costs next to nothing, at any of them.** "It cost
   me 2 cents to add the Jumbo Evergreen (…) I think that's a lot for just a
   single product." Most of that was the paid web search for the product's page.
@@ -691,6 +698,13 @@ chocoladereep willen hebben. Kun je dit voor mij veranderen?"
     of…" (`db.join_product`). It keeps its entries, values and photo; with
     another food of its own, a new product holds both. Not through the chat:
     the chat tells him where to do it.
+  - **29 December, next to a food of its own:** "Kiwi gold" gave a card "Zespri
+    Kiwi sungold", and nothing about his green kiwi. "Maybe it would be nice if
+    it suggested me to add it to the library as a variation of the kiwi green
+    that I already have." His kiwi may be in no product, and the chat could only
+    name a product. Now it can name that food too (`variation_of_food`): same
+    switch, with a box for the name of the product that will hold both; his Save
+    makes it. Bench: `variant-naast-los`, not run yet.
   - Bench: `variant` (he asks) is no longer a gap; `variant-vanzelf` (he
     doesn't ask) is new. Both right on Fast (18 December, $0.006).
 

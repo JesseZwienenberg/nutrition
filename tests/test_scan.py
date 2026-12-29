@@ -69,7 +69,7 @@ async def test_values_at_open_food_facts_get_ahs_portion_and_price(db, monkeypat
     got = await scan.look_up(db, CODE, client=client)
     p = got.prefill
     assert (p["serving_grams"], p["price"], p["price_grams"]) == (6, 1.59, 200)
-    assert (p["name"], p["energy_kcal"]) == ("AH Lange vingers", 399)   # not AH's
+    assert (p["name"], p["energy_kcal"]) == ("Lange vingers", 399)   # not AH's
     assert (p["source"], p["product_id"]) == ("off", CODE)
     assert fake.asked == [] and client.sent == [] and not got.estimate  # no label needed
     assert got.notes == [("From Albert Heijn: portion (6 g) and price (€1.59 for 200 g).",

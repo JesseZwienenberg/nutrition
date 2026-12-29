@@ -695,6 +695,6 @@ async def test_into_my_library_keeps_all_of_it(seeded, listed, user, monkeypatch
     await user.should_see("Check the new food")
     user.find(marker="food-save").click()
     await user.should_see(marker="ask-add")
-    food, = [f for f in db.foods() if f["name"] == "Arla Skyr naturel"]
+    food, = [f for f in db.foods() if f["name"] == "Skyr naturel"]
     assert (food["brand"], food["price"], food["price_grams"]) == ("Arla", 1.99, 450)
     assert (food["energy_kcal"], food["source"]) == (61, "off")

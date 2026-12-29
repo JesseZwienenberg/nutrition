@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -655,6 +656,44 @@ def shop_name(title: str) -> str:
     size behind it ("Turks brood 500g" is "Turks brood")."""
     name = " ".join((title or "").split())
     return (_SIZE_BEHIND.sub("", name) or name)[:120]
+
+
+# What is left of a name without its brand must say what the food is: "Zero" of
+# "Coca-Cola Zero" does not, and neither does "Melk" of a chocolate bar.
+_KIND_ONLY = frozenset(
+    "zero sugar free suikervrij light lite max diet regular original originals origineel "
+    "classic classics naturel natural melk milk puur dark wit white extra mild ultra energy "
+    "pils pilsener bier beer drink the de het no geen cherry lemon lime vanille vanilla mini maxi xl".split())
+_SHORT_BRANDS = {"ah": "albert heijn", "albert heijn": "ah"}
+
+
+def _folded(text: str) -> str:
+    """``text`` in lower case without accents, letter for letter as long."""
+    plain = (unicodedata.normalize("NFKD", c)[0].lower()[:1] or c for c in text)
+    return "".join("'" if c in "\u2018\u2019`\u00b4" else c for c in plain)
+
+
+def own_name(name: str, brand: str) -> str:
+    """A food's name without its brand in front or behind: "Zespri Kiwi
+    sungold" of Zespri is "Kiwi sungold" (Jesse, 29 December: the brand has a
+    place of its own). It stays when the food would have no name of its own
+    left: "Snickers", "Coca-Cola Zero"."""
+    name = " ".join((name or "").split())
+    folded = _folded(name)
+    brands = {_folded(" ".join(b.split())) for b in [brand or "", *(brand or "").split(",")]}
+    brands |= {_SHORT_BRANDS[b] for b in brands if b in _SHORT_BRANDS}
+    for known in sorted((b for b in brands if len(b) > 1), key=len, reverse=True):
+        words = re.escape(known)
+        front = re.match(rf"{words}[\u00ae\u2122]?(?:\s*[:,|\u00b7]\s*|\s+(?:[-\u2013]\s+)?)", folded)
+        behind = re.search(rf"(?:\s*[,|\u00b7(\[]\s*|\s+(?:[-\u2013]\s+)?)(?:(?:van|by)\s+)?"
+                           rf"{words}[\u00ae\u2122]?\s*[)\]]?$", folded)
+        rest = (name[front.end():] if front else name[:behind.start()] if behind else "").strip()
+        left = re.findall(r"[a-z]+", _folded(rest))
+        if (not left or all(w in _KIND_ONLY for w in left)
+                or re.match(r"(?:&|\+|en\b|and\b|van\b|met\b)", _folded(rest))):
+            continue
+        return rest[0].upper() + rest[1:] if name[0].isupper() else rest
+    return name
 
 
 def shop_page(url: str) -> dict:
