@@ -72,6 +72,8 @@ nutrition/logo.py        the logo: three hearts, the last half full, mint on the
                          the header badge (theme.logo). scripts/make_icons.py draws static/'s icons
                          from it: change the logo there, run the script, commit the PNGs   pure
 nutrition/garmin.py      Garmin's Personal API: key -> token, four endpoints, what is read from a record  no DB, no UI
+nutrition/fit.py         an activity file (FIT) as the watch wrote it, own fields of watch apps included; everything not asked for is stepped over   pure
+nutrition/reps.py        the reps his own watch app RepCounter saves in that file (rep_pace, total_reps, average_rep_pace)   pure
 nutrition/garmin_sync.py the watch's records fetched and stored: when, from which day, the state  uses db, no UI
 nutrition/findings.py    the watch against food and training as plain data, for the chat and the Pattern card  uses db, no UI
 nutrition/health.py      a line with the number of the moment per health page, for Health and Home   pure

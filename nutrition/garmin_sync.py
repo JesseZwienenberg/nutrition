@@ -31,7 +31,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from . import clock, garmin, settings
+from . import clock, fit, garmin, reps, settings
 from .db import NutritionDB
 
 SYNC_EVERY_SECONDS = 60 * 60
@@ -337,6 +337,50 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
         return "failed" if state["error"] else "ok"
     finally:
         _running.release()
+
+
+CHECK_FILES = 3           # activity files the check below asks for
+
+
+def _may_have_reps(workout: dict) -> bool:
+    """RepCounter records a "generic" sport, which Garmin calls "other"."""
+    return (workout["type_key"] or "other") == "other" \
+        or "repcounter" in (workout["name"] or "").lower().replace(" ", "")
+
+
+def check_reps(db: NutritionDB) -> list[str]:
+    """Do the reps RepCounter saves on the watch come through Garmin's API?
+    Asks for the files of the latest ``CHECK_FILES`` workouts that may be
+    from it and says per workout what is in them. Stores nothing, never
+    raises; blocks while it fetches."""
+    found = [w for w in db.all_workouts() if _may_have_reps(w)][-CHECK_FILES:]
+    if not found:
+        return ["No workout of the type \"other\" is stored yet. Save one with "
+                "RepCounter, let the watch sync, tap Sync now and try again."]
+    return [f"{w['name'] or 'No name'} ({w['type_key'] or 'no type'}), "
+            f"{(w['start_local'] or w['day'])[:16]}: {_reps_in(w['activity_id'])}"
+            for w in reversed(found)]
+
+
+def _reps_in(activity_id: int) -> str:
+    try:
+        packed = garmin.activity_file(activity_id)
+        file = fit.read(fit.unzip(packed))
+    except (garmin.GarminError, fit.FitError) as problem:
+        return str(problem)
+    except Exception as problem:  # noqa: BLE001 - a check must never break a page
+        print(f"[nutrition] rep check failed: {problem!r}")
+        return f"The check stopped on an error of the app ({type(problem).__name__})."
+    size = f"File of {len(packed) / 1000:,.0f} kB."
+    got = reps.of_file(file)
+    if got is None:
+        named = ", ".join(file.custom)
+        return f"no reps. {size} " + (f"Custom fields named in it: {named}." if named
+                                      else "No custom fields in it.")
+    moving = sum(1 for _, pace in got.pace if pace)
+    return (f"{'no total' if got.total is None else got.total} reps, average "
+            f"{'not there' if got.average is None else got.average} a minute, "
+            f"{len(got.pace)} pace points ({moving} above 0). {size}")
 
 
 def _brief(state: dict) -> dict:
