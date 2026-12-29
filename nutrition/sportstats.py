@@ -218,7 +218,32 @@ class Summary:
     average: float
     low: tuple[dict, float]             # the first session at that end
     high: tuple[dict, float]
-    latest: tuple[dict, float]
+
+
+def ends(s: Summary) -> list[tuple[str, dict, float]]:
+    """The highest and the lowest as (word, workout, value), in that order, but
+    the fastest first where a lower number is the faster one; [] when they read
+    the same."""
+    m = s.measure
+    if show(m, s.low[1]) == show(m, s.high[1]):
+        return []
+    out = [(m.high, *s.high), (m.low, *s.low)]
+    return out[::-1] if m.low == "Fastest" else out
+
+
+SESSION = ("duration", "kcal", "active_per_min")
+
+
+def groups(sport: str, found: list[Summary]) -> list[tuple[str, list[Summary]]]:
+    """The measures in groups with a title: the sport's own, the session, and
+    heart and effort; an empty group is left out."""
+    common = {m.key for m in COMMON}
+    own = "Your reps" if sport == REPCOUNTER else "Your swim" if "swim" in sport else "On the way"
+    out = [(own, [s for s in found if s.measure.key not in common]),
+           ("The session", [s for s in found if s.measure.key in SESSION]),
+           ("Heart and effort", [s for s in found if s.measure.key in common
+                                 and s.measure.key not in SESSION])]
+    return [(title, rows) for title, rows in out if rows]
 
 
 def summaries(sport: str, workouts: list[dict]) -> list[Summary]:
@@ -230,7 +255,7 @@ def summaries(sport: str, workouts: list[dict]) -> list[Summary]:
         if known:
             out.append(Summary(measure, len(known), average(measure, known),
                                min(known, key=lambda p: p[1]),
-                               max(known, key=lambda p: p[1]), known[-1]))
+                               max(known, key=lambda p: p[1])))
     return out
 
 

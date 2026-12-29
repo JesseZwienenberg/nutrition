@@ -107,40 +107,54 @@ def _over(sport: str, rows: list[dict]) -> None:
     _small(text).style("margin-left:4px").mark("sport-over")
 
 
+def _short(day: str, today: date) -> str:
+    """A day that fits in a tile: "Today", "15 Dec", "15 Dec 2025"."""
+    d = date.fromisoformat(day)
+    return "Today" if d == today else (
+        f"{d.day} {d:%b}" + (f" {d.year}" if d.year != today.year else ""))
+
+
+def _tile(sport: str, s: sportstats.Summary, count: int, today: date) -> None:
+    m = s.measure
+    with ui.element("div").classes("ph-card").style("padding:12px 13px;min-width:0").mark(
+            f"number-{m.key}"):
+        _small(m.label)
+        with ui.row().classes("items-baseline no-wrap").style("gap:4px;margin-top:3px"):
+            ui.label(sportstats.show(m, s.average)).classes("ph-num").style(
+                f"font-size:22px;line-height:1.25;font-weight:600;color:{theme.PRIMARY};"
+                "white-space:nowrap")
+            if m.unit:
+                _small(m.unit).style("white-space:nowrap")
+        if s.sessions < count and sport != activities.REPCOUNTER:
+            _small(f"over {_n(s.sessions, 'session')}")
+        ends = sportstats.ends(s)
+        if ends:
+            ui.element("div").style(f"height:1px;background:{theme.LINE};margin:8px 0 5px")
+        for word, workout, value in ends:
+            with ui.element("div").classes("w-full").style(
+                    "display:flex;flex-wrap:wrap;justify-content:space-between;"
+                    "align-items:baseline;gap:0 6px;margin-top:2px"):
+                _small(word)
+                with ui.row().classes("items-baseline no-wrap").style(
+                        "gap:5px;margin-left:auto"):
+                    ui.label(sportstats.show(m, value)).classes("ph-num text-xs").style(
+                        "white-space:nowrap")
+                    _small(_short(workout["day"], today)).style(
+                        "font-size:11px;white-space:nowrap")
+
+
 def _numbers(sport: str, found: list[sportstats.Summary], rows: list[dict], today: date) -> None:
-    """Every measure: the latest session and the average side by side, and
-    under it the two ends with their day."""
-    head = "font-size:11px;text-align:right;white-space:nowrap"
-    grid = ("display:grid;grid-template-columns:minmax(0,1fr) 62px 62px;"
-            "column-gap:8px;align-items:baseline")
-    with theme.card(pad=18, cls="w-full"):
-        with ui.column().classes("w-full gap-0").mark("sport-numbers"):
-            with ui.element("div").classes("w-full").style(grid + ";padding-bottom:6px"):
-                ui.label("")
-                ui.label("Latest").classes("ph-muted").style(head)
-                ui.label("Average").classes("ph-muted").style(head)
-            for s in found:
-                m = s.measure
-                with ui.element("div").classes("w-full").style(
-                        grid + f";padding:9px 0;border-top:1px solid {theme.LINE}").mark(
-                        f"number-{m.key}"):
-                    with ui.row().classes("items-baseline").style("gap:0 5px;min-width:0"):
-                        ui.label(m.label).classes("text-sm font-medium")
-                        if m.unit:
-                            _small(m.unit)
-                    late = s.latest[1] if s.latest[0] is rows[-1] else None
-                    ui.label(sportstats.show(m, late)).classes("ph-num text-sm").style(
-                        "text-align:right;white-space:nowrap")
-                    ui.label(sportstats.show(m, s.average)).classes(
-                        "ph-num text-sm font-medium").style(
-                        "text-align:right;white-space:nowrap")
-                    if sportstats.show(m, s.low[1]) != sportstats.show(m, s.high[1]):
-                        ends = " · ".join(
-                            f"{word} {sportstats.show(m, value)} ({_nice(w['day'], today)})"
-                            for word, (w, value) in ((m.low, s.low), (m.high, s.high)))
-                        if s.sessions < len(rows) and sport != activities.REPCOUNTER:
-                            ends += f" · {_n(s.sessions, 'session')}"
-                        _small(ends).style("grid-column:1 / -1;margin-top:2px")
+    """Every measure as a tile, two in a row on a phone: the average in green,
+    under it the highest and the lowest with their day (Jesse, 29 December)."""
+    _small("The green number is your average.").style("margin-left:4px")
+    with ui.column().classes("w-full gap-0").mark("sport-numbers"):
+        for title, group in sportstats.groups(sport, found):
+            _small(title).classes("font-medium").style("margin:12px 4px 8px")
+            with ui.element("div").classes("w-full").style(
+                    "display:grid;gap:10px;"
+                    "grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"):
+                for s in group:
+                    _tile(sport, s, len(rows), today)
 
 
 def _over_time(rows: list[dict], found: list[sportstats.Summary], state: dict) -> None:
