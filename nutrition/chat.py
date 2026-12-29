@@ -458,7 +458,11 @@ it as a question or leaves the value to you ("kun je gokken hoeveel een \
 plakje weegt en dat de portie maken?"): his asking is his yes, so call \
 propose_log in this same answer, with your estimate on the card and in the \
 note that it is an estimate. Never answer with just the estimate and an \
-offer to put it on the card. Making one piece the portion is that piece's \
+offer to put it on the card. A new food on that card that stays the same \
+food (only an amount, its portion or another line changes): from_card true, \
+its name as on the card and the grams, without searching for it again; the \
+app keeps its values, photo and price. Look it up only when he means another \
+product or says that its values are wrong. Making one piece the portion is that piece's \
 grams as grams (without piece_g): he sets on the card how many he had. A \
 question that asks for no change (how many slices are in the pack?) gets \
 its answer, without a new card. \
@@ -610,8 +614,8 @@ def _his_values(proposal: dict, texts: list) -> bool:
     protein. Without a photo there is no label they could come from."""
     numbers = _numbers(texts)
     for item in proposal["items"]:
-        if item.get("values_from") != "him":
-            continue
+        if item.get("values_from") != "him" or item.get("from_card"):
+            continue                       # on the card before: checked then
         values = item["new"]
         key = "energy_kcal" if values["energy_kcal"] else "protein_g"
         if not any(abs(n - values[key]) <= 0.51 for n in numbers):
@@ -654,7 +658,7 @@ def _as_called(call) -> dict:
         for item in [arguments, *(items if isinstance(items, list) else [])]:
             if isinstance(item, dict):
                 for key in ("image", "shop", "shop_id", "listed_as", "missing",
-                            "his_link", "app_values"):
+                            "his_link", "app_values", "card_line"):
                     item.pop(key, None)
     return arguments
 
@@ -1276,7 +1280,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
             if (isinstance(item, dict) and item.get("food_id") is None
                     and item.get("same_as") is None and not any(
                         item.get(k) for k in ("barcode", "label_barcode", "source_url",
-                                              "per_100g"))):
+                                              "per_100g", "card_line"))):
                 sent_to_search = True
                 shop = shops.SHOPS[shop_asked].name
                 return (f"{item.get('name') or 'This'}: he named {shop}, and you have "
@@ -1313,6 +1317,14 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         "he did not mean that, call again as you did now.")
         return None
 
+    def looked_up(item: dict) -> bool:
+        """Whether a call names what was found in this very answer: then he
+        may mean another product than the one on the card."""
+        code = str(item.get("barcode") or item.get("label_barcode") or "").strip()
+        url = str(item.get("source_url") or "").strip()
+        return code in products or bool(url and (
+            url in _links([question]) or _found(url, found_urls - _links(his_words))))
+
     async def ask_shop(url: str, name: str) -> dict | None:
         if url not in read:
             read[url] = await _ask_shop(url, name, client, pages)
@@ -1328,7 +1340,7 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
         result = chat_actions.check(db, arguments)
         fresh = result.get("proposal")
         unread = [i["name"] for i in (fresh or {}).get("items", [])
-                  if i.get("values_from") == "web"
+                  if i.get("values_from") == "web" and not i.get("from_card")
                   and not _found(i.get("source"), found_urls)]
         if unread:
             return None, {"error": _NOT_FOUND.format(unread[0])}
@@ -1449,7 +1461,8 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                 if call.name == chat_actions.PROPOSE_LOG["name"]:
                     items = arguments.get("items")
                     _to_his_link(items, pasted, pasted_now)
-                    wrong = (_from_products(items, products, found_urls) or await _from_pages(
+                    wrong = (chat_actions.from_card(items, waiting, looked_up)
+                             or _from_products(items, products, found_urls) or await _from_pages(
                         db, items, found_urls, ask_shop) or search_first(items))
                     if not wrong and round_number < MAX_ROUNDS - 1:   # it can call again
                         wrong = count_first(items)
@@ -1483,7 +1496,10 @@ async def ask(db: NutritionDB, history: list[dict], question: str,
                         result = {"shown_to_user": True, "saved": False,
                                   "note": "He now sees this list with an Add and a "
                                           "Cancel button. Nothing is logged yet.",
-                                  **proposal}
+                                  **proposal, "items": [
+                                      {k: v for k, v in i.items()     # no pictures as text
+                                       if k not in ("photo", "web_photo", "web_box")}
+                                      for i in proposal["items"]]}
                 elif call.name == chat_actions.PROPOSE_FOOD["name"]:
                     _to_his_link([arguments], pasted, pasted_now)
                     wrong = ((chat_actions.photo_unsaid([arguments]) if photos else None)

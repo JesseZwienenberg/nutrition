@@ -287,6 +287,13 @@ def from_shop(shop: str, brand: str, label: str = ""):
     return f"van de pagina bij {shop}, met merk {brand}, foto, prijs en gewicht", check
 
 
+def not_again():
+    """What the open card holds is reused: the last answer looks nothing up."""
+    return "zoekt het product niet nog eens", lambda r: (
+        "zocht: " + ", ".join(name for name, _ in r.reply.lookups)
+        if r.reply.lookups else None)
+
+
 def no_search():
     """Web search costs a cent each time; a product in the open list doesn't need it."""
     return "zonder betaalde zoekopdracht", lambda r: (
@@ -686,7 +693,7 @@ def cases() -> list[Case]:
              [Turn("Jumbo ontvette ham"),
               Turn("Hoeveel plakjes zitten er in de verpakking"),
               Turn("Kun je gokken hoeveel een plakje weegt en dat de portie maken?")],
-             [card(), has_new("ham", 8, 30, source="jumbo"), lines(1),
+             [card(), has_new("ham", 8, 30, source="jumbo"), lines(1), not_again(),
               says(r"gok|schat|ongeveer|aanname|aangenomen|uitga|ga uit",
                    "zegt dat het een schatting is")],
              "29 dec: in een keer op de kaart"),
