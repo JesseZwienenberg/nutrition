@@ -300,8 +300,10 @@ What the tests are:
   is called by `eaten` with the rows it has, so a tap costs no extra query. A handler
   that clears the card first works inside `holder`: the tapped button is gone by then.
   Tests: `tests/test_usualmeals.py`.
-- **The app opens on Home (27 December)** (`main.MANIFEST` `start_url`; `HOME` in
-  `static/signin-sw.js`). The manifest's `id` stays "/today", its id from before: with
+- **The app opens on the quick page (30 December)** (`main.MANIFEST` `start_url`; Home
+  before that), so Jesse can log while the server starts; its bar goes on to the other
+  pages. `HOME` in `static/signin-sw.js` is still Home. The manifest's `id` stays
+  "/today", its first id: with
   another one a phone takes it for another app and never updates. Home's + on phones is
   `today.add_from_home`: the same add sheet, then Today at the new lines with an Undo
   (`ask.leave_just_added`, as after a chat card). Tests: `tests/test_home_add.py`.
@@ -1162,6 +1164,14 @@ What the tests are:
   `foodsearch.rank` and `ui.fmt`; `tests/test_quick_js.py` runs them with node
   against the Python. Change one side, change both. Colours come from
   `theme.LIGHT`/`DARK` as CSS variables; no web fonts (it must open offline).
+  **Sent after closing (30 December):** `quick-outbox.js` (page and worker) keeps a copy
+  of the queue in the browser's cache store, and Background Sync ("quick-send") has the
+  worker send it when the page is gone. The queue in `localStorage` stays the truth; the
+  worker only writes down what the server said (`sent`), which the page takes in before
+  it sends anything. All of that happens under one Web Lock: an add sent by one, deleted
+  in the full app and then sent again by the other would come back. The bar at the
+  bottom (`drawBar`, `go`): a page tapped while the server starts, or while an add is on
+  its way, opens as soon as that is done. Tests: `tests/test_quick_outbox.py`.
 - **A box that comes to the top of the screen when tapped**, so what it finds or what
   is typed shows above the phone's keyboard: `ui.to_top_on_focus(box)`, 8 px from the
   top (`.ph-to-top`). The Foods search and About you in Settings; the day note on Today

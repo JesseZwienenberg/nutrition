@@ -53,10 +53,12 @@ app.add_static_files("/static", str(STATIC_DIR), max_cache_age=86400)
 MANIFEST = {
     "name": theme.APP_NAME, "short_name": theme.APP_NAME,
     "description": "Food, goals and how your days add up",
-    # It opens on Home (27 December). The id stays the address it opened on
-    # before: that was its id without one being named, and a phone takes a
-    # manifest with another id for another app, not for an update of this one.
-    "id": "/today", "start_url": "/", "scope": "/", "display": "standalone",
+    # It opens on the quick page, which the phone keeps, so food can be logged
+    # while the server starts (30 December; Home before that). The id stays the
+    # first address it ever opened on: that was its id without one being named,
+    # and a phone takes a manifest with another id for another app, not for an
+    # update of this one.
+    "id": "/today", "start_url": "/quick/", "scope": "/", "display": "standalone",
     # the startup screen of the installed app: the dark page background, as
     # that is the theme it is mostly used in (a white flash was too bright,
     # 20 December). The page itself sets the colour of the status bar per
@@ -105,7 +107,7 @@ def backup_download() -> FileResponse:
 # keeps with a service worker, so it opens at once, even offline or while
 # the server is still starting. It gets its data from the JSON routes below.
 QUICK_DIR = STATIC_DIR / "quick"
-QUICK_FILES = ("index.html", "quick.css", "quick-core.js", "quick.js", "sw.js")
+QUICK_FILES = ("index.html", "quick.css", "quick-core.js", "quick-outbox.js", "quick.js", "sw.js")
 
 
 @functools.cache

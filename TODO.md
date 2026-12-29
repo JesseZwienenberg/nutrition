@@ -86,6 +86,9 @@ to be checked on the phone adds its item here, not under its own section.
 
 ### The quick-log page, offline
 
+- [ ] The app opens on **Log food** (built 30 December). The phone takes this over by itself, which can take a day or so.
+- [ ] Log something right after opening and close the app at once: a few minutes later it is on Today on your computer.
+- [ ] Tap a page in the bar while the app is still starting: does it open by itself?
 - [ ] Open `/quick/` once online, then again in flight mode, and after the app has been quiet for a while (cold start).
 - [ ] Does it still open after the Google sign-in has expired?
 - [ ] Log something in flight mode, then open the page again with a connection: it gets its ✓ and appears on Today in the full app, once.

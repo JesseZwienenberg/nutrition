@@ -451,21 +451,23 @@ online version loads the page again by itself as soon as you return, so there
 is no need to close the app and open it again.
 
 The back gesture goes to the page you were on before. The app opens
-on Home, and back on Home closes it. Any other page it opened on (Weight, from
+on **Log food** (below), and back there closes it. Any other page it opened on (Weight, from
 its shortcut) has none before it, so there back goes to Home. Right after opening, before you've
 touched the screen, this needs the app installed through **Chrome**: in
 Samsung Internet back then closes the app. If back misbehaves, **Settings →
 Diagnostics → Back on the phone** shows what the page saw (the last 8 times,
 kept small on the phone): tap **Show**, then **Copy** to paste it somewhere.
 
-**Log food, quickly.** Long-press the app icon and choose **Log food**: that
-opens a small separate page, `/quick/`, which your phone keeps a copy of. It
+**Log food, quickly.** The app opens on **Log food**: a small separate page,
+`/quick/`, which your phone keeps a copy of. It
 opens at once, even without a connection or while the online version is
 still starting after a quiet spell, and shows today's calories, what you ate
 today and your recent foods, with a search over all your foods. Then it asks
 the server for the latest and says how that went ("Up to date", "Server
 waking up…", "Offline", or "Your sign-in has expired" with a **Sign in
-again** button). **Open the full app** takes you to Today.
+again** button). Meanwhile the rest of the app starts. The bar at the bottom
+goes to the other pages and says whether they are ready; tap one too early
+and it opens as soon as it can.
 
 Tap a food to log it: the same "How much?" as in the add sheet (grams or
 portions, − and +, 1× for one portion and ×⅓ to ×3 to multiply what is
@@ -473,7 +475,9 @@ there), starting from the amount you had last time.
 **Add** puts it in today's list straight away, with a clock while it hasn't
 reached the server; once the server has it, it gets a ✓. Without a
 connection your adds wait on the phone ("Offline: 2 adds waiting") and go
-as soon as the page is open with a connection again; until then today's
+as soon as there is a connection again, in Chrome on Android also when you have
+closed the app in the meantime (Chrome picks the moment and tries a few
+times; whatever is left goes the next time you open the page); until then today's
 total includes them and says so. Each add is logged once, even when the
 phone has to send it twice, and it keeps the time you added it. A waiting
 add can be taken out with its ×. If the server refuses one (a food you

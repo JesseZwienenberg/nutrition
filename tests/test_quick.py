@@ -182,7 +182,7 @@ async def test_log_food_on_the_app_icon_opens_the_quick_page(db, user: User):
     from nutrition import main
     shortcuts = {s["name"]: s["url"] for s in main.MANIFEST["shortcuts"]}
     assert shortcuts["Log food"] == "/quick/"
-    assert main.MANIFEST["start_url"] == "/"               # the app itself: Home
+    assert main.MANIFEST["start_url"] == "/quick/"         # and so does the app itself
 
 
 # --- logging from the page (POST /api/quick/entries) ---------------------------------
