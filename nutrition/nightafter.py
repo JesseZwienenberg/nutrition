@@ -20,9 +20,9 @@ What is compared with what:
   between evening exercise and sleep.
 
 Left out everywhere: a night after an evening with a drink (alcohol moves
-these numbers by itself, see alcoholcurve.py) and days before "Count
-activities from" (the watch did not record every workout then, so a day
-without one is not known to be a rest day).
+these numbers by itself, see alcoholcurve.py) and days before the first
+workout the watch recorded (a day without one is not known to be a rest day
+then).
 
 One person, few nights: a difference is only called one when its 95% interval
 leaves zero out, and nothing is said before ``experiments.MIN_DAYS`` nights on
@@ -35,6 +35,7 @@ import statistics
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from .activities import first_day
 from .alcoholcurve import SOBER_BELOW, real
 from .daytypes import NOT_TRAINING
 from .experiments import MIN_DAYS, welch
@@ -96,21 +97,23 @@ def hours_before_bed(night: dict, workouts: list[dict]) -> float | None:
     return gap if gap >= 0 else None
 
 
-def split(nights: list[dict], workouts: list[dict], glasses: dict[str, float],
-          since: str = "") -> dict:
+def split(nights: list[dict], workouts: list[dict],
+          glasses: dict[str, float]) -> dict:
     """The nights in groups: ``rest`` (after a day without training),
     ``sports`` (type -> nights after a day with that sport; a day with two
     sports is in both), ``late`` and ``early`` (by ``hours_before_bed``), and
     ``with_a_drink``: how many nights were left out for the evening's drink.
-    ``nights``: ``db.nights()``; ``workouts``: whole workouts; ``glasses``:
-    standard glasses per logged day."""
+    ``nights``: ``db.nights()``; ``workouts``: every whole workout, because the
+    first says where the rest days begin; ``glasses``: standard glasses per
+    logged day."""
     by_day: dict[str, list[dict]] = {}
     for workout in workouts:
         by_day.setdefault(workout["day"], []).append(workout)
     out = {"rest": [], "sports": {}, "late": [], "early": [], "with_a_drink": 0}
-    for night in nights:
+    first = first_day(workouts)
+    for night in nights if first else []:
         evening = (date.fromisoformat(night["day"]) - timedelta(days=1)).isoformat()
-        if evening < since:
+        if evening < first:
             continue
         if glasses.get(evening, 0.0) >= SOBER_BELOW:
             out["with_a_drink"] += 1

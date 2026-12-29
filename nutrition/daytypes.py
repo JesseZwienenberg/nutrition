@@ -89,14 +89,13 @@ def watch_kind(types: list[str], choices: dict[str, bool], *, over: bool) -> str
 
 
 def from_watch(db: NutritionDB, start: str, end: str) -> dict[str, str]:
-    """``{day: label}`` from the watch, in three queries. None before the day
-    activities count from, and none for a label he took off the list. A day is
+    """``{day: label}`` from the watch, in three queries. None before his
+    first workout (``db.worn_days``), and none for a label he took off the list. A day is
     only rest when the watch was worn on it and has data of a later day: until
     then a late workout may still have to come in with a sync."""
-    text = settings.get_texts(db, "day_kinds", "training_types", "activities_from")
+    text = settings.get_texts(db, "day_kinds", "training_types")
     names = {n.casefold(): n for n in _kinds(text["day_kinds"])}
     choices = settings.switches(text["training_types"])
-    start = max(start, text["activities_from"])
     workouts = db.workout_types_by_day(start, end)
     worn = db.worn_days(start)
     last = min(worn[-1], clock.today_iso()) if worn else ""

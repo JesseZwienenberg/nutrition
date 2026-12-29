@@ -381,11 +381,12 @@ everything else (Trends is there too).
   pace holds up from start to end. A session whose file holds no reps still
   counts for time, heart rate and calories.
   **Every session** lists them all, with a cross to take one out. Pick 30
-  days, 90 days, a year or everything at the top. The numbers count from the
-  day under "Count activities from" in Settings; earlier sessions stay in the
-  list as "not counted". "A week" is only said once the period has 7 days
-  (until 28 days the page adds that it can still change a lot), and it never
-  counts days from before the watch's first workout. An average of one session says so. It shows and does not judge.
+  days, 90 days, a year or everything at the top. Each sport counts from
+  its own first session, so a sport you started last month is not averaged over
+  the months before it; the card says since when. "Sessions a week" for all
+  sports together counts from your first recorded workout. "A week" is only said
+  once there are 7 days to go by (until 28 days the page adds that it can still
+  change a lot). An average of one session says so. It shows and does not judge.
 - **Alcohol** — kept out of the way of everything else: grams and glasses
   over time, drinking days, alcohol-free streaks, by weekday, and which
   drinks it came from. **The night after** compares your watch's night with
@@ -1110,11 +1111,10 @@ sleep, overnight HRV and resting heart rate.
   the last sync; Settings → Garmin also shows how many
   days are stored and, when a sync failed, why (a key that expired or was
   refused, for instance).
-- **Count activities from.** A day in Settings → Garmin from which your
-  activities count. Earlier ones still show ("not counted" on Body) but stay out
-  of the training numbers, and the days before it are not taken for rest days.
-  Sleep, HRV, heart rate, steps and calories are not affected. Leave it empty to
-  count everything; you can change it whenever you like.
+- **From when activities count.** There is nothing to set: each kind of
+  activity counts from its first session, and days before your first recorded
+  workout are never taken for rest days. Want one out of the numbers (a test, for
+  instance)? Remove it, as below.
 - **Removing a workout.** Synced one by accident? Tap the cross on its row, on
   Today or on the Body page; **Undo** shows for a few seconds. It leaves the
   lists and the training numbers, and the next sync does not bring it back.
@@ -1132,8 +1132,7 @@ sleep, overnight HRV and resting heart rate.
   you no longer know, which is also why a rating can't be filled in
   afterwards. Settings → Garmin → **Ask how it went** has a switch per kind of
   activity. Padel (Garmin calls it "Paddelball"; how you play depends too much on
-  others), walks and "other" are off, everything else is on until you switch it off. No question either
-  about workouts before "Count activities from".
+  others), walks and "other" are off, everything else is on until you switch it off.
 - **Reps.** A workout recorded with RepCounter, your own app on the watch,
   shows its total reps and average pace on Today and Activities; tap the line
   for the pace over the session. They come from the activity file, which the

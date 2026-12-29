@@ -9,7 +9,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, clock, garmin_sync, scalejumps, trainingfood
+from .. import body, clock, scalejumps, trainingfood
 from ..db import NutritionDB, today_iso
 from ..ui import fmt, workout_name
 
@@ -224,14 +224,13 @@ def _watch_days(db: NutritionDB, today: str) -> tuple[dict[str, str], dict[str, 
     days = db.watch_days()
     if not days:
         return {}, {}
-    since = garmin_sync.count_from(db)
-    workouts = [w for w in db.all_workouts() if w["day"] >= since]
+    workouts = db.all_workouts()
     sports: dict[str, list[str]] = {}
     for w in workouts:
         name = workout_name(w).lower()
         if name not in sports.setdefault(w["day"], []):
             sports[w["day"]].append(name)
-    return trainingfood.kinds(days, workouts, since, today), sports
+    return trainingfood.kinds(days, workouts, today), sports
 
 
 def _jump_now(found: dict) -> None:

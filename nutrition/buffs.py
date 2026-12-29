@@ -60,8 +60,8 @@ class Effect:
 
 
 def _rows(nights: list[dict], battery: list[dict], entries: list[dict],
-          workouts: list[dict], glasses: dict[str, float], totals: dict[str, dict],
-          since: str) -> list[dict]:
+          workouts: list[dict], glasses: dict[str, float], totals: dict[str, dict]
+          ) -> list[dict]:
     """Each night with what came before it (``glasses``, ``gap_h`` from the last
     bite, ``train_h`` from the last training; None when not known) and the day
     after (``top``, ``energy_kcal``)."""
@@ -69,7 +69,7 @@ def _rows(nights: list[dict], battery: list[dict], entries: list[dict],
     gaps = {n["day"]: n["gap_h"] for n in evenings(nights, entries, glasses)}
     trained: dict[str, list[dict]] = {}
     for workout in workouts:
-        if workout["day"] >= since and is_training(workout):
+        if is_training(workout):
             trained.setdefault(workout["day"], []).append(workout)
     out = []
     for night in nights:
@@ -108,13 +108,13 @@ _EFFECTS = [
 
 
 def active(today: str, nights: list[dict], battery: list[dict], entries: list[dict],
-           workouts: list[dict], glasses: dict[str, float], totals: dict[str, dict],
-           since: str = "") -> list[Effect]:
+           workouts: list[dict], glasses: dict[str, float], totals: dict[str, dict]
+           ) -> list[Effect]:
     """What of last night is with him ``today``. Nothing without last night's
     record. ``nights``: ``db.nights()``; ``battery``: ``db.battery_days``;
     ``entries``: ``db.timed_entries``; ``glasses``: standard glasses per logged
-    day; ``totals``: fully logged days only; ``since``: "Count activities from"."""
-    rows = _rows(nights, battery, entries, workouts, glasses, totals, since)
+    day; ``totals``: fully logged days only."""
+    rows = _rows(nights, battery, entries, workouts, glasses, totals)
     last = next((r for r in rows if r["day"] == today), None)
     if last is None:
         return []

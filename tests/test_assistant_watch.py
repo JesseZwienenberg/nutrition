@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 import pytest
 
-from nutrition import assistant, chat, clock, findings, garmin, settings
+from nutrition import assistant, chat, clock, findings, garmin
 from tests.test_activities import stored, workout
 from tests.test_nightafter import a_fortnight
 from tests.test_sleep import nights_in
@@ -56,19 +56,19 @@ def test_his_workouts_and_how_they_went(db):
         stored(workout(3, "2026-12-23 18:04:00", "running", 42)),
         stored(workout(4, "2026-11-01 18:04:00", "running", 42))])
     db.rate_workout(3, 4)
-    settings.set_text(db, "activities_from", "2026-12-22")
     answer = assistant.call(db, "workouts", {})
     assert [s["sport"] for s in answer["sessions"]] == ["lap swimming", "padel", "running"]
     swim, _, run = answer["sessions"]
     assert swim == {"day": "2026-12-20", "started_at": "09:42", "sport": "lap swimming",
                     "minutes": 50, "average_heart_rate": 150, "highest_heart_rate": 154,
-                    "kcal": 500, "training_load": 41, "how_he_felt_1_to_5": None,
-                    "counted": False}
-    assert run["how_he_felt_1_to_5"] == 4 and run["counted"]
-    assert answer["activities_count_from"] == "2026-12-22"
-    assert [(s["sport"], s["sessions"], s["sessions_per_week"])
-            for s in answer["per_sport"]] == [("padel", 1, None), ("running", 1, None)]
-    assert answer["per_sport"][1]["mean_how_he_felt"] == 4.0
+                    "kcal": 500, "training_load": 41, "how_he_felt_1_to_5": None}
+    assert run["how_he_felt_1_to_5"] == 4
+    # every sport from its own first session, or from the start of the period
+    assert [(s["sport"], s["counted_from"], s["over_days"], s["sessions_per_week"])
+            for s in answer["per_sport"]] == [
+        ("padel", "2026-12-22", 3, None), ("lap swimming", "2026-12-20", 5, None),
+        ("running", "2026-12-11", 14, 0.5)]
+    assert answer["per_sport"][2]["mean_how_he_felt"] == 4.0
 
 
 def test_burned_next_to_eaten(db):
@@ -95,7 +95,7 @@ def test_the_patterns_are_the_pages_own(db):
                                  "a rest day")
     score = next(m for m in padel["measures"] if m["measure"] == "Sleep score")
     assert score == {"measure": "Sleep score", "mean": 71, "of": 5,
-                     "mean_compared_with": 80, "compared_with_of": 10,
+                     "mean_compared_with": 80, "compared_with_of": 8,
                      "difference": -9, "interval_95": [-9, -9], "clear": True}
     sleep = next(m for m in padel["measures"] if m["measure"] == "Sleep (minutes)")
     assert sleep["difference"] == -30                        # half an hour less
@@ -106,7 +106,7 @@ def test_the_patterns_are_the_pages_own(db):
     assert {f["about"] for f in found} == {"the_night_after_a_sport"}
     assert all(f["clear"] and "compared" in f for f in found)
     assert findings.clear({}) == []
-    assert findings.watch(db, date(2026, 12, 24))["counted_from"] == ""
+    assert findings.watch(db, date(2026, 12, 24))["counted_from"] == "2026-12-11"
 
 
 def test_food_against_training_is_in_it(db):

@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from nicegui.testing import User
 
-from nutrition import activities, clock, garmin, reps, settings, sevendays, sportstats
+from nutrition import activities, clock, garmin, reps, sevendays, sportstats
 from nutrition import ui as ui_
 from nutrition.db import NutritionDB
 
@@ -198,15 +198,10 @@ async def test_the_page_of_a_run_and_the_way_there(db, user: User):
     await user.should_not_see("Reps in all")
 
 
-async def test_what_does_not_count_and_a_sport_he_never_did(db, user: User):
+async def test_a_sport_he_never_did(db, user: User):
     some_sessions(db)
-    settings.set_text(db, "activities_from", "2026-12-28")
     await user.open("/activities/repcounter")
-    await user.should_see("Over 1 session, counted from yesterday (Settings).")
-    await user.should_see("10:00 · 10 min · avg 150 bpm · not counted")
-    settings.set_text(db, "activities_from", "2026-12-29")
-    await user.open("/activities/repcounter")
-    await user.should_see("No sessions that count in this period.")
+    await user.should_see("10:00 · 10 min · avg 150 bpm")
     await user.open("/activities/sailing")
     await user.should_see("No Sailing sessions from your watch.")
 

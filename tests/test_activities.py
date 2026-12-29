@@ -8,7 +8,7 @@ from datetime import date, datetime
 import pytest
 from nicegui.testing import User
 
-from nutrition import activities, clock, garmin, settings, ui as ui_
+from nutrition import activities, clock, garmin, ui as ui_
 from nutrition.pages import activities as page
 
 TODAY = date(2026, 12, 24)
@@ -36,24 +36,20 @@ def stored(row: dict) -> dict:
 
 
 # --- the sums (pure) -------------------------------------------------------------------
-def test_what_counts_and_over_how_many_days():
-    rows = [workout(1, "2026-12-19 10:00:00"), workout(2, "2026-12-22 10:00:00"),
-            workout(3, "2026-12-24 10:00:00")]
-    ids = lambda found: [w["activity_id"] for w in found]            # noqa: E731
-    assert ids(activities.counted(rows, "", "")) == [1, 2, 3]
-    assert ids(activities.counted(rows, "2026-12-22", "")) == [2, 3]
-    assert ids(activities.counted(rows, "2026-12-22", "2026-12-23")) == [3]
-    assert ids(activities.counted(rows, "2026-12-22", "2026-12-01")) == [2, 3]
-    # from his first workout when nothing else says from when
-    assert activities.span_days(rows, "", "", TODAY) == 6
-    assert activities.span_days(rows[1:], "2026-12-22", "", TODAY) == 3
-    assert activities.span_days(rows[1:], "2026-12-22", "2026-11-25", TODAY) == 3
-    assert activities.span_days(rows, "", "2026-11-25", TODAY) == 30
-    # days before the watch's first workout never thin out "a week"
-    assert activities.span_days(rows, "", "2026-11-25", TODAY, "2026-12-19") == 6
-    assert activities.span_days(rows[2:], "", "2026-12-23", TODAY, "2026-12-19") == 2
-    assert activities.span_days(rows, "2026-12-01", "", TODAY, "2026-12-19") == 24
-    assert activities.span_days([], "2026-12-22", "", TODAY) == 0
+def test_the_first_days_and_over_how_many_days():
+    rows = [workout(1, "2026-12-19 10:00:00"), workout(2, "2026-12-22 10:00:00", "padel"),
+            workout(3, "2026-12-24 10:00:00"),
+            workout(4, "2026-12-23 10:00:00", "other", name="RepCounter")]
+    assert activities.first_day(rows) == "2026-12-19" and activities.first_day([]) == ""
+    assert activities.first_days(rows) == {"running": "2026-12-19", "padel": "2026-12-22",
+                                           "repcounter": "2026-12-23"}
+    assert [w["activity_id"] for w in activities.in_range(rows, "2026-12-23")] == [3, 4]
+    assert activities.in_range(rows, "") == rows
+    # days before the first never thin out "a week"
+    assert activities.span_days("2026-12-19", "", TODAY) == 6
+    assert activities.span_days("2026-12-19", "2026-11-25", TODAY) == 6
+    assert activities.span_days("2026-12-19", "2026-12-23", TODAY) == 2
+    assert activities.span_days("", "2026-12-23", TODAY) == 0
     assert activities.range_start(30, TODAY) == "2026-11-25"
     assert activities.range_start(None, TODAY) == ""
 
@@ -91,9 +87,27 @@ def test_per_sport_the_one_done_most_first():
             workout(2, "2026-12-21 10:00:00", "running"),
             workout(3, "2026-12-22 10:00:00", "running"),
             workout(4, "2026-12-23 10:00:00", None, 30)]
-    sports = activities.per_sport(rows, 5, TODAY)
-    assert [(s["type_key"], s["sessions"]) for s in sports] == [
-        ("running", 2), ("padel", 1), ("other", 1)]
+    sports = activities.per_sport(rows, activities.first_days(rows), "", TODAY)
+    assert [(s["type_key"], s["sessions"], s["days"]) for s in sports] == [
+        ("running", 2, 4), ("padel", 1, 5), ("other", 1, 2)]
+
+
+def test_every_sport_counts_from_its_own_first_session():
+    every = [workout(1, "2026-11-01 10:00:00"), workout(2, "2026-12-20 10:00:00"),
+             workout(3, "2026-12-11 10:00:00", "padel"),
+             workout(4, "2026-12-18 10:00:00", "padel"),
+             workout(5, "2026-12-22 10:00:00", "cycling")]
+    firsts = activities.first_days(every)
+
+    def a_week(start: str) -> dict:
+        found = activities.per_sport(activities.in_range(every, start), firsts, start, TODAY)
+        return {s["type_key"]: (s["days"], s["per_week"]) for s in found}
+
+    assert a_week("") == {"running": (54, pytest.approx(2 / (54 / 7))),
+                          "padel": (14, 1.0), "cycling": (3, None)}
+    # a range: from its start, or from the sport's first session inside it
+    assert a_week("2026-11-25") == {"running": (30, pytest.approx(7 / 30)),
+                                    "padel": (14, 1.0), "cycling": (3, None)}
 
 
 def test_garmins_paddelball_is_called_padel():
@@ -205,24 +219,33 @@ async def test_the_page_with_a_week_of_sport(db, user: User):
                  "not an average yet",
                  "Felt: 4 · Better than usual", "felt 4 of 5", "load 96", "181 bpm"):
         await user.should_see(text)
-    sports = activities.per_sport(db.all_workouts(), 6, clock.today())
-    assert page.often(sports[0]) == ("2", "times", "")        # too early for "a week"
-    assert page.often({**sports[0], "per_week": 1.5}) == ("1.5", "a week", "2 times in all")
-    assert page.often({**sports[0], "per_week": 0.02})[0] == "<0.1"
+    sports = activities.per_sport(db.all_workouts(), activities.first_days(db.all_workouts()),
+                                  "", clock.today())
+    run, day = sports[0], "2026-12-20"
+    assert run["type_key"] == "running" and run["per_week"] is None      # too early
+    run = {**run, "first": day}
+    assert page.often(run, "", TODAY) == ("2", "times", "since Sun 20 Dec")
+    known = {**run, "per_week": 1.5}
+    assert page.often(known, "", TODAY) == ("1.5", "a week", "2 times since Sun 20 Dec")
+    assert page.often(known, "2026-12-22", TODAY)[2] == "2 times in all"
+    assert page.often({**run, "per_week": 0.02}, "", TODAY)[0] == "<0.1"
+    assert page.often({**run, "first": "2026-12-24"}, "", TODAY)[2] == "since today"
 
 
 async def test_how_often_a_week_comes_first_and_the_total_beside_it(
         db, user: User, monkeypatch):
-    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 27, 20, 0))
-    a_week(db)                                               # 4 sessions in 9 days
+    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 29, 20, 0))
+    a_week(db)                                               # 4 sessions in 11 days
     await user.open("/activities")
-    for text in ("Sessions a week", "3.1", "1.6", "2 times in all", "1 time in all",
-                 "How many times a week on average, and how many times in all.",
-                 "Over 9 days, from your first recorded workout. That is short for an "
+    for text in ("Sessions a week", "2.5", "2.0", "0.9", "0.6",
+                 "2 times since Wed 23 Dec", "1 time since Sat 19 Dec",
+                 "How many times a week on average, counted from the first session of "
+                 "that sport, and how many times in all.",
+                 "Over 11 days, from your first recorded workout. That is short for an "
                  "average: how often a week can still change a lot."):
         await user.should_see(text)
-    user.find(marker="range-30").click()                     # still the watch's 9 days
-    await user.should_see("Over 9 days, from your first recorded workout.")
+    user.find(marker="range-30").click()                     # still the watch's 11 days
+    await user.should_see("Over 11 days, from your first recorded workout.")
 
 
 async def test_side_by_side_follows_the_measure(db, user: User):
@@ -235,15 +258,15 @@ async def test_side_by_side_follows_the_measure(db, user: User):
     await user.should_see("7.9")                             # swimming: 394 in 50
 
 
-async def test_numbers_follow_the_day_activities_count_from_and_the_list_does_not(
-        db, user: User):
+async def test_a_sport_that_is_new_is_named_and_not_averaged(db, user: User, monkeypatch):
+    monkeypatch.setattr(clock, "_now", lambda: datetime(2026, 12, 29, 20, 0))
     a_week(db)
-    settings.set_text(db, "activities_from", "2026-12-22")
+    db.save_garmin("garmin_workouts", [stored(workout(9, "2026-12-28 10:00:00", "cycling"))])
     await user.open("/activities")
-    await user.should_see("Over 3 days, from Tue 22 Dec: the day activities count "
-                          "from (Settings). How often a week shows after 7 days.")
-    await user.should_see("Sat 19 Dec · 09:42 · 50 min · avg 125 bpm · not counted")
-    await user.should_not_see("Fastest 100 m 1:47")          # no numbers of the swim
+    await user.should_see("Less than a week old, so not here yet: Cycling (1 time).")
+    await user.should_see("since yesterday")
+    user.find(marker="measure-avg_seconds").click()
+    await user.should_not_see(marker="too-new")
 
 
 async def test_a_range_and_a_removed_session(db, user: User):
@@ -261,7 +284,7 @@ async def test_a_range_and_a_removed_session(db, user: User):
 
 
 def test_the_page_asks_twice_however_many_sessions(db):
-    """One query for every workout, one for the day they count from."""
+    """One query for every workout, nothing per sport."""
     a_week(db)
     asked = []
     real = db.db.query

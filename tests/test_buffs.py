@@ -35,9 +35,9 @@ def bite(ago: int, at: str) -> dict:
     return {"day": iso(ago), "eaten_at": at, "energy_kcal": 400}
 
 
-def active(nights, battery=(), entries=(), workouts=(), glasses=None, totals=None, since=""):
+def active(nights, battery=(), entries=(), workouts=(), glasses=None, totals=None):
     return buffs.active(TODAY.isoformat(), nights, list(battery), list(entries),
-                        list(workouts), glasses or {}, totals or {}, since)
+                        list(workouts), glasses or {}, totals or {})
 
 
 def keys(found) -> list[str]:
@@ -63,10 +63,9 @@ def test_what_was_last_night():
     assert drinks.now == "2 standard glasses last night."
 
 
-def test_what_counts_as_training_and_from_when():
+def test_what_counts_as_training():
     late = run(1, "20:00")
     assert keys(active([night(0)], workouts=[late])) == ["training"]
-    assert active([night(0)], workouts=[late], since=iso(0)) == []
     assert active([night(0)], workouts=[{**late, "type_key": "walking"}]) == []
     assert active([night(0)], workouts=[run(1, "10:00")]) == []
 
@@ -146,4 +145,4 @@ async def test_the_queries_do_not_grow_with_the_nights(seeded, user: User, monke
     monkeypatch.setattr(home_bars, "_active", lambda *a: [])
     with counting() as without:
         await user.open("/")
-    assert all_of_it["statements"] - without["statements"] == 6
+    assert all_of_it["statements"] - without["statements"] == 5

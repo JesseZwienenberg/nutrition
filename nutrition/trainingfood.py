@@ -16,7 +16,7 @@ side (``nightafter.compare``) and, where it is the point, a slope:
 Rules shared with the rest of the app: a training day has a workout that
 counts as training (``nightafter.is_training``: no walks, no "other"), a rest
 day has no workout at all, and a day with only a walk is neither. Nothing
-before "Count activities from". Food only from fully logged days, a bite only
+before the first workout the watch recorded. Food only from fully logged days, a bite only
 when it has a time (and that is when he *started* eating), and never today:
 it is not over. The watch's active calories are its own estimate.
 
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+from .activities import first_day
 from .foodsleep import Slope, _slopes, eaten_moment
 from .nightafter import compare, is_training
 
@@ -45,16 +46,19 @@ def _next(day: str) -> str:
     return (date.fromisoformat(day) + timedelta(days=1)).isoformat()
 
 
-def kinds(watch_days: list[dict], workouts: list[dict], since: str,
-          today: str) -> dict[str, str]:
-    """ "training" or "rest" per day the watch was worn, from ``since`` up to
-    yesterday; a day with only a walk or an "other" is left out."""
+def kinds(watch_days: list[dict], workouts: list[dict], today: str) -> dict[str, str]:
+    """ "training" or "rest" per day the watch was worn, from the first workout
+    up to yesterday; a day with only a walk or an "other" is left out.
+    ``workouts``: every one, because the first says where the rest days begin."""
+    first = first_day(workouts)
+    if not first:
+        return {}
     with_any = {w["day"] for w in workouts}
     trained = {w["day"] for w in workouts if is_training(w)}
     out = {}
     for row in watch_days:
         day = row["day"]
-        if day < since or day >= today:
+        if day < first or day >= today:
             continue
         if day in trained:
             out[day] = "training"

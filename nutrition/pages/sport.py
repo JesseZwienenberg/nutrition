@@ -4,10 +4,9 @@ the totals per week, the time per heart rate zone, and every session with all
 its numbers behind a tap. RepCounter, his own app on the watch, is a sport too:
 its reps, pace and sets.
 
-Two queries (the workouts, the day activities count from), and one more for
-RepCounter (the pace of each session); the sums are ``sportstats.py``'s and
-``reps.py``'s, and a tap asks nothing. Numbers are over the sessions that count
-("Count activities from"); the list shows them all. It shows and does not judge.
+One query (the workouts), and one more for RepCounter (the pace of each
+session); the sums are ``sportstats.py``'s and ``reps.py``'s, and a tap asks
+nothing. It shows and does not judge.
 """
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import activities, clock, garmin_sync, reps, sportstats, workoutrating
+from .. import activities, clock, reps, sportstats, workoutrating
 from .. import ui as app_ui
 from ..db import NutritionDB
 from ..ui import workout_duration, workout_line, workout_name
@@ -91,13 +90,9 @@ def _headline(sport: str, rows: list[dict], found: list[sportstats.Summary]) -> 
         app_ui.stat("Time in all", workout_duration(seconds) or "0 min")
 
 
-def _over(sport: str, rows: list[dict], since: str, today: date) -> None:
+def _over(sport: str, rows: list[dict]) -> None:
     """How many sessions the numbers are over, and which have no reps."""
     text = f"Over {_n(len(rows), 'session')}"
-    if since and all(w["day"] >= since for w in rows):
-        first = _nice(since, today)
-        text += (f", counted from {first.lower() if first in ('Today', 'Yesterday') else first}"
-                 " (Settings)")
     text += "."
     if sport == activities.REPCOUNTER:
         without = [w for w in rows if not w.get("reps")]
@@ -359,8 +354,7 @@ def _line(sport: str, workout: dict, found: list[sportstats.Summary]) -> str:
 
 
 def _sessions(sport: str, rows: list[dict], paces: dict[int, list],
-              found: list[sportstats.Summary], since: str, state: dict, refresh,
-              today: date) -> None:
+              found: list[sportstats.Summary], state: dict, refresh, today: date) -> None:
     newest = list(reversed(rows))
     shown = newest if state["all"] else newest[:SHOWN]
 
@@ -380,10 +374,7 @@ def _sessions(sport: str, rows: list[dict], paces: dict[int, list],
                         f'sport-session-{workout["activity_id"]}'):
                     with ui.column().classes("gap-0").style("flex:1;min-width:0"):
                         ui.label(_nice(workout["day"], today)).classes("text-sm font-medium")
-                        bits = [workout_line(workout)]
-                        if workout["day"] < since:
-                            bits.append("not counted")
-                        _small(" · ".join(b for b in bits if b))
+                        _small(workout_line(workout))
                         if line := _line(sport, workout, found):
                             _small(line)
                         if workout.get("rating") is not None:
@@ -398,7 +389,6 @@ def _sessions(sport: str, rows: list[dict], paces: dict[int, list],
 
 def render(db: NutritionDB, sport: str) -> None:
     today = clock.today()
-    since = garmin_sync.count_from(db)
     every = [w for w in db.all_workouts() if activities.sport_of(w) == sport]
     paces = db.rep_paces() if every and sport == activities.REPCOUNTER else {}
     if sport == activities.REPCOUNTER:
@@ -424,24 +414,20 @@ def render(db: NutritionDB, sport: str) -> None:
         @ui.refreshable
         def content() -> None:
             start = activities.range_start(state["days"], today)
-            rows = activities.counted(every, since, start)
+            rows = activities.in_range(every, start)
             found = sportstats.summaries(sport, rows)
             if not rows:
-                ui.label("No sessions that count in this period.").classes(
+                ui.label("No sessions in this period.").classes(
                     "ph-muted text-sm").style("margin-top:12px")
             else:
                 _headline(sport, rows, found)
-                _over(sport, rows, since, today)
+                _over(sport, rows)
                 _over_time(rows, found, state)
                 _shape(rows)
                 _per_week(sport, rows, state, today)
                 _section("In numbers")
                 _numbers(sport, found, rows, today)
                 _zones(rows)
-            _section("Every session")
-            listed = [w for w in every if w["day"] >= start]
-            if listed:
-                _sessions(sport, listed, paces, found, since, state, content.refresh, today)
-            else:
-                ui.label("None in this period.").classes("ph-muted text-sm")
+                _section("Every session")
+                _sessions(sport, rows, paces, found, state, content.refresh, today)
         content()
