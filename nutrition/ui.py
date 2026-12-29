@@ -1042,10 +1042,10 @@ def portion_inputs(serving_grams, grams_value: float, on_grams) -> tuple:
     return g, p
 
 
-# The amount buttons under grams and portions (the add sheet, a logged line, the
-# meal builder; the quick page has its own copy in quick.js). 1× sets one
-# portion; the others multiply what is there: 4 portions and ×3 is 12 (Jesse,
-# 19 December). (factor, text, name for a screen reader, mark)
+# The amount buttons under grams and portions (the add sheet, a logged line, "Log
+# today" on a food's page, the meal builder; the quick page has its own copy
+# in quick.js). 1× sets one portion; the others multiply what is there: 4
+# portions and ×3 is 12 (Jesse, 19 December). (factor, text, name for a screen reader, mark)
 AMOUNT_BUTTONS = [
     (1 / 3, "×⅓", "A third of the amount", "amount-third"),
     (0.5, "×½", "Half the amount", "amount-half"),

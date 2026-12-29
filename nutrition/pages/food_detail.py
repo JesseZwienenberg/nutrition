@@ -700,10 +700,25 @@ def _log_today(db: NutritionDB, food: dict, on_added) -> None:
             with ui.element("div").classes("w-full").style("margin-top:6px"):
                 ui_.meal_picks(choice["slots"], choice["picks"], picked_kind)
 
-        with ui.row().classes("items-end gap-2").style("margin-top:6px"):
+        def step(by: int) -> None:
+            grams_input.set_value(
+                portions.step(amount["grams"], size["serving"], by)[1])
+
+        # the same buttons as in the add sheet (Jesse, 29 December): − and + a
+        # portion, and the amounts; without a wrap, so that each row fits on
+        # one line of a phone's dialog
+        with ui.row().classes("items-center gap-2 no-wrap").style("margin-top:6px"):
             grams_input, _ = portion_inputs(lambda: size["serving"], amount["grams"],
                                             lambda g: (amount.update(grams=g), show()))
+            for icon, by, name, mark in (
+                    ("remove", -1, "One portion less", "portion-less"),
+                    ("add", +1, "One portion more", "portion-more")):
+                ui.button(icon=icon, on_click=lambda by=by: step(by)).props(
+                    f'round outline dense color=primary aria-label="{name}"').mark(mark)
         grams_input.mark("log-today-grams")
+        with ui.row().classes("gap-2 no-wrap").style("margin-top:4px"):
+            ui_.amount_buttons(lambda: amount["grams"], lambda: size["serving"],
+                               grams_input.set_value, dense=True)
         line = ui.label().classes("ph-num text-sm ph-muted")
 
         def show() -> None:

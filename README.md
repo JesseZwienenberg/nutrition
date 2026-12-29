@@ -180,7 +180,8 @@ everything else (Trends is there too).
   as something else are listed under **Salt and sodium differ**: tap the value
   that is right, or **Salt is right for all**. The list goes away when it is empty.
   Tap a food for its own page; **Log today** there asks how much (what you
-  had last time, else one portion) and adds it to today. Under
+  had last time, else one portion; − and + a portion, ×⅓ to ×3
+  multiply it) and adds it to today. Under
   **Variations** on that page, **Add a variation** makes a food one of
   several of a product (brands, flavours, sizes), and **Make it a variation
   of…** puts a food that is on its own into a product you already have, or

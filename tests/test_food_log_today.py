@@ -48,6 +48,49 @@ async def test_a_food_never_logged_starts_at_one_portion(seeded, user: User):
     await user.should_not_see("Never")
 
 
+async def test_the_amount_buttons_work_as_in_the_add_sheet(seeded, user: User):
+    db, _ = seeded
+    kiwi = db.upsert_food({"name": "Kiwi", "serving_grams": 75, "energy_kcal": 58})
+    await user.open(f"/food/{kiwi}")
+    user.find(marker="food-log-today").click()
+    await user.should_see("= 44 kcal")
+    user.find(marker="amount-double").click()
+    assert _grams_value(user) == 150
+    await user.should_see("= 87 kcal")
+    user.find(marker="amount-triple").click()            # what is there, times 3
+    assert _grams_value(user) == 450
+    user.find(marker="amount-third").click()
+    user.find(marker="amount-half").click()
+    assert _grams_value(user) == 75
+    user.find(marker="amount-double").click()
+    user.find(marker="amount-one").click()               # back to one portion
+    assert _grams_value(user) == 75
+    user.find(marker="amount-double").click()
+    user.find(marker="log-today-add").click()
+    await user.should_see("Added 150 g of Kiwi to today")
+    assert [r["grams"] for r in _today(db, kiwi)] == [150]
+
+
+async def test_one_portion_more_or_less(seeded, user: User):
+    db, _ = seeded
+    kiwi = db.upsert_food({"name": "Kiwi", "serving_grams": 75, "energy_kcal": 58})
+    await user.open(f"/food/{kiwi}")
+    user.find(marker="food-log-today").click()
+    await user.should_see("= 44 kcal")
+    user.find(marker="portion-more").click()
+    user.find(marker="portion-more").click()
+    assert _grams_value(user) == 225
+    user.find(marker="portion-less").click()
+    assert _grams_value(user) == 150
+    await user.should_see("= 87 kcal")
+    for _ in range(3):
+        user.find(marker="portion-less").click()
+    assert _grams_value(user) == 0                       # never below nothing
+    user.find(marker="log-today-add").click()
+    await user.should_see("Enter an amount above 0 g")
+    assert _today(db, kiwi) == []
+
+
 async def test_a_slip_is_refused_and_cancel_adds_nothing(seeded, user: User):
     db, ids = seeded
     before = len(_today(db, ids["oats"]))
