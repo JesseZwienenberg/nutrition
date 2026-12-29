@@ -227,6 +227,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   answer, and its note says that the value is an estimate. A question that
   changes nothing still gets just an answer. (29 December; in the
   instructions; bench `gok-op-de-kaart`, `vraag-over-de-kaart`)
+- **A new card reuses what the card before it found.** Every correction of the
+  ham searched for the same product again. "Yes I want to reuse the first
+  lookup in those scenarios." A new food that stays on the card keeps its
+  values, their source, its photo and its price without a search or a new
+  estimate; only his amounts and portion change. It is looked up again when he
+  means another product, gives values or a link, or says that it is wrong. Only
+  while the card is still open. (29 December; `chat_actions.from_card`; bench
+  `gok-op-de-kaart`, not run yet against the real model)
 - **And it stays on that card's day.** He asked for a chocolate letter on the
   day he had open, 1 December, and got the right card. After his "Melk" the new
   card was for today, 25 December: "na de correctie heeft hij het bij vandaag

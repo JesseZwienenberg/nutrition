@@ -40,7 +40,7 @@ from . import chat_photos, clock
 from .db import NutritionDB, _nocase, today_iso, variation_label
 from .importer import CORE_KEYS, LABEL_KEYS, unsaid
 from .nutrients import BY_KEY, NUTRIENT_KEYS, salt_and_sodium
-from .shops import SHOPS
+from .shops import SHOPS, shop_of
 
 MAX_ITEMS = 12
 MAX_GRAMS = 10_000.0
@@ -256,6 +256,17 @@ PROPOSE_LOG = {
                                                          "he logged just once before, "
                                                          "with the same values. No name "
                                                          "or description needed."},
+                              "from_card": {"type": "boolean",
+                                            "description": "true for a new food that is "
+                                                           "on the card that is still "
+                                                           "open and stays the same food "
+                                                           "(he changes its amount or "
+                                                           "portion, or another line). "
+                                                           "With its name as on that "
+                                                           "card and grams, no source or "
+                                                           "description: the app keeps "
+                                                           "its values, photo and price. "
+                                                           "Do not look it up again."},
                               "name": {"type": "string",
                                        "description": "Only for a food that is not "
                                                       "in his library. " + OWN_NAME},
@@ -381,6 +392,18 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             return {"error": f"{name[:40]}…: the name is longer than {MAX_NAME} characters"}
         if library is None:
             library = db.foods(include_variations=True)
+        if item.get("card_line"):      # put there by the app (from_card)
+            kept = item["card_line"]["new"]
+            if same := (_same_name(library, name, "") or _same_product(library, {
+                    "values_from": kept.get("source"), "shop_id": kept.get("product_id")})):
+                wanted.append((same["id"], grams))     # in his library by now
+                continue
+            wanted.append(({"name": item["card_line"]["name"], "line": item["card_line"],
+                            "photo_number": photo_number(item.get("photo_number")),
+                            "pieces": _pieces(item.get("pieces")),
+                            "whole_g": _amount(item.get("whole_g")),
+                            **_by_the_piece(item)}, grams))
+            continue
         brand = str(item.get("brand") or "").strip()[:MAX_NAME]
         same = _same_name(library, name, "") or _same_name(library, name, brand)
         if same:
@@ -450,10 +473,16 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             return {"error": f"grams for {label} must be above 0 "
                              f"and at most {MAX_GRAMS:.0f}"}
         if new:
-            given = food["given"]
-            out.append({"food_id": None, "name": label, "grams": round(grams, 1),
-                        "description": food["description"], "new": None,
-                        "kcal_per_100": 0, "energy_kcal": 0})
+            line = food.get("line")
+            given = food.get("given")
+            if line:
+                out.append({**line, "food_id": None, "grams": round(grams, 1),
+                            "energy_kcal": round((line.get("kcal_per_100") or 0)
+                                                 * grams / 100), "from_card": True})
+            else:
+                out.append({"food_id": None, "name": label, "grams": round(grams, 1),
+                            "description": food["description"], "new": None,
+                            "kcal_per_100": 0, "energy_kcal": 0})
             if food["photo_number"]:          # this photo of his is its picture
                 out[-1]["photo_number"] = food["photo_number"]
             if food.get("piece_g"):
@@ -588,7 +617,8 @@ def photo_unsaid(items) -> str | None:
     picture. None when every new food says so (0 for none is fine)."""
     for item in items if isinstance(items, list) else []:
         if (isinstance(item, dict) and item.get("food_id") is None
-                and item.get("same_as") is None and "photo_number" not in item):
+                and item.get("same_as") is None and not item.get("card_line")
+                and "photo_number" not in item):
             return (f"{item.get('name') or 'the new food'}: photos came along, so give "
                     "photo_number too: the number of the photo that shows this food "
                     "itself or its package, or 0 when none does")
@@ -713,6 +743,79 @@ def earlier_food(food: dict) -> dict:
             "is_estimate": int(food.get("is_estimate") or 0),
             "kept": {k: food[k] for k in ("icon", "brand") if food.get(k)},
             "image_path": food.get("image_path") or ""}
+
+
+# What a line of a card keeps when a newer card replaces it: the food, where its
+# values came from and its picture. Not how much he had, nor what he chose.
+_KEPT_ON_CARD = ("name", "description", "new", "kcal_per_100", "values_from", "source",
+                 "brand", "shop", "image", "price", "price_grams", "missing", "range_pct",
+                 "estimated_by", "variation_of", "variation_product", "as_variation",
+                 "photo", "web_photo", "web_box", "no_photo", "image_path")
+
+
+def _plain(value):
+    """A copy without the tab store's own (observable) kinds of dict and list."""
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    return [_plain(v) for v in value] if isinstance(value, list) else value
+
+
+def from_card(items, waiting: dict | None, fresh=lambda item: False) -> str | None:
+    """Mark the new foods of a call that are on the card he has not added yet
+    (``waiting``): ``check`` then takes that line as it is, so a corrected
+    amount needs no second look-up (29 December: each correction searched
+    for the same ham again). The model says so (``from_card``), or it is
+    clear: the same page or barcode, not looked up again in this answer
+    (``fresh``); the same name with no other source, unless it describes an
+    estimated food anew. Values he gives himself always count. A line he has
+    put into his library meanwhile is that food. Returns what is wrong, or
+    None."""
+    lines = [i for i in (waiting or {}).get("items", []) if i.get("name")]
+    for item in items if isinstance(items, list) else []:
+        if (not isinstance(item, dict) or item.get("food_id") is not None
+                or item.get("same_as") is not None):
+            continue
+        said = item.pop("from_card", None) is True
+        his = item.get("per_100g") and item.get("values_from") != "web"
+        name = _nocase(without_shop(str(item.get("name") or "").strip()))
+        source = item.get("source_url") or item.get("barcode") or item.get("label_barcode")
+        line = next((i for i in lines if _nocase(without_shop(i["name"])) == name), None)
+        if his or source:
+            if his or fresh(item):
+                continue
+            line = next((i for i in lines if _same_source(i, item)), line if said else None)
+        elif line and not said:
+            new, told = line.get("new") or {}, str(item.get("description") or "").strip()
+            if item.get("per_100g") or (new.get("is_estimate", 1) and told
+                                        and told != line.get("description")):
+                continue
+        if line is None:
+            if said:
+                return (f"{item.get('name') or 'from_card'}: no such line on a card that is "
+                        "still open" + (". Its lines: " + ", ".join(i["name"] for i in lines)
+                                        if lines else "")
+                        + ". Give the name as it is there, or look the food up")
+            continue
+        for key in ("source_url", "barcode", "label_barcode", "per_100g", "values_from"):
+            item.pop(key, None)
+        if line.get("food_id"):
+            item["food_id"] = line["food_id"]
+        elif line.get("new"):
+            item.update(name=line["name"], card_line=_plain(
+                {k: line[k] for k in _KEPT_ON_CARD if line.get(k) is not None}))
+        else:                          # its values are still being estimated
+            item.update(name=line["name"], description=item.get("description")
+                        or line.get("description") or line["name"])
+    return None
+
+
+def _same_source(line: dict, item: dict) -> bool:
+    """Whether a call names the page or barcode a line of a card came from."""
+    source = str(line.get("source") or "")
+    product = shop_of(source)
+    named = [str(item.get(k) or "").strip() for k in ("source_url", "barcode")]
+    return any(n and (n == source or (product is not None and (
+        shop_of(n) == product or n == "-".join(product)))) for n in named)
 
 
 def reuse_earlier(db: NutritionDB, proposal: dict) -> None:

@@ -681,7 +681,14 @@ What the tests are:
   day, the card is for today whatever page the chat is open on. A card that replaces one
   still open keeps that one's day when the model says today and he said nothing about when
   (`chat.keeps_the_day`, with `waiting=` from `chat_simple.still_open`; 25 December: "Melk"
-  moved a card for 1 December to today). A `propose_log` item may
+  moved a card for 1 December to today).
+  **A new food that stays on that card is not looked up again (29 December):** the model
+  gives its name with `from_card`, and `chat_actions.from_card` puts the line of the card
+  before on the item (`card_line`, `_KEPT_ON_CARD`: values, source, price, photo; not the
+  grams or his choice), which `check` takes as it is. It also does so by itself for the same
+  name or source, unless he gave values or the call names what this answer looked up. What
+  a line of a card holds and must survive a correction goes into `_KEPT_ON_CARD`. Tests:
+  `tests/test_chat_from_card.py`. A `propose_log` item may
   name its own `day`: `chat_actions.by_day` splits the call, `Reply.more` holds the
   cards for the other days, and the panel shows each as a message of its own
   (`ask._history` joins them into one turn). `pieces` on a new food makes one piece its
