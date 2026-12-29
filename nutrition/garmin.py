@@ -156,7 +156,7 @@ def get(path: str, params: dict | None = None):
         raise GarminError("answer", f"Garmin's answer to {path} is not JSON.") from None
 
 
-# --- the four endpoints -----------------------------------------------------------
+# --- the endpoints -----------------------------------------------------------
 def daily_summaries(start: str, end: str) -> list[dict]:
     """``GET /usersummary-service/v2/dailysummaries``: an object with the
     days under ``data``."""
@@ -195,6 +195,21 @@ def hrv_summaries(start: str, end: str) -> list[dict]:
     under ``hrvSummaries``; 204 when there is nothing."""
     got = get(f"/hrv-service/hrv/daily/{start}/{end}")
     return _dicts(got.get("hrvSummaries") if isinstance(got, dict) else None)
+
+
+def activity_file(activity_id: int) -> bytes:
+    """``GET /download-service/files/activity/{id}``: the activity file the
+    watch wrote, as a ZIP (Garmin's own client, ``download_activity``). It
+    holds what no summary has: every second, and the fields an app of his own
+    on the watch added (``fit``, ``reps``)."""
+    response = _send("GET", f"/download-service/files/activity/{int(activity_id)}",
+                     {"Accept": "application/zip, application/x-zip-compressed, "
+                                "application/octet-stream",
+                      "Authorization": f"Bearer {token()}"})
+    _check(response)
+    if not response.content:
+        raise GarminError("answer", "Garmin sent an empty activity file.")
+    return response.content
 
 
 def _dicts(value) -> list[dict]:

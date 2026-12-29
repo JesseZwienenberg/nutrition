@@ -11,7 +11,7 @@ from nicegui import run, ui
 from nutrition.core import theme, timing
 
 from .. import (autobackup, backlog, bloodalcohol, cards, chat, clock, daytypes,
-                garmin_sync, planner, settings, workoutrating)
+                garmin, garmin_sync, planner, settings, workoutrating)
 from .. import ui as ui_
 from ..db import NutritionDB
 
@@ -309,6 +309,20 @@ def _garmin_card(db: NutritionDB) -> None:
             return
         await sync_now()
 
+    async def check_reps() -> None:
+        rep_button.disable()
+        rep_lines.clear()
+        with rep_lines:
+            ui.label("Asking Garmin for the files…").classes("ph-muted text-sm")
+        try:
+            lines = await run.io_bound(garmin_sync.check_reps, db)
+        finally:
+            rep_button.enable()
+        rep_lines.clear()
+        with rep_lines:
+            for line in lines:
+                ui.label(line).classes("text-sm").style("overflow-wrap:anywhere")
+
     def save_date(save, value: str) -> None:
         try:
             save(db, value)
@@ -411,6 +425,15 @@ def _garmin_card(db: NutritionDB) -> None:
         holder = ui.column().classes("w-full gap-0")
         with holder:
             body()
+        if garmin.connected():
+            ui.label("Reps from RepCounter").classes("text-sm").style(
+                "font-weight:600;margin-top:18px")
+            ui.label("A test: does Garmin hand over the reps your own watch app "
+                     "saves? It looks in the files of your latest workouts of the "
+                     "type \"other\" and stores nothing.").classes("ph-muted text-xs")
+            rep_button = ui.button("Check for reps", on_click=check_reps).props(
+                "flat no-caps dense color=primary").mark("reps-check")
+            rep_lines = ui.column().classes("w-full gap-1").mark("reps-found")
     # a sync in the background: only its own lines, not the boxes he may be typing in
     ui.context.client.ph_garmin_synced = lambda: sync_lines.refresh(None)
 
