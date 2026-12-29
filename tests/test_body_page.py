@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from nicegui.testing import User
 
-from nutrition import clock, garmin, garmin_sync, sevendays
+from nutrition import clock, garmin, sevendays
 from nutrition.pages import body
 from tests.scenario import nutrients
 from tests.test_garmin import _row, activity, hrv, night, summary
@@ -152,7 +152,7 @@ def test_burned_is_resting_plus_active():
 def test_nights_end_today_and_days_yesterday(db):
     watch(db, 40)
     got = db.garmin_range(ago(37), ago(0))
-    rows = {r[0]: r[4] for r in body.lines(got, [], {}, TODAY)["watch"]}
+    rows = {r[0]: r[4] for r in body.lines(got, [], {}, TODAY, "2026-01-01")["watch"]}
     assert rows["sleep"].days == 7 and rows["sleep"].normal_days == 30
     assert rows["sleep"].value == 27000 and rows["sleep"].verdict == "usual"
     assert rows["steps"].days == 7 and rows["steps"].value == 5000
@@ -168,7 +168,7 @@ def test_alcohol_is_in_glasses_a_week_and_the_last_bite_a_time(db):
                "alcohol_g": 10.0 if n % 2 else 0.0} for n in range(1, 38)]
     bites = {ago(n): "21:30" for n in range(1, 38)}
     rows = {r[0]: r for r in body.lines(
-        {"days": [], "sleep": [], "hrv": [], "workouts": []}, totals, bites, TODAY)["food"]}
+        {"days": [], "sleep": [], "hrv": [], "workouts": []}, totals, bites, TODAY, "")["food"]}
     key, label, show, unit, compared, noun = rows["alcohol"]
     assert unit == "glasses a week" and show(compared.value) == "4.0"   # 4 of 7 days
     assert rows["last-bite"][2](rows["last-bite"][4].value) == "21:30"
@@ -245,29 +245,22 @@ async def test_remove_a_workout_and_undo(db, user: User):
     await user.should_see(marker="workout-100")
 
 
-async def test_activities_count_from_a_day_on(db, user: User):
+def test_no_rest_day_before_the_first_workout(db):
     watch(db, 7)                                  # runs today, 3 and 6 days ago
     got = db.garmin_range(ago(37), ago(0))
 
-    def training(since: str) -> sevendays.Compared:
-        rows = body.lines(got, [], {}, TODAY, since)["watch"]
+    def training(first: str) -> sevendays.Compared:
+        rows = body.lines(got, [], {}, TODAY, first)["watch"]
         return next(r[4] for r in rows if r[0] == "training")
 
-    assert training("").days == 6                 # up to yesterday, rest days as 0
+    assert training(ago(6)).days == 6                 # up to yesterday, rest days as 0
     later = training(ago(3))
     assert later.days == 3                        # the days before are not rest days
-    assert later.value == pytest.approx(training("").value)      # 1 run in 3, 2 in 6
-    assert training(ago(0)).value is None
+    assert later.value == pytest.approx(training(ago(6)).value)  # 1 run in 3, 2 in 6
+    assert training(ago(0)).value is None and training("").value is None
     steps = {r[0]: r[4].days for r in body.lines(got, [], {}, TODAY, ago(3))["watch"]}
     assert steps["steps"] == 6 and steps["sleep"] == 7           # not affected
 
-    garmin_sync.set_count_from(db, ago(3))
-    await user.open("/body")
-    await user.should_see("Counted from Thu 17 Dec, the day set in Settings.")
-    await user.should_see("1 time")
-    await user.should_see("not counted")          # the run of six days ago still shows
-    await user.should_see(marker="workout-106")
-    garmin_sync.set_count_from(db, "")
-    await user.open("/body")
-    await user.should_see("2 times")
-    await user.should_not_see("not counted")
+    assert db.first_workout_day() == ago(6)
+    db.set_workout_removed(106)
+    assert db.first_workout_day() == ago(3)

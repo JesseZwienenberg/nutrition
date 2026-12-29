@@ -281,8 +281,8 @@ def _rating_types(db: NutritionDB) -> None:
 
 def _garmin_card(db: NutritionDB) -> None:
     """The watch: whether a key is set, the last sync, what is stored, the
-    last error, the first watch day, from which day activities count,
-    which ones the app asks about, the key's last day and "Sync now"."""
+    last error, the first watch day, which workouts the app asks about, the
+    key's last day and "Sync now"."""
     busy = {"on": False}
 
     async def sync_now() -> None:
@@ -362,19 +362,6 @@ def _garmin_card(db: NutritionDB) -> None:
                 "width:170px").mark("garmin-first-day")
             ui.button("Save", on_click=lambda: save_first(first.value)).props(
                 "flat no-caps dense color=primary").mark("garmin-first-save")
-        ui.label("Count activities from").classes("text-sm").style(
-            "font-weight:600;margin-top:14px")
-        ui.label("Activities before this day still show, but are left out of your "
-                 "training numbers, and those days don't count as rest days. "
-                 "Sleep, heart rate, steps and calories are not affected. Empty: "
-                 "everything counts.").classes("ph-muted text-xs")
-        with ui.row().classes("items-center gap-2").style("margin-top:6px"):
-            since = ui.input(value=status["count_from"]).props(
-                'outlined dense type=date aria-label="Count activities from"').style(
-                "width:170px").mark("garmin-count-from")
-            ui.button("Save", on_click=lambda: save_date(
-                garmin_sync.set_count_from, since.value)).props(
-                "flat no-caps dense color=primary").mark("garmin-count-save")
         _rating_types(db)
         ui.label("Key runs out on").classes("text-sm").style(
             "font-weight:600;margin-top:14px")

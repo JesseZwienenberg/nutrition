@@ -2864,15 +2864,13 @@ class NutritionDB:
 
     def unrated_workouts(self, since: str) -> list[dict]:
         """Whole workouts that started on ``since`` or later and have no row
-        in ``workout_ratings`` (not rated and not skipped), oldest first;
-        without the ones before "Count activities from". One query. Which of
+        in ``workout_ratings`` (not rated and not skipped), oldest first.
+        One query. Which of
         them to ask about is ``workoutrating.to_ask``'s."""
         return self.db.query(
             "SELECT w.activity_id, w.day, w.start_local, w.type_key, w.name, "
             "w.duration_s, w.kcal, w.avg_hr, w.max_hr "
             f"{self._WHOLE} AND w.day >= ? "
-            "AND w.day >= COALESCE((SELECT value FROM settings "
-            "WHERE key = 'activities_from'), '') "
             "AND w.activity_id NOT IN (SELECT activity_id FROM workout_ratings) "
             "ORDER BY w.start_local, w.activity_id", (since,))
 
@@ -2894,10 +2892,16 @@ class NutritionDB:
 
     def worn_days(self, start: str) -> list[str]:
         """The days from ``start`` on that the watch counted steps on, oldest
-        first: Garmin also has a summary of a day it was not worn."""
+        first (Garmin also has a summary of a day it was not worn), and none
+        before his first workout: until then a day without one is not known to
+        be a rest day."""
         return [r["day"] for r in self.db.query(
-            "SELECT day FROM garmin_days WHERE day >= ? AND steps > 0 ORDER BY day",
-            (start,))]
+            "SELECT day FROM garmin_days WHERE day >= ? AND steps > 0 "
+            f"AND day >= (SELECT MIN(w.day) {self._WHOLE}) ORDER BY day", (start,))]
+
+    def first_workout_day(self) -> str:
+        """The day of the first whole workout he did not remove; "" without one."""
+        return self.db.query_one(f"SELECT MIN(w.day) AS day {self._WHOLE}")["day"] or ""
 
     def garmin_range(self, start: str, end: str) -> dict:
         """What the watch recorded from ``start`` to ``end``, in four queries

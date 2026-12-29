@@ -17,7 +17,7 @@ import statistics
 from datetime import date, timedelta
 
 from . import activities, body, clock, day_notes, daytypes, experiments, levers, mealtimes
-from . import garmin_sync, planner, settings, trainingfood
+from . import planner, settings, trainingfood
 from . import sleep as sleep_sums
 from .db import NutritionDB
 from .nutrients import BY_KEY, DISPLAY_NUTRIENTS, DRINKING_DAY_MIN_G, STANDARD_GLASS_G
@@ -325,7 +325,7 @@ class Watch:
         self.nights = db.nights()
         self.days = db.watch_days()
         self.workouts = db.all_workouts()
-        self.since = garmin_sync.count_from(db)
+        self.firsts = activities.first_days(self.workouts)       # per sport
         self.today = today.isoformat()
         first = [rows[0]["day"] for rows in (self.nights, self.days) if rows]
         self.first_day = min(first) if first else None
@@ -346,10 +346,10 @@ def _watch(w: Watch, m: Month) -> dict | None:
     """What the watch recorded in a month: how much of the month it covers,
     sleep (a night is filed under the day he woke up), overnight HRV, resting
     heart rate, movement and training. None when it recorded nothing then.
-    Training counts from "Count activities from"; before it, a day without a
-    workout is not known to be a rest day."""
+    Before his first workout a day without one is not known to be a rest
+    day."""
     nights, days = w.of(w.nights, m), w.of(w.days, m)
-    workouts = [x for x in w.of(w.workouts, m) if x["day"] >= w.since]
+    workouts = w.of(w.workouts, m)
     if not nights and not days and not workouts:
         return None
     out: dict = {"covers": {
@@ -376,8 +376,9 @@ def _watch(w: Watch, m: Month) -> dict | None:
     if days:
         out["movement"] = {"mean_steps": _mean(w.values(m, "steps"), 0),
                            "mean_active_kcal": _mean(w.values(m, "active_kcal"), 0)}
-    kind = trainingfood.kinds(days, workouts, max(w.since, m.start), w.today)
-    training = {"counted_from": w.since or None, "sessions": len(workouts),
+    kind = trainingfood.kinds(days, w.workouts, w.today)
+    training = {"counted_from": activities.first_day(w.workouts) or None,
+                "sessions": len(workouts),
                 "hours": _r(sum(x.get("duration_s") or 0 for x in workouts) / 3600),
                 "training_days": sum(1 for k in kind.values() if k == "training"),
                 "rest_days": sum(1 for k in kind.values() if k == "rest"),
@@ -390,7 +391,8 @@ def _watch(w: Watch, m: Month) -> dict | None:
         timed = [x for x in rows if x.get("avg_hr") is not None and x.get("duration_s")]
         seconds = sum(x["duration_s"] for x in timed)
         training["per_sport"].append({
-            "sport": activities.sport_name(sport), "sessions": len(rows),
+            "sport": activities.sport_name(sport), "first_session_ever": w.firsts[sport],
+            "sessions": len(rows),
             "hours": _r(sum(x.get("duration_s") or 0 for x in rows) / 3600),
             "mean_heart_rate": (_r(sum(x["avg_hr"] * x["duration_s"] for x in timed)
                                    / seconds, 0) if seconds else None),

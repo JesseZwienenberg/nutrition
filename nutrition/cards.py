@@ -275,7 +275,7 @@ def watch_facts(db: NutritionDB, today: date) -> dict | None:
     whose difference is clear and that rest on at least ``LINK_MIN`` nights
     or days on each side. A link that is not clear is not offered at all, so
     the card cannot make a finding of noise."""
-    from . import activities, findings, garmin_sync
+    from . import activities, findings
     from . import sleep as sleep_sums
     found = findings.watch(db, today)
     if not found:
@@ -307,15 +307,16 @@ def watch_facts(db: NutritionDB, today: date) -> dict | None:
         before = slept([n for n in nights if start <= n["day"] < split])
         if before is not None:
             out["sleep_4_weeks_before"] = before
-    since = garmin_sync.count_from(db)
-    sessions = activities.counted(db.all_workouts(), since, split)
+    workouts = db.all_workouts()
+    sessions = activities.in_range(workouts, split)
     if sessions:
         out["training_last_4_weeks"] = {
             "sessions": len(sessions),
             "per_sport": [{"sport": activities.sport_name(sp["type_key"]),
                            "sessions": sp["sessions"],
                            "mean_minutes": _r((sp["avg_seconds"] or 0) / 60)}
-                          for sp in activities.per_sport(sessions, HALF_DAYS, today)]}
+                          for sp in activities.per_sport(
+                              sessions, activities.first_days(workouts), split, today)]}
     links = [f for f in findings.clear(found)
              if min(f["of"], f["compared_with_of"]) >= LINK_MIN]
     if links:

@@ -41,15 +41,14 @@ def test_last_night_not_there_yet():
     assert health.sleep_line([], TODAY).detail == health.NOTHING
 
 
-def test_workouts_of_the_week_from_where_he_counts():
+def test_workouts_of_the_week():
     rows = [workout(2), workout(19), workout(20), workout(24, "padel", 5400)]
-    line = health.activities_line(rows, "", TODAY, named)
+    line = health.activities_line(rows, TODAY, named)
     assert (line.value, line.unit) == ("3", "workouts")
     assert line.detail == "Last 7 days, 2 h 30 · last: Padel, yesterday"
-    assert health.activities_line(rows, "2026-12-20", TODAY, named).value == "2"
-    line = health.activities_line(rows[:1], "", TODAY, named)
+    line = health.activities_line(rows[:1], TODAY, named)
     assert (line.value, line.detail) == ("0", "Last 7 days · last: Running, 2 Dec")
-    assert health.activities_line(rows, "2026-12-25", TODAY, named).value is None
+    assert health.activities_line([], TODAY, named).value is None
 
 
 def test_the_resting_heart_rate_of_the_week():

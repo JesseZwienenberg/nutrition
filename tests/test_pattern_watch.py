@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 import pytest
 
-from nutrition import cards, clock, garmin, settings
+from nutrition import cards, clock, garmin
 from tests.test_nightafter import a_fortnight
 
 TODAY = date(2026, 12, 24)
@@ -38,13 +38,14 @@ def test_nights_training_and_the_clear_links(db):
     score = next(link for link in links if link["measure"] == "Sleep score")
     assert (score["about"], score["mean"], score["of"], score["mean_compared_with"],
             score["compared_with_of"], score["difference"]) == (
-        "the_night_after_a_sport", 71, 5, 80, 10, -9)
+        "the_night_after_a_sport", 71, 5, 80, 8, -9)
     assert score["compared"].startswith("nights after a day with padel against")
 
 
 def test_a_link_on_few_nights_is_not_offered(db):
     a_fortnight(db)
-    settings.set_text(db, "activities_from", "2026-12-17")     # 3 padel nights left
+    for w in [w for w in db.all_workouts() if w["day"] < "2026-12-17"]:
+        db.set_workout_removed(w["activity_id"])               # 3 padel nights left
     found = cards.watch_facts(db, TODAY)
     assert "clear_links" not in found and "sleep_last_4_weeks" in found
     assert cards.LINK_MIN == 5

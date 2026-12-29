@@ -9,17 +9,16 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock, garmin_sync, health
+from .. import clock, health
 from ..db import NutritionDB
 from ..ui import workout_name
 
 
 def lines(db: NutritionDB) -> list[health.Line]:
-    """Five queries, whatever there is."""
+    """Four queries, whatever there is."""
     today = clock.today()
     return health.lines(
         nights=db.nights(), workouts=db.all_workouts(),
-        since=garmin_sync.count_from(db),
         weights=db.weights(start=(today - timedelta(days=health.WEIGHT_DAYS)).isoformat()),
         totals=db.daily_totals_range((today - timedelta(days=health.WEEK - 1)).isoformat(),
                                      today.isoformat(), include_partial=True),

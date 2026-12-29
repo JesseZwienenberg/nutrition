@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from . import activities, foodsleep, garmin_sync, nightafter, trainingfood
+from . import activities, foodsleep, nightafter, trainingfood
 from .db import NutritionDB
 from .nutrients import STANDARD_GLASS_G
 
@@ -71,15 +71,13 @@ def _slope(s: foodsleep.Slope | None, per: str) -> dict | None:
 def watch(db: NutritionDB, today: date) -> dict:
     """Every comparison of the watch with his days that has anything to
     compare, by name; ``{}`` when the watch recorded nothing. ``counted_from``
-    is the day activities count from ("" for all)."""
-    workouts_all = db.all_workouts()
+    is the day of his first workout: no rest day before it ("" for none)."""
+    workouts = db.all_workouts()
     nights = db.nights()
     days = db.watch_days()
     if not nights and not days:
         return {}
-    since = garmin_sync.count_from(db)
-    workouts = activities.counted(workouts_all, since)
-    firsts = [rows[0]["day"] for rows in (workouts_all, nights, days) if rows]
+    firsts = [rows[0]["day"] for rows in (workouts, nights, days) if rows]
     first = (date.fromisoformat(min(firsts)) - timedelta(days=1)).isoformat()
     logged = db.daily_totals_range(first, today.isoformat(), include_partial=True)
     partial = db.partial_days()
@@ -87,8 +85,8 @@ def watch(db: NutritionDB, today: date) -> dict:
     totals = {r["day"]: r for r in logged if r["day"] not in partial}
     entries = db.timed_entries(first, today.isoformat())
 
-    out: dict = {"counted_from": since}
-    groups = nightafter.split(nights, workouts, glasses, since)
+    out: dict = {"counted_from": activities.first_day(workouts)}
+    groups = nightafter.split(nights, workouts, glasses)
     after = []
     for sport, rows in sorted(groups["sports"].items(), key=lambda kv: (-len(kv[1]), kv[0])):
         found = _group(f"nights after a day with {activities.sport_name(sport)}",
@@ -118,7 +116,7 @@ def watch(db: NutritionDB, today: date) -> dict:
             f"what he ate on days after a night under {foodsleep.SHORT_HOURS} hours",
             "days after a longer night", short["compared"])
 
-    kind = trainingfood.kinds(days, workouts, since, today.isoformat())
+    kind = trainingfood.kinds(days, workouts, today.isoformat())
     back = trainingfood.eating_back(days, kind, totals, today.isoformat())
     if back["training"] or back["rest"]:
         slopes = [s for s in (

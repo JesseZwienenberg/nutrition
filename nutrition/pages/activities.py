@@ -2,12 +2,12 @@
 the heart rate and the calories; the sports side by side; the sessions that
 stand out; and every session, with how he said it went.
 
-Seven queries at most (every whole workout with its details and rating, the
-day activities count from, and for "The night after" and "Food and training"
-the watch's nights and days, the daily totals, the days not fully logged and
-the entries with a time); the sums are ``activities.py``'s, and a tap on a range
-or a measure asks nothing. Numbers are over the workouts that count ("Count
-activities from" in Settings); the list at the bottom shows them all.
+Six queries at most (every whole workout with its details and rating, and for
+"The night after" and "Food and training" the watch's nights and days, the daily
+totals, the days not fully logged and the entries with a time); the sums are
+``activities.py``'s, and a tap on a range or a measure asks nothing. Every sport
+counts from its own first session, and all of them together from the first
+workout of any sport.
 It shows and does not judge: the watch's calories are its own estimate.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import (activities, clock, foodsleep, garmin, garmin_sync, nightafter,
+from .. import (activities, clock, foodsleep, garmin, nightafter,
                 trainingfood, workoutrating)
 from .. import ui as app_ui
 from ..db import NutritionDB
@@ -33,7 +33,8 @@ RECORDS = [("strongest", "Felt strongest"), ("hardest", "Hardest"),
            ("longest", "Longest"), ("highest_hr", "Highest heart rate"),
            ("high_zone", "Most time in zones 4 and 5")]
 ABOUT = {
-    "per_week": "How many times a week on average, and how many times in all.",
+    "per_week": "How many times a week on average, counted from the first session of "
+                "that sport, and how many times in all.",
     "sessions": "How many times in this period.",
     "avg_seconds": "The average session, on the watch's timer.",
     "avg_hr": "The heart rate of an average minute of the sport: a long session "
@@ -81,13 +82,20 @@ def _a_week(per_week: float) -> str:
     return "<0.1" if 0 < per_week < 0.05 else f"{per_week:.1f}"
 
 
-def often(sport: dict) -> tuple[str, str, str]:
+def often(sport: dict, start: str, today: date) -> tuple[str, str, str]:
     """How often as (number, unit, small print): ("1.5", "a week", "6 times
-    in all"), or ("2", "times", "") while the period is too short to say."""
+    since Tue 22 Dec"), or ("2", "times", "since Tue 22 Dec") while the sport is
+    too new to say. "In all" when the range picked (``start``) begins later than
+    the sport."""
+    since = ""
+    if sport["first"] >= start:
+        day = _nice(sport["first"], today)
+        since = f'since {day.lower() if day in ("Today", "Yesterday") else day}'
     if sport["per_week"] is None:
         number, unit = _times(sport["sessions"]).split()
-        return number, unit, ""
-    return _a_week(sport["per_week"]), "a week", f'{_times(sport["sessions"])} in all'
+        return number, unit, since
+    return (_a_week(sport["per_week"]), "a week",
+            f'{_times(sport["sessions"])} {since or "in all"}')
 
 
 def _section(text: str) -> None:
@@ -98,8 +106,8 @@ def _small(text: str) -> ui.label:
     return ui.label(text).classes("ph-muted text-xs")
 
 
-def _headline(rows: list[dict], days: int, today: date, since: str, start: str,
-              recorded_from: str) -> None:
+def _headline(rows: list[dict], first: str, start: str, today: date) -> None:
+    days = activities.span_days(first, start, today)
     all_of_it = activities.summary(rows, days, today)
     with app_ui.stat_grid():
         if all_of_it["per_week"] is not None:
@@ -110,11 +118,8 @@ def _headline(rows: list[dict], days: int, today: date, since: str, start: str,
         if all_of_it["per_week"] is None and all_of_it["days_since"] is not None:
             app_ui.stat("Last session", _ago(all_of_it["days_since"]).capitalize())
     if days:
-        first = max(since or recorded_from, start)
         over = f"Over {days} day{'s' if days != 1 else ''}"
-        if first and first == since:
-            over += f", from {_nice(since, today)}: the day activities count from (Settings)"
-        elif first == recorded_from:
+        if first >= start:
             over += ", from your first recorded workout"
         if days < activities.MIN_DAYS_FOR_A_WEEK:
             over += f". How often a week shows after {activities.MIN_DAYS_FOR_A_WEEK} days"
@@ -134,7 +139,7 @@ def _number(label: str, value: str, unit: str = "") -> None:
         _small(label)
 
 
-def _sport(sport: dict, rows: list[dict]) -> None:
+def _sport(sport: dict, rows: list[dict], start: str, today: date) -> None:
     """One sport's card; a tap opens its own page (``pages/sport.py``)."""
     with theme.link_card(f'/activities/{quote(sport["type_key"], safe="")}', pad=18,
                          cls="w-full", mark=f'open-{sport["type_key"]}'):
@@ -145,13 +150,13 @@ def _sport(sport: dict, rows: list[dict]) -> None:
                 ui.label(workout_name(sport)).classes("text-base font-medium").style(
                     "flex:1;min-width:0")
                 _small(f'last: {_ago(sport["days_since"])}')
-            number, unit, in_all = often(sport)
+            number, unit, small = often(sport, start, today)
             with ui.row().classes("items-baseline w-full").style(
                     "gap:2px 6px;margin-top:10px").mark(f'often-{sport["type_key"]}'):
                 ui.label(number).classes("ph-num ph-stat-value")
                 ui.label(unit).classes("text-sm")
-                if in_all:
-                    ui.label(in_all).classes("ph-muted text-sm").style(
+                if small:
+                    ui.label(small).classes("ph-muted text-sm").style(
                         "margin-left:auto")
             with ui.element("div").classes("w-full").style(
                     "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));"
@@ -206,6 +211,11 @@ def _side_by_side(sports: list[dict], state: dict) -> None:
                         ui.element("div").style(
                             f'height:6px;border-radius:3px;background:{theme.PRIMARY};'
                             f'width:{max(2.0, row["share"] * 100):.1f}%')
+            new = [s for s in sports if s["per_week"] is None] if key == "per_week" else []
+            if new:
+                _small("Less than a week old, so not here yet: " + ", ".join(
+                    f'{workout_name(s)} ({_times(s["sessions"])})' for s in new) + ".").style(
+                    "margin-top:8px").mark("too-new")
             _small(ABOUT[key]).style("margin-top:8px")
 
     def pick(key: str) -> None:
@@ -264,12 +274,12 @@ def _records(rows: list[dict], today: date) -> None:
            "workout (4 or 5).").style("margin-left:4px")
 
 
-def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, float],
-                 since: str) -> None:
+def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, float]
+                 ) -> None:
     """Sleep, sleep score, HRV and resting heart rate the night after each
     sport against the nights after a rest day, and after late against early
-    training. Over every night that counts, not the range picked above."""
-    groups = nightafter.split(nights, workouts, glasses, since)
+    training. Over every night since the first workout, not the range picked above."""
+    groups = nightafter.split(nights, workouts, glasses)
     if not groups["sports"] and not groups["rest"]:
         return
     _section("The night after")
@@ -326,8 +336,8 @@ def _night_after(nights: list[dict], workouts: list[dict], glasses: dict[str, fl
             app_ui.compared_rows(nightafter.compare(groups["late"], groups["early"]),
                       "after late training", "after earlier training", "night-after-late")
     left_out = groups["with_a_drink"]
-    _small("Over every night that counts, not the period picked above. A night is "
-           "set against the day before it. "
+    _small("Over every night since your first recorded workout, not the period picked "
+           "above. A night is set against the day before it. "
            + (f"{left_out} night{'s' if left_out != 1 else ''} after an evening with "
               "a drink left out: alcohol moves these numbers by itself. "
               if left_out else "Nights after an evening with a drink are left out. ")
@@ -360,14 +370,13 @@ def _eaten_back(s: foodsleep.Slope | None, when: str) -> str:
             f"100 kcal the watch counted as active (95% interval {span}).")
 
 
-def _food_and_training(state: dict, workouts: list[dict], since: str,
-                       today: date) -> None:
+def _food_and_training(state: dict, workouts: list[dict], today: date) -> None:
     """Eating back, moving less the day after, and fuel before a session:
-    over every day that counts, not the range picked above."""
+    over every day since the first workout, not the range picked above."""
     days = state["watch_days"]
     if not days:
         return
-    kind = trainingfood.kinds(days, workouts, since, today.isoformat())
+    kind = trainingfood.kinds(days, workouts, today.isoformat())
     totals = state["totals"]
     back = trainingfood.eating_back(days, kind, totals, today.isoformat())
     moved = trainingfood.moving_after(days, kind)
@@ -416,9 +425,9 @@ def _food_and_training(state: dict, workouts: list[dict], since: str,
                 "margin:2px 0 6px")
             app_ui.compared_rows(fuel["compared"], "with a bite shortly before",
                                  "with a longer gap", "fuel", of="session", notes=note)
-    _small("Over every day that counts, not the period picked above. A rest day has "
-           "no workout at all; a day with only a walk is neither. Food counts on "
-           "fully logged days, a bite only with a time (when you started eating), and "
+    _small("Over every day since your first recorded workout, not the period picked "
+           "above. A rest day has no workout at all; a day with only a walk is neither. "
+           "Food counts on fully logged days, a bite only with a time (when you started eating), and "
            "never today. \"Active\" calories are the watch's estimate. Links in your "
            "own days, not proof.").style("margin-left:4px")
 
@@ -442,8 +451,7 @@ def _split(seconds: float, gap: float | None) -> None:
                 f"color:{theme.GOOD if gap < 0 else theme.MUTED}").mark("split")
 
 
-def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
-              state: dict, refresh) -> None:
+def _sessions(db: NutritionDB, rows: list[dict], today: date, state: dict, refresh) -> None:
     newest = list(reversed(rows))
     shown = newest if state["all"] else newest[:SHOWN]
 
@@ -451,9 +459,8 @@ def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
         state["all"] = True
         refresh()
 
-    counts = activities.counted(state["rows"], since)      # over all time, not the range
-    best = activities.best_of_sport(counts)
-    splits = activities.splits(counts)
+    best = activities.best_of_sport(state["rows"])         # over all time, not the range
+    splits = activities.splits(state["rows"])
     with theme.card(pad=18, cls="w-full"):
         with ui.column().classes("w-full gap-0").mark("sessions"):
             for workout in shown:
@@ -465,8 +472,6 @@ def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
                             if words := best.get(workout["activity_id"]):
                                 _record_tag(words, workout["day"], today)
                         bits = [_nice(workout["day"], today), workout_line(workout)]
-                        if workout["day"] < since:
-                            bits.append("not counted")
                         _small(" · ".join(b for b in bits if b))
                         workout_reps(db, workout)
                         if workout["activity_id"] in splits:
@@ -492,7 +497,6 @@ def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
 
 def render(db: NutritionDB) -> None:
     today = clock.today()
-    since = garmin_sync.count_from(db)
     state = {"days": None, "measure": "per_week", "all": False,
              "rows": db.all_workouts(), "nights": [], "glasses": {},
              "watch_days": [], "totals": {}, "entries": []}
@@ -538,31 +542,26 @@ def render(db: NutritionDB) -> None:
         @ui.refreshable
         def content() -> None:
             start = activities.range_start(state["days"], today)
-            rows = activities.counted(state["rows"], since, start)
-            recorded_from = min((w["day"] for w in state["rows"]), default="")
-            days = activities.span_days(rows, since, start, today, recorded_from)
-            sports = activities.per_sport(rows, days, today)
-            _headline(rows, days, today, since, start, recorded_from)
+            rows = activities.in_range(state["rows"], start)
+            sports = activities.per_sport(rows, activities.first_days(state["rows"]),
+                                          start, today)
+            _headline(rows, activities.first_day(state["rows"]), start, today)
             if not rows:
-                ui.label("No sessions that count in this period.").classes(
+                ui.label("No sessions in this period.").classes(
                     "ph-muted text-sm").style("margin-top:12px")
             else:
                 _section("Per sport")
                 for sport in sports:
                     _sport(sport, [w for w in rows
-                                   if activities.sport_of(w) == sport["type_key"]])
+                                   if activities.sport_of(w) == sport["type_key"]],
+                           start, today)
                 _section("Side by side")
                 _side_by_side(sports, state)
                 _section("Sessions that stand out")
                 _records(rows, today)
-            _night_after(state["nights"], activities.counted(state["rows"], since),
-                         state["glasses"], since)
-            _food_and_training(state, activities.counted(state["rows"], since),
-                               since, today)
-            _section("Every session")
-            listed = [w for w in state["rows"] if w["day"] >= start]
-            if listed:
-                _sessions(db, listed, today, since, state, reload)
-            else:
-                ui.label("None in this period.").classes("ph-muted text-sm")
+            _night_after(state["nights"], state["rows"], state["glasses"])
+            _food_and_training(state, state["rows"], today)
+            if rows:
+                _section("Every session")
+                _sessions(db, rows, today, state, reload)
         content()

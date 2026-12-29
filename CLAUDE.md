@@ -387,7 +387,7 @@ What the tests are:
   separate pages with their own addresses (Jesse). They are in neither `_NAV` nor
   `_MORE`: `page_shell` draws `health_switch` at their top and lights Health in both
   bars. `health.lines` (pure) makes one line per page and Home's card draws the same
-  lines (`home_rows`, each its own link); five queries on either page. The numbers show
+  lines (`home_rows`, each its own link); four queries on either page. The numbers show
   and never judge, and unknown is None, never 0. A new health page: an entry in
   `theme.HEALTH` and a line in `health.py`. Tests: `tests/test_health_page.py`.
 - **Health and stamina on Home (26 December)** (`pages/home_bars.py`): two bars above
@@ -402,7 +402,7 @@ What the tests are:
   **The hit (28 December):** `home_bars._HIT` keeps the health last shown in the
   browser (`ph-health-seen`) and drains the lost piece once, slowly (2 s still, 2.5 s
   draining: at 1.3 s in all Jesse missed it); no query, no hit on a new day.
-  **Buffs and debuffs (28 December)** under stamina: `buffs.active` (pure; six more
+  **Buffs and debuffs (28 December)** under stamina: `buffs.active` (pure; five more
   queries, one when last night is not in yet) says what of last night is with him and
   compares his days after it with the others (`nightafter.compare`). Buff or debuff is
   never the app's opinion: `Effect.direction` is his own stamina, clearly different, on
@@ -828,8 +828,7 @@ What the tests are:
   `db.watch_days()` and `db.all_workouts()` once (three queries for both months), and
   `_watch(w, month)` gives `this_month["the_watch"]`: `covers` (nights, days, the
   watch's first day), sleep (through `sleep.summary`), HRV, resting heart rate,
-  movement and training per sport with his ratings, counted from "Count activities
-  from" (`trainingfood.kinds` for training and rest days). `_watch_changes` adds the
+  movement and training per sport with his ratings, from his first workout on (`trainingfood.kinds` for training and rest days). `_watch_changes` adds the
   differences to `change_from_the_month_before` for numbers with `MIN_NIGHTS` (3) in
   both months. No key at all when the watch recorded nothing that month, and the
   prompt says to say nothing then and to call a partly covered month a first look.
@@ -866,10 +865,13 @@ What the tests are:
   `bmrCalories`). **Removing one (23 December):** `db.set_workout_removed` sets
   `garmin_workouts.removed`, never a DELETE: the sync's overlap would store it again.
   The upsert leaves the flag alone; a new query on workouts must skip removed ones and
-  the parts of a removed one (`db._whole_workouts` does). **Count activities from (23 December):**
-  `garmin_sync.count_from`, a day in Settings ("" for all). Anything that counts or
-  averages workouts, or takes a day without one for a rest day, must leave out what is
-  before it (`sevendays.counted`; Body does); lists still show those workouts. Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`
+  the parts of a removed one (`db._whole_workouts` does). **From when they count (29 December):**
+  every sport from its own first session (`activities.first_days`, by `sport_of`), all
+  of them together and the rest days from the first workout of any sport
+  (`activities.first_day`, `db.first_workout_day`). Jesse's rule; it took the place of a
+  day in Settings ("Count activities from", its old value may still be in `settings`,
+  unread). So "a week" never counts days from before the sport existed for him, and a
+  day before the first workout is no rest day. Tests: `tests/test_garmin.py`, whose `Garmin` stands in for `requests`
   with records shaped like the Swagger examples, and `tests/garmin_samples.json`: real
   answers from his Venu 4 (20 December), without his name and ids and with the health
   numbers changed a little (the repo is public; keep it that way for new samples). How
@@ -904,8 +906,8 @@ What the tests are:
   and in the project's activities doc). Only when the app asks and one tap answers:
   never build a page to rate on, and no way to fill one in later. `workout_ratings`
   (migration 0023; his, so no sync writes to it; `rating` NULL is "skipped": asked and
-  left empty, never a 3). Asked about: whole workouts that are not removed, from
-  "Count activities from" on, started in the last `ASK_HOURS` (48), of a type that is
+  left empty, never a 3). Asked about: whole workouts that are not removed,
+  started in the last `ASK_HOURS` (48), of a type that is
   switched on: Settings → Garmin → "Ask how it went" (25 December; the `rating_types`
   setting, `garmin_sync.rating_choices` / `set_rating_choice`), and for a type he never
   touched every one except padel (Garmin's type is "paddelball", not "padel":
@@ -919,13 +921,14 @@ What the tests are:
   heart rate and calories show only after it. A new query that uses ratings reads
   `db.workout_ratings()`. Tests switch the question off (`conftest.no_workout_question`);
   mark a test `workout_question` to get it. Tests: `tests/test_workout_rating.py`.
-- **The Activities page (24 December)** (`pages/activities.py`, `/activities`): two
-  queries (`db.all_workouts`: every whole workout that is not removed, with
-  `garmin.WORKOUT_DETAILS` and his `rating`, no raw; and `garmin_sync.count_from`), the
+- **The Activities page (24 December)** (`pages/activities.py`, `/activities`): one
+  query (`db.all_workouts`: every whole workout that is not removed, with
+  `garmin.WORKOUT_DETAILS` and his `rating`, no raw), the
   sums in `activities.py` (pure), and a tap on a range or a measure asks nothing (only
-  removing a session loads again). Every number is over `activities.counted` (from
-  "Count activities from" and the picked range); the list at the bottom shows all, with
-  "not counted". `summary`: the heart rate is weighted by duration, calories a minute
+  removing a session loads again). Every number is over the picked range,
+  and how often a week over the days since that sport's own first session
+  (`per_sport`: `first`, `days`; a sport under a week old is named under "Side by
+  side"). `summary`: the heart rate is weighted by duration, calories a minute
   are without `bmr_kcal`, `per_week` is None under `MIN_DAYS_FOR_A_WEEK` (7) days, and
   what the watch did not give is None ("–" on the page), never 0. A sport's name on
   screen, in the chat and on the cards comes from `activities.sport_name` (Garmin's
@@ -950,16 +953,16 @@ What the tests are:
   ended under `LATE_HOURS` (4, from Leota et al. 2025) before he fell asleep against
   earlier training (`hours_before_bed`: the workout's `elapsed_s`, the night's
   `start_local`). Left out: a night after an evening with a drink (`SOBER_BELOW`
-  glasses) and days before "Count activities from". `welch` gives the interval, nothing
+  glasses) and days before the first workout. `welch` gives the interval, nothing
   under `experiments.MIN_DAYS` nights a side ("Too early to tell", said once for a
   group), and a difference is only called one when its interval leaves zero out. It
   is over every night, not the range picked on the page. Tests:
   `tests/test_nightafter.py`.
   **Food and training (24 December)** on that page (`trainingfood.py`, pure; the page
-  is now seven queries at most: `db.watch_days`, `daily_totals_range` with partial
+  is now six queries at most: `db.watch_days`, `daily_totals_range` with partial
   days (the glasses) filtered by `db.partial_days` for the totals, `db.timed_entries`).
   `kinds`: "training" / "rest" per day the watch was worn, up to yesterday, nothing
-  before "Count activities from"; a rest day has no workout at all. `eating_back`:
+  before the first workout; a rest day has no workout at all. `eating_back`:
   training against rest days on what he ate that day and the next, and
   `same_day` / `next_day`, calories eaten per 100 active kcal (the share eaten back).
   `moving_after`: steps on a rest day after training against after another rest day
@@ -968,7 +971,7 @@ What the tests are:
   fed (`FED_HOURS`) against a longer gap on the rating. Tests:
   `tests/test_trainingfood.py`.
 - **A page per sport (29 December)** (`pages/sport.py`, `/activities/<sport>`, from a
-  sport's card): two queries, a third for RepCounter (`db.rep_paces`), and a tap asks
+  sport's card): one query, a second for RepCounter (`db.rep_paces`), and a tap asks
   nothing. What a sport is measured on is `sportstats.of_sport`: a new number is a
   `Measure` there and shows in the chart, the table and a session's pop-up by itself.
   Averages are weighted as on Activities, so both pages say the same. `change` calls
@@ -1028,7 +1031,7 @@ What the tests are:
   earlier day's side. Tests: `tests/test_coin_flip.py`.
 - **Scale jumps (25 December)** on the Weight page (`scalejumps.py`, pure;
   `weight._jumps`: `daily_totals_range` from eight weeks before the first weigh-in, and
-  with a watch `watch_days`, `count_from` and `all_workouts`). `surprises`: a weigh-in
+  with a watch `watch_days` and `all_workouts`). `surprises`: a weigh-in
   minus the trend *as it stood before it* (`off_kg`; a falling weight sits under a
   trailing average all the time, which is the same on both sides and drops out), none
   after a gap over `MAX_GAP_DAYS`. `mornings` joins each with the day before when that
@@ -1049,7 +1052,7 @@ What the tests are:
   off and any other type is on, unless the `training_types` setting says otherwise. Rest
   needs a day the watch was worn (steps) and a later day with steps, so that a late
   workout still to be synced never shows as a rest day; none before
-  `garmin_sync.count_from`. Tests: `tests/test_daytypes.py`.
+  his first workout. Tests: `tests/test_daytypes.py`.
 - **Blood alcohol (20 December).** `bloodalcohol.py` (pure) estimates the
   promille in his blood through a night, for "In your blood" on the Alcohol
   page. Built to be right rather than careful: it comes out **below** a plain
@@ -1119,7 +1122,7 @@ What the tests are:
   a glass is nothing to read off a chart but not a fresh start.
   Tests: `tests/test_bloodalcohol.py`.
 - **The Body page (20 December)** (`pages/body.py`, `/body`): the watch next to the
-  food, in eight queries (`garmin_sync.count_from`; `db.garmin_range`: four, no raw records; `daily_totals_range`
+  food, in eight queries (`db.first_workout_day`; `db.garmin_range`: four, no raw records; `daily_totals_range`
   with partial days, `partial_days`, `db.last_bites`). "The last seven days" compares a
   week's average with the 30 days before it (`sevendays.compare`): nights are the seven
   ending this morning, days the seven ending yesterday, because today is not over. No

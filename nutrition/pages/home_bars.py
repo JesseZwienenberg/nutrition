@@ -18,7 +18,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import buffs, clock, garmin_sync, planner, stamina
+from .. import buffs, clock, planner, stamina
 from ..db import NutritionDB
 from ..logo import HEART
 from ..nutrients import DISPLAY_NUTRIENTS, STANDARD_GLASS_G
@@ -251,7 +251,7 @@ EFFECT_ICONS = {"short": "bedtime_off", "good": "bedtime", "bite": "restaurant",
 
 
 def _active(db: NutritionDB, battery: list[dict], today: date) -> list[buffs.Effect]:
-    """What of last night is with him today; six queries, and only one when the
+    """What of last night is with him today; five queries, and only one when the
     watch has no last night yet."""
     first = (today - timedelta(days=buffs.LOOK_BACK_DAYS)).isoformat()
     nights = [n for n in db.nights() if n["day"] > first]
@@ -263,8 +263,7 @@ def _active(db: NutritionDB, battery: list[dict], today: date) -> list[buffs.Eff
         today.isoformat(), nights, battery, db.timed_entries(first, today.isoformat()),
         db.all_workouts(),
         {r["day"]: (r["alcohol_g"] or 0.0) / STANDARD_GLASS_G for r in logged},
-        {r["day"]: r for r in logged if r["day"] not in partial},
-        garmin_sync.count_from(db))
+        {r["day"]: r for r in logged if r["day"] not in partial})
 
 
 def _effects(found: list[buffs.Effect]) -> None:

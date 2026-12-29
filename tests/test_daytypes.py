@@ -8,7 +8,7 @@ from datetime import datetime
 import pytest
 from nicegui.testing import User
 
-from nutrition import assistant, clock, daytypes, garmin, garmin_sync
+from nutrition import assistant, clock, daytypes, garmin
 from tests.test_garmin import _row, activity, summary
 
 GOALS = {"energy_kcal": {"enabled": 1, "unhealthy_low": 1500, "healthy_low": 1900,
@@ -125,17 +125,19 @@ def test_which_types_count_is_his_choice(week):
 
 
 def test_a_removed_workout_and_the_parts_of_one_do_not_count(week):
-    week.set_workout_removed(1)
+    week.set_workout_removed(1)                         # the first: the 14th is unknown now
+    assert 14 not in labels(week)
     workout(week, 30, 19, "multi_sport", isParent=True)
     workout(week, 31, 19, "running", parentId=30)
-    assert labels(week)[14] == "Rest" and labels(week)[19] == "Training"
+    assert labels(week)[15] == "Rest" and labels(week)[19] == "Training"
     assert week.workout_types() == {"multi_sport": 1, "other": 3, "running": 1, "walking": 1}
     week.set_workout_removed(30)
     assert labels(week)[19] == "Rest"
 
 
-def test_nothing_before_the_day_activities_count_from_or_off_the_list(week):
-    garmin_sync.set_count_from(week, "2026-12-16")
+def test_nothing_before_the_first_workout_or_off_the_list(week):
+    for n in (1, 2, 3):                                 # the workouts before the 16th
+        week.set_workout_removed(n)
     assert sorted(labels(week)) == [16, 18, 19]
     daytypes.set_kinds(week, ["training", "Feest"])     # his own spelling, and no Rest
     assert labels(week) == {16: "training"}
@@ -171,9 +173,9 @@ async def test_the_label_on_today(week, user: User):
 
 
 async def test_removing_a_workout_changes_the_label_on_today(week, user: User):
-    await user.open("/today/2026-12-14")
-    user.find(marker="remove-workout-1").click()
-    await user.should_see("Removed Padel")
+    await user.open("/today/2026-12-16")
+    user.find(marker="remove-workout-5").click()
+    await user.should_see("Removed Running")
     for _ in range(100):                                # the refresh runs just after the tap
         pressed = [b.props["aria-pressed"] for b in user.find(marker="kind-Rest").elements]
         if pressed == ["true"]:

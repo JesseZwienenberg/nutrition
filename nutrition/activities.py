@@ -4,9 +4,10 @@ Pure: no database, no UI.
 
 ``workouts`` everywhere: whole workouts as ``db.all_workouts`` gives them (a
 part of a session is inside it), each with its details and ``rating``.
-Every number here is over the workouts that count (``counted``: from
-"Count activities from" on, ``garmin_sync.count_from``); the page's list still
-shows the earlier ones.
+Every sport counts from its own first session (``first_days``), and all of them
+together from the first workout of any sport (``first_day``): before it "not
+recorded" is not "not done", and those days would make every "a week" too low
+(Jesse, 29 December; there was a day in Settings for this before).
 
 Honest about small numbers: an average of one session is that session, and
 the page says of how many it is. Nothing is said per week before
@@ -48,25 +49,33 @@ def sport_name(type_key: str) -> str:
     return SPORT_NAMES.get(type_key.lower(), type_key.replace("_", " ").strip())
 
 
-def counted(workouts: list[dict], since: str, start: str = "") -> list[dict]:
-    """The workouts from ``since`` on ("" for all) that started on ``start``
-    or later (the range picked on the page; "" for all)."""
-    first = max(since, start)
-    return [w for w in workouts if w["day"] >= first]
+def in_range(workouts: list[dict], start: str) -> list[dict]:
+    """The workouts that started on ``start`` or later ("" for all)."""
+    return [w for w in workouts if w["day"] >= start]
 
 
-def span_days(workouts: list[dict], since: str, start: str, today: date,
-              recorded_from: str = "") -> int:
-    """How many days the numbers are over: from the later of "Count
-    activities from" and the range's start, up to today, both counted. 0
-    without a workout. Without "Count activities from" it is from
-    ``recorded_from`` at the earliest, the day of the first workout the watch
-    ever recorded: before it "not recorded" is not "not done", and those
-    days would make every "a week" too low."""
-    if not workouts:
+def first_day(workouts: list[dict]) -> str:
+    """The day of the first workout of any sport; "" without one."""
+    return min((w["day"] for w in workouts), default="")
+
+
+def first_days(workouts: list[dict]) -> dict[str, str]:
+    """Per sport (``sport_of``) the day of its first session. Give it every
+    workout there is, not only those of a picked range."""
+    out: dict[str, str] = {}
+    for w in workouts:
+        sport = sport_of(w)
+        out[sport] = min(out.get(sport, w["day"]), w["day"])
+    return out
+
+
+def span_days(first: str, start: str, today: date) -> int:
+    """How many days a number is over: from ``first`` (``first_day``, or the
+    sport's own of ``first_days``) or the picked range's ``start``, whichever is
+    later, up to today, both counted. 0 when nothing was ever recorded."""
+    if not first:
         return 0
-    first = max(since or recorded_from, start) or min(w["day"] for w in workouts)
-    return max(1, (today - date.fromisoformat(first)).days + 1)
+    return max(1, (today - date.fromisoformat(max(first, start))).days + 1)
 
 
 def _mean(values: list[float]) -> float | None:
@@ -120,14 +129,21 @@ def summary(workouts: list[dict], days: int, today: date) -> dict:
     }
 
 
-def per_sport(workouts: list[dict], days: int, today: date) -> list[dict]:
-    """``summary`` per sport, with its ``type_key`` and a ``name`` to fall
-    back on; the sport he did most often first, then the most time."""
+def per_sport(workouts: list[dict], firsts: dict[str, str], start: str,
+              today: date) -> list[dict]:
+    """``summary`` per sport, each over the days since its own first session
+    (``firsts``: ``first_days`` of every workout) or the range's ``start``, with
+    its ``type_key``, ``first`` (the day of that first session), ``days`` and a
+    ``name`` to fall back on; the sport he did most often first, then the most
+    time."""
     groups: dict[str, list[dict]] = {}
     for workout in workouts:
         groups.setdefault(sport_of(workout), []).append(workout)
-    out = [{"type_key": key, "name": rows[0].get("name"), **summary(rows, days, today)}
-           for key, rows in groups.items()]
+    out = []
+    for key, rows in groups.items():
+        days = span_days(firsts[key], start, today)
+        out.append({"type_key": key, "name": rows[0].get("name"), "first": firsts[key],
+                    "days": days, **summary(rows, days, today)})
     return sorted(out, key=lambda s: (-s["sessions"], -s["seconds"], s["type_key"]))
 
 

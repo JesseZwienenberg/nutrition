@@ -61,16 +61,14 @@ def sleep_line(nights: list[dict], today: date) -> Line:
     return Line("sleep", None, detail="No night in the last 7 days" if nights else NOTHING)
 
 
-def activities_line(workouts: list[dict], since: str, today: date,
+def activities_line(workouts: list[dict], today: date,
                     name: Callable[[dict], str]) -> Line:
-    """``workouts``: ``db.all_workouts()``; those before ``since`` ("Count
-    activities from") are not counted. ``name``: a workout's name in words."""
-    counted = activities.counted(workouts, since)
-    if not counted:
+    """``workouts``: ``db.all_workouts()``. ``name``: a workout's name in words."""
+    if not workouts:
         return Line("activities", None, detail=NOTHING)
-    week = activities.counted(counted, "", (today - timedelta(days=WEEK - 1)).isoformat())
+    week = activities.in_range(workouts, (today - timedelta(days=WEEK - 1)).isoformat())
     seconds = sum(w["duration_s"] or 0 for w in week)
-    last = counted[-1]
+    last = workouts[-1]
     return Line("activities", str(len(week)), "workout" if len(week) == 1 else "workouts",
                 "7 days", _join("Last 7 days" + (f", {_hours(seconds)}" if seconds else ""),
                                 f'last: {name(last)}, {_when(last["day"], today)}'))
@@ -114,10 +112,10 @@ def alcohol_line(totals: list[dict]) -> Line:
                 f'logged {"day" if len(totals) == 1 else "days"}')
 
 
-def lines(*, nights: list[dict], workouts: list[dict], since: str, weights: list[dict],
+def lines(*, nights: list[dict], workouts: list[dict], weights: list[dict],
           totals: list[dict], today: date, watch_today: date,
           name: Callable[[dict], str]) -> list[Line]:
     return [sleep_line(nights, watch_today),
-            activities_line(workouts, since, watch_today, name),
+            activities_line(workouts, watch_today, name),
             body_line(nights, watch_today), weight_line(weights, today),
             alcohol_line(totals)]

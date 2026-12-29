@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from nicegui.testing import User
 
-from nutrition import clock, garmin, nightafter, settings
+from nutrition import clock, garmin, nightafter
 from tests.test_activities import stored, workout
 
 
@@ -43,8 +43,9 @@ def test_a_night_goes_with_the_day_before_it():
     assert days(groups["late"]) == ["11"]                   # ended 22:00, asleep 23:30
     assert days(groups["early"]) == ["10"]                  # ended 18:40
     assert groups["with_a_drink"] == 1                      # the 16th
-    since = nightafter.split(nights, workouts, {}, "2026-12-11")
-    assert days(since["rest"]) == ["12", "14", "16"] and "padel" not in since["sports"]
+    since = nightafter.split(nights, workouts[1:], {})
+    assert days(since["rest"]) == ["12", "14", "16"]        # none before the first workout
+    assert nightafter.split(nights, [], {})["rest"] == []
 
 
 def test_hours_before_bed():
@@ -124,7 +125,7 @@ async def test_the_page_says_what_padel_does_to_the_night(db, user: User):
     a_fortnight(db)
     await user.open("/activities")
     await user.should_see("The night after")
-    await user.should_see("5 nights after padel, 10 after a rest day. The number is "
+    await user.should_see("5 nights after padel, 8 after a rest day. The number is "
                           "the average after padel.")
     await user.should_see("9 lower after padel than after a rest day "
                           "(95% interval −9 to −9).")                  # the sleep score
@@ -135,9 +136,10 @@ async def test_the_page_says_what_padel_does_to_the_night(db, user: User):
     await user.should_see("Nights after an evening with a drink are left out.")
 
 
-async def test_too_early_is_said_and_days_before_the_count_are_left_out(db, user: User):
+async def test_too_early_is_said_and_days_before_the_first_workout_are_left_out(db, user: User):
     a_fortnight(db)
-    settings.set_text(db, "activities_from", "2026-12-20")
+    for w in [w for w in db.all_workouts() if w["day"] < "2026-12-20"]:
+        db.set_workout_removed(w["activity_id"])
     await user.open("/activities")
     await user.should_see("2 nights after padel, 2 after a rest day. The number is "
                           "the average after padel.")

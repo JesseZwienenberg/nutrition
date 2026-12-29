@@ -78,15 +78,14 @@ def test_a_rating_a_skip_and_a_second_answer(db):
             db.rate_workout(1, wrong)
 
 
-def test_not_parts_not_removed_not_before_the_day_activities_count_from(db):
+def test_not_parts_and_not_removed(db):
     db.save_garmin("garmin_workouts", [
         workout(1, "2026-12-21 18:00:00"), workout(2, "2026-12-23 18:00:00"),
         workout(3, "2026-12-23 18:10:00", parent_id=2),
         workout(4, "2026-12-24 09:00:00"), workout(5, "2026-12-20 09:00:00")])
     db.set_workout_removed(4)
     assert [w["activity_id"] for w in db.unrated_workouts("2026-12-21")] == [1, 2]
-    settings.set_text(db, "activities_from", "2026-12-22")
-    assert [w["activity_id"] for w in db.unrated_workouts("2026-12-21")] == [2]
+    assert [w["activity_id"] for w in db.unrated_workouts("2026-12-22")] == [2]
 
 
 def test_a_sync_never_touches_a_rating(db):

@@ -223,11 +223,13 @@ def test_a_month_of_the_watch_in_the_facts(db):
     assert watch["movement"] == {"mean_steps": 8200, "mean_active_kcal": 315}
     training = watch["training"]
     assert (training["sessions"], training["hours"]) == (10, 7.5)
-    assert (training["training_days"], training["rest_days"]) == (10, 20)
+    assert (training["training_days"], training["rest_days"]) == (10, 18)     # from the 3rd
     assert training["per_sport"] == [
-        {"sport": "lap swimming", "sessions": 5, "hours": 3.8, "mean_heart_rate": 125,
+        {"sport": "lap swimming", "first_session_ever": "2026-11-06",
+         "sessions": 5, "hours": 3.8, "mean_heart_rate": 125,
          "how_he_felt_1_to_5": None, "sessions_he_rated": 0},
-        {"sport": "running", "sessions": 5, "hours": 3.8, "mean_heart_rate": 150,
+        {"sport": "running", "first_session_ever": "2026-11-03",
+         "sessions": 5, "hours": 3.8, "mean_heart_rate": 150,
          "how_he_felt_1_to_5": 4.5, "sessions_he_rated": 2}]
 
 
@@ -254,15 +256,16 @@ def test_a_watch_that_started_this_month_is_not_compared(db):
     assert "the_watch" not in found["change_from_the_month_before"]
 
 
-def test_training_counts_from_the_day_in_settings(db):
+def test_training_counts_from_the_first_workout(db):
     two_months(db)
     a_watch(db, "2026-11", range(1, 31))
-    settings.set_text(db, "activities_from", "2026-11-22")
+    for w in [w for w in db.all_workouts() if w["day"] < "2026-11-22"]:
+        db.set_workout_removed(w["activity_id"])
     training = monthly.facts(db, date(2026, 12, 20), {"month": "2026-11"})[
         "this_month"]["the_watch"]["training"]
-    assert training["counted_from"] == "2026-11-22"
+    assert training["counted_from"] == "2026-11-24"
     assert (training["sessions"], training["training_days"], training["rest_days"]) == (
-        3, 3, 6)
+        3, 3, 4)
 
 
 def test_the_review_is_told_about_the_watch():

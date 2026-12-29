@@ -38,7 +38,7 @@ def test_training_rest_and_neither():
                 workout(3, f"{d(22)} 12:00:00", "walking"),
                 workout(4, f"{d(22)} 18:00:00", "running"),
                 workout(5, f"{d(24)} 08:00:00", "running")]           # today
-    assert trainingfood.kinds(days, workouts, d(19), d(24)) == {
+    assert trainingfood.kinds(days, workouts, d(24)) == {
         d(19): "training", d(21): "rest", d(22): "training", d(23): "rest"}
 
 

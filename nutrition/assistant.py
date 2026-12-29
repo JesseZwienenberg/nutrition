@@ -20,7 +20,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import date, timedelta
 
 from . import (activities, body, clock, day_notes, daytypes, findings, foodsearch,
-               garmin_sync, importer, levers, mealtimes, planner, shops)
+               importer, levers, mealtimes, planner, shops)
 from . import sleep as sleep_sums
 from .db import NutritionDB, price_per_100g, today_iso, value_ordered, variation_label
 from .nutrients import (BY_KEY, DISPLAY_NUTRIENTS, NUTRIENT_KEYS, THRESHOLDS,
@@ -809,15 +809,14 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
     rate, calories, Garmin's training load and how he said he felt (1
     terrible to 5 great, against a normal session of that sport; null when
     not asked or skipped; he chooses which sports are asked about), plus the numbers per sport.
-    Default: the last 14 days. The per-sport numbers leave out sessions
-    before the day his activities count from; a workout's calories are part
+    Default: the last 14 days. Each sport's sessions a week are
+    counted from its own first session ever (counted_from) or the start of
+    the period, whichever is later (over_days); a workout's calories are part
     of the day's burn, never extra, and are the watch's estimate."""
     s, e = _watch_range(start, end)
-    since = garmin_sync.count_from(db)
     every = db.all_workouts()                                # oldest first
     rows = [w for w in every if s <= w["day"] <= e]
-    out: dict = {"start": s, "end": e, "activities_count_from": since or None,
-                 "sessions": [], "per_sport": []}
+    out: dict = {"start": s, "end": e, "sessions": [], "per_sport": []}
     if not rows:
         return {**out, "why": "the watch recorded no workout in this period"}
     for w in rows[-MAX_ROWS:]:
@@ -830,15 +829,12 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
             "kcal": None if w.get("kcal") is None else round(w["kcal"]),
             "training_load": None if w.get("training_load") is None
             else round(w["training_load"]),
-            "how_he_felt_1_to_5": w.get("rating"),
-            "counted": w["day"] >= since})
-    counted = activities.counted(rows, since, s)
-    days = activities.span_days(counted, since, s, date.fromisoformat(e),
-                                every[0]["day"])
-    out["per_sport_over_days"] = days
-    for sport in activities.per_sport(counted, days, date.fromisoformat(e)):
+            "how_he_felt_1_to_5": w.get("rating")})
+    for sport in activities.per_sport(rows, activities.first_days(every), s,
+                                      date.fromisoformat(e)):
         out["per_sport"].append({
             "sport": activities.sport_name(sport["type_key"]), "sessions": sport["sessions"],
+            "counted_from": max(sport["first"], s), "over_days": sport["days"],
             "sessions_per_week": None if sport["per_week"] is None
             else round(sport["per_week"], 1),
             "mean_minutes": None if sport["avg_seconds"] is None
