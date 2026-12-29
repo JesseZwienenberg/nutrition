@@ -3,6 +3,10 @@
    app goes through it. Data (/api/quick/...) is never taken from here: the
    page asks the server each time and keeps the last answer itself.
 
+   It also sends what the page had not sent yet when it was closed: the page
+   asks for a "sync", and the browser wakes this worker once there is a
+   connection, a few times if need be ("quick-send", quick-outbox.js).
+
    VERSION changes with every change to the page's files (main.py fills it
    in), which installs this worker anew with a fresh cache. */
 'use strict';
@@ -10,10 +14,13 @@ var VERSION = '{{VERSION}}';
 var SHELL = 'quick-shell-' + VERSION;
 var PHOTOS = 'quick-photos';
 var MAX_PHOTOS = 300;
+var SEND_MS = 60000;                 // a server that still has to start
+importScripts('/static/quick/quick-outbox.js?v=' + VERSION);
 var PAGE = '/quick/';
 var FILES = [PAGE,
   '/static/quick/quick.css?v=' + VERSION,
   '/static/quick/quick-core.js?v=' + VERSION,
+  '/static/quick/quick-outbox.js?v=' + VERSION,
   '/static/quick/quick.js?v=' + VERSION,
   '/static/favicon.png'];
 
@@ -99,4 +106,25 @@ self.addEventListener('fetch', function (event) {
   }
   if (url.pathname.indexOf('/static/') === 0) event.respondWith(file(request));
   else if (url.pathname.indexOf('/food-images/') === 0) event.respondWith(photo(request));
+});
+
+// The answer of the server, or an error: then the browser tries again later.
+// An expired sign-in answers 401 (or a redirect to its page): the page says so
+// the next time it is open, and sends what waits itself.
+function post(body) {
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, SEND_MS);
+  return fetch('/api/quick/entries', {
+    method: 'POST', body: JSON.stringify(body), credentials: 'same-origin', cache: 'no-store',
+    redirect: 'manual', signal: ctrl.signal,
+    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json',
+               'Content-Type': 'application/json' }
+  }).then(function (r) {
+    if (!r.ok) throw new Error('not sent: ' + r.status);
+    return r.json();
+  }).finally(function () { clearTimeout(timer); });
+}
+
+self.addEventListener('sync', function (event) {
+  if (event.tag === 'quick-send') event.waitUntil(self.QuickOutbox.sendWaiting(post));
 });

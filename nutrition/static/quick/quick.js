@@ -5,7 +5,12 @@
    What you log waits in a queue on the phone (localStorage) and is sent
    when the server answers. Each add carries an id made here, so sending it
    twice (an answer lost during a cold start) logs it once; the time it was
-   added goes with it, so it keeps the time you ate it.
+   added goes with it, so it keeps the time you ate it. What still waits
+   when the page closes is sent by the service worker (quick-outbox.js).
+
+   The app opens here (main.MANIFEST start_url): asking the server for news
+   also starts it, and the bar at the bottom goes on to the other pages as
+   soon as it answers.
 
    Online the app sits behind Google's sign-in: requests say they come from a
    script, so an expired sign-in answers 401 instead of sending the page to
@@ -13,11 +18,13 @@
 (function () {
   'use strict';
   var C = window.QuickCore;
+  var outbox = window.QuickOutbox;
   var KEY = { foods: 'quick.foods', today: 'quick.today', theme: 'quick.theme',
               queue: 'quick.queue' };
   var TIMEOUT_MS = 30000;          // a cold start plus a sleeping database
   var WAKING_AFTER_MS = 1500;      // no answer by then: say the server is starting
   var RETRY_MS = 30000;            // adds waiting and no server: try again this often
+  var STAYS_UP_MS = 600000;        // the server is off within 15 minutes after its last answer
   var SEARCH_RESULTS = 24;         // as the add sheet (today.SHEET_RESULTS)
   var MAX_GRAMS = 10000;           // quick.MAX_GRAMS
   var COLORS = ['#1f6f5c', '#e08a3c', '#2d7dd2', '#7768ae', '#c9603f',
@@ -48,7 +55,9 @@
     detail: '',
     updatedAt: null,
     busy: false,
-    again: null                    // a sync asked for while one was running
+    again: null,                   // a sync asked for while one was running
+    ready: false,                  // the server has answered: the other pages open at once
+    goTo: ''                       // the page tapped in the bar while it was still starting
   };
 
   function $(id) { return document.getElementById(id); }
@@ -67,6 +76,27 @@
       for (var k in q) if (k !== 'sending') copy[k] = q[k];
       return copy;
     }));
+    return keepForWorker();
+  }
+
+  // What the server gets of an add.
+  function toSend(q) {
+    return { client_id: q.client_id, food_id: q.food_id, grams: q.grams, day: q.day,
+             eaten_at: q.eaten_at, added_at: q.added_at };
+  }
+
+  // A copy of what waits for the service worker, which sends it when this page
+  // is closed first. Where the browser can't do that, this page sends it the
+  // next time it is open, as it did before.
+  var canSendClosed = 'serviceWorker' in navigator && 'SyncManager' in window;
+  function keepForWorker() {
+    var entries = waiting().map(toSend);
+    return outbox.keep(currentDay(), entries).then(function () {
+      if (!entries.length || !canSendClosed) return;
+      navigator.serviceWorker.ready.then(function (worker) {
+        return worker.sync.register('quick-send');
+      }).catch(function () { /* not allowed: this page sends it */ });
+    });
   }
 
   function el(tag, cls, text) {
@@ -147,36 +177,55 @@
       });
   }
 
+  // What the server said of each add: logged ones leave the queue, a refused
+  // one stays with the reason.
+  function settle(results) {
+    var byClient = {};
+    results.forEach(function (r) { byClient[r.client_id] = r; });
+    state.queue = state.queue.filter(function (q) {
+      var r = byClient[q.client_id];
+      if (!r) return true;
+      if (r.saved) { state.justSaved[r.entry_id] = true; return false; }
+      q.state = 'refused';
+      q.reason = r.reason;
+      return true;
+    });
+    return saveQueue();
+  }
+
+  function newToday(today) {
+    if (!today || today.day !== currentDay()) return;
+    state.today = today;
+    save(KEY.today, today);
+  }
+
+  // Take in what the service worker sent. Only within the outbox's lock.
+  function takeIn() {
+    return outbox.sent().then(function (sent) {
+      if (!sent) return undefined;
+      newToday(sent.today);
+      return settle(sent.results).then(outbox.clearSent);
+    });
+  }
+
   // Send what waits, up to 50 at a time; the server answers per add and
-  // with today as it is now.
+  // with today as it is now. Never while the service worker is sending.
   function flush() {
-    var batch = waiting().slice(0, 50);
-    if (!batch.length) return Promise.resolve();
+    return outbox.exclusive(function () { return takeIn().then(sendAll); });
+  }
+
+  function sendAll() {
+    var batch = waiting().slice(0, outbox.BATCH);
+    if (!batch.length) return undefined;
     batch.forEach(function (q) { q.sending = true; });
     var done = function () { batch.forEach(function (q) { delete q.sending; }); };
-    return api('/api/quick/entries', {
-      day: currentDay(),
-      entries: batch.map(function (q) {
-        return { client_id: q.client_id, food_id: q.food_id, grams: q.grams, day: q.day,
-                 eaten_at: q.eaten_at, added_at: q.added_at };
-      })
-    }).then(function (answer) {
-      done();
-      var byClient = {};
-      answer.results.forEach(function (r) { byClient[r.client_id] = r; });
-      state.queue = state.queue.filter(function (q) {
-        var r = byClient[q.client_id];
-        if (!r) return true;
-        if (r.saved) { state.justSaved[r.entry_id] = true; return false; }
-        q.state = 'refused';
-        q.reason = r.reason;
-        return true;
-      });
-      saveQueue();
-      state.today = answer.today;
-      save(KEY.today, answer.today);
-      if (waiting().length) return flush();
-    }, function (problem) { done(); throw problem; });
+    return api('/api/quick/entries', { day: currentDay(), entries: batch.map(toSend) })
+      .then(function (answer) {
+        done();
+        newToday(answer.today);
+        // no word on any of them: not to go round for ever
+        return settle(answer.results).then(answer.results.length ? sendAll : undefined);
+      }, function (problem) { done(); throw problem; });
   }
 
   // full: fetch the foods and today first; otherwise only send what waits.
@@ -186,17 +235,23 @@
       return;
     }
     state.busy = true;
+    if (state.updatedAt && Date.now() - state.updatedAt > STAYS_UP_MS) state.ready = false;
     setStatus('loading');
     var waking = setTimeout(function () {
       if (state.status === 'loading') setStatus('waking');
     }, WAKING_AFTER_MS);
-    (full ? fetchData() : Promise.resolve())
-      .then(flush)
+    outbox.unlessBusy(takeIn).then(function () { return full ? fetchData() : undefined; })
+      .then(function () {
+        if (full) { state.ready = true; render(); }   // answered: it no longer has to start
+        return flush();
+      })
       .then(function () {
         state.updatedAt = new Date();
+        state.ready = true;
         setStatus('');
       })
       .catch(function (problem) {
+        state.ready = false;
         setStatus(problem instanceof Problem ? problem.kind : 'error',
                   problem instanceof Problem ? problem.detail : String(problem));
       })
@@ -207,6 +262,7 @@
         var next = state.again;
         state.again = null;
         if (next) sync(next === 'full');
+        else if (state.goTo) go(state.goTo);
       });
   }
 
@@ -231,11 +287,49 @@
     }, 2000);
   }
 
+  // --- the rest of the app --------------------------------------------------------
+  // A page of the full app comes from the server, so while that starts (or what
+  // was just logged is on its way) a tap here waits for it, on a page that works.
+  function go(url) {
+    if (state.busy && !(state.ready && !waiting().length)) {
+      state.goTo = state.goTo === url ? '' : url;          // a second tap: never mind
+      drawBar();
+      return;
+    }
+    state.goTo = '';
+    if (state.status === 'offline') {
+      drawBar();
+      toast('That page needs a connection');
+      return;
+    }
+    location.href = url;
+  }
+
+  function drawBar() {
+    var starting = state.busy && !state.ready;
+    var picked = '';
+    document.querySelectorAll('.q-tab').forEach(function (tab) {
+      var on = tab.getAttribute('href') === state.goTo;
+      tab.classList.toggle('on', on);
+      if (on) picked = tab.textContent.trim();
+    });
+    $('q-tabs').className = 'q-tabs' + (state.ready ? ' ready' : '');
+    var line = $('q-ready');
+    line.className = 'q-ready' + (state.goTo || starting ? ' starting' : '');
+    line.textContent = picked ? picked + ' opens as soon as the app has started…'
+      : starting ? 'The other pages are starting…'
+      : state.ready ? 'The other pages are ready'
+      : state.status === 'offline' ? 'The other pages need a connection'
+      : state.status === 'signin' ? 'The other pages ask you to sign in first'
+      : 'The other pages are not answering yet';
+  }
+
   // --- drawing ----------------------------------------------------------------------
   function setStatus(kind, detail) {
     state.status = kind;
     state.detail = detail || '';
     drawStatus();
+    drawBar();
   }
 
   function drawStatus() {
@@ -250,8 +344,8 @@
             : state.updatedAt ? 'Up to date · ' + C.timeOf(state.updatedAt) : '',
       loading: n ? 'Sending ' + plural(n, 'add') + '…' : 'Checking for news…',
       waking: 'Server waking up…' + (n ? ' Then it gets your ' + plural(n, 'add') + '.' : ''),
-      offline: 'Offline.' + (n ? adds + ': they are sent when you are back online ' +
-                                 'with this page open.' : saved),
+      offline: 'Offline.' + (n ? adds + ': sent when you are back online' +
+                                 (canSendClosed ? '.' : ' with this page open.') : saved),
       signin: 'Your sign-in has expired.' + (n ? adds + '.' : saved),
       error: 'Could not reach the server (' + state.detail + ').' + (n ? adds + '.' : saved)
     }[state.status];
@@ -330,13 +424,26 @@
       }
       if (!q.sending) {
         row.appendChild(button('q-entry-remove', '×', 'Remove ' + q.name + ' from the queue',
-          function () {
-            state.queue = state.queue.filter(function (o) { return o !== q; });
-            saveQueue();
-            render();
-          }));
+          function () { takeOut(q); }));
       }
       list.appendChild(row);
+    });
+  }
+
+  // Out of the queue, unless it is being sent, or was while this page was away.
+  function takeOut(q) {
+    outbox.unlessBusy(function () {
+      return takeIn().then(function () {
+        if (state.queue.indexOf(q) < 0) {
+          toast(q.name + ' was logged already');
+          return undefined;
+        }
+        state.queue = state.queue.filter(function (o) { return o !== q; });
+        return saveQueue();
+      });
+    }).then(function (free) {
+      if (free === false) toast('It is being sent right now');
+      render();
     });
   }
 
@@ -425,6 +532,7 @@
     drawToday();
     drawTiles();
     drawStatus();
+    drawBar();
   }
 
   // --- how much? ----------------------------------------------------------------------
@@ -586,6 +694,7 @@
     var search = $('q-search');
     if (search.value) { search.value = ''; state.term = ''; }
     render();
+    window.scrollTo(0, 0);        // to what was just added, from anywhere in the search
     toast('Added ' + food.name + ', ' + C.fmt(grams) + ' g');
     sync(false);
   }
@@ -613,6 +722,15 @@
     vv.addEventListener('resize', again);
     setTimeout(function () { vv.removeEventListener('resize', again); }, 1500);
   });
+  document.querySelectorAll('.q-tab').forEach(function (tab) {
+    tab.addEventListener('click', function (e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;    // in a new tab: the browser's
+      e.preventDefault();
+      go(tab.getAttribute('href'));
+    });
+  });
+  // Back from another page with this one kept as it was left
+  window.addEventListener('pageshow', function (e) { if (e.persisted) sync(true); });
   window.addEventListener('online', function () { sync(true); });
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
@@ -628,5 +746,6 @@
     navigator.serviceWorker.register('/quick/sw.js', { scope: '/quick/' })
       .catch(function () { /* the page still works, it just isn't kept */ });
   }
+  if (waiting().length) keepForWorker();
   sync(true);
 })();
