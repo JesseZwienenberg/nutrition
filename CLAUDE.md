@@ -874,6 +874,18 @@ What the tests are:
   numbers changed a little (the repo is public; keep it that way for new samples). How
   they differ from the examples is in `garmin.py`'s docstring. Not seen yet: a Mixed
   Session (his HYROX), i.e. whether its parts come as activities with `parentId`.
+- **Reps from RepCounter (29 December).** RepCounter is Jesse's own app on the watch. What
+  it counts is in no summary of Garmin's, only in the activity file, as fields of its own
+  (`fit.read`, `reps.of_file`). After a sync `garmin_sync.fetch_reps` asks for the file of
+  every workout named `reps.ACTIVITY` without a row in `workout_reps` (migration 0027), at
+  most `REP_FILES` a time and no more after `REP_FAILURES` in a row. Garmin can answer 504 the first time, so a file is asked for
+  twice, and again at the next sync; a file without reps gets an empty row and is never
+  asked for again. A failure here never makes the sync a failed one. `average` is the app's
+  own (`reps.mean_pace`: over the seconds he moved); the watch's counts every rep but only
+  the time between them, so it reads high in short sets. Today and Activities show
+  `ui.workout_reps` (the rows bring `reps`, `rep_pace` and `reps_read` along; the chart is
+  asked for at the tap). Tests: `tests/test_reps.py`; `tests/repcounter.fit` is made up,
+  written with Garmin's own encoder: never put a real file of his in the repo.
 - **Automatic backups (25 December).** `autobackup.run` sends `backup.export_file`'s
   file to the bucket in `NUTRITION_BACKUP_BUCKET` (deploy.yml sets it; nothing runs
   without it) with `requests` and the service account's token from the metadata
@@ -1203,7 +1215,7 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 value (changes values, no tables), 0021 `garmin_workouts.removed`, 0022 details of a
 workout and a night in columns (filled from `raw`), 0023 `workout_ratings`, 0024
 `experiments.design` and `seed`, 0025 `meal_components.label`,
-0026 Body Battery on `garmin_days` (`bb_*`, filled from `raw`). All others additive.
+0026 Body Battery on `garmin_days` (`bb_*`, filled from `raw`), 0027 `workout_reps`. All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in
