@@ -11,6 +11,7 @@ small ``Database`` wrapper in ``core/db.py``; keep it to what both understand
 """
 from __future__ import annotations
 
+import json
 import functools
 import mimetypes
 import secrets
@@ -2766,17 +2767,24 @@ class NutritionDB:
                 top.append(row)
         return top
 
+    # the reps of a workout ``w`` (``workout_reps`` as ``n``)
+    _REPS = ("n.total AS reps, n.average AS rep_pace, "
+             "CASE WHEN n.activity_id IS NULL THEN 0 ELSE 1 END AS reps_read")
+
     def garmin_workouts(self, day: str) -> list[dict]:
         """The workouts that started on ``day``, in the order they started,
         without their raw records and without the ones he removed. A workout with parts has them as ``parts``
         (in order too), also a part that started after midnight; a part whose
         parent is not stored stands on its own."""
         rows = self.db.query(
-            "SELECT activity_id, parent_id, day, start_local, type_key, name, "
-            "duration_s, kcal, avg_hr, removed FROM garmin_workouts WHERE day = ? "
-            "OR parent_id IN (SELECT activity_id FROM garmin_workouts WHERE day = ?) "
-            "OR activity_id IN (SELECT parent_id FROM garmin_workouts WHERE day = ?) "
-            "ORDER BY start_local, activity_id", (day, day, day))
+            "SELECT w.activity_id, w.parent_id, w.day, w.start_local, w.type_key, "
+            f"w.name, w.duration_s, w.kcal, w.avg_hr, w.removed, {self._REPS} "
+            "FROM garmin_workouts w "
+            "LEFT JOIN workout_reps n ON n.activity_id = w.activity_id "
+            "WHERE w.day = ? "
+            "OR w.parent_id IN (SELECT activity_id FROM garmin_workouts WHERE day = ?) "
+            "OR w.activity_id IN (SELECT parent_id FROM garmin_workouts WHERE day = ?) "
+            "ORDER BY w.start_local, w.activity_id", (day, day, day))
         return self._whole_workouts(rows, day, day)
 
     # whole workouts he did not remove: a part of a stored one is inside it
@@ -2810,12 +2818,43 @@ class NutritionDB:
         details = ", ".join(f"w.{c}" for c in garmin.WORKOUT_DETAILS)
         return self.db.query(
             "SELECT w.activity_id, w.day, w.start_local, w.type_key, w.name, "
-            f"w.duration_s, w.kcal, w.avg_hr, {details}, r.rating "
+            f"w.duration_s, w.kcal, w.avg_hr, {details}, r.rating, {self._REPS} "
             "FROM garmin_workouts w "
             "LEFT JOIN garmin_workouts p ON p.activity_id = w.parent_id "
             "LEFT JOIN workout_ratings r ON r.activity_id = w.activity_id "
+            "LEFT JOIN workout_reps n ON n.activity_id = w.activity_id "
             "WHERE p.activity_id IS NULL AND COALESCE(w.removed, 0) = 0 "
             "ORDER BY w.start_local, w.activity_id")
+
+    def workouts_without_reps(self, name: str) -> list[dict]:
+        """Whole workouts saved under ``name`` whose activity file was not
+        read yet, newest first: ``activity_id`` and ``start_local``."""
+        return self.db.query(
+            f"SELECT w.activity_id, w.start_local {self._WHOLE} AND w.name = ? "
+            "AND w.activity_id NOT IN (SELECT activity_id FROM workout_reps) "
+            "ORDER BY w.start_local DESC, w.activity_id DESC", (name,))
+
+    def save_reps(self, activity_id: int, total: int | None, average: float | None,
+                  watch_average: int | None, pace: list) -> None:
+        """Keep what a workout's activity file said about reps; all None and
+        no ``pace`` when it has none, so that it is not asked for again."""
+        self.db.execute(
+            "INSERT INTO workout_reps(activity_id, total, average, watch_average, pace, "
+            "fetched_at) VALUES(?,?,?,?,?,?) ON CONFLICT(activity_id) DO UPDATE SET "
+            "total = excluded.total, average = excluded.average, "
+            "watch_average = excluded.watch_average, pace = excluded.pace, "
+            "fetched_at = excluded.fetched_at",
+            (activity_id, total, average, watch_average,
+             json.dumps(pace, separators=(",", ":")) if pace else None, _now()))
+
+    def workout_reps(self, activity_id: int) -> dict | None:
+        """The reps of one workout with its ``pace`` as a list of [second,
+        reps a minute]; None when its file was not read or has none."""
+        row = self.db.query_one(
+            "SELECT total, average, watch_average, pace FROM workout_reps "
+            "WHERE activity_id = ? AND (total IS NOT NULL OR pace IS NOT NULL)",
+            (activity_id,))
+        return row and {**row, "pace": json.loads(row["pace"] or "[]")}
 
     def unrated_workouts(self, since: str) -> list[dict]:
         """Whole workouts that started on ``since`` or later and have no row

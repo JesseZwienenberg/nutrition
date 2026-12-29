@@ -418,6 +418,80 @@ def workout_line(workout: dict) -> str:
     return " · ".join(b for b in bits if b)
 
 
+def workout_reps(db, workout: dict) -> None:
+    """The line with the reps of a RepCounter workout (Today, Activities): how
+    many and the average pace; a tap shows the pace over the session, asked
+    for then. Nothing for a workout without reps."""
+    from nutrition import reps
+    total, pace = workout.get("reps"), workout.get("rep_pace")
+    if total is None and pace is None:
+        if workout.get("name") == reps.ACTIVITY and not workout.get("reps_read"):
+            ui.label("Reps not in yet: the next sync asks again").classes(
+                "ph-muted text-xs").mark("reps-waiting")
+        return
+    text = " · ".join(b for b in (
+        f"{total:,} reps" if total is not None else "",
+        f"avg {pace:.0f}/min" if pace is not None else "") if b)
+
+    def open_chart() -> None:
+        got = db.workout_reps(workout["activity_id"])
+        if not got:
+            return
+        with ui.dialog() as dialog, theme.card(pad=18, cls="w-full"):
+            with ui.row().classes("items-center w-full no-wrap"):
+                ui.label("Reps").classes("ph-display text-xl").style("flex:1")
+                ui.button(icon="close", color=None, on_click=dialog.close).props(
+                    "flat round dense")
+            ui.label(workout_line(workout)).classes("ph-muted text-xs")
+            with stat_grid():
+                if got["total"] is not None:
+                    stat("Total", f'{got["total"]:,}', "reps")
+                if got["average"] is not None:
+                    stat("Average pace", f'{got["average"]:.0f}', "a minute")
+            if got["pace"]:
+                _pace_chart(got["pace"])
+            ui.label("The average is over the time you were moving, without the rests."
+                     + (f' Your watch says {got["watch_average"]}, because it adds '
+                        "it up differently."
+                        if got["watch_average"] and got["average"] is not None
+                        and got["watch_average"] != round(got["average"]) else "")
+                     ).classes("ph-muted text-xs")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
+
+    with ui.button(color=None, on_click=open_chart).props(
+            'flat dense no-caps aria-label="Show the pace of the reps"').style(
+            f"color:{theme.PRIMARY};padding:4px 6px 4px 0;align-self:flex-start").mark(
+            f'reps-{workout["activity_id"]}'):
+        with ui.row().classes("items-center no-wrap").style("gap:6px"):
+            ui.icon("show_chart").style("font-size:18px")
+            ui.label(text).classes("ph-num text-xs").style("white-space:nowrap")
+
+
+def _pace_chart(pace: list) -> None:
+    """Reps a minute over a session, in minutes; 0 is a rest."""
+    ui.echart({
+        "tooltip": {"trigger": "axis",
+                    ":formatter": "(p) => { const s = Math.round(p[0].value[0] * 60); "
+                                  "return Math.floor(s / 60) + ':' + "
+                                  "String(s % 60).padStart(2, '0') + '<br>' + "
+                                  "(p[0].value[1] ? p[0].value[1] + ' a minute' : 'rest'); }"},
+        "grid": {"left": 6, "right": 14, "top": 14, "bottom": 8, "containLabel": True},
+        "xAxis": {"type": "value", "max": "dataMax",
+                  "axisLabel": {"fontSize": 10, "color": theme.MUTED,
+                                "formatter": "{value} min", "showMaxLabel": False},
+                  "splitLine": {"show": False}},
+        "yAxis": {"type": "value", "minInterval": 1,
+                  "axisLabel": {"fontSize": 10, "color": theme.MUTED},
+                  "splitLine": {"lineStyle": {"color": theme.LINE}}},
+        "series": [{"type": "line", "step": "end", "showSymbol": False,
+                    "data": [[round(at / 60, 3), value] for at, value in pace],
+                    "lineStyle": {"color": theme.PRIMARY, "width": 2},
+                    "itemStyle": {"color": theme.PRIMARY},
+                    "areaStyle": {"color": theme.PRIMARY, "opacity": .12}}],
+    }).classes("w-full").style("height:220px").mark("rep-chart")
+
+
 def workout_remove_button(db, workout: dict, refresh) -> None:
     """The cross on a workout's row (Today, Body): takes it out of the app at
     once, with Undo for a while. ``refresh`` draws the page's list again."""

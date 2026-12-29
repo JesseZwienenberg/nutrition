@@ -327,6 +327,7 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
                 _write(db, state)
             state["last_ok"] = _stamp(_utc_now())
             state["error"] = state["error_kind"] = ""
+            fetch_reps(db)
         except garmin.GarminError as problem:
             state["error"], state["error_kind"] = str(problem), problem.kind
         except Exception as problem:  # noqa: BLE001 - a sync must never break a page
@@ -339,48 +340,51 @@ def sync(db: NutritionDB, *, force: bool = False) -> str:
         _running.release()
 
 
-CHECK_FILES = 3           # activity files the check below asks for
+REP_FILES = 12            # activity files one sync asks for at most
+REP_FAILURES = 2          # files in a row Garmin does not give: enough for this sync
 
 
-def _may_have_reps(workout: dict) -> bool:
-    """RepCounter records a "generic" sport, which Garmin calls "other"."""
-    return (workout["type_key"] or "other") == "other" \
-        or "repcounter" in (workout["name"] or "").lower().replace(" ", "")
-
-
-def check_reps(db: NutritionDB) -> list[str]:
-    """Do the reps RepCounter saves on the watch come through Garmin's API?
-    Asks for the files of the latest ``CHECK_FILES`` workouts that may be
-    from it and says per workout what is in them. Stores nothing, never
-    raises; blocks while it fetches."""
-    found = [w for w in db.all_workouts() if _may_have_reps(w)][-CHECK_FILES:]
-    if not found:
-        return ["No workout of the type \"other\" is stored yet. Save one with "
-                "RepCounter, let the watch sync, tap Sync now and try again."]
-    return [f"{w['name'] or 'No name'} ({w['type_key'] or 'no type'}), "
-            f"{(w['start_local'] or w['day'])[:16]}: {_reps_in(w['activity_id'])}"
-            for w in reversed(found)]
-
-
-def _reps_in(activity_id: int) -> str:
+def _file(activity_id: int) -> bytes:
+    """A workout's activity file. Garmin sometimes answers 504 the first time
+    (29 December: three out of three) and gives it when asked again."""
     try:
-        packed = garmin.activity_file(activity_id)
-        file = fit.read(fit.unzip(packed))
-    except (garmin.GarminError, fit.FitError) as problem:
-        return str(problem)
-    except Exception as problem:  # noqa: BLE001 - a check must never break a page
-        print(f"[nutrition] rep check failed: {problem!r}")
-        return f"The check stopped on an error of the app ({type(problem).__name__})."
-    size = f"File of {len(packed) / 1000:,.0f} kB."
-    got = reps.of_file(file)
-    if got is None:
-        named = ", ".join(file.custom)
-        return f"no reps. {size} " + (f"Custom fields named in it: {named}." if named
-                                      else "No custom fields in it.")
-    moving = sum(1 for _, pace in got.pace if pace)
-    return (f"{'no total' if got.total is None else got.total} reps, average "
-            f"{'not there' if got.average is None else got.average} a minute, "
-            f"{len(got.pace)} pace points ({moving} above 0). {size}")
+        return garmin.activity_file(activity_id)
+    except garmin.GarminError as problem:
+        if problem.kind != "down":
+            raise
+        return garmin.activity_file(activity_id)
+
+
+def fetch_reps(db: NutritionDB) -> int:
+    """Read the reps out of the files of the RepCounter workouts that have
+    none yet, newest first. A file Garmin does not give now is asked for at
+    the next sync; one that holds no reps, or cannot be read, never again.
+    Returns how many workouts got their reps. Never raises: the sync itself
+    went well."""
+    found = failed = 0
+    try:
+        for workout in db.workouts_without_reps(reps.ACTIVITY)[:REP_FILES]:
+            try:
+                got = reps.of_file(fit.read(fit.unzip(_file(workout["activity_id"]))))
+            except garmin.GarminError as problem:
+                print(f"[nutrition] reps not fetched: {problem}")
+                failed += 1
+                if problem.kind in ("busy", "key") or failed == REP_FAILURES:
+                    break
+                continue
+            except fit.FitError as problem:
+                print(f"[nutrition] reps not read: {problem}")
+                got = None
+            failed = 0
+            if got is None:
+                db.save_reps(workout["activity_id"], None, None, None, [])
+                continue
+            db.save_reps(workout["activity_id"], got.total, reps.mean_pace(got.pace),
+                         got.average, reps.shortened(got.pace))
+            found += 1
+    except Exception as problem:  # noqa: BLE001 - a sync must never break a page
+        print(f"[nutrition] reps failed: {problem!r}")
+    return found
 
 
 def _brief(state: dict) -> dict:

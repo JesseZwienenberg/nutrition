@@ -373,6 +373,18 @@ workout_ratings = sa.Table(
     sa.Column("rated_at", sa.Text, nullable=False),              # UTC
 )
 
+# The reps in a workout's activity file, from his own watch app RepCounter
+# (reps.py). A row with everything NULL: the file was read and has none.
+workout_reps = sa.Table(
+    "workout_reps", metadata,
+    sa.Column("activity_id", sa.BigInteger, primary_key=True, autoincrement=False),
+    sa.Column("total", sa.Integer),
+    sa.Column("average", sa.Float),                              # reps a minute while moving
+    sa.Column("watch_average", sa.Integer),                      # as the watch worked it out
+    sa.Column("pace", sa.Text),                                  # JSON: [[second, reps a minute], ...]
+    sa.Column("fetched_at", sa.Text, nullable=False),            # UTC
+)
+
 # A night, filed under the day it ended on (Garmin's calendarDate).
 garmin_sleep = sa.Table(
     "garmin_sleep", metadata,
@@ -407,5 +419,5 @@ COPY_ORDER = [products, foods, meal_components, meal_choices, meal_extras, log_e
               saved_plan_item_components, saved_plan_item_nutrients, day_notes,
               settings, day_flags, body_log, experiments, ai_cards,
               garmin_days, garmin_workouts, garmin_sleep, garmin_hrv,
-              workout_ratings]
+              workout_ratings, workout_reps]
 # Not copied: chat_conversations (kept for a day only; its id is text).

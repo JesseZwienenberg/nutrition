@@ -1097,6 +1097,7 @@ def _workouts(db: NutritionDB, day: str, refresh) -> None:
                 line = ui_.workout_line(workout)
                 if line:
                     ui.label(line).classes("ph-muted text-xs")
+                ui_.workout_reps(db, workout)
             if workout.get("kcal") is not None:
                 ui.label(f'{workout["kcal"]:.0f} kcal').classes(
                     "ph-num " + ("ph-muted text-xs" if part else "text-sm")).style(

@@ -1123,6 +1123,11 @@ sleep, overnight HRV and resting heart rate.
   activity. Padel (Garmin calls it "Paddelball"; how you play depends too much on
   others), walks and "other" are off, everything else is on until you switch it off. No question either
   about workouts before "Count activities from".
+- **Reps.** A workout recorded with RepCounter, your own app on the watch,
+  shows its total reps and average pace on Today and Activities; tap the line
+  for the pace over the session. They come from the activity file, which the
+  sync asks for after the workout itself. The average is over the time you
+  were moving, so it can be a little lower than the one on your watch.
 - **Warnings.** Garmin does not tell the app when your key runs out, so
   enter its last day in Settings → Garmin: from two weeks before, Home and
   Settings say so. Home also says when Garmin refused the key, or when

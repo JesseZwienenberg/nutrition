@@ -23,7 +23,7 @@ from .. import (activities, clock, foodsleep, garmin, garmin_sync, nightafter,
 from .. import ui as app_ui
 from ..db import NutritionDB
 from ..nutrients import STANDARD_GLASS_G
-from ..ui import workout_duration, workout_line, workout_name, workout_remove_button
+from ..ui import workout_duration, workout_line, workout_name, workout_remove_button, workout_reps
 
 RANGES = [(30, "30 days"), (90, "90 days"), (365, "Year"), (None, "All")]
 NEW_DAYS = 7              # how long a record is a new one
@@ -460,6 +460,7 @@ def _sessions(db: NutritionDB, rows: list[dict], today: date, since: str,
                         if workout["day"] < since:
                             bits.append("not counted")
                         _small(" · ".join(b for b in bits if b))
+                        workout_reps(db, workout)
                         if workout["activity_id"] in splits:
                             _split(workout["fastest_100_s"], splits[workout["activity_id"]])
                         if workout.get("rating") is not None:
