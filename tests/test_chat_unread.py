@@ -5,11 +5,14 @@ page (18 December)."""
 from __future__ import annotations
 
 import asyncio
+import json
+import re
+from datetime import datetime, timezone
 
-from nutrition import chat
+from nutrition import chat, settings
 from nutrition.db import today_iso
 from nutrition.pages import ask
-from tests.test_chat import Scripted, response, text
+from tests.test_chat import Scripted, _browser_says, response, text
 
 QUESTION = "What is my protein goal?"
 ANSWER = "Your protein goal is 150 g."
@@ -301,3 +304,123 @@ async def test_without_budget_a_card_left_waiting_says_so(seeded, monkeypatch):
     wrong, dollars = await chat.fill_in_again(db, card)
     assert "budget" in wrong and dollars == 0
     assert "estimating" not in card and card["estimate_failed"] == wrong
+
+
+# --- the app was put away and comes back as a new tab (29 December) ---------------------------
+def _put_the_app_away(user) -> None:
+    """The phone drops the page's connection."""
+    page = user.client
+    for socket in list(page._socket_to_document_id):
+        page.handle_disconnect(socket)
+    assert not page.has_socket_connection
+
+
+async def _until(done) -> None:
+    for _ in range(150):
+        if done():
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("it never came")
+
+
+async def test_an_answer_he_never_saw_is_there_in_a_new_tab(seeded, user, monkeypatch):
+    """Jesse: "when I opened the chat, it opens an empty chat (…) in the case
+    of an unread message, I would like it to immediately open in that chat"."""
+    db, _ = seeded
+    client = await _ask_and_wait(user, monkeypatch)       # the chat stays open
+    _put_the_app_away(user)
+    client.release()
+    await _until(lambda: ask.unread_conversation(db))
+    user.tab_id = "opened again"                          # nothing in its own store
+    await user.open("/")
+    await user.should_see(marker="ask-unread")
+    assert _label(user) == ask.UNREAD_LABEL
+    user.find(marker="ask-open").click()
+    await user.should_see(ANSWER)
+    await user.should_see(QUESTION)
+    assert ask.unread_conversation(db) == ""               # seen
+    user.find(marker="ask-close").click()
+    await user.should_not_see(marker="ask-unread")
+    user.tab_id = "and once more"
+    await user.open("/")
+    await user.should_not_see(marker="ask-unread")
+    user.find(marker="ask-open").click()
+    await user.should_not_see(ANSWER)                      # a new, empty chat as before
+
+
+async def test_back_in_a_new_tab_before_the_answer_the_dot_comes_with_it(
+        seeded, user, monkeypatch):
+    client = await _ask_and_wait(user, monkeypatch)
+    _put_the_app_away(user)
+    user.tab_id = "opened again"
+    await user.open("/")
+    await user.should_not_see(marker="ask-unread")
+    client.release()
+    await user.should_see(marker="ask-unread")
+
+
+async def test_an_empty_chat_open_in_a_new_tab_gets_the_answer(seeded, user, monkeypatch):
+    client = await _ask_and_wait(user, monkeypatch)
+    _put_the_app_away(user)
+    user.tab_id = "opened again"
+    await user.open("/")
+    user.find(marker="ask-open").click()
+    await user.should_not_see(QUESTION)
+    client.release()
+    await user.should_see(ANSWER)
+
+
+async def test_an_answer_counts_as_seen_when_the_browser_says_the_page_is_on_screen(
+        seeded, user, monkeypatch):
+    db, _ = seeded
+    asked = []
+    user.javascript_rules[re.compile(r"[\s\S]*ph_ask_seen")] = lambda _: asked.append(1)
+    client = await _ask_and_wait(user, monkeypatch)
+    client.release()
+    await user.should_see(ANSWER)
+    await _until(lambda: asked)                            # asked, not said yet: put away
+    assert ask.unread_conversation(db)
+    _browser_says(user, "ph_ask_seen", {})
+    await _until(lambda: not ask.unread_conversation(db))
+
+
+async def test_words_from_a_page_start_their_own_chat_and_leave_the_dot(
+        seeded, user, monkeypatch):
+    db, _ = seeded
+    await _an_unread_one(db)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    await user.open("/library")
+    await user.should_see(marker="ask-unread")
+    with user.client:
+        await ask.open_with("Verander dit", new=True)
+    await user.should_not_see(ANSWER)
+    assert ask.unread_conversation(db) == "kept"
+
+
+async def test_the_chat_shortcut_opens_the_answer_he_has_not_seen(seeded, user, monkeypatch):
+    db, _ = seeded
+    await _an_unread_one(db)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    await user.open("/today?ask=1")
+    await user.should_see(ANSWER)
+
+
+async def test_a_day_later_it_is_no_longer_unread(seeded):
+    db, _ = seeded
+    settings.set_text(db, "chat_unread", json.dumps(
+        {"id": "old", "at": "2020-01-01T10:00:00+00:00"}))
+    assert ask.unread_conversation(db) == ""
+    settings.set_text(db, "chat_unread", "no json")
+    assert ask.unread_conversation(db) == ""
+
+
+async def _an_unread_one(db) -> None:
+    from nutrition import chat_history
+    messages = [{"role": "user", "text": QUESTION},
+                {"role": "assistant", "text": ANSWER, "error": False, "lookups": [],
+                 "cost": 0.0}]
+    db.db.execute("INSERT INTO chat_conversations(id, title, messages, created_at, "
+                  "updated_at) VALUES ('kept', ?, ?, ?, ?)",
+                  (QUESTION, chat_history.for_keeping(messages),
+                   *[datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")] * 2))
+    ask.set_unread(db, "kept")

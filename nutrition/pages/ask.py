@@ -10,7 +10,9 @@ be. ``install`` is called for every page by the page wrapper in ``main.py``.
 The conversation is kept in the server's memory for this browser tab
 (``app.storage.tab``), and for a day in the database as well
 (``chat_history``, ``db.save_conversation``), without its photos: the
-history button in the panel's header opens one of those again.
+history button in the panel's header opens one of those again. The one with an
+answer he has not seen is remembered there too (``unread_conversation``), so
+the dot and that conversation are there in a new tab as well.
 """
 from __future__ import annotations
 
@@ -18,7 +20,7 @@ import asyncio
 import functools
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from nicegui import Client, app, background_tasks, run, ui
 
@@ -551,6 +553,45 @@ BUSY_LABEL = "Ask the assistant: an answer is on its way"
 # that still waits and is not in here would wait for ever (``pick_up``).
 _AT_WORK: set[str] = set()
 
+# Says "ph_ask_seen" when the page is on the screen: now, or once it is again.
+_SEEN_JS = """
+(() => {
+  const say = () => {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', window.phAskSeen);
+    window.phAskSeen = null;
+    emitEvent('ph_ask_seen', {});
+  };
+  if (window.phAskSeen) document.removeEventListener('visibilitychange', window.phAskSeen);
+  window.phAskSeen = say;
+  document.addEventListener('visibilitychange', say);
+  say();
+})();
+"""
+
+
+def unread_conversation(db: NutritionDB) -> str:
+    """The kept conversation with an answer he has not seen, or "". In the
+    database and not only in the tab's store: a phone that put the app away
+    can open it as a new tab later, and the server may have started again
+    (29 December: he came back to an empty chat and no dot). Older than
+    conversations are kept is no longer unread."""
+    try:
+        kept = json.loads(settings.get_text(db, "chat_unread") or "{}")
+        at = datetime.fromisoformat(kept["at"])
+        if datetime.now(timezone.utc) - at < timedelta(hours=db.CHAT_KEEP_HOURS):
+            return str(kept["id"])
+    except (ValueError, KeyError, TypeError):
+        pass
+    return ""
+
+
+def set_unread(db: NutritionDB, conversation_id: str) -> None:
+    """This conversation has an answer he has not seen; "" for none."""
+    settings.set_text(db, "chat_unread", json.dumps(
+        {"id": conversation_id, "at": datetime.now(timezone.utc).isoformat()})
+        if conversation_id else "")
+
 
 def _store() -> dict:
     """This tab's conversation: ``{"open": bool, "busy": bool, "messages":
@@ -598,6 +639,10 @@ def install(db: NutritionDB) -> None:
     client = ui.context.client
     here = _here(client)
     here["path"] = client.request.url.path if client.request is not None else ""
+    try:                      # over the page's own connection, for ``restore``
+        unread_at_start = unread_conversation(db)
+    except Exception:
+        unread_at_start = ""
 
     launcher = ui.button(icon="forum", color=None).props(
         f'round unelevated aria-label="{LAUNCHER_LABEL}"').classes(
@@ -920,19 +965,23 @@ def install(db: NutritionDB) -> None:
         history_page.set_visibility(False)
         start_over()
 
-    def open_kept(conversation_id: str) -> None:
+    def open_kept(conversation_id: str,
+                  missing: str = "That conversation is no longer kept.") -> bool:
+        """Open a kept conversation here; False when it is not there any more
+        (he is told so with ``missing``)."""
         state = _store()
         if state["busy"] and conversation_id != state.get("conversation_id"):
             ui.notify("Still answering: open it when the answer is in.")
-            return
+            return True
         history_page.set_visibility(False)
         if conversation_id == state.get("conversation_id"):
-            return
+            return True
         row = db.get_conversation(conversation_id)
         messages = chat_history.from_kept(row["messages"]) if row else []
         if not messages:
-            ui.notify("That conversation is no longer kept.")
-            return
+            if missing:
+                ui.notify(missing)
+            return False
         for message in messages:       # a copy: nobody estimates for this one
             (message.get("proposal") or {}).pop("estimate_id", None)
         state["messages"] = messages
@@ -942,6 +991,8 @@ def install(db: NutritionDB) -> None:
         state.pop("photos", None)
         pick_up()
         draw()
+        watch()
+        return True
 
     # Photos he picked that are not here yet (one from the phone can take some
     # seconds): how many. They are made ready one at a time, because a large
@@ -1724,11 +1775,70 @@ def install(db: NutritionDB) -> None:
         socket is away for a moment: the change goes out when it is back."""
         # a card's values still coming count as the answer still coming
         busy = bool(state.get("busy") or state.get("estimating"))
-        unread = bool(state.get("unread"))
+        unread = bool(state.get("unread") or state.get("unread_elsewhere"))
         busy_ring.set_visibility(busy)
         unread_dot.set_visibility(unread and not busy)
         label = BUSY_LABEL if busy else UNREAD_LABEL if unread else LAUNCHER_LABEL
         launcher.props(f'aria-label="{label}"')
+
+    def seen() -> None:
+        """The browser says the open chat is on his screen (``watch``)."""
+        state = _store()
+        if state["open"] and state.get("conversation_id"):
+            try:
+                if unread_conversation(db) == state["conversation_id"]:
+                    set_unread(db, "")
+            except Exception as problem:      # a dot too many never breaks the chat
+                print(f"chat: could not mark it as seen: {problem}")
+
+    def watch() -> None:
+        """Ask the browser to say when the open chat is really looked at: now,
+        or once the app is back on the screen. An open chat on a phone that
+        put the app away shows nobody the answer."""
+        ui.run_javascript(_SEEN_JS)
+
+    def look_for_unread(state: dict, waiting: str | None = None) -> None:
+        """An answer he has not seen, from another tab or from before the
+        server started: the dot here too. ``waiting``: its conversation, when
+        that has been looked up already."""
+        try:
+            waiting = unread_conversation(db) if waiting is None else waiting
+        except Exception:
+            waiting = ""
+        state["unread_elsewhere"] = bool(
+            waiting and waiting != state.get("conversation_id"))
+
+    def open_unread(state: dict) -> None:
+        """The conversation with the answer he has not seen, in this chat."""
+        if state["busy"]:
+            return
+        try:
+            waiting = unread_conversation(db)
+            if waiting and waiting != state.get("conversation_id"):
+                if not open_kept(waiting, missing=""):
+                    set_unread(db, "")        # no longer kept
+        except Exception as problem:
+            print(f"chat: could not open the unread conversation: {problem}")
+
+    def answered_elsewhere() -> None:
+        """An answer came in another tab, perhaps the one the phone had before
+        it opened the app anew: the dot, or the answer itself in a chat that
+        is open here with nothing in it."""
+        if panel.is_deleted:
+            return
+        told["it"] = True
+        if not client.has_socket_connection:
+            missed["it"] = True
+            return
+        with panel:
+            state = _store()
+            if state["open"] and not state["messages"]:
+                open_unread(state)
+                watch()
+            elif not state["open"]:
+                look_for_unread(state)
+                show_status(state)
+    client.ph_ask_elsewhere = answered_elsewhere
 
     def answered() -> None:
         """An answer came to a question asked on another page of this tab (he
@@ -1743,14 +1853,21 @@ def install(db: NutritionDB) -> None:
             state = _store()
             if state["open"]:
                 draw()
+                watch()
             show_status(state)
     client.ph_ask_answered = answered
 
-    def show() -> None:
+    def show(unread: bool = True, tapped: bool = True) -> None:
+        """Open the chat; with ``unread`` in the conversation that has an
+        answer he has not seen, if there is one, instead of an empty chat.
+        ``tapped``: he opened it himself, so he is looking."""
         state = _store()
         state["open"] = True
+        if unread:
+            open_unread(state)
         history_page.set_visibility(False)
         state.pop("unread", None)
+        state.pop("unread_elsewhere", None)
         show_status(state)
         with timing.timed(f"chat opened on the server ({len(state['messages'])} "
                           "messages)"):
@@ -1758,6 +1875,10 @@ def install(db: NutritionDB) -> None:
             launcher.set_visibility(False)
             pick_up()
             draw()
+        if tapped:
+            seen()
+        else:
+            watch()
 
     def put_away() -> None:
         _store()["open"] = False
@@ -1769,6 +1890,7 @@ def install(db: NutritionDB) -> None:
         state = _store()
         if state["busy"]:
             return
+        seen()                                 # before it is another conversation
         state["messages"] = []
         state.pop("last_photos", None)
         state.pop("conversation_id", None)     # the next question starts a new one
@@ -1874,6 +1996,12 @@ def install(db: NutritionDB) -> None:
         if waiting:
             state["estimating"] = state.get("estimating", 0) + 1
 
+        if not reply.without_ai:          # that one was there at his tap
+            keep(state)                   # also when no page is there to draw it
+            try:
+                set_unread(db, state.get("conversation_id") or "")
+            except Exception as problem:
+                print(f"chat: could not mark it as unread: {problem}")
         tell_the_tab(state, tab)
         # Their values are estimated whether or not he is still there: it used
         # to stop here when the phone had put the app away, and the card then
@@ -1882,6 +2010,8 @@ def install(db: NutritionDB) -> None:
         if client.has_socket_connection and not panel.is_deleted:
             with panel:
                 draw()
+                if state["open"]:
+                    watch()
             jobs += [job(message["proposal"]) for message in answers
                      for job in (find_photos, find_whole_photo) if message.get("proposal")]
         else:
@@ -1891,6 +2021,7 @@ def install(db: NutritionDB) -> None:
     # Something changed while the phone had put the app away: drawn when the
     # connection is back (without one there is no tab to read it from).
     missed = {"it": False}
+    told = {"it": False}          # another tab said that an answer came
 
     def redraw() -> None:
         if panel.is_deleted:
@@ -1908,19 +2039,24 @@ def install(db: NutritionDB) -> None:
                 state = _store()
                 if state["open"]:
                     draw()
+                    watch()
+                else:
+                    look_for_unread(state)
                 show_status(state)
     client.on_connect(back_again)
 
     def tell_the_tab(state: dict, tab: str | None) -> None:
-        """Show it on this page's button and on the other pages of this
-        tab: he may be on another page of the app by now."""
+        """Show it on this page's button and on the other pages of the app:
+        he may be on another page of this tab by now, or in a new tab."""
         if not panel.is_deleted:
             show_status(state)
-        if tab is not None:
-            for other in list(Client.instances.values()):
-                if other is not client and other.tab_id == tab:
-                    if tell := getattr(other, "ph_ask_answered", None):
-                        tell()
+        for other in list(Client.instances.values()):
+            if other is client:
+                continue
+            same = tab is not None and other.tab_id == tab
+            if tell := getattr(other, "ph_ask_answered" if same
+                               else "ph_ask_elsewhere", None):
+                tell()
 
     async def fill_in(state: dict, tab: str | None, cards: list[dict], finish) -> None:
         """The values of the new foods on ``cards`` (messages from the store),
@@ -1948,6 +2084,12 @@ def install(db: NutritionDB) -> None:
             state["estimating"] = max(0, state.get("estimating", 1) - 1)
             if not state["open"]:
                 state["unread"] = True   # put away meanwhile: now the dot
+            try:
+                # nobody opened it yet: then what is kept gets the values too
+                if unread_conversation(db) == state.get("conversation_id"):
+                    keep(state)
+            except Exception as problem:
+                print(f"chat: could not keep the values: {problem}")
             tell_the_tab(state, tab)
 
     def pick_up() -> None:
@@ -2064,6 +2206,7 @@ def install(db: NutritionDB) -> None:
         ui.notify(_VOICE_ERRORS.get(error, f"Speech recognition stopped ({error})."),
                   type="warning", multi_line=True)
 
+    ui.on("ph_ask_seen", seen)
     ui.on("ph_voice_text", heard)
     ui.on("ph_voice_error", voice_problem)
     for source in (picker, camera):
@@ -2076,7 +2219,7 @@ def install(db: NutritionDB) -> None:
         # Emptied when all are in, so the same photo can be picked again. Not
         # sooner: a reset also stops the ones that are still uploading.
         source.on("finish", js_handler=f"() => runMethod({source.id}, 'reset', [])")
-    launcher.on_click(show)
+    launcher.on_click(lambda: show())
     new_button.on_click(start_over)
     send_button.on("click", lambda: send(), js_handler=_TAP_SENDS)
     # Enter sends on a computer (Shift+Enter is a new line). On a phone the
@@ -2091,7 +2234,7 @@ def install(db: NutritionDB) -> None:
         conversation. See ``open_with``."""
         # the box is for this now, not for what he may still be saying
         ui.run_javascript("if (window.phVoiceOff) window.phVoiceOff()")
-        show()
+        show(unread=not (new or text or send_it))
         if new and _store()["busy"]:
             # an answer is still coming: keep that conversation, and his words
             # wait in the box instead of being lost
@@ -2139,10 +2282,15 @@ def install(db: NutritionDB) -> None:
             wanted = client.request.query_params.get("ask", "")
         except Exception:
             pass
-        show_status(_store())       # an answer that came while he moved between pages
-        if _store()["open"] or wanted:
+        state = _store()
+        if not state["open"]:
+            # an answer can have come between building this page and now
+            look_for_unread(state, None if told["it"] else unread_at_start)
+        show_status(state)          # an answer that came while he moved between pages
+        if state["open"] or wanted:
             with panel:
-                show()
+                # an open chat stays in its conversation, a photo starts its own
+                show(unread=not state["messages"] and wanted != "photo", tapped=False)
                 if wanted:
                     box.run_method("focus")
                 if wanted == "photo":

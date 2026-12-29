@@ -542,6 +542,15 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   the loading for each ingredient is done." The spinner stays while they are
   being estimated, and the dot comes then, also when he looked at the answer
   meanwhile and put the chat away again. (18 December)
+- **An unread answer is remembered, and the chat opens in it.** He asked
+  something, put the whole app away before the answer came, and later found no
+  dot and an empty chat; the answer was only in the history. "I would like my
+  app to remember that I have an open message and show it in the bottom left.
+  And in the case of an unread message, I would like it to immediately open in
+  that chat instead of in an empty chat." So the app keeps in the database
+  which conversation has an answer he has not seen (for the day it is kept),
+  and an answer in an open chat counts as seen only once the app is on his
+  screen. (29 December; `ask.unread_conversation`)
 
 ## Context
 
