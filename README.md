@@ -876,6 +876,17 @@ and it becomes a food of its own. A food that is already in your library
 becomes a variation on its own page (**Make it a variation of…**); the chat
 can't do that for you.
 
+It also works next to a single food: with "Kiwi" in your library, a gold kiwi
+gets the switch **As a variation of Kiwi**, with a box for the name of the product
+that will hold both. Saving puts the two in that product; "Kiwi" itself keeps
+its name, values and everything you logged of it.
+
+**The brand is not in the name.** What the shop calls "Zespri Kiwi sungold"
+becomes "Kiwi sungold", with Zespri as its brand (the card shows both). That
+goes for the chat, a scanned barcode and Import product. The brand stays in the
+name when the food has no other: Snickers, Coca-Cola Zero. Foods that are in your
+library already keep the name they have.
+
 Without a label you can ask it to estimate a food ("add a portion of
 kapsalon from the snack bar, estimate it"). It then says the values are an
 estimate, and the food is saved as an estimate (kept out of the leaderboards

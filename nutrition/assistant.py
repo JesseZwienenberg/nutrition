@@ -204,7 +204,9 @@ def search_foods(db: NutritionDB, query: str = "", limit=None, queries=None) -> 
     products has ``variation_of``, and when something is not in his library
     ``his_products`` lists all of them (a general food with brands, flavours
     or sizes as variations): a new food that is another kind of one of them
-    gets its ``variation_of`` in propose_log or propose_food."""
+    gets its ``variation_of`` in propose_log or propose_food. One that is
+    another kind of a food without ``variation_of`` (a gold kiwi next to
+    "Kiwi") gets that food's ``food_id`` as ``variation_of_food``."""
     foods = db.foods(include_variations=True)
     asked = [str(q).strip() for q in queries] if isinstance(queries, list) else None
     if asked is not None:

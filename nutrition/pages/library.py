@@ -1620,7 +1620,8 @@ def _import_dialog(db, on_saved, *, search: str = "", on_id=None) -> None:
             for w in res.warnings:
                 ui.notify(w, type="warning")
             dialog.close()
-            prefill = {"name": res.name, "brand": res.brand, "source": res.source,
+            prefill = {"name": importer.own_name(res.name, res.brand),
+                       "brand": res.brand, "source": res.source,
                        "product_id": res.product_id, "serving_grams": 100,
                        "serving_label": "", "image_path": res.image, **res.values,
                        **({"price": res.price, "price_grams": res.price_grams}

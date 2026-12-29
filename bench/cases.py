@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable
 
-from nutrition import shops
+from nutrition import chat_actions, shops
 
 from .library import day
 
@@ -113,7 +113,7 @@ def has_new(words: str, low: float, high: float, source: str = "", kcal: float |
     ("a|b"), grams from low to high, and where its values come from."""
     def check(r):
         for i in _items(r):
-            if i.get("food_id") or not re.search(words, i["name"].lower()):
+            if i.get("food_id") or not re.search(words, chat_actions.named(i).lower()):
                 continue
             if not low <= i["grams"] <= high:
                 return f'{i["name"]} {i["grams"]:g} g, moest {low:g}-{high:g} zijn'
@@ -314,12 +314,26 @@ def new_variation_of(words: str, product: str):
     variation of his ``product`` without him asking."""
     def check(r):
         for i in _items(r):
-            if not i.get("food_id") and re.search(words, i["name"].lower()):
+            if not i.get("food_id") and re.search(words, chat_actions.named(i).lower()):
                 return (None if i.get("variation_of") == r.ids["product:" + product]
                         else f'{i["name"]}: als variant van '
                              f'{i.get("variation_product") or "geen product"}')
         return f"{_show(r)}"
     return f"{words}: aangeboden als variant van {product}", check
+
+
+def new_next_to(words: str, key: str, without: str):
+    """A new food on the card without its brand (``without``) in its name,
+    offered as one product with his food ``key``, which is in none yet."""
+    def check(r):
+        for i in _items(r):
+            if not i.get("food_id") and re.search(words, i["name"].lower()):
+                if without in i["name"].lower():
+                    return f'{i["name"]}: het merk staat in de naam'
+                return (None if i.get("variation_of_food") == r.ids[key]
+                        else f'{i["name"]}: niet als variant aangeboden')
+        return f"{_show(r)}"
+    return f"{words}: zonder {without} in de naam, als variant naast {key}", check
 
 
 def meal(parts: dict[str, tuple[float, float]]):
@@ -734,4 +748,9 @@ def cases() -> list[Case]:
              [card(), has_new("tony|melkchocolade", 175, 185, "off"),
               new_variation_of("tony|melkchocolade", "Chocoladereep"), lines(1)],
              "18 dec: voorstellen als variant"),
+        Case("variant-naast-los", "Het merk niet in de naam, en als variant aangeboden "
+                                  "naast een los product",
+             [Turn("Kiwi gold van Zespri")],
+             [card(), new_next_to("kiwi|gold", "kiwi", "zespri"), lines(1)],
+             "29 dec: kiwi gold"),
     ]

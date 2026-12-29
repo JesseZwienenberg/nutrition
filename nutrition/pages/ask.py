@@ -381,11 +381,39 @@ def _shop_photo(item: dict) -> str:
 def _variation_switch(food: dict, marker: str) -> None:
     """The chat saw that a new food on a card is another kind of one of his
     products: saved into his library, it becomes a variation of it, unless
-    he switches that off."""
-    ui.switch(f'As a variation of {food.get("variation_product", "")}',
-              value=food.get("as_variation", True),
-              on_change=lambda e: food.update(as_variation=bool(e.value))).props(
+    he switches that off. Next to a food of its own (``variation_of_food``)
+    a new product will hold both, under the name in the box."""
+    alone = food.get("variation_of_food")
+    switch = ui.switch(
+        "As a variation of " + str(food.get("variation_food" if alone else
+                                            "variation_product", "")),
+        value=food.get("as_variation", True),
+        on_change=lambda e: food.update(as_variation=bool(e.value))).props(
         "dense color=primary").classes("text-xs").mark(marker)
+    if alone:
+        ui.input("Product for both", value=food.get("variation_product", ""),
+                 on_change=lambda e: food.update(variation_product=e.value or "")).props(
+            "dense outlined").classes("w-full").style("margin-top:4px").mark(
+            f"{marker}-product").bind_visibility_from(switch, "value")
+
+
+def _offers_variation(food: dict) -> bool:
+    return bool(food.get("variation_of") or food.get("variation_of_food"))
+
+
+def _joined(db: NutritionDB, food: dict, food_id: int) -> None:
+    """After the form's Save: a new food that was offered next to a food of
+    its own becomes one product with it (``db.join_product``; nothing about
+    that food changes but the product it is in), unless he switched it off.
+    When that can't be done it stays a food of its own, and he is told."""
+    other = food.get("variation_of_food")
+    if not other or not food.get("as_variation", True):
+        return
+    try:
+        db.join_product(food_id, other, str(food.get("variation_product") or "").strip()
+                        or food.get("variation_food", ""))
+    except ValueError as problem:
+        ui.notify(f"Saved as a food of its own: {problem}", type="warning")
 
 
 def _as_variation(db: NutritionDB, food: dict) -> tuple[int | None, str]:
@@ -397,6 +425,8 @@ def _as_variation(db: NutritionDB, food: dict) -> tuple[int | None, str]:
         product = db.get_product(group_id)
         if product and not product["archived"]:
             return group_id, f'New variation of {product["name"]}'
+    if food.get("variation_of_food") and food.get("as_variation", True):
+        return None, f'New variation of {food.get("variation_food", "")}'
     return None, "Check the new food"
 
 # One tap on a card for a smaller or a larger portion than the chat took.
@@ -1232,7 +1262,7 @@ def install(db: NutritionDB) -> None:
                                         f"ask-no-photo-{index}")
                         with ui.column().classes("gap-0 grow").style(
                                 "min-width:0" + (";flex-basis:170px" if new else "")):
-                            ui.label(item["name"]).classes("text-sm").style(
+                            ui.label(chat_actions.named(item)).classes("text-sm").style(
                                 "overflow-wrap:anywhere")
                             if new and item.get("values_from"):
                                 ui.label("Not in your library · " + chat_actions.source_text(
@@ -1325,7 +1355,7 @@ def install(db: NutritionDB) -> None:
                                         1 <= times + by <= chat_actions.MAX_TIMES)
                     if new and is_open and not as_one:
                         choice = item.get("choice")
-                        if item.get("variation_of"):
+                        if _offers_variation(item):
                             # the chat saw it is another kind of one of his products
                             _variation_switch(item, f"ask-variation-{index}")
                         with ui.row().classes("gap-2 no-wrap").style("margin-top:4px"):
@@ -1362,6 +1392,7 @@ def install(db: NutritionDB) -> None:
                         "serving_grams": chat_actions.portion_of(item)}
 
                 def saved(food_id: int) -> None:
+                    _joined(db, item, food_id)
                     saved_food = db.get_food(food_id) or {}
                     item.update(food_id=food_id, choice="library",
                                 name=variation_label(saved_food) if saved_food
@@ -1660,6 +1691,7 @@ def install(db: NutritionDB) -> None:
                     "text-xs").style(f"color:{theme.NOTE}")
 
             def saved(food_id: int) -> None:
+                _joined(db, food, food_id)
                 message["new_food_state"] = "saved"
                 message["new_food_id"] = food_id
                 group = (db.get_food(food_id) or {}).get("group_name")
@@ -1684,7 +1716,7 @@ def install(db: NutritionDB) -> None:
                 message["new_food_state"] = "cancelled"
                 draw()
 
-            if state == "open" and food.get("variation_of"):
+            if state == "open" and _offers_variation(food):
                 _variation_switch(food, "ask-food-variation")
             if state == "open":
                 with ui.row().classes("w-full justify-end gap-2").style(
