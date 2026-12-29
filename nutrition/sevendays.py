@@ -17,6 +17,8 @@ import statistics
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from . import activities
+
 WEEK = 7
 NORMAL_DAYS = 30
 MIN_WEEK = 4          # days of the week with a number, for a verdict
@@ -76,8 +78,11 @@ def per_sport(workouts: list[dict], week: list[str]) -> list[dict]:
     for workout in workouts:
         if workout["day"] not in days:
             continue
-        key = workout.get("type_key") or workout.get("name") or ""
-        row = found.setdefault(key, {"type_key": workout.get("type_key"),
+        kind = workout.get("type_key")
+        if activities.sport_of(workout) == activities.REPCOUNTER:
+            kind = activities.REPCOUNTER              # Garmin's type for it is "other"
+        key = kind or workout.get("name") or ""
+        row = found.setdefault(key, {"type_key": kind,
                                      "name": workout.get("name"),
                                      "sessions": 0, "seconds": 0.0, "kcal": 0.0})
         row["sessions"] += 1

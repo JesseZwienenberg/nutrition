@@ -369,6 +369,17 @@ everything else (Trends is there too).
   session*: how you said you felt when your last bite was within three hours
   before the start against a longer gap. Food counts on fully logged days, a
   bite only with a time, and never today.
+  **A page per sport** opens when you tap a sport's card: how a number moves
+  from session to session (pick which; it is only called a rise or fall once six
+  sessions over two weeks make it clear), the totals per week, every number with
+  the latest session, the average and the lowest and highest, the time per heart
+  rate zone, and every session, with all its numbers behind a tap. Runs, swims
+  and rides have their own: distance, pace or speed, metres a heartbeat, SWOLF,
+  strokes. **RepCounter** is a sport of its own there, no longer under "Other":
+  reps, pace, your best minute, sets (reps without a break of 5 seconds), the
+  longest and biggest set, how much of the session you were moving, and how your
+  pace holds up from start to end. A session whose file holds no reps still
+  counts for time, heart rate and calories.
   **Every session** lists them all, with a cross to take one out. Pick 30
   days, 90 days, a year or everything at the top. The numbers count from the
   day under "Count activities from" in Settings; earlier sessions stay in the

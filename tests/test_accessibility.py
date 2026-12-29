@@ -17,7 +17,7 @@ def test_icon_buttons_get_a_label_and_keep_their_own():
 
 @pytest.mark.parametrize("url", ["/", "/today", "/library", "/trends", "/patterns",
                                  "/leaderboards", "/goals", "/plan", "/diary",
-                                 "/alcohol", "/compare", "/weight", "/health", "/body", "/activities", "/sleep", "/month", "/settings", "/week", "/experiments",
+                                 "/alcohol", "/compare", "/weight", "/health", "/body", "/activities", "/activities/repcounter", "/sleep", "/month", "/settings", "/week", "/experiments",
                                  *(f"/settings/{topic}" for topic in TOPICS)])
 async def test_every_icon_only_button_has_a_name(seeded, user: User, url):
     await user.open(url)

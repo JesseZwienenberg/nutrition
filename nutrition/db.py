@@ -2856,6 +2856,12 @@ class NutritionDB:
             (activity_id,))
         return row and {**row, "pace": json.loads(row["pace"] or "[]")}
 
+    def rep_paces(self) -> dict[int, list]:
+        """The pace of every workout that has one, as ``workout_reps`` gives
+        it, by activity. One query, for RepCounter's own page."""
+        return {row["activity_id"]: json.loads(row["pace"]) for row in self.db.query(
+            "SELECT activity_id, pace FROM workout_reps WHERE pace IS NOT NULL")}
+
     def unrated_workouts(self, since: str) -> list[dict]:
         """Whole workouts that started on ``since`` or later and have no row
         in ``workout_ratings`` (not rated and not skipped), oldest first;
