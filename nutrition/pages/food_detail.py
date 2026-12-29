@@ -704,6 +704,11 @@ def _log_today(db: NutritionDB, food: dict, on_added) -> None:
             grams_input, _ = portion_inputs(lambda: size["serving"], amount["grams"],
                                             lambda g: (amount.update(grams=g), show()))
         grams_input.mark("log-today-grams")
+        # the same buttons as in the add sheet (Jesse, 29 December); dense and
+        # without a wrap, so the five fit on one line of a phone's dialog
+        with ui.row().classes("gap-2 no-wrap").style("margin-top:4px"):
+            ui_.amount_buttons(lambda: amount["grams"], lambda: size["serving"],
+                               grams_input.set_value, dense=True)
         line = ui.label().classes("ph-num text-sm ph-muted")
 
         def show() -> None:
