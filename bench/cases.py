@@ -344,6 +344,11 @@ def not_says(pattern: str, what: str):
         pattern, r.reply.text, re.I)) else None)
 
 
+def says(pattern: str, what: str):
+    return what, lambda r: (None if re.search(pattern, r.reply.text, re.I)
+                            else f"zegt het niet: {r.reply.text[:200]}")
+
+
 def planned_for(n: int):
     def check(r):
         p = r.reply.proposal
@@ -676,6 +681,20 @@ def cases() -> list[Case]:
              [card(), on_day(5), has_new("stengel", 37, 38, source="web", kcal=494),
               portion("stengel", 5), lines(1)],
              "18 dec: de portie van zijn pagina"),
+        Case("gok-op-de-kaart", "Vraagt hij om een gok en om die op de open kaart te "
+                                "zetten: meteen de nieuwe kaart, geen aanbod",
+             [Turn("Jumbo ontvette ham"),
+              Turn("Hoeveel plakjes zitten er in de verpakking"),
+              Turn("Kun je gokken hoeveel een plakje weegt en dat de portie maken?")],
+             [card(), has_new("ham", 8, 30, source="jumbo"), lines(1),
+              says(r"gok|schat|ongeveer|aanname|aangenomen|uitga|ga uit",
+                   "zegt dat het een schatting is")],
+             "29 dec: in een keer op de kaart"),
+        Case("vraag-over-de-kaart", "Een vraag over wat op de open kaart staat, zonder iets "
+                                    "te willen veranderen: een antwoord, geen nieuwe kaart",
+             [Turn("Jumbo ontvette ham"),
+              Turn("Hoeveel plakjes zitten er in de verpakking")],
+             [no_card()], "29 dec: in een keer op de kaart"),
         Case("plus-genoemd", "Een andere supermarkt uit de open lijst: net zo",
              [Turn("voeg toe een bakje Arla skyr vanille van de Plus")],
              [card(), has_new("skyr", 50, 1000), from_shop("plus", "arla"), no_search(),
