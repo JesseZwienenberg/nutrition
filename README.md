@@ -230,7 +230,9 @@ everything else (Trends is there too).
   close the tab or start a new one. Each conversation is also kept for 24
   hours (without its photos): the clock button at the top of the chat lists
   them, and a tap opens one again to read back or carry on. After 24 hours
-  without a new message it is deleted. Answers come from Claude, which gets a
+  without a new message it is deleted. An answer you have not seen yet puts a dot on
+  the button, also when you closed the app meanwhile, and the chat then opens in
+  that conversation. Answers come from Claude, which gets a
   handful of read-only look-ups into your log and cannot change anything.
   You can also tell it what you ate ("log 300 g kwark and a banana"): it
   looks the foods up in your library and shows a list with **Add** and

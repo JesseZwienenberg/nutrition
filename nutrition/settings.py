@@ -106,6 +106,7 @@ TEXT_KEYS = ("last_backup", "assistant_usage", "day_kinds", "about_me",
              "auto_backup",      # autobackup.py: the last one, any error
              "training_types",   # daytypes.py: which workouts make a training day
              "rating_types",     # garmin_sync.rating_choices: which workouts to ask about
+             "chat_unread",      # pages/ask.py: the conversation with an answer not seen yet
              "height_cm", "birth_date")   # his body, for bloodalcohol.py
 ABOUT_ME_MAX = 1000       # characters of "About you" the assistant gets
 

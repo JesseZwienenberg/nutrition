@@ -452,6 +452,16 @@ What the tests are:
   pages of the same tab (`client.tab_id`, taken when sending) through
   `client.ph_ask_answered`: the open panel there draws the answer, a closed one
   shows the dot. A page opened after the answer shows it from the store (`restore`).
+  **An unread answer outlives the tab (29 December).** A phone can open the app as a new
+  tab with an empty store, so every answer from Claude also sets the `chat_unread` text
+  setting (`ask.set_unread`: the conversation's id and when; nothing after
+  `CHAT_KEEP_HOURS`). It goes when he opens the chat (`seen`) or, for a chat that was open
+  already, when the browser says that the page is on the screen (`watch`, `_SEEN_JS` ->
+  "ph_ask_seen"): an open panel on a phone that put the app away shows nobody anything.
+  `install` looks it up with the page (one query on its connection; one of its own after
+  the page is up would be another connection), `restore` shows the dot, and `show` opens that
+  conversation, not when a page hands the chat words of its own (`from_page`) or a photo.
+  Other tabs are told through `client.ph_ask_elsewhere`. Tests: `tests/test_chat_unread.py`.
 - **The strongest model for one message (22 December).** The switch under the chat's
   box (`ask.set_strongest`, kept per page like the box's text, off once a message is
   sent) makes `send` call `chat.ask(..., strongest=True)`: `chat.STRONGEST` instead of
