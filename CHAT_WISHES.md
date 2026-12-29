@@ -219,6 +219,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   and Add checks the amounts. (#30)
 - **A correction replaces the card.** The chat makes a new card instead of
   asking him to edit the old one, so only one Add is ever open. (#59)
+- **What he asks for goes on the card at once, a guess too.** With a card for
+  ham open he asked "Kun je gokken hoeveel een plakje weegt en dat de portie
+  maken?" The chat guessed 15 g, left the card at 125 g and offered to change
+  it, so he had to ask again: "Ik zei toch pas de portie aan? Dus doe dat in
+  het kaartje." Asking for a change is the yes: the new card comes in the same
+  answer, and its note says that the value is an estimate. A question that
+  changes nothing still gets just an answer. (29 December; in the
+  instructions; bench `gok-op-de-kaart`, `vraag-over-de-kaart`)
 - **And it stays on that card's day.** He asked for a chocolate letter on the
   day he had open, 1 December, and got the right card. After his "Melk" the new
   card was for today, 25 December: "na de correctie heeft hij het bij vandaag
