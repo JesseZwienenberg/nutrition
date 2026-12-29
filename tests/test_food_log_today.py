@@ -71,6 +71,26 @@ async def test_the_amount_buttons_work_as_in_the_add_sheet(seeded, user: User):
     assert [r["grams"] for r in _today(db, kiwi)] == [150]
 
 
+async def test_one_portion_more_or_less(seeded, user: User):
+    db, _ = seeded
+    kiwi = db.upsert_food({"name": "Kiwi", "serving_grams": 75, "energy_kcal": 58})
+    await user.open(f"/food/{kiwi}")
+    user.find(marker="food-log-today").click()
+    await user.should_see("= 44 kcal")
+    user.find(marker="portion-more").click()
+    user.find(marker="portion-more").click()
+    assert _grams_value(user) == 225
+    user.find(marker="portion-less").click()
+    assert _grams_value(user) == 150
+    await user.should_see("= 87 kcal")
+    for _ in range(3):
+        user.find(marker="portion-less").click()
+    assert _grams_value(user) == 0                       # never below nothing
+    user.find(marker="log-today-add").click()
+    await user.should_see("Enter an amount above 0 g")
+    assert _today(db, kiwi) == []
+
+
 async def test_a_slip_is_refused_and_cancel_adds_nothing(seeded, user: User):
     db, ids = seeded
     before = len(_today(db, ids["oats"]))
