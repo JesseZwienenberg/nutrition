@@ -29,6 +29,7 @@ from nutrition.pages import settings as settings_page
 from nutrition.pages import week as week_page
 from nutrition.pages import weight as weight_page
 from nutrition.pages import activities as activities_page
+from nutrition.pages import sport as sport_page
 from nutrition.pages import body as body_page
 from nutrition.pages import sleep as sleep_page
 from nutrition.pages import health as health_page
@@ -342,6 +343,11 @@ def page_body():
 @page("/activities")
 def page_activities():
     activities_page.render(db)
+
+
+@page("/activities/{sport}")
+def page_sport(sport: str):
+    sport_page.render(db, sport)
 
 
 @page("/sleep")

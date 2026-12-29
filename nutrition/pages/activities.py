@@ -13,6 +13,7 @@ It shows and does not judge: the watch's calories are its own estimate.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from urllib.parse import quote
 
 from nicegui import ui
 
@@ -134,9 +135,12 @@ def _number(label: str, value: str, unit: str = "") -> None:
 
 
 def _sport(sport: dict, rows: list[dict]) -> None:
-    with theme.card(pad=18, cls="w-full"):
+    """One sport's card; a tap opens its own page (``pages/sport.py``)."""
+    with theme.link_card(f'/activities/{quote(sport["type_key"], safe="")}', pad=18,
+                         cls="w-full", mark=f'open-{sport["type_key"]}'):
         with ui.column().classes("w-full gap-0").mark(f'sport-{sport["type_key"]}'):
-            with ui.row().classes("items-center w-full no-wrap gap-3"):
+            with ui.row().classes("items-center w-full no-wrap gap-3").style(
+                    "padding-right:14px"):               # the arrow of a card that opens
                 ui.icon("fitness_center").style(f"font-size:20px;color:{theme.PRIMARY}")
                 ui.label(workout_name(sport)).classes("text-base font-medium").style(
                     "flex:1;min-width:0")
@@ -166,6 +170,10 @@ def _sport(sport: dict, rows: list[dict]) -> None:
                 notes.append("one session: its own numbers, not an average yet")
             if notes:
                 _small(" · ".join(notes)).style("margin-top:10px")
+            with ui.row().classes("items-center no-wrap").style(
+                    f"gap:4px;margin-top:12px;color:{theme.PRIMARY}"):
+                ui.label("All its numbers").classes("text-sm font-medium")
+                ui.icon("chevron_right").style("font-size:18px")
 
 
 def _side_by_side(sports: list[dict], state: dict) -> None:

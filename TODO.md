@@ -76,6 +76,8 @@ to be checked on the phone adds its item here, not under its own section.
 
 - [ ] **Health** (25 December; the tab where Trends was, which is under More now): do the five numbers match what their own pages say, and is hopping between the pages with the row at the top handy, or do you miss something?
 
+- [ ] **A page per sport** (built 29 December; tap a sport on Activities): for RepCounter, do the number of sets and the biggest set match what you did? A set ends after 5 seconds without reps (`reps.REST_S`).
+
 - [ ] **New record** on Activities (built 28 December): right sessions, and does the gap on a swim match Garmin Connect?
 
 ### Weight

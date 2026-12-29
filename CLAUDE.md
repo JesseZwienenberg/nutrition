@@ -81,6 +81,7 @@ nutrition/sleep.py       the Sleep page's sums: averages, clock times across mid
 nutrition/foodsleep.py   food against sleep: a late last bite and the night, a short night and the next day's food  pure
 nutrition/trainingfood.py  food against training: eating back, a rest day after training, fuel before a session  pure
 nutrition/activities.py  the Activities page's sums: per sport, side by side, sessions that stand out  pure
+nutrition/sportstats.py  one sport in depth, for its own page: the measures per sport, averages, change, per week  pure
 nutrition/nightafter.py  the night after a sport, and after late against early training: groups, intervals  pure
 nutrition/workoutrating.py  how a workout went, in one tap: which workouts are asked about, the words  pure
 nutrition/stamina.py     Garmin's Body Battery as rows that add up, for Home's stamina bar  pure
@@ -966,6 +967,18 @@ What the tests are:
   workouts the hours since the last bite and the carbs in the `FUEL_HOURS` before,
   fed (`FED_HOURS`) against a longer gap on the rating. Tests:
   `tests/test_trainingfood.py`.
+- **A page per sport (29 December)** (`pages/sport.py`, `/activities/<sport>`, from a
+  sport's card): two queries, a third for RepCounter (`db.rep_paces`), and a tap asks
+  nothing. What a sport is measured on is `sportstats.of_sport`: a new number is a
+  `Measure` there and shows in the chart, the table and a session's pop-up by itself.
+  Averages are weighted as on Activities, so both pages say the same. `change` calls
+  something a rise or fall only when `alcoholcurve.slope`'s interval leaves zero out,
+  over at least two weeks. RepCounter is a sport of its own (`activities.sport_of`:
+  "repcounter", by the workout's name; Garmin's type stays "other", which Settings and
+  `nightafter` go by). `reps.closer` reads sets, best minute and the pace per tenth from
+  the stored pace; reps per set are an estimate and the page says so. A session without
+  reps (Jesse's first ones, probably an older RepCounter) is left out of those averages,
+  never 0. Tests: `tests/test_sport_page.py`.
 - **The Sleep page (24 December)** (`pages/sleep.py`, `/sleep`): one query
   (`db.nights()`: a night under the day he woke up, with stages, score, `start_local`
   and `end_local`, HRV and resting heart rate), the sums in `sleep.py` (pure), and a tap

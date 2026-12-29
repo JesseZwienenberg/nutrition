@@ -384,7 +384,7 @@ def _watch(w: Watch, m: Month) -> dict | None:
                 "per_sport": []}
     by_sport: dict[str, list[dict]] = {}
     for x in workouts:
-        by_sport.setdefault(x.get("type_key") or "other", []).append(x)
+        by_sport.setdefault(activities.sport_of(x), []).append(x)
     for sport, rows in sorted(by_sport.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         rated = [x["rating"] for x in rows if x.get("rating") is not None]
         timed = [x for x in rows if x.get("avg_hr") is not None and x.get("duration_s")]

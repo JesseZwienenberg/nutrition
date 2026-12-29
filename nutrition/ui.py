@@ -399,6 +399,8 @@ def workout_name(workout: dict) -> str:
     """What a workout is called on the page: Garmin's type ("strength_training"
     -> "Strength training"; ``activities.sport_name``), else the name it was saved under."""
     key = activities.sport_name(workout.get("type_key") or "")
+    if activities.sport_of(workout) == activities.REPCOUNTER:
+        return activities.sport_name(activities.REPCOUNTER)
     return (key[:1].upper() + key[1:]) or workout.get("name") or "Workout"
 
 
@@ -449,7 +451,7 @@ def workout_reps(db, workout: dict) -> None:
                 if got["average"] is not None:
                     stat("Average pace", f'{got["average"]:.0f}', "a minute")
             if got["pace"]:
-                _pace_chart(got["pace"])
+                pace_chart(got["pace"])
             ui.label("The average is over the time you were moving, without the rests."
                      + (f' Your watch says {got["watch_average"]}, because it adds '
                         "it up differently."
@@ -468,7 +470,7 @@ def workout_reps(db, workout: dict) -> None:
             ui.label(text).classes("ph-num text-xs").style("white-space:nowrap")
 
 
-def _pace_chart(pace: list) -> None:
+def pace_chart(pace: list) -> None:
     """Reps a minute over a session, in minutes; 0 is a rest."""
     ui.echart({
         "tooltip": {"trigger": "axis",

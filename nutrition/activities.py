@@ -17,6 +17,8 @@ from __future__ import annotations
 import statistics
 from datetime import date, timedelta
 
+from . import reps
+
 MIN_DAYS_FOR_A_WEEK = 7       # "1.5 a week" only over at least this many days
 SETTLED_DAYS = 28             # under this many the page says it can still change a lot
 TOP = 3                       # sessions per list of records
@@ -24,13 +26,20 @@ MIN_BEFORE_RECORD = 3         # earlier sessions of a sport a record has to beat
 HIGH_ZONES = ("zone4_s", "zone5_s")
 
 
+REPCOUNTER = "repcounter"      # his own app on the watch: a sport of its own here
+
+
 def sport_of(workout: dict) -> str:
-    """What a workout is grouped under: Garmin's type, "other" without one."""
+    """What a workout is grouped under: Garmin's type, "other" without one.
+    Garmin calls a RepCounter workout "other"; here it is a sport of its own.
+    (Settings and ``nightafter`` go by Garmin's type.)"""
+    if workout.get("name") == reps.ACTIVITY:
+        return REPCOUNTER
     return workout.get("type_key") or "other"
 
 
 # Garmin's types that Jesse calls something else.
-SPORT_NAMES = {"paddelball": "padel"}
+SPORT_NAMES = {"paddelball": "padel", REPCOUNTER: reps.ACTIVITY}
 
 
 def sport_name(type_key: str) -> str:
@@ -226,9 +235,13 @@ def clock_time(seconds: float) -> str:
 def extras(type_key: str, workouts: list[dict]) -> list[tuple[str, str]]:
     """What only some sports have, as (label, text): for swims the fastest
     100 m of all sessions and the average SWOLF; for runs the distance in
-    all and the average pace. Only from numbers the watch gave."""
+    all and the average pace; for RepCounter the reps in all and per session.
+    Only from numbers the watch gave."""
     out: list[tuple[str, str]] = []
     key = type_key or ""
+    if key == REPCOUNTER and (counts := [w["reps"] for w in workouts if w.get("reps")]):
+        out.append(("Reps", f"{sum(counts):,}"))
+        out.append(("Average", f"{statistics.fmean(counts):,.0f} a session"))
     if "swim" in key:
         fastest = [w["fastest_100_s"] for w in workouts if w.get("fastest_100_s")]
         swolf = [w["swolf"] for w in workouts if w.get("swolf")]
