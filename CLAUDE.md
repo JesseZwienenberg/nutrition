@@ -973,7 +973,9 @@ What the tests are:
 - **A page per sport (29 December)** (`pages/sport.py`, `/activities/<sport>`, from a
   sport's card): one query, a second for RepCounter (`db.rep_paces`), and a tap asks
   nothing. What a sport is measured on is `sportstats.of_sport`: a new number is a
-  `Measure` there and shows in the chart, the table and a session's pop-up by itself.
+  `Measure` there and shows in the chart, the tiles and a session's pop-up by itself.
+  "In numbers" is tiles (`sportstats.groups`, `ends`): the average in green, highest and
+  lowest under it, no latest session (Jesse's pick, 29 December).
   Averages are weighted as on Activities, so both pages say the same. `change` calls
   something a rise or fall only when `alcoholcurve.slope`'s interval leaves zero out,
   over at least two weeks. RepCounter is a sport of its own (`activities.sport_of`:

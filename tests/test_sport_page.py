@@ -95,7 +95,6 @@ def test_an_average_leaves_out_the_sessions_without_reps():
     assert (found["reps"].sessions, found["reps"].average) == (2, 1000)
     assert found["rep_pace"].average == pytest.approx(48.75)      # 30 min against 10
     assert found["reps"].low[0]["activity_id"] == 3
-    assert found["reps"].latest[1] == 1100
     assert found["duration"].sessions == 4
     latest, before, count = sportstats.shape(rows)
     assert (latest, before, count) == ([50] * 10, [45] * 10, 1)
@@ -209,3 +208,17 @@ async def test_a_sport_he_never_did(db, user: User):
 def test_the_paces_in_one_query(db):
     some_sessions(db)
     assert db.rep_paces() == {3: [[0, 45], [599, 45]], 4: [[0, 50], [1799, 50]]}
+
+
+def test_the_tiles_in_groups_with_the_highest_first():
+    run = [workout(1, "2026-12-20", minutes=30, distance_m=6000.0),
+           workout(2, "2026-12-22", minutes=30, distance_m=5000.0)]
+    found = sportstats.summaries("running", run)
+    named = sportstats.groups("running", found)
+    assert [title for title, _ in named] == ["On the way", "The session", "Heart and effort"]
+    assert sum(len(rows) for _, rows in named) == len(found)          # each in one group
+    by_key = {s.measure.key: s for s in found}
+    assert [(word, w["activity_id"]) for word, w, _ in sportstats.ends(by_key["distance"])] == [
+        ("Longest", 1), ("Shortest", 2)]
+    assert [word for word, *_ in sportstats.ends(by_key["pace"])] == ["Fastest", "Slowest"]
+    assert sportstats.ends(by_key["duration"]) == []                  # both 30 minutes

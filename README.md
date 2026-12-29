@@ -371,8 +371,8 @@ everything else (Trends is there too).
   bite only with a time, and never today.
   **A page per sport** opens when you tap a sport's card: how a number moves
   from session to session (pick which; it is only called a rise or fall once six
-  sessions over two weeks make it clear), the totals per week, every number with
-  the latest session, the average and the lowest and highest, the time per heart
+  sessions over two weeks make it clear), the totals per week, every number as a
+  tile with your average in green and the highest and lowest under it, the time per heart
   rate zone, and every session, with all its numbers behind a tap. Runs, swims
   and rides have their own: distance, pace or speed, metres a heartbeat, SWOLF,
   strokes. **RepCounter** is a sport of its own there, no longer under "Other":
