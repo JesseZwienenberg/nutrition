@@ -7,7 +7,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import (chat, chat_actions, clock, day_notes, daytypes, foodsearch, mealchoice,
+from .. import (activities, chat, chat_actions, clock, day_notes, daytypes, foodsearch, mealchoice,
                mealtimes, newfood, planner, portions, settings, usualmeals)
 from .. import ui as ui_
 from ..db import (NutritionDB, clean_time, display_name, today_iso,
@@ -1106,7 +1106,9 @@ def _workouts(db: NutritionDB, day: str, refresh) -> None:
                 ui_.workout_remove_button(db, workout, refresh)
 
     with ui.column().classes("w-full gap-2").mark("workouts"):
-        ui.label("Workouts").classes("ph-muted text-xs font-medium").style(
+        # RepCounter is no workout, but it shows here with its reps
+        ui.label("Workouts" if all(map(activities.counts, workouts)) else "Activities"
+                 ).classes("ph-muted text-xs font-medium").style(
             "margin-left:4px")
         with ui.element("div").classes("ph-card w-full").style("padding:6px 0"):
             for workout in workouts:

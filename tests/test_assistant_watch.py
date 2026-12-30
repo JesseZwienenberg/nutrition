@@ -60,7 +60,7 @@ def test_his_workouts_and_how_they_went(db):
     assert [s["sport"] for s in answer["sessions"]] == ["lap swimming", "padel", "running"]
     swim, _, run = answer["sessions"]
     assert swim == {"day": "2026-12-20", "started_at": "09:42", "sport": "lap swimming",
-                    "minutes": 50, "average_heart_rate": 150, "highest_heart_rate": 154,
+                    "counts_as_workout": True, "minutes": 50, "average_heart_rate": 150, "highest_heart_rate": 154,
                     "kcal": 500, "training_load": 41, "how_he_felt_1_to_5": None}
     assert run["how_he_felt_1_to_5"] == 4
     # every sport from its own first session, or from the start of the period

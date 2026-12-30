@@ -375,11 +375,13 @@ everything else (Trends is there too).
   tile with your average in green and the highest and lowest under it, the time per heart
   rate zone, and every session, with all its numbers behind a tap. Runs, swims
   and rides have their own: distance, pace or speed, metres a heartbeat, SWOLF,
-  strokes. **RepCounter** is a sport of its own there, no longer under "Other":
+  strokes. **RepCounter** has a page of its own there too, but does not count as a workout
+  (not in how many you did or how long you trained, on any page; its card is
+  under "Not counted as a workout"):
   reps, pace, your best minute, sets (reps without a break of 5 seconds), the
   longest and biggest set, how much of the session you were moving, and how your
   pace holds up from start to end. A session whose file holds no reps still
-  counts for time, heart rate and calories.
+  counts there for time, heart rate and calories.
   **Every session** lists them all, with a cross to take one out. Pick 30
   days, 90 days, a year or everything at the top. Each sport counts from
   its own first session, so a sport you started last month is not averaged over

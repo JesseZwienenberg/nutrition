@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from nutrition import bloodalcohol, clock, garmin, mealchoice, schema, storage
+from nutrition import bloodalcohol, clock, garmin, mealchoice, reps, schema, storage
 from nutrition.core import config
 from nutrition.core.db import Database, upgrade
 
@@ -2894,13 +2894,18 @@ class NutritionDB:
               "ON p.activity_id = w.parent_id "
               "WHERE p.activity_id IS NULL AND COALESCE(w.removed, 0) = 0")
 
+    # ... and that count as a workout (``activities.counts``); takes ``reps.ACTIVITY``
+    _COUNTED = _WHOLE + " AND COALESCE(w.name, '') <> ?"
+
     def workout_types_by_day(self, start: str, end: str) -> dict[str, list[str]]:
         """Per day with a workout the types ("running"; "other" when Garmin
-        gave none) of the whole workouts that started on it. One query."""
+        gave none) of the whole workouts that started on it, RepCounter left
+        out. One query."""
         out: dict[str, list[str]] = {}
         for row in self.db.query(
-                f"SELECT w.day, w.type_key {self._WHOLE} AND w.day BETWEEN ? AND ? "
-                "ORDER BY w.day, w.start_local, w.activity_id", (start, end)):
+                f"SELECT w.day, w.type_key {self._COUNTED} AND w.day BETWEEN ? AND ? "
+                "ORDER BY w.day, w.start_local, w.activity_id",
+                (reps.ACTIVITY, start, end)):
             out.setdefault(row["day"], []).append(row["type_key"] or "other")
         return out
 
@@ -2999,11 +3004,14 @@ class NutritionDB:
         be a rest day."""
         return [r["day"] for r in self.db.query(
             "SELECT day FROM garmin_days WHERE day >= ? AND steps > 0 "
-            f"AND day >= (SELECT MIN(w.day) {self._WHOLE}) ORDER BY day", (start,))]
+            f"AND day >= (SELECT MIN(w.day) {self._COUNTED}) ORDER BY day",
+            (start, reps.ACTIVITY))]
 
     def first_workout_day(self) -> str:
-        """The day of the first whole workout he did not remove; "" without one."""
-        return self.db.query_one(f"SELECT MIN(w.day) AS day {self._WHOLE}")["day"] or ""
+        """The day of the first whole workout he did not remove, RepCounter left
+        out; "" without one."""
+        return self.db.query_one(f"SELECT MIN(w.day) AS day {self._COUNTED}",
+                                 (reps.ACTIVITY,))["day"] or ""
 
     def garmin_range(self, start: str, end: str) -> dict:
         """What the watch recorded from ``start`` to ``end``, in four queries

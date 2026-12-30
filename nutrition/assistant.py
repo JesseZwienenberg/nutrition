@@ -812,7 +812,9 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
     Default: the last 14 days. Each sport's sessions a week are
     counted from its own first session ever (counted_from) or the start of
     the period, whichever is later (over_days); a workout's calories are part
-    of the day's burn, never extra, and are the watch's estimate."""
+    of the day's burn, never extra, and are the watch's estimate. RepCounter
+    (his own app that counts reps) is no workout for him: counts_as_workout is
+    false, so leave it out of how many workouts he did or how long he trained."""
     s, e = _watch_range(start, end)
     every = db.all_workouts()                                # oldest first
     rows = [w for w in every if s <= w["day"] <= e]
@@ -823,6 +825,7 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
         out["sessions"].append({
             "day": w["day"], "started_at": (w.get("start_local") or "")[11:16] or None,
             "sport": activities.sport_name(activities.sport_of(w)),
+            "counts_as_workout": activities.counts(w),
             "minutes": None if not w.get("duration_s") else round(w["duration_s"] / 60),
             "average_heart_rate": None if w.get("avg_hr") is None else round(w["avg_hr"]),
             "highest_heart_rate": None if w.get("max_hr") is None else round(w["max_hr"]),
@@ -834,6 +837,7 @@ def workouts(db: NutritionDB, start=None, end=None) -> dict:
                                       date.fromisoformat(e)):
         out["per_sport"].append({
             "sport": activities.sport_name(sport["type_key"]), "sessions": sport["sessions"],
+            "counts_as_workout": sport["type_key"] != activities.REPCOUNTER,
             "counted_from": max(sport["first"], s), "over_days": sport["days"],
             "sessions_per_week": None if sport["per_week"] is None
             else round(sport["per_week"], 1),

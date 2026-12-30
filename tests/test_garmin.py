@@ -557,7 +557,7 @@ async def test_sync_now_in_settings(db, key, monkeypatch, user: User):
     await user.should_see("only today is fetched")
     user.find(marker="garmin-sync-now").click()
     await user.should_see("Last sync: today")
-    await user.should_see("1 day stored (20 Dec 2026), 0 workouts.")
+    await user.should_see("1 day stored (20 Dec 2026), 0 activities.")
 
 
 async def test_settings_shows_why_a_sync_failed(db, key, monkeypatch, user: User):
@@ -579,7 +579,7 @@ async def test_the_first_watch_day_is_saved_and_fetched(db, key, monkeypatch, us
     await user.should_see("That day is still to come.")
     user.find(marker="garmin-first-day").clear().type("2026-12-11")
     user.find(marker="garmin-first-save").click()
-    await user.should_see("10 days stored (11 Dec 2026 to 20 Dec 2026), 0 workouts.")
+    await user.should_see("10 days stored (11 Dec 2026 to 20 Dec 2026), 0 activities.")
 
 
 async def test_no_start_date_for_activities_in_settings(db, key, monkeypatch, user: User):
@@ -814,7 +814,7 @@ async def test_today_with_real_answers(db, key, monkeypatch, user: User):
     await user.should_see("472 kcal")
     await user.should_not_see("Indoor cardio")                  # that was the 19th
     await user.open("/settings/garmin")
-    await user.should_see("2 days stored (19 Dec 2026 to 20 Dec 2026), 2 workouts.")
+    await user.should_see("2 days stored (19 Dec 2026 to 20 Dec 2026), 2 activities.")
 
 
 # --- warnings: the key's last day, a refused key, no sync for a day -----------------

@@ -82,7 +82,7 @@ def test_repcounter_is_a_sport_of_its_own():
     other = workout(2, "2026-12-28", "other")
     assert activities.sport_of(other) == "other" and ui_.workout_name(other) == "Other"
     week = sevendays.per_sport([row, other], ["2026-12-28"])
-    assert [ui_.workout_name(r) for r in week] == ["Other", "RepCounter"]
+    assert [ui_.workout_name(r) for r in week] == ["Other"]        # it is no workout
 
 
 def test_an_average_leaves_out_the_sessions_without_reps():

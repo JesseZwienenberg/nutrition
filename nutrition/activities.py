@@ -9,6 +9,9 @@ together from the first workout of any sport (``first_day``): before it "not
 recorded" is not "not done", and those days would make every "a week" too low
 (Jesse, 29 December; there was a day in Settings for this before).
 
+RepCounter is no workout (``counts``): it has its own numbers, and whoever adds
+up workouts takes ``counted`` first.
+
 Honest about small numbers: an average of one session is that session, and
 the page says of how many it is. Nothing is said per week before
 ``MIN_DAYS_FOR_A_WEEK`` days.
@@ -49,14 +52,25 @@ def sport_name(type_key: str) -> str:
     return SPORT_NAMES.get(type_key.lower(), type_key.replace("_", " ").strip())
 
 
+def counts(workout: dict) -> bool:
+    """Whether it is a workout: everything the watch recorded except RepCounter,
+    which only counts reps (Jesse, 30 December)."""
+    return sport_of(workout) != REPCOUNTER
+
+
+def counted(rows: list[dict]) -> list[dict]:
+    """The rows that are workouts (``counts``): for how many, how long, how often."""
+    return [w for w in rows if counts(w)]
+
+
 def in_range(workouts: list[dict], start: str) -> list[dict]:
     """The workouts that started on ``start`` or later ("" for all)."""
     return [w for w in workouts if w["day"] >= start]
 
 
 def first_day(workouts: list[dict]) -> str:
-    """The day of the first workout of any sport; "" without one."""
-    return min((w["day"] for w in workouts), default="")
+    """The day of the first workout of any sport (``counts``); "" without one."""
+    return min((w["day"] for w in counted(workouts)), default="")
 
 
 def first_days(workouts: list[dict]) -> dict[str, str]:

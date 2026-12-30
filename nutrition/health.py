@@ -63,9 +63,13 @@ def sleep_line(nights: list[dict], today: date) -> Line:
 
 def activities_line(workouts: list[dict], today: date,
                     name: Callable[[dict], str]) -> Line:
-    """``workouts``: ``db.all_workouts()``. ``name``: a workout's name in words."""
+    """``workouts``: ``db.all_workouts()``; RepCounter is not
+    counted. ``name``: a workout's name in words."""
     if not workouts:
         return Line("activities", None, detail=NOTHING)
+    workouts = activities.counted(workouts)
+    if not workouts:
+        return Line("activities", None, detail="No workout yet")
     week = activities.in_range(workouts, (today - timedelta(days=WEEK - 1)).isoformat())
     seconds = sum(w["duration_s"] or 0 for w in week)
     last = workouts[-1]

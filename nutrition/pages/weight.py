@@ -9,7 +9,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import body, clock, scalejumps, trainingfood
+from .. import activities, body, clock, scalejumps, trainingfood
 from ..db import NutritionDB, today_iso
 from ..ui import fmt, workout_name
 
@@ -226,7 +226,7 @@ def _watch_days(db: NutritionDB, today: str) -> tuple[dict[str, str], dict[str, 
         return {}, {}
     workouts = db.all_workouts()
     sports: dict[str, list[str]] = {}
-    for w in workouts:
+    for w in activities.counted(workouts):
         name = workout_name(w).lower()
         if name not in sports.setdefault(w["day"], []):
             sports[w["day"]].append(name)

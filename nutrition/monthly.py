@@ -349,7 +349,7 @@ def _watch(w: Watch, m: Month) -> dict | None:
     Before his first workout a day without one is not known to be a rest
     day."""
     nights, days = w.of(w.nights, m), w.of(w.days, m)
-    workouts = w.of(w.workouts, m)
+    workouts = activities.counted(w.of(w.workouts, m))
     if not nights and not days and not workouts:
         return None
     out: dict = {"covers": {

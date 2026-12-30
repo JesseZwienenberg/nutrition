@@ -72,15 +72,13 @@ def compare(by_day: dict[str, float | None], week: list[str],
 def per_sport(workouts: list[dict], week: list[str]) -> list[dict]:
     """The week's training per kind of workout: ``[{type_key, name, sessions,
     seconds, kcal}]``, the most time first. ``workouts``: whole workouts (a
-    part of one is inside it and not counted again)."""
+    part of one is inside it and not counted again); RepCounter is left out."""
     days = set(week)
     found: dict[str, dict] = {}
-    for workout in workouts:
+    for workout in activities.counted(workouts):
         if workout["day"] not in days:
             continue
         kind = workout.get("type_key")
-        if activities.sport_of(workout) == activities.REPCOUNTER:
-            kind = activities.REPCOUNTER              # Garmin's type for it is "other"
         key = kind or workout.get("name") or ""
         row = found.setdefault(key, {"type_key": kind,
                                      "name": workout.get("name"),
@@ -93,9 +91,9 @@ def per_sport(workouts: list[dict], week: list[str]) -> list[dict]:
 
 def training_seconds(workouts: list[dict], watch_days: list[str]) -> dict[str, float]:
     """Seconds trained per day the watch has a record of: 0 on a day without
-    a workout, so a rest day counts as one."""
+    a workout, so a rest day counts as one. RepCounter is no workout."""
     out = {day: 0.0 for day in watch_days}
-    for workout in workouts:
+    for workout in activities.counted(workouts):
         if workout["day"] in out:
             out[workout["day"]] += workout.get("duration_s") or 0.0
     return out

@@ -978,18 +978,22 @@ What the tests are:
   `tests/test_trainingfood.py`.
 - **A page per sport (29 December)** (`pages/sport.py`, `/activities/<sport>`, from a
   sport's card): one query, a second for RepCounter (`db.rep_paces`), and a tap asks
-  nothing. What a sport is measured on is `sportstats.of_sport`: a new number is a
-  `Measure` there and shows in the chart, the tiles and a session's pop-up by itself.
-  "In numbers" is tiles (`sportstats.groups`, `ends`): the average in green, highest and
-  lowest under it, no latest session (Jesse's pick, 29 December).
-  Averages are weighted as on Activities, so both pages say the same. `change` calls
-  something a rise or fall only when `alcoholcurve.slope`'s interval leaves zero out,
-  over at least two weeks. RepCounter is a sport of its own (`activities.sport_of`:
+  nothing. What a sport is measured on is `sportstats.of_sport`: a new number is a `Measure`
+  there and shows in the chart, the tiles and a session's pop-up by itself. "In numbers" is
+  tiles (`sportstats.groups`, `ends`): the average in green, highest and lowest under it, no
+  latest session (Jesse's pick, 29 December). Averages are weighted as on Activities, so
+  both pages say the same. `change` calls something a rise or fall only when
+  `alcoholcurve.slope`'s interval leaves zero out, over at least two weeks. RepCounter is
+  **no workout** (Jesse, 30 December): it has its card, page and place in "Every session",
+  but whatever says how many workouts, how long he trained or when his first one was takes
+  `activities.counted` first (in SQL `db._COUNTED`), and it makes no training day. In the
+  comparisons a day with only RepCounter stays out of the rest days, like a walk. Tests:
+  `tests/test_repcounter_no_workout.py`. It is a sport of its own (`activities.sport_of`:
   "repcounter", by the workout's name; Garmin's type stays "other", which Settings and
-  `nightafter` go by). `reps.closer` reads sets, best minute and the pace per tenth from
-  the stored pace; reps per set are an estimate and the page says so. A session without
-  reps (Jesse's first ones, probably an older RepCounter) is left out of those averages,
-  never 0. Tests: `tests/test_sport_page.py`.
+  `nightafter` go by). `reps.closer` reads sets, best minute and the pace per tenth from the
+  stored pace; reps per set are an estimate and the page says so. A session without reps
+  (Jesse's first ones, probably an older RepCounter) is left out of those averages, never 0.
+  Tests: `tests/test_sport_page.py`.
 - **The Sleep page (24 December)** (`pages/sleep.py`, `/sleep`): one query
   (`db.nights()`: a night under the day he woke up, with stages, score, `start_local`
   and `end_local`, HRV and resting heart rate), the sums in `sleep.py` (pure), and a tap
