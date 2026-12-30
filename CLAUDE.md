@@ -1380,6 +1380,14 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   start. A page that slept too long asks the server for `/paused` first; no answer in
   `ANSWER_MS`, or no connection, and it goes to `/quick/` (only when the phone has kept
   it). `/paused` does the same.
+  **A fresh start on another page (30 December)** has no page to run that script: the
+  installed app may still have Home as its opening page, and Android brings a stopped app
+  back where it was. So `static/signin-sw.js` (`opened`) does it: on a phone, with no page
+  of the app open, Home becomes `/quick/` at once and any other page after `ANSWER_MS`
+  without an answer; never for a tap inside the app, sign-in addresses or the shortcuts. Every page
+  registers `/quick/sw.js` (`core/signin.SCRIPT`), else a phone that never opened Log food
+  has not kept it. Tests: `tests/test_signin.py`. In Playwright a worker sees the phone's
+  user agent only with `--user-agent` as a launch argument.
 - **Back is the browser's history.** Every page is a page load of its own, so back goes to
   the page before. A page with no page of the app before it goes Home
   (`theme.BACK_HOME_SCRIPT`, also on `/paused`; touch screens only, since on a computer Esc

@@ -469,7 +469,9 @@ the server for the latest and says how that went ("Up to date", "Server
 waking up…", "Offline", or "Your sign-in has expired" with a **Sign in
 again** button). Meanwhile the rest of the app starts. The bar at the bottom
 goes to the other pages and says whether they are ready; tap one too early
-and it opens as soon as it can.
+and it opens as soon as it can. When your phone opens the app on another page
+(the one you left it on) and the server doesn't answer within 2 seconds, you get
+**Log food** as well.
 
 Tap a food to log it: the same "How much?" as in the add sheet (grams or
 portions, − and +, 1× for one portion and ×⅓ to ×3 to multiply what is

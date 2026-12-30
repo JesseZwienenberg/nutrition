@@ -18,20 +18,27 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 ERROR = ("There was a problem with your request. Please reference "
          "https://cloud.google.com/iap/docs/faq#error_codes. Error code 11")
 
-# argv: the worker, then [{at, type, status, text, ctype, mode, method, path, broken, offline}, ...]
+# argv: the worker, then [{at, type, status, text, ctype, mode, method, path, broken, offline,
+#                    phone, kept, windows, from, takes}, ...]
 RUNNER = """
 const calls = JSON.parse(process.argv[2]), on = {}, kept = {};
 let now = 0, call;
 Date.now = () => now;
 globalThis.self = {addEventListener: (n, f) => { on[n] = f; }, skipWaiting() {},
   registration: {unregister: async () => { kept.gone = true; return true; }}};
-globalThis.caches = {open: async () => {
+globalThis.self.clients = {matchAll: async () => Array(call.windows || 0).fill({})};
+Object.defineProperty(globalThis, 'navigator', {value: {get userAgent() {
+  return call.phone ? 'Mozilla/5.0 (Linux; Android 16) Mobile' : 'Mozilla/5.0 (Windows NT 10.0)'; }}});
+const wait = setTimeout;
+globalThis.setTimeout = (f, ms) => wait(f, ms / 20);     // 2 s is 0.1 s here
+globalThis.caches = {match: async k => call.kept && k === '/quick/' ? {} : undefined, open: async () => {
   if (call.broken) throw new Error('no storage');
   return {match: async k => kept[k] && new Response(kept[k]),
           put: async (k, r) => { kept[k] = await r.text(); }};
 }};
 Response.redirect = (to) => ({to});
 globalThis.fetch = async () => {
+  if (call.takes) await new Promise(r => setTimeout(r, call.takes));
   if (call.offline) throw new TypeError('Failed to fetch');
   if (call.type) return {type: call.type, headers: new Headers()};
   return new Response(call.text, {status: call.status || 200,
@@ -44,7 +51,8 @@ globalThis.fetch = async () => {
     now = call.at;
     let answer = null;
     on.fetch({request: {mode: call.mode || 'navigate', method: call.method || 'GET',
-                        url: 'https://app.example' + (call.path || '/today')},
+                        url: 'https://app.example' + (call.path || '/today'),
+                        referrer: call.from || ''},
               respondWith: p => { answer = p; }});
     const r = await answer;
     out.push(!r ? 'untouched' : r.to ? 'to ' + r.to : r.type === 'opaqueredirect' ? 'passed on'
@@ -111,12 +119,40 @@ def test_without_a_connection_it_says_so_and_waits_for_one():
     assert "No connection" in page and 'addEventListener("online",once)' in page
 
 
+SLOW = {"at": T, "text": "the page", "takes": 8_000, "phone": True, "kept": True}
+INSIDE = {"windows": 1, "from": "https://app.example/quick/"}
+
+
+@needs_node
+@pytest.mark.parametrize("call, answer", [
+    ({"path": "/"}, "to /quick/"),                            # the opening page of before 30 December
+    ({"path": "/", "takes": 0}, "to /quick/"),                # also with the server on, like the new one
+    ({"path": "/today"}, "to /quick/"),
+    ({"path": "/sleep", "from": INSIDE["from"]}, "to /quick/"),   # Android stopped the app, and brings it back
+    ({"path": "/today", "offline": True, "takes": 0}, "to /quick/"),
+    ({"path": "/today", "takes": 200}, "the page"),           # the server is on
+    ({"path": "/", **INSIDE}, "the page"),                    # Home, tapped on Log food
+    ({"path": "/today", **INSIDE}, "the page"),
+    ({"path": "/", "windows": 1, "takes": 200}, "the page"),  # Home loaded again
+    ({"path": "/today?ask=1"}, "the page"),                   # the shortcuts
+    ({"path": "/weight"}, "the page"),
+    ({"path": "/?gcp-iap-mode=DO_SESSION_REFRESH"}, "the page"),
+    ({"path": "/_gcp_gatekeeper/authenticate"}, "the page"),
+    ({"path": "/", "kept": False}, "the page"),               # Log food would have to wait as well
+    ({"path": "/", "phone": False}, "the page"),
+])
+def test_opening_the_app_on_a_phone_does_not_wait_for_the_server(call, answer):
+    assert _run({**SLOW, **call}) == [answer]
+
+
 async def test_every_page_registers_the_worker():
     async with user_simulation(lambda: ui.label("hello")) as user:
         signin.install()
         signin.install()      # a second call changes nothing
         home = await user.http_client.get("/")
         assert home.text.count("register('/signin-sw.js', {scope: '/'})") == 1
+        # ... and has the phone keep Log food, also when he never opened it
+        assert home.text.count("register('/quick/sw.js', {scope: '/quick/'})") == 1
         worker = await user.http_client.get(signin.WORKER_PATH)
         assert worker.headers["content-type"].startswith("text/javascript")
         assert worker.headers["cache-control"] == "no-cache"

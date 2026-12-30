@@ -5,7 +5,10 @@ and then: a page load goes past Google and comes back. Sometimes that ends in
 "There was a problem with your request ... Error code 11" while opening the
 app again just works (24 December 2026). The request never reaches the app, so
 the server cannot help; a small service worker on the phone
-(``static/signin-sw.js``) can.
+(``static/signin-sw.js``) can. It also opens Log food when the app is opened
+on a phone while the server is asleep. For that the phone must have kept Log
+food, so every page has the phone keep it (``/quick/sw.js``), not only a visit
+to it.
 """
 from __future__ import annotations
 
@@ -23,7 +26,8 @@ SCRIPT = f"""<script>
 window.addEventListener('load', function () {{
   try {{
     var sw = navigator.serviceWorker;
-    if (!sw || sessionStorage.getItem('ph-signin') === '2') return;
+    if (!sw || sessionStorage.getItem('ph-signin') === '3') return;
+    sw.register('/quick/sw.js', {{scope: '/quick/'}}).catch(function () {{}});
     sw.register('{WORKER_PATH}', {{scope: '/'}}).then(function () {{
       return sw.getRegistrations();
     }}).then(function (all) {{
@@ -31,7 +35,7 @@ window.addEventListener('load', function () {{
         return new URL(r.scope).pathname === '/_gcp_gatekeeper/';
       }}).map(function (r) {{ return r.unregister(); }}));
     }}).then(function () {{
-      sessionStorage.setItem('ph-signin', '2');
+      sessionStorage.setItem('ph-signin', '3');
     }}).catch(function () {{ /* without it the error shows, as before */ }});
   }} catch (e) {{ /* no storage: the same */ }}
 }});
