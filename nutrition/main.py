@@ -213,6 +213,7 @@ def page(path: str):
                 planner.set_formula(chosen["grade_formula"])
                 clock.set_day_end(chosen["day_end"])
                 theme.apply_theme(chosen["theme"])
+                ui.add_head_html(quick.KEEP_SCRIPT)   # the plan, for the quick page
                 timing.set_enabled(chosen["timing_logs"] == "on")
                 with timing.timed(f"page {path} built on the server"):
                     result = func(*args, **kwargs)

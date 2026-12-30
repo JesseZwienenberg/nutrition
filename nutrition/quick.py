@@ -21,6 +21,7 @@ from . import clock, settings
 from .db import NutritionDB, clean_time, variation_label
 
 RECENT = 18                    # tiles shown before anything is typed
+PLAN_DAYS = 7                  # planned foods handed out for this many days ahead
 MACROS = ("protein_g", "carbs_g", "fat_g")
 
 
@@ -85,23 +86,55 @@ def valid_day(value: str | None) -> str:
         return clock.today_iso()
 
 
+# The full app's pages hand the phone the day and the plan as they are when the
+# app is put away, so that what was just planned is on the quick page the next
+# time it opens, before the server has started. Phones only, and only while the
+# server is there. Not when he goes to another page: then this page is gone
+# before the timer. The key is KEY.today in quick.js.
+KEEP_SCRIPT = """<script>
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden || !window.matchMedia || !matchMedia('(pointer: coarse)').matches) return;
+  setTimeout(function () {
+    if (!document.hidden || !window.socket || !window.socket.connected) return;
+    fetch('/api/quick/today', {cache: 'no-store', redirect: 'manual',
+      headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (today) {
+      if (today && today.day) localStorage.setItem('quick.today', JSON.stringify(today));
+    }).catch(function () { /* then the page has what it had */ });
+  }, 300);
+});
+</script>"""
+
+
+def _name(entry: dict) -> str:
+    return (f'{entry["group_name"]} - {entry["name"]}' if entry["group_name"]
+            else entry["name"])
+
+
 def today_payload(db: NutritionDB, day: str | None = None) -> dict:
     """What was eaten on ``day`` (default today): the entries, oldest first,
     with their calories, the day's totals and the calorie goal. Planned
-    entries are not eaten yet and are left out, as everywhere."""
+    entries are not eaten yet and count nowhere in those; they are in
+    ``planned``, also those of the next ``PLAN_DAYS`` days: the page may open
+    tomorrow with nothing but this answer."""
     apply_settings(db)
     day = valid_day(day)
     entries = db.entries_for_day(day)
+    planned = db.planned_entries(
+        day, (date.fromisoformat(day) + timedelta(days=PLAN_DAYS)).isoformat())
     goal = db.goals().get("energy_kcal") or {}
     totals = {k: sum(e[k] or 0 for e in entries) for k in ("energy_kcal", *MACROS)}
     return {
         "day": day,
         "entries": [{
             "id": e["entry_id"], "food_id": e["base_id"],
-            "name": (f'{e["group_name"]} - {e["name"]}' if e["group_name"]
-                     else e["name"]),
+            "name": _name(e),
             "grams": _round(e["grams"], 1), "kcal": _round(e["energy_kcal"], 1),
             "eaten_at": e["eaten_at"]} for e in entries],
+        "planned": [{
+            "id": e["entry_id"], "food_id": e["base_id"], "day": e["day"], "name": _name(e),
+            "grams": _round(e["grams"], 1), "kcal": _round(e["energy_kcal"], 1),
+            **{k: _round(e[k]) for k in MACROS}} for e in planned],
         "kcal": _round(totals["energy_kcal"], 1),
         **{k: _round(totals[k], 1) for k in MACROS},
         "goal_kcal": _round(goal.get("ideal"), 0) if goal.get("enabled") else None,
@@ -111,6 +144,7 @@ def today_payload(db: NutritionDB, day: str | None = None) -> dict:
 # --- logging from the page --------------------------------------------------------
 MAX_GRAMS = 10_000             # as today.MAX_ENTRY_GRAMS: more is a typing slip
 MAX_ITEMS = 50                 # per request; the page sends the rest after
+NOT_PLANNED = "it is no longer in your plan for that day"
 DAYS_BACK = 30                 # a queue older than this is not logged blindly
 _CLIENT_ID = re.compile(r"[A-Za-z0-9-]{8,64}")
 
@@ -131,20 +165,8 @@ def _added_at(value) -> str | None:
     return moment.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def _check(item, foods: dict[int, dict]) -> tuple[dict | None, str]:
-    """``(the item as add_entries_once wants it, "")`` or ``(None, why not)``."""
-    if not isinstance(item, dict):
-        return None, "not an entry"
-    try:
-        food_id = int(item.get("food_id"))
-        grams = round(float(item.get("grams")), 1)
-    except (TypeError, ValueError):
-        return None, "no food or amount"
-    if not 0 < grams <= MAX_GRAMS:
-        return None, "the amount must be above 0 g and at most 10 kg"
-    food = foods.get(food_id)
-    if not food or food["archived"]:
-        return None, "this food is no longer in your library"
+def _when(item: dict) -> tuple[dict | None, str]:
+    """The day and time of an item, or why it can't be logged from here."""
     try:
         day = date.fromisoformat(str(item.get("day")))
     except ValueError:
@@ -156,8 +178,35 @@ def _check(item, foods: dict[int, dict]) -> tuple[dict | None, str]:
         eaten_at = clean_time(item.get("eaten_at"))
     except ValueError:
         eaten_at = None
-    return {"client_id": item["client_id"], "day": day.isoformat(), "food_id": food_id,
-            "grams": grams, "eaten_at": eaten_at,
+    return {"client_id": item["client_id"], "day": day.isoformat(), "eaten_at": eaten_at}, ""
+
+
+def _check_planned(item: dict) -> tuple[dict | None, str]:
+    """The same for a planned entry marked as eaten (db.eat_planned_once)."""
+    try:
+        entry_id = int(item["planned_id"])
+    except (TypeError, ValueError):
+        return None, NOT_PLANNED
+    when, why = _when(item)
+    return ({**when, "entry_id": entry_id}, "") if when else (None, why)
+
+
+def _check(item: dict, foods: dict[int, dict]) -> tuple[dict | None, str]:
+    """``(the item as add_entries_once wants it, "")`` or ``(None, why not)``."""
+    try:
+        food_id = int(item.get("food_id"))
+        grams = round(float(item.get("grams")), 1)
+    except (TypeError, ValueError):
+        return None, "no food or amount"
+    if not 0 < grams <= MAX_GRAMS:
+        return None, "the amount must be above 0 g and at most 10 kg"
+    food = foods.get(food_id)
+    if not food or food["archived"]:
+        return None, "this food is no longer in your library"
+    when, why = _when(item)
+    if not when:
+        return None, why
+    return {**when, "food_id": food_id, "grams": grams,
             "created_at": _added_at(item.get("added_at"))}, ""
 
 
@@ -165,7 +214,9 @@ def save_entries(db: NutritionDB, items: list, day: str | None = None) -> dict:
     """Log what the page queued: ``{"results": [{"client_id", "saved": True,
     "entry_id"} or {"client_id", "saved": False, "reason"}], "today":
     today_payload(day)}``. An item sent before (its ``client_id`` is in the
-    log) counts as saved and is not logged again. Only the first
+    log) counts as saved and is not logged again. An item with a
+    ``planned_id`` is a planned entry he ate: that entry becomes a real one,
+    nothing is added. Only the first
     ``MAX_ITEMS`` are handled; the page sends the rest next time.
 
     One transaction, so the answer is all or nothing. When the same add
@@ -186,6 +237,8 @@ def save_entries(db: NutritionDB, items: list, day: str | None = None) -> dict:
 
 def _save(db: NutritionDB, items: list[dict], day: str | None) -> dict:
     apply_settings(db)
+    planned = [i for i in items if i.get("planned_id") is not None]
+    items = [i for i in items if i.get("planned_id") is None]
     ids = []
     for item in items:
         try:
@@ -200,6 +253,16 @@ def _save(db: NutritionDB, items: list[dict], day: str | None) -> dict:
             good.append(checked)
         else:
             results.append({"client_id": item["client_id"], "saved": False, "reason": why})
+    eaten = []
+    for item in planned:
+        checked, why = _check_planned(item)
+        if checked:
+            eaten.append(checked)
+        else:
+            results.append({"client_id": item["client_id"], "saved": False, "reason": why})
+    results += [{"client_id": c, "saved": True, "entry_id": entry_id} if entry_id else
+                {"client_id": c, "saved": False, "reason": NOT_PLANNED}
+                for c, entry_id in db.eat_planned_once(eaten).items()]
     logged = db.add_entries_once(good)
     results += [{"client_id": g["client_id"], "saved": True,
                  "entry_id": logged[g["client_id"]]} for g in good]

@@ -104,6 +104,15 @@ button.q-tile:active .q-photo { transform: scale(.96); }
   flex: 0 0 auto; width: 28px; height: 28px; border-radius: 14px; border: 0; padding: 0;
   background: none; color: var(--ph-muted); font-size: 20px; line-height: 1; cursor: pointer;
 }
+/* What is planned for today: quieter than what was eaten, a tap logs it */
+.q-plan-title { margin: 16px 0 0; font-weight: 600; color: var(--ph-muted); }
+.q-plan { margin-top: 6px; }
+.q-plan .q-entry-name, .q-plan .q-entry-kcal { color: var(--ph-muted); }
+.q-eat {
+  flex: 0 0 auto; min-height: 36px; padding: 0 14px; border: 0; border-radius: 12px;
+  font: inherit; font-weight: 600; cursor: pointer;
+  color: var(--ph-primary); background: var(--ph-primary-soft);
+}
 .q-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 /* The other pages, with whether they are ready */

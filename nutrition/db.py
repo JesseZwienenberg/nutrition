@@ -1414,6 +1414,36 @@ class NutritionDB:
                  item["client_id"]))
         return found
 
+    def eat_planned_once(self, items: list[dict]) -> dict[str, int | None]:
+        """Planned entries marked as eaten on the quick-log page: each stays
+        the entry it is (its amount, own ingredients and values) and gets the
+        phone's time. ``items``: dicts with ``client_id``, ``entry_id``,
+        ``day`` and ``eaten_at``. Returns ``{client_id: entry id, or None when
+        it is no longer planned for that day}``. One that is eaten already
+        stays as it is, and so does one this same tap marked before and that
+        was put back in the plan since: a tap sent twice counts once."""
+        if not items:
+            return {}
+        rows = {r["id"]: r for r in self.db.query(
+            f"SELECT id, day, planned, client_id FROM log_entries WHERE id IN "
+            f"({','.join('?' * len(items))})", [i["entry_id"] for i in items])}
+        done: dict[str, int | None] = {}
+        for item in items:
+            row = rows.get(item["entry_id"])
+            if row is None:
+                done[item["client_id"]] = None
+                continue
+            if row["planned"] and row["client_id"] != item["client_id"]:
+                if row["day"] != item["day"]:
+                    done[item["client_id"]] = None
+                    continue
+                self.db.execute(
+                    "UPDATE log_entries SET planned = 0, eaten_at = ?, client_id = ? "
+                    "WHERE id = ?", (item["eaten_at"], item["client_id"], row["id"]))
+                row["planned"] = 0
+            done[item["client_id"]] = row["id"]
+        return done
+
     def last_grams(self, food_id: int) -> float | None:
         """The amount this exact food (this variation) was logged with the
         last time, or None when it never was. Planned entries do not count;
@@ -1704,6 +1734,26 @@ class NutritionDB:
                 LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
                 WHERE e.day = ?{where_extra} ORDER BY e.created_at, e.id""",
             (day,))
+
+    def planned_entries(self, start: str, end: str) -> list[dict]:
+        """What is planned and not eaten yet from ``start`` to ``end``, by day,
+        with its name, amount, calories and macros (its own values when it has
+        them, as ``entries_for_day``): for the quick-log page. One query."""
+        values = ",".join(
+            f"COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0) AS {k}"
+            for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g"))
+        return self.db.query(
+            f"""{self._override_ctes()}
+                SELECT e.day, e.id AS entry_id, e.grams,
+                       COALESCE(f.version_of, f.id) AS base_id,
+                       COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
+                       p.name AS group_name, {values}
+                FROM log_entries e JOIN foods f ON f.id = e.food_id
+                LEFT JOIN products p ON p.id = f.group_id
+                LEFT JOIN comp_totals ct ON ct.entry_id = e.id
+                LEFT JOIN nutrient_totals nt ON nt.entry_id = e.id
+                WHERE e.day BETWEEN ? AND ? AND e.planned = 1
+                ORDER BY e.day, e.created_at, e.id""", (start, end))
 
     def once_foods(self, days: int = 365) -> list[dict]:
         """Foods logged "just this once" (kept out of the library) in the last
