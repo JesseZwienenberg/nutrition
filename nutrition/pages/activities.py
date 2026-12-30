@@ -543,22 +543,29 @@ def render(db: NutritionDB) -> None:
         def content() -> None:
             start = activities.range_start(state["days"], today)
             rows = activities.in_range(state["rows"], start)
-            sports = activities.per_sport(rows, activities.first_days(state["rows"]),
-                                          start, today)
-            _headline(rows, activities.first_day(state["rows"]), start, today)
-            if not rows:
-                ui.label("No sessions in this period.").classes(
+            workouts = activities.counted(rows)         # RepCounter is none
+            every = activities.per_sport(rows, activities.first_days(state["rows"]),
+                                         start, today)
+            sports = [s for s in every if s["type_key"] != activities.REPCOUNTER]
+            _headline(workouts, activities.first_day(state["rows"]), start, today)
+            if not workouts:
+                ui.label("No workouts in this period.").classes(
                     "ph-muted text-sm").style("margin-top:12px")
             else:
                 _section("Per sport")
                 for sport in sports:
-                    _sport(sport, [w for w in rows
+                    _sport(sport, [w for w in workouts
                                    if activities.sport_of(w) == sport["type_key"]],
                            start, today)
                 _section("Side by side")
                 _side_by_side(sports, state)
                 _section("Sessions that stand out")
-                _records(rows, today)
+                _records(workouts, today)
+            for sport in every:
+                if sport not in sports:
+                    _section("Not counted as a workout")
+                    _sport(sport, [w for w in rows if not activities.counts(w)],
+                           start, today)
             _night_after(state["nights"], state["rows"], state["glasses"])
             _food_and_training(state, state["rows"], today)
             if rows:

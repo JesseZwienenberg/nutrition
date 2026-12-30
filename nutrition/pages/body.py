@@ -13,7 +13,7 @@ from nicegui import ui
 
 from nutrition.core import theme
 
-from .. import clock, garmin, mealtimes, sevendays
+from .. import activities, clock, garmin, mealtimes, sevendays
 from ..db import NutritionDB
 from ..nutrients import STANDARD_GLASS_G
 from ..ui import workout_duration, workout_line, workout_name, workout_remove_button
@@ -221,7 +221,7 @@ def _workouts(db: NutritionDB, workouts: list[dict], today: date, refresh) -> No
     """The workouts of the last two weeks, newest first, each with a cross
     that removes it (``refresh`` draws the page again: training counts it too)."""
     since = (today - timedelta(days=WORKOUT_DAYS - 1)).isoformat()
-    recent = [w for w in reversed(workouts) if w["day"] >= since]
+    recent = [w for w in reversed(activities.counted(workouts)) if w["day"] >= since]
 
     def row(workout: dict, *, part: bool = False) -> None:
         with ui.row().classes("items-center w-full no-wrap gap-3").style(

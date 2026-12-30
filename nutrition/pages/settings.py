@@ -156,16 +156,16 @@ def _when(stamp: str) -> str:
 
 
 def _stored_text(status: dict) -> str:
-    """ "12 days stored (9 to 20 Dec), 7 workouts." """
+    """ "12 days stored (9 to 20 Dec), 7 activities." """
     days = status["days"]
     if not days:
         return "Nothing stored yet."
     first, last = (date.fromisoformat(status[k]) for k in ("first", "last"))
     span = (f"{first.day} {first:%b %Y}" if first == last else
             f"{first.day} {first:%b %Y} to {last.day} {last:%b %Y}")
-    workouts = status["workouts"]
+    count = status["workouts"]           # RepCounter too: what the watch sent
     return (f'{days} {"day" if days == 1 else "days"} stored ({span}), '
-            f'{workouts} {"workout" if workouts == 1 else "workouts"}.')
+            f'{count} {"activity" if count == 1 else "activities"}.')
 
 
 def _size(count: int) -> str:

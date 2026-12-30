@@ -308,7 +308,7 @@ def watch_facts(db: NutritionDB, today: date) -> dict | None:
         if before is not None:
             out["sleep_4_weeks_before"] = before
     workouts = db.all_workouts()
-    sessions = activities.in_range(workouts, split)
+    sessions = activities.counted(activities.in_range(workouts, split))
     if sessions:
         out["training_last_4_weeks"] = {
             "sessions": len(sessions),
