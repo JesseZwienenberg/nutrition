@@ -594,11 +594,15 @@ boter with hagelslag, and not with kaas. It starts at as many of its portions
 as that choice has, and it comes along by itself whenever that choice is
 picked. Neither changes the meal's own values in the library.
 
-**Merging two meals.** **Merge into…** on a meal's page puts it into another
-meal: every day you logged it counts as that meal from then on, on its page
+**Merging two foods or two meals.** **Merge into…** on a food's page puts it
+into another food, for example one variation of a product into another that is
+really the same (on a meal's page: into another meal). Open the one you want to
+lose and pick the one to keep. Every day you logged it counts as that one from then on, on its page
 and in Trends, Patterns and the leaderboards. Those days keep exactly what
-they held, the values and the old name too, and the merged meal leaves your
-library. Useful when one meal with choices takes over from a few fixed ones,
+they held, the values and the old name too, and the merged one leaves your
+library. Meals made with a merged food are made with the other from then on (the
+same grams), and what you logged of those meals stays the same too. Scanning the
+merged food's barcode finds the other. Also useful when one meal with choices takes over from a few fixed ones,
 such as *Brood met kaas, tomaat en kip* and *Brood met speculaas en hagelslag*
 into *Brood met beleg*. There is no undo in the app (a backup from Settings
 has everything as it was).

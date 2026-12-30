@@ -588,7 +588,7 @@ async def test_merge_into_on_the_meals_page(db, user: User):
         {"food_id": k["tomaat"], "grams": 30}, {"food_id": k["kip"], "grams": 15}])
     db.add_entry(day(3), old, 135)
     await user.open(f"/food/{old}")
-    user.find(marker="merge-meal").click()
+    user.find(marker="merge-into").click()
     await user.should_see("Merge Brood met kaas, tomaat en kip into…")
     user.find(marker="picker-search").type("Brood met beleg")
     await user.should_see(marker=f'pickertile-{k["meal"]}')

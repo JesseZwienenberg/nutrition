@@ -214,6 +214,10 @@ def _clean_extras(option_food_id: int, extras) -> list[dict]:
 LABEL_LENGTH = 40
 
 
+# As ``from_day``: every day there is, planned ones too, keeps what it had.
+_AFTER_ALL_DAYS = "9999-12-31"
+
+
 def _clean_choices(component: dict) -> list[dict]:
     """A meal ingredient's choices as they are saved (see ``save_meal``):
     ``[{food_id, grams, extras}]`` without the ingredient itself, without a
@@ -538,13 +542,19 @@ class NutritionDB:
     def food_by_product_id(self, source: str, product_id: str) -> dict | None:
         """The food imported from ``source`` under this product id (a barcode,
         for Open Food Facts), as ``get_food`` returns it; the newest when
-        there are several, never an archived one."""
+        there are several, never an archived one. A food merged into another
+        (``merge_into``) had its own code: that finds the other."""
         if not product_id:
             return None
         return self.db.query_one(
             """SELECT f.*, p.name AS group_name FROM foods f
                LEFT JOIN products p ON p.id = f.group_id
                WHERE f.source = ? AND f.product_id = ? AND f.archived = 0
+               ORDER BY f.id DESC LIMIT 1""", (source, product_id)) or self.db.query_one(
+            """SELECT f.*, p.name AS group_name FROM foods v
+               JOIN foods f ON f.id = v.version_of
+               LEFT JOIN products p ON p.id = f.group_id
+               WHERE v.source = ? AND v.product_id = ? AND f.archived = 0
                ORDER BY f.id DESC LIMIT 1""", (source, product_id))
 
     def get_foods(self, food_ids) -> dict[int, dict]:
@@ -1195,24 +1205,66 @@ class NutritionDB:
 
     @_atomic
     def merge_into(self, food_id: int, into_id: int) -> None:
-        """Merge a meal into another: everything logged with ``food_id``
-        counts as ``into_id`` from now on, in every statistic, the same way an
-        earlier version of a food does (``version_of``). Its entries are not
-        touched, so each keeps exactly the values (and the name) it had that
-        day. ``food_id`` leaves the library (archived, out of its product if
-        it was in one), and its own earlier versions become versions of
-        ``into_id`` too. Both must be meals in the library, and not the same
-        one."""
+        """Merge a food into another food, or a meal into another meal:
+        everything logged with ``food_id`` counts as ``into_id`` from now on,
+        in every statistic, the same way an earlier version of a food does
+        (``version_of``). Its entries are not touched, so each keeps exactly
+        the values (and the name) it had that day. ``food_id`` leaves the
+        library (archived; its product goes on without it, with ``into_id``
+        as the default when it was that and both are in it), and its own
+        earlier versions become versions of ``into_id`` too. Meals made with
+        it take ``into_id`` (``_swap_in_meals``), and so do experiments that
+        follow it. Both must be in the library, and not the same one."""
         food, into = self.get_food(food_id), self.get_food(into_id)
         if not food or not into or food_id == into_id:
-            raise ValueError("Pick another meal to merge it into")
+            raise ValueError("Pick another one to merge it into")
         if food["archived"] or into["archived"]:
-            raise ValueError("Only meals in your library can be merged")
-        if not food["is_meal"] or not into["is_meal"]:
-            raise ValueError("Only a meal can be merged into a meal")
+            raise ValueError("Both must be in your library")
+        if bool(food["is_meal"]) != bool(into["is_meal"]):
+            raise ValueError("A meal and a food can't be merged")
+        if not food["is_meal"]:
+            self._swap_in_meals(food_id, into_id)    # while it is still in the library
+        product = self.get_product(food["group_id"]) if food["group_id"] else None
         self.archive_variation(food_id)
+        if (product and product["default_food_id"] == food_id
+                and into["group_id"] == food["group_id"]):
+            self.set_default_variant(food["group_id"], into_id)
         self.db.execute("UPDATE foods SET version_of = ?, archived = 1 "
                         "WHERE id = ? OR version_of = ?", (into_id, food_id, food_id))
+        self.db.execute("UPDATE experiments SET food_id = ? WHERE food_id = ?",
+                        (into_id, food_id))
+
+    def _swap_in_meals(self, food_id: int, into_id: int) -> None:
+        """Every meal in the library that has ``food_id`` as an ingredient, a
+        choice or what comes along with one takes ``into_id`` there, with the
+        same grams. Where that changes the recipe, everything logged with the
+        meal so far keeps the old one (``save_meal``'s ``from_day``)."""
+        meals = self.db.query(
+            """SELECT m.id FROM foods m WHERE m.is_meal = 1 AND m.archived = 0
+               AND m.id IN (
+                   SELECT mc.meal_id FROM meal_components mc WHERE mc.food_id = ?
+                   UNION SELECT mc.meal_id FROM meal_components mc
+                         JOIN meal_choices ch ON ch.component_id = mc.id
+                         WHERE ch.food_id = ?
+                   UNION SELECT mc.meal_id FROM meal_components mc
+                         JOIN meal_extras x ON x.component_id = mc.id
+                         WHERE x.food_id = ?)
+               ORDER BY m.id""", (food_id, food_id, food_id))
+
+        def swap(part: dict) -> dict:
+            out = {**part, "food_id": into_id if part["food_id"] == food_id
+                   else part["food_id"]}
+            for key in ("choices", "extras"):
+                if key in part:
+                    out[key] = [swap(p) for p in part[key]]
+            return out
+        for row in meals:
+            meal = self.get_food(row["id"])
+            parts = [swap({**c, **opts}) for c, opts in
+                     zip(self.meal_components(meal["id"]), self.meal_choices(meal["id"]))]
+            self.save_meal(meal["name"], meal["image_path"], parts, meal["id"],
+                           meal["serving_label"] or "portion",
+                           portions=meal["recipe_portions"] or 1, from_day=_AFTER_ALL_DAYS)
 
     def archive_food(self, food_id: int) -> None:
         self.db.execute("UPDATE foods SET archived = 1 WHERE id = ?", (food_id,))
