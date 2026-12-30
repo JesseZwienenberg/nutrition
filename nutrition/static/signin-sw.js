@@ -11,6 +11,9 @@
    any address, POST too. If he ever sees the bare error again, this worker
    did not run at all.
 
+   It also opens Log food when the app is opened on a phone while the server
+   is asleep (30 December 2026): see opened().
+
    The quick page has a worker of its own (/quick/sw.js). */
 'use strict';
 var WAITS = [0, 2000, 5000];        // before each new try
@@ -21,6 +24,9 @@ var HOME = '/';
 var ERROR = 'There was a problem with your request';
 // Not pages: files, some of which take minutes (the backup)
 var LEAVE = /^\/(quick|api|static|food-images|backup|_nicegui)(\/|$)/;
+
+var QUICK = '/quick/';
+var ANSWER_MS = 2000;               // as in core/idle.py: a server that is on answers within this
 
 self.addEventListener('install', function (event) {
   self.skipWaiting();
@@ -118,22 +124,61 @@ function stepAside(request) {
   });
 }
 
-self.addEventListener('fetch', function (event) {
-  var request = event.request;
-  if (request.mode !== 'navigate' || LEAVE.test(new URL(request.url).pathname)) return;
-  event.respondWith(fetch(request).then(function (response) {
+// Is this the app being opened, and not a page he goes to inside it? An app
+// installed before 30 December opens on Home until the phone takes over the
+// new opening page, and Android, having stopped the app, brings it back on the
+// page it was left on. Both would wait for a server that has to start. Inside
+// the app there is a page of it open already, and this one has a referrer.
+// Answers 'now' (Log food at once), 'late' (only when the server doesn't
+// answer in time) or '' (load the page, whatever it takes).
+function opened(request) {
+  var url = new URL(request.url);
+  if (request.method !== 'GET' || !/Android|Mobile/.test(navigator.userAgent)
+      || url.pathname.indexOf('/_gcp_') === 0           // signing in
+      || /[?&](ask|gcp-iap-mode)=/.test(url.search)     // a shortcut to the chat; signing in
+      || (url.pathname === '/weight' && !request.referrer)) {   // the shortcut Weigh in
+    return Promise.resolve('');
+  }
+  return Promise.all([
+    caches.match(QUICK),                                // has this phone kept it?
+    self.clients.matchAll({type: 'window', includeUncontrolled: true})
+  ]).then(function (found) {
+    var first = !found[1].length;
+    if (!found[0] || (!first && request.referrer)) return '';
+    return first && url.pathname === HOME ? 'now' : 'late';
+  }).catch(function () { return ''; });
+}
+
+function logFood() { return Response.redirect(QUICK, 302); }
+
+function load(request, noConnection) {
+  return fetch(request).then(function (response) {
     if (response.status === 401) return stepAside(request);
     return isError(response).then(function (yes) {
       return yes ? tryAgain(request, response) : response;
     });
-  }, function () {
-    // Chrome's own "you're offline" page does not show for a page that comes
-    // through a worker, so this takes its place, and goes on by itself too
-    return page('No connection', 'Healthbar can\'t be reached right now.',
-      (request.method === 'GET' ? 'function go(){location.reload()}' : GO_HOME)
-      // "online" can come just before the network works, so also after 5 s;
-      // each only once, not to throw away a load under way (core/idle.py)
-      + 'var busy=0;function once(){if(!busy&&navigator.onLine){busy=1;go()}}'
-      + 'addEventListener("online",once);setTimeout(once,5000)');
+  }, noConnection);
+}
+
+// Chrome's own "you're offline" page does not show for a page that comes
+// through a worker, so this takes its place, and goes on by itself too
+function offline(request) {
+  return page('No connection', 'Healthbar can\'t be reached right now.',
+    (request.method === 'GET' ? 'function go(){location.reload()}' : GO_HOME)
+    // "online" can come just before the network works, so also after 5 s;
+    // each only once, not to throw away a load under way (core/idle.py)
+    + 'var busy=0;function once(){if(!busy&&navigator.onLine){busy=1;go()}}'
+    + 'addEventListener("online",once);setTimeout(once,5000)');
+}
+
+self.addEventListener('fetch', function (event) {
+  var request = event.request;
+  if (request.mode !== 'navigate' || LEAVE.test(new URL(request.url).pathname)) return;
+  event.respondWith(opened(request).then(function (how) {
+    if (how === 'now') return logFood();                // which wakes the server itself
+    if (!how) return load(request, function () { return offline(request); });
+    return Promise.race([load(request, logFood), new Promise(function (done) {
+      setTimeout(function () { done(logFood()); }, ANSWER_MS);
+    })]);
   }));
 });
