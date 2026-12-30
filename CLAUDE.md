@@ -233,7 +233,11 @@ What the tests are:
   "Merge into…" button on a meal's page) makes a meal and its versions versions of
   another (`version_of`, archived, out of its product): its entries are untouched,
   so they keep their values and name and count as the other everywhere a query maps
-  versions. `last_meal_parts` falls back to the recipe of the last entry's food, so
+  versions. **Foods merge the same way (30 December):** `_swap_in_meals` first puts the
+  kept food in every library meal that has the other (ingredient, choice, extra), with
+  `save_meal(from_day=_AFTER_ALL_DAYS)`, so everything logged of those meals keeps its
+  values; experiments follow the kept one and `food_by_product_id` finds it by the merged
+  one's barcode. Tests: `tests/test_merge_foods.py`. `last_meal_parts` falls back to the recipe of the last entry's food, so
   a merged meal's last log gives its kinds.
   **Tweaked is only for changes by hand (25 December).** Picks are logged as an entry's
   own amounts too, so `customized` on a row does not mean he changed something:

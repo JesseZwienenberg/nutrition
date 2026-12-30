@@ -443,30 +443,41 @@ def _start_product(db, food_id: int, food_name: str, is_meal: bool) -> None:
 
 
 def _merge_into(db, food: dict) -> None:
-    """"Merge into…": pick another meal in the library; everything logged
-    with this one then counts as that one (``db.merge_into``)."""
-    others = [f for f in db.foods(only="meal") if f["id"] != food["id"]]
-    food_picker_dialog(db, others, lambda other: _merge_dialog(db, food, other),
-                       title=f"Merge {food['name']} into…")
+    """"Merge into…": pick another food in the library (another meal, for a
+    meal); everything logged with this one then counts as that one
+    (``db.merge_into``). Every variation is a tile of its own under its full
+    name, the ones of this food's own product first."""
+    others = {f["id"]: f for f in db.foods(include_variations=True)
+              if f["id"] != food["id"] and bool(f["is_meal"]) == bool(food["is_meal"])}
+    tiles = [{**f, "name": variation_label(f), "group_id": None, "group_name": None}
+             for f in sorted(others.values(), key=lambda f: not (
+                 food["group_id"] and f["group_id"] == food["group_id"]))]
+    food_picker_dialog(db, tiles,
+                       lambda tile: _merge_dialog(db, food, others[tile["id"]]),
+                       title=f"Merge {variation_label(food)} into…", whole_products=True)
 
 
 def _merge_dialog(db, food: dict, other: dict) -> None:
     """Say what merging does before it is done: the days logged with this
-    meal count as the other from now on, their values and names stay as
-    they were, and this meal leaves the library. There is no undo in the app."""
+    food count as the other from now on, their values and names stay as
+    they were, and this one leaves the library. There is no undo in the app."""
     days = db.food_log_stats(food["id"])["total"]
-    into = variation_label(other)
+    this, into = variation_label(food), variation_label(other)
     with ui.dialog() as dialog, ui.card().style(
             "padding:20px;min-width:320px;max-width:90vw"):
         ui.label(f"Merge into {into}").classes("ph-display text-xl")
-        ui.label(f'Everything you logged as "{food["name"]}" '
+        ui.label(f'Everything you logged as "{this}" '
                  f'({days} {"day" if days == 1 else "days"}) counts as "{into}" from '
                  "now on: on its page, in Trends, Patterns and the leaderboards."
                  ).classes("text-sm").style("margin-top:4px")
         ui.label("Those days keep exactly what they held: the same values, and "
-                 f'"{food["name"]}" as the name on those days. "{food["name"]}" '
+                 f'"{this}" as the name on those days. "{this}" '
                  "leaves your library. This can't be undone in the app."
                  ).classes("ph-muted text-xs").style("margin-top:4px")
+        if not food["is_meal"]:
+            ui.label(f'Meals made with "{this}" are made with "{into}" from now on; '
+                     "what you logged of them stays the same too.").classes(
+                "ph-muted text-xs").style("margin-top:4px")
 
         def confirm() -> None:
             try:
@@ -874,10 +885,10 @@ def render(db: NutritionDB, food_id: int) -> None:
                             "unelevated no-caps color=primary").mark("food-log-today")
                     ui.button("Edit", icon="edit", on_click=open_edit).props(
                         "unelevated no-caps color=primary")
-                    if is_meal and not food.get("archived"):
+                    if not food.get("archived"):
                         ui.button("Merge into…", icon="call_merge",
                                   on_click=lambda: _merge_into(db, food)).props(
-                            "outline no-caps color=primary").mark("merge-meal")
+                            "outline no-caps color=primary").mark("merge-into")
 
             with ui.column().classes("gap-1").style("flex:1 1 220px;min-width:200px"):
                 ui.label("Macros").classes("ph-muted text-xs")
