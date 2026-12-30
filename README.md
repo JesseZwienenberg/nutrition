@@ -448,7 +448,9 @@ where it was (`NUTRITION_RECONNECT_SECONDS`, default 120). If the connection
 is gone, the page turns grey behind a "Not connected" card until it is back,
 so you never tap on a page that isn't listening. After a longer absence the
 online version loads the page again by itself as soon as you return, so there
-is no need to close the app and open it again.
+is no need to close the app and open it again. If the server has gone to sleep
+in the meantime, your phone opens **Log food** (below) instead, so you can log
+while it starts; back goes to the page you were on.
 
 The back gesture goes to the page you were on before. The app opens
 on **Log food** (below), and back there closes it. Any other page it opened on (Weight, from

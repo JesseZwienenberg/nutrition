@@ -160,6 +160,38 @@ def test_back_from_the_background(steps, expected):
     assert (done[:1] if "wait(21 * 60000)" in steps else done) == expected   # the fake page never leaves
 
 
+PHONE = """
+globalThis.matchMedia = window.matchMedia = () => ({matches: %s});
+globalThis.caches = window.caches = {keys: async () => %s};
+globalThis.fetch = (url) => { out.push('ask ' + url); return %s; };
+Object.defineProperty(location, 'href', {set: (u) => out.push(u)});
+const settle = () => new Promise((r) => setImmediate(r));
+(async () => { hide(); sleep(30 * 60000); %s show(); await settle(); await settle();
+  wait(3000); await settle(); console.log(JSON.stringify(out)); process.exit(0); })();
+"""
+KEPT, ANSWERS, SILENT = "['quick-shell-abc']", "Promise.resolve({})", "new Promise(() => {})"
+
+
+@pytest.mark.skipif(not NODE, reason="node is not installed")
+@pytest.mark.parametrize("coarse, kept, server, before, expected", [
+    ("true", KEPT, ANSWERS, "", ["ask /paused", "reload"]),          # on: the page itself
+    ("true", KEPT, SILENT, "", ["ask /paused", "/quick/"]),          # it has to start: Log food
+    ("true", KEPT, "Promise.reject(new TypeError())", "", ["ask /paused", "/quick/"]),
+    ("true", KEPT, SILENT, "navigator.onLine = false;", ["/quick/"]),
+    ("true", "['quick-photos']", SILENT, "", ["reload"]),            # Log food was never kept here
+    ("false", KEPT, SILENT, "", ["reload"]),                         # a computer
+])
+def test_a_phone_comes_back_on_log_food_while_the_server_starts(coarse, kept, server, before, expected):
+    script = re.search(r"<script>(.*)</script>", idle.script(20), re.S).group(1)
+    code = FAKE + PHONE % (coarse, kept, server, before)
+    # the page's script first, then what happens to it
+    setup, act = code.split("const settle", 1)
+    done = subprocess.run([NODE, "-e", setup + script + "\nconst settle" + act],
+                          capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == expected
+
+
 CARD = """
 const parts = {}, part = (s) => parts[s] = parts[s] || {addEventListener() {}};
 document.createElement = () => ({setAttribute() {}, querySelector: part});

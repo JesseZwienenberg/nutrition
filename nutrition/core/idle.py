@@ -11,7 +11,9 @@ The same script also reloads a page whose connection has been lost for a while
 (after a new version was deployed, or once the Google sign-in needs a refresh),
 instead of leaving a "connection lost" message on screen. And a page that slept
 on the phone for longer than the server keeps pages is loaded again the moment
-it is back on screen, the way closing and opening the app would.
+it is back on screen, the way closing and opening the app would. On a phone that
+is Log food (/quick/, which the phone keeps itself) when the server doesn't
+answer at once, because it has to start first (``COME_BACK_SCRIPT``).
 
 Locally ``IDLE_MINUTES`` is not set, so nothing changes there.
 """
@@ -34,6 +36,34 @@ AWAY_MS = 60_000            # away this long: the page gets RETURN_MS to reconne
 RETURN_MS = 4_000
 RETRY_MS = 12_000            # a reload that hangs is tried again after this long, then twice as long, ...
 #                             (not under 10 s: that is how long Chrome takes to give up on a dead connection)
+ANSWER_MS = 2_000            # a server that is on answers well within this; a cold start takes longer
+
+# phComeBack(load): back on a page the server has dropped. Phones only bring
+# the app back on the page it was left on, so without this Jesse still waited
+# out the cold start there (30 December) although the app opens on Log food.
+# So: ask the server something small (which also starts it). An answer: load()
+# the page. None in time, or no connection: Log food, if this phone has kept it,
+# with the page itself one step back in the history. On a computer: always load().
+COME_BACK_SCRIPT = f"""
+  function phComeBack(load) {{
+    if (!window.caches || !window.matchMedia || !matchMedia('(pointer: coarse)').matches) {{
+      load();
+      return;
+    }}
+    caches.keys().then(function (names) {{
+      return names.some(function (n) {{ return n.indexOf('quick-shell-') === 0; }});
+    }}).catch(function () {{ return false; }}).then(function (kept) {{
+      if (!kept) {{ load(); return; }}
+      var done = false;
+      function once(go) {{ if (!done) {{ done = true; go(); }} }}
+      function logFood() {{ location.href = '/quick/'; }}
+      if (navigator.onLine === false) {{ once(logFood); return; }}
+      setTimeout(function () {{ once(logFood); }}, {ANSWER_MS});
+      fetch('{PAUSED_PATH}', {{cache: 'no-store', redirect: 'manual',
+        headers: {{'X-Requested-With': 'XMLHttpRequest'}}}}).then(
+        function () {{ once(load); }}, function () {{ once(logFood); }});
+    }});
+  }}"""
 
 
 def gone_after_ms(keep_seconds: float) -> int:
@@ -74,6 +104,7 @@ def script(minutes: float, keep_seconds: float = KEEP_SECONDS) -> str:
   // background). gone: it slept so long that the server has dropped it.
   var ran = Date.now(), gone = false, hiddenAt = 0, returning = false;
   var tries = 0, nextTry = 0;
+{COME_BACK_SCRIPT}
   function active() {{ last = Date.now(); }}
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(function (e) {{
     window.addEventListener(e, active, {{passive: true, capture: true}});
@@ -84,12 +115,19 @@ def script(minutes: float, keep_seconds: float = KEEP_SECONDS) -> str:
   // finish; but do try again, because the first request after a phone wakes up
   // can hang on a connection that died meanwhile.
   function again() {{
-    if (navigator.onLine === false || Date.now() < nextTry) return;
+    if (Date.now() < nextTry) return;
+    if (navigator.onLine === false) {{   // nothing to load now, but Log food opens
+      if (!gone) return;
+      nextTry = Date.now() + {RETRY_MS};
+      phComeBack(function () {{ nextTry = 0; }});
+      return;
+    }}
     nextTry = Date.now() + {RETRY_MS} * Math.pow(2, tries++);
     window.phReloading = true;   // theme._CONNECTION_SCRIPT leaves the connection alone
     // NiceGUI reloads by itself when its reconnect fails: not on top of ours
     try {{ if (window.socket) window.socket.disconnect(); }} catch (e) {{}}
-    location.reload();
+    if (gone) phComeBack(function () {{ location.reload(); }});
+    else location.reload();
   }}
   function wake() {{
     var slept = Date.now() - ran > {gone_after_ms(keep_seconds)};
@@ -173,7 +211,12 @@ def paused_html(next_url: str) -> str:
 </main>
 <script>
   {tips.SHOW_SCRIPT}
-  function go() {{ location.replace(document.getElementById('continue').getAttribute('href')); }}
+{COME_BACK_SCRIPT}
+  function go() {{
+    phComeBack(function () {{
+      location.replace(document.getElementById('continue').getAttribute('href'));
+    }});
+  }}
   document.body.addEventListener('click', go);
   document.addEventListener('keydown', go);
   // paused while out of sight: carry on by itself once it is looked at again

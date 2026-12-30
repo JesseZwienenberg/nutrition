@@ -1375,6 +1375,11 @@ A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route 
   reconnect, then loads again. Never reload on a timer without giving the previous one
   time to finish: each `location.reload()` throws the one under way away, and every 5 s
   meant never on a slow start. `window.phReloading` keeps the reconnect out of the way.
+  **On a phone, Log food instead (30 December, `COME_BACK_SCRIPT`):** Android brings the
+  app back on the page it was left on, so `start_url` alone did not spare Jesse the cold
+  start. A page that slept too long asks the server for `/paused` first; no answer in
+  `ANSWER_MS`, or no connection, and it goes to `/quick/` (only when the phone has kept
+  it). `/paused` does the same.
 - **Back is the browser's history.** Every page is a page load of its own, so back goes to
   the page before. A page with no page of the app before it goes Home
   (`theme.BACK_HOME_SCRIPT`, also on `/paused`; touch screens only, since on a computer Esc
