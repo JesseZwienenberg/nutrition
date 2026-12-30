@@ -1176,6 +1176,11 @@ What the tests are:
   in the full app and then sent again by the other would come back. The bar at the
   bottom (`drawBar`, `go`): a page tapped while the server starts, or while an add is on
   its way, opens as soon as that is done. Tests: `tests/test_quick_outbox.py`.
+  **Planned foods (30 December):** `today_payload`'s `planned` (`db.planned_entries`, that day
+  and `PLAN_DAYS` ahead, because the page may open tomorrow with only this answer). "Eaten"
+  queues an item with `planned_id`; `db.eat_planned_once` turns that entry into a real one,
+  so nothing is added and its own amounts stay. `quick.KEEP_SCRIPT`, on every page, saves
+  the day and the plan for the quick page when the app is put away on a phone.
 - **A box that comes to the top of the screen when tapped**, so what it finds or what
   is typed shows above the phone's keyboard: `ui.to_top_on_focus(box)`, 8 px from the
   top (`.ph-to-top`). The Foods search and About you in Settings; the day note on Today

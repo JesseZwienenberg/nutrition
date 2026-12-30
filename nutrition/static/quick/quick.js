@@ -81,8 +81,10 @@
 
   // What the server gets of an add.
   function toSend(q) {
-    return { client_id: q.client_id, food_id: q.food_id, grams: q.grams, day: q.day,
-             eaten_at: q.eaten_at, added_at: q.added_at };
+    var out = { client_id: q.client_id, food_id: q.food_id, grams: q.grams, day: q.day,
+                eaten_at: q.eaten_at, added_at: q.added_at };
+    if (q.planned_id) out.planned_id = q.planned_id;
+    return out;
   }
 
   // A copy of what waits for the service worker, which sends it when this page
@@ -185,12 +187,23 @@
     state.queue = state.queue.filter(function (q) {
       var r = byClient[q.client_id];
       if (!r) return true;
-      if (r.saved) { state.justSaved[r.entry_id] = true; return false; }
+      if (r.saved) {
+        state.justSaved[r.entry_id] = true;
+        if (q.planned_id) offThePlan(q.planned_id);
+        return false;
+      }
       q.state = 'refused';
       q.reason = r.reason;
       return true;
     });
     return saveQueue();
+  }
+
+  // Eaten: not offered again, also when the day as saved here is an older one.
+  function offThePlan(id) {
+    if (!state.today || !state.today.planned) return;
+    state.today.planned = state.today.planned.filter(function (p) { return p.id !== id; });
+    save(KEY.today, state.today);
   }
 
   function newToday(today) {
@@ -426,6 +439,28 @@
         row.appendChild(button('q-entry-remove', '×', 'Remove ' + q.name + ' from the queue',
           function () { takeOut(q); }));
       }
+      list.appendChild(row);
+    });
+    drawPlan(day);
+  }
+
+  // What is planned for today and not eaten yet, as last heard: also from
+  // yesterday's answer, which has the days after it (quick.PLAN_DAYS). One
+  // tapped here is in the list above, waiting; taken out there, it is back.
+  function drawPlan(day) {
+    var tapped = {};
+    state.queue.forEach(function (q) { if (q.planned_id) tapped[q.planned_id] = true; });
+    var plan = ((state.today && state.today.planned) || []).filter(function (p) {
+      return p.day === day && !tapped[p.id];
+    });
+    $('q-plan-title').hidden = !plan.length;
+    var list = $('q-plan');
+    list.textContent = '';
+    plan.forEach(function (p) {
+      var row = entryRow('', '', p.name, p.grams, p.kcal);
+      row.querySelector('.q-entry-time').remove();
+      row.appendChild(button('q-eat', 'Eaten', 'Log ' + p.name + ' as eaten',
+                             function () { eat(p); }));
       list.appendChild(row);
     });
   }
@@ -676,16 +711,32 @@
     toastTimer = setTimeout(function () { box.classList.remove('show'); }, 2500);
   }
 
-  function add(food, grams) {
+  // Into the queue, as eaten now.
+  function enqueue(q) {
     var now = new Date();
-    var g = grams / 100;
-    state.queue.push({
-      client_id: newId(), food_id: food.id, name: food.name, grams: grams,
-      kcal: food.kcal * g, protein_g: food.protein_g * g, carbs_g: food.carbs_g * g,
-      fat_g: food.fat_g * g, day: C.dayOf(now, dayEnd()), eaten_at: C.timeOf(now),
-      added_at: now.toISOString(), state: 'waiting'
-    });
+    q.client_id = newId();
+    q.day = q.day || C.dayOf(now, dayEnd());
+    q.eaten_at = C.timeOf(now);
+    q.added_at = now.toISOString();
+    q.state = 'waiting';
+    state.queue.push(q);
     saveQueue();
+  }
+
+  // A planned food, eaten: the server turns that entry into a real one, with
+  // its own amount and ingredients.
+  function eat(p) {
+    enqueue({ planned_id: p.id, food_id: p.food_id, name: p.name, grams: p.grams, kcal: p.kcal,
+              protein_g: p.protein_g, carbs_g: p.carbs_g, fat_g: p.fat_g, day: p.day });
+    render();
+    toast('Logged ' + p.name + ', ' + C.fmt(p.grams) + ' g');
+    sync(false);
+  }
+
+  function add(food, grams) {
+    var g = grams / 100;
+    enqueue({ food_id: food.id, name: food.name, grams: grams, kcal: food.kcal * g,
+              protein_g: food.protein_g * g, carbs_g: food.carbs_g * g, fat_g: food.fat_g * g });
     // the amount offered next time, until the server says it anew
     food.last = grams;
     (state.foods.recent || []).forEach(function (r) { if (r.id === food.id) r.grams = grams; });

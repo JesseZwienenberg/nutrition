@@ -486,9 +486,15 @@ total includes them and says so. Each add is logged once, even when the
 phone has to send it twice, and it keeps the time you added it. A waiting
 add can be taken out with its ×. If the server refuses one (a food you
 archived in the meantime, say), it stays in the list in red with the reason.
-The quick page only logs foods from your library, eaten today; everything
-else (custom foods, other days, planned food, changing an entry) is in the
-full app.
+What you planned for today is under what you ate, with an **Eaten** button
+each: a tap logs it as you planned it, amount and ingredients included, with
+the time you tapped. That works without a connection too. The phone gets your
+plan for today and the seven days after it when this page reaches the server,
+and when you put the app away.
+
+The quick page only logs foods from your library and your plan, eaten today;
+everything else (custom foods, other days, planning, changing an entry) is in
+the full app.
 
 ### Food photos
 
