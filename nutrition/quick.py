@@ -86,23 +86,39 @@ def valid_day(value: str | None) -> str:
         return clock.today_iso()
 
 
-# The full app's pages hand the phone the day and the plan as they are when the
-# app is put away, so that what was just planned is on the quick page the next
-# time it opens, before the server has started. Phones only, and only while the
-# server is there. Not when he goes to another page: then this page is gone
-# before the timer. The key is KEY.today in quick.js.
+# The full app's pages hand the phone what the quick page shows: the foods, the
+# day and the plan. So that page is up to date the next time it opens, before the
+# server has started, also when it was itself closed each time before the server
+# answered. When the app is put away, and a while after a page has loaded (the
+# phone may stop the app before the first gets done), then at most every ten
+# minutes. Phones only, and only while the server is there. Not when he goes to
+# another page: then this page is gone before the timer. The keys are KEY.foods
+# and KEY.today in quick.js.
 KEEP_SCRIPT = """<script>
-document.addEventListener('visibilitychange', function () {
-  if (!document.hidden || !window.matchMedia || !matchMedia('(pointer: coarse)').matches) return;
-  setTimeout(function () {
-    if (!document.hidden || !window.socket || !window.socket.connected) return;
-    fetch('/api/quick/today', {cache: 'no-store', redirect: 'manual',
+(function () {
+  if (!window.matchMedia || !matchMedia('(pointer: coarse)').matches) return;
+  function keep(what, part) {
+    return fetch('/api/quick/' + what, {cache: 'no-store', redirect: 'manual',
       headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (today) {
-      if (today && today.day) localStorage.setItem('quick.today', JSON.stringify(today));
+    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+      if (!data || !data[part]) return;
+      localStorage.setItem('quick.' + what, JSON.stringify(data));
+      localStorage.setItem('quick.kept', Date.now());
     }).catch(function () { /* then the page has what it had */ });
-  }, 300);
-});
+  }
+  function both() {
+    if (!window.socket || !window.socket.connected) return;
+    keep('today', 'day').then(function () { return keep('foods', 'foods'); });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) setTimeout(function () { if (document.hidden) both(); }, 300);
+  });
+  setTimeout(function () {
+    var ago = 0;
+    try { ago = Date.now() - (localStorage.getItem('quick.kept') || 0); } catch (e) {}
+    if (ago < 0 || ago > 600000) both();
+  }, 5000);
+})();
 </script>"""
 
 

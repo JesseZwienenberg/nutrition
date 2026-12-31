@@ -1184,7 +1184,15 @@ What the tests are:
   and `PLAN_DAYS` ahead, because the page may open tomorrow with only this answer). "Eaten"
   queues an item with `planned_id`; `db.eat_planned_once` turns that entry into a real one,
   so nothing is added and its own amounts stay. `quick.KEEP_SCRIPT`, on every page, saves
-  the day and the plan for the quick page when the app is put away on a phone.
+  the foods, the day and the plan for the quick page on a phone (when the app is put away,
+  and 5 s after a page loads, at most every ten minutes).
+  **An expired sign-in (31 December):** Google renews it unseen when a page loads, never for
+  a script (401), and the app opens here, so nothing renewed it: old foods, no plan (Jesse;
+  likely, not seen on the phone). `renew` in `quick.js` loads `/quick/?renew=<time>`; `sw.js` sends
+  the first request for that address to Google and answers the return with the kept page. Not
+  while an amount or search is typed, at most every `RENEW_EVERY_MS`. A new version of the page
+  shows by itself (`newPage`), and every page of the app asks for a newer `/quick/sw.js`.
+  Tests: `tests/test_quick_renew.py`.
 - **A box that comes to the top of the screen when tapped**, so what it finds or what
   is typed shows above the phone's keyboard: `ui.to_top_on_focus(box)`, 8 px from the
   top (`.ph-to-top`). The Foods search and About you in Settings; the day note on Today

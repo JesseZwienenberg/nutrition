@@ -93,7 +93,8 @@ to be checked on the phone adds its item here, not under its own section.
 - [ ] Plan something for tomorrow, close the app, and open it the next morning: is it under **Planned, not eaten yet** on Log food at once, and is it on Today after **Eaten** (built 30 December)?
 - [ ] Tap a page in the bar while the app is still starting: does it open by itself?
 - [ ] Open `/quick/` once online, then again in flight mode, and after the app has been quiet for a while (cold start).
-- [ ] Does it still open after the Google sign-in has expired?
+- [ ] Open the app in the morning: does **Log food** get to "Up to date" by itself, without "Your sign-in has expired" staying there (built 31 December)?
+- [ ] Change a food in the full app, close the app, and open it again: does Log food have the change at once (built 31 December)?
 - [ ] Log something in flight mode, then open the page again with a connection: it gets its ✓ and appears on Today in the full app, once.
 
 ### Meal history

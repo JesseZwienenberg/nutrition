@@ -94,6 +94,29 @@ function photo(request) {
   });
 }
 
+// The page renewing its sign-in (quick.js, renew): /quick/?renew=<a time>
+// goes to Google and comes back here at the same address. Only the way out needs the network; what comes back is
+// the kept page, so that nobody waits for a server that has to start. Answered
+// by the app itself (signed in after all) or not at all: the kept page too.
+var RENEW = '?renew=';
+var RENEW_MS = 5000;
+var wentOut = '';
+function renewing(event) {
+  function kept() {
+    return caches.open(SHELL).then(function (c) { return c.match(PAGE); })
+      .then(function (page) { return page || fetch(PAGE); });
+  }
+  if (event.request.url === wentOut) return kept();
+  var out = fetch(event.request).then(function (response) {
+    if (response.type !== 'opaqueredirect') return kept();
+    wentOut = event.request.url;
+    return response;
+  }, kept);
+  return Promise.race([out, new Promise(function (done) {
+    setTimeout(function () { done(kept()); }, RENEW_MS);
+  })]);
+}
+
 self.addEventListener('fetch', function (event) {
   var request = event.request;
   if (request.method !== 'GET') return;
@@ -102,6 +125,9 @@ self.addEventListener('fetch', function (event) {
   if (request.mode === 'navigate') {
     // ?gcp-iap-mode=... is for the sign-in in front of the app: let it through
     if (url.pathname === PAGE && !url.search) event.respondWith(page(event));
+    else if (url.pathname === PAGE && url.search.indexOf(RENEW) === 0) {
+      event.respondWith(renewing(event));
+    }
     return;
   }
   if (url.pathname.indexOf('/static/') === 0) event.respondWith(file(request));
