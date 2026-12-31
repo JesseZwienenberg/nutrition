@@ -1737,15 +1737,19 @@ class NutritionDB:
 
     def planned_entries(self, start: str, end: str) -> list[dict]:
         """What is planned and not eaten yet from ``start`` to ``end``, by day,
-        with its name, amount, calories and macros (its own values when it has
-        them, as ``entries_for_day``): for the quick-log page. One query."""
+        with its name, amount, photo, portion, calories and macros (its own
+        values when it has them) and ``customized``, as ``entries_for_day``: for
+        the quick-log page. One query."""
         values = ",".join(
             f"COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0) AS {k}"
             for k in ("energy_kcal", "protein_g", "carbs_g", "fat_g"))
         return self.db.query(
             f"""{self._override_ctes()}
-                SELECT e.day, e.id AS entry_id, e.grams,
+                SELECT e.day, e.id AS entry_id, e.grams, e.food_id,
                        COALESCE(f.version_of, f.id) AS base_id,
+                       CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
+                           AS customized,
+                       f.serving_grams, f.image_path,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
                        p.name AS group_name, {values}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id

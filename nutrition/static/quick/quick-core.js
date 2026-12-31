@@ -12,6 +12,7 @@
 
   var QUARTERS = 4;            // portions.QUARTERS
   var SHARES = 24;             // portions.SHARES
+  var EARLY_UNTIL = 20;        // ui.EARLY_UNTIL
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
@@ -84,6 +85,25 @@
     return isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
   }
 
+  // clock.day_hours: a clock time as hours within the day, 00:30 is 24.5 when
+  // the day ends later.
+  function dayHours(time, dayEnd) {
+    var hours = Number(time.slice(0, 2)) + Number(time.slice(3, 5)) / 60;
+    return hours < dayEndHours(dayEnd) ? hours + 24 : hours;
+  }
+
+  // ui.day_is_early for today: a good part of it may still be to come.
+  function isEarly(now, dayEnd) { return dayHours(timeOf(now), dayEnd) < EARLY_UNTIL; }
+
+  // mealtimes.in_order: by the time eaten, the ones without a time last.
+  function inOrder(entries, dayEnd) {
+    var timed = entries.filter(function (e) { return e.eaten_at; });
+    return timed.map(function (e, i) { return [dayHours(e.eaten_at, dayEnd), i, e]; })
+      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; })
+      .map(function (t) { return t[2]; })
+      .concat(entries.filter(function (e) { return !e.eaten_at; }));
+  }
+
   // db._clock: "HH:MM".
   function timeOf(now) {
     return pad(now.getHours()) + ':' + pad(now.getMinutes());
@@ -131,6 +151,7 @@
   return {
     gramsOf: gramsOf, portionsOf: portionsOf, step: step, times: times,
     dayEndHours: dayEndHours, dayOf: dayOf, timeOf: timeOf, isoDate: isoDate,
+    dayHours: dayHours, isEarly: isEarly, inOrder: inOrder,
     normalize: normalize, rank: rank, fmt: fmt, round: round
   };
 });
