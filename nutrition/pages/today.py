@@ -2478,8 +2478,7 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                 dialog.close()
                 refresh_all()
                 when = "today" if d == today_iso() else f'{date.fromisoformat(d):%b %d}'
-                ui.notify(f'{"Moved" if mode == "move" else "Copied"} to {when}',
-                         type="positive")
+                ui_.notify_day(f'{"Moved" if mode == "move" else "Copied"} to {when}', d)
             open_day_picker(db, day, on_pick=on_pick)
 
         # When it was eaten: filled in by itself for what you log today,

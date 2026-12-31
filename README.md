@@ -111,7 +111,8 @@ everything else (Trends is there too).
   **Again from yesterday** to tick several of yesterday's foods at once. Tap a
   logged item to see its nutrients, change the grams, move, copy or remove it;
   for a meal, **Customize ingredients** sets each ingredient in grams or in
-  its own portions ("3 × 35 g"), whichever is easier. After removing, **Undo** stays on screen for a few seconds. What you log
+  its own portions ("3 × 35 g"), whichever is easier. After a move or copy, tap the
+  green message to open that day. After removing, **Undo** stays on screen for a few seconds. What you log
   on the day itself gets the time you logged it; tap an entry to correct or
   clear its **Eaten at** time (a clock folds out under it, and **Save** keeps what
   it shows). What you log on, copy to or move to another day

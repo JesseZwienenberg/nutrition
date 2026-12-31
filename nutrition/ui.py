@@ -1564,6 +1564,14 @@ def _calorie_circle_size(kcal: float, ideal: float) -> int:
     return round(12 + min(ratio, 2.0) * 26)
 
 
+def notify_day(message: str, day: str) -> None:
+    """The green message for something that went to ``day`` (ISO) while the
+    page may show another one: a tap on it opens that day
+    (``theme._DAY_MESSAGE_SCRIPT``)."""
+    ui.notify(message, type="positive",
+              attrs={"data-ph-day": day, "style": "cursor:pointer"})
+
+
 def open_day_picker(db, current_day: str, on_pick=None) -> None:
     """A month calendar; each day shows a circle sized by that day's calorie
     intake. Picking a date navigates to that day's log, or — if ``on_pick``

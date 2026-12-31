@@ -740,16 +740,17 @@ def _log_today(db: NutritionDB, food: dict, on_added) -> None:
             if problem := _amount_problem(amount["grams"]):
                 ui.notify(problem, type="warning")
                 return
+            day = clock.today_iso()
             if choice and not mealchoice.is_recipe(choice["slots"], choice["picks"]):
                 db.add_entry_with_components(
-                    clock.today_iso(), food["id"],
+                    day, food["id"],
                     mealchoice.components(choice["slots"], choice["picks"],
                                           amount["grams"]))
             else:
-                db.add_entry(clock.today_iso(), food["id"], amount["grams"])
+                db.add_entry(day, food["id"], amount["grams"])
             kinds = f" ({ui_.picked_names(choice)})" if choice else ""
-            ui.notify(f'Added {fmt(amount["grams"], "g")} g of {variation_label(food)}'
-                      f"{kinds} to today", type="positive")
+            ui_.notify_day(f'Added {fmt(amount["grams"], "g")} g of '
+                           f"{variation_label(food)}{kinds} to today", day)
             dialog.close()
             on_added()
 
