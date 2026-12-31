@@ -468,8 +468,10 @@ opens at once, even without a connection or while the online version is
 still starting after a quiet spell, and shows today's calories, what you ate
 today and your recent foods, with a search over all your foods. Then it asks
 the server for the latest and says how that went ("Up to date", "Server
-waking up…", "Offline", or "Your sign-in has expired" with a **Sign in
-again** button). Meanwhile the rest of the app starts. The bar at the bottom
+waking up…", "Offline", or "Your sign-in has expired"). An expired sign-in
+renews itself: the page blinks once. When Google doesn't go along, there is a
+**Sign in again** button. Your foods and plan are also brought up to date
+while you use the rest of the app on your phone. Meanwhile the rest of the app starts. The bar at the bottom
 goes to the other pages and says whether they are ready; tap one too early
 and it opens as soon as it can. When your phone opens the app on another page
 (the one you left it on) and the server doesn't answer within 2 seconds, you get

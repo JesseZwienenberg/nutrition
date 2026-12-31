@@ -104,8 +104,11 @@ def test_one_that_left_the_plan_is_refused_and_the_rest_is_logged(seeded):
     assert _row(db, moved)["planned"] == 1
 
 
-async def test_the_apps_pages_keep_the_plan_on_the_phone(db, user: User):
+async def test_the_apps_pages_keep_the_foods_and_the_plan_on_the_phone(db, user: User):
     page = (await user.http_client.get("/today")).text
-    assert "localStorage.setItem('quick.today'" in page
-    assert "today: 'quick.today'" in (await user.http_client.get("/static/quick/quick.js")).text
+    assert "localStorage.setItem('quick.' + what" in page
+    assert "keep('today', 'day')" in page and "keep('foods', 'foods')" in page
+    script = (await user.http_client.get("/static/quick/quick.js")).text
+    assert "foods: 'quick.foods', today: 'quick.today'" in script
+    assert "foods" in (await user.http_client.get("/api/quick/foods")).json()
     assert clock.today_iso() == (await user.http_client.get("/api/quick/today")).json()["day"]

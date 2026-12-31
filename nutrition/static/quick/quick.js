@@ -20,12 +20,13 @@
   var C = window.QuickCore;
   var outbox = window.QuickOutbox;
   var KEY = { foods: 'quick.foods', today: 'quick.today', theme: 'quick.theme',
-              queue: 'quick.queue' };
+              queue: 'quick.queue', renewed: 'quick.renewed' };
   var TIMEOUT_MS = 30000;          // a cold start plus a sleeping database
   var WAKING_AFTER_MS = 1500;      // no answer by then: say the server is starting
   var RETRY_MS = 30000;            // adds waiting and no server: try again this often
   var STAYS_UP_MS = 600000;        // the server is off within 15 minutes after its last answer
   var SEARCH_RESULTS = 24;         // as the add sheet (today.SHEET_RESULTS)
+  var RENEW_EVERY_MS = 300000;     // renewing the sign-in by itself: not again and again
   var MAX_GRAMS = 10000;           // quick.MAX_GRAMS
   var COLORS = ['#1f6f5c', '#e08a3c', '#2d7dd2', '#7768ae', '#c9603f',
                 '#4c9f70', '#5a7d7c', '#d64550'];      // ui._PLACEHOLDER_COLORS
@@ -272,15 +273,47 @@
         clearTimeout(waking);
         state.busy = false;
         render();
+        if (isNew && !state.again) newPage();
         var next = state.again;
         state.again = null;
         if (next) sync(next === 'full');
         else if (state.goTo) go(state.goTo);
+        else renew();
       });
   }
 
   // --- signing in again -----------------------------------------------------------
-  var signin = { window: null, timer: null, tries: 0 };
+  var signin = { window: null, timer: null, tries: 0, going: false };
+
+  // An expired sign-in renews itself when a page is loaded, unseen, but not when
+  // a script asks, and since the app opens here no other page did it: the foods
+  // and the plan stayed as old as the last visit from another page (31 December).
+  // So this page loads itself once more, past Google (sw.js, renewing). It stays
+  // on the screen meanwhile, and what waits is kept on the phone. Not while an
+  // amount or a search is being typed: then after that.
+  function inUse() { return !!(sheet || $('q-search').value); }
+
+  function renew() {
+    var at = load(KEY.renewed) || 0;
+    var ago = Date.now() - at;
+    if (state.status !== 'signin' || inUse() || document.hidden || signin.going ||
+        (ago >= 0 && ago < RENEW_EVERY_MS) || !navigator.serviceWorker ||
+        !navigator.serviceWorker.controller) return;
+    save(KEY.renewed, Date.now());
+    if (load(KEY.renewed) == null) return;     // nothing is kept here: it would go round
+    signin.going = true;
+    location.replace('/quick/?renew=' + Date.now());
+  }
+
+  // Tapped just as that is under way: it can wait, the food can't.
+  function holdRenewal() {
+    if (!signin.going) return;
+    signin.going = false;
+    try { localStorage.removeItem(KEY.renewed); } catch (e) { /* blocked */ }
+    window.stop();
+  }
+
+  function afterUse() { setTimeout(function () { renew(); newPage(); }, 1000); }
 
   function signInAgain() {
     // Google's advice for an expired sign-in: open this in a new window; it
@@ -585,6 +618,7 @@
 
   function openSheet(food, grams) {
     closeSheet();
+    holdRenewal();
     var serving = food.serving || 100;
     var s = { grams: C.round(grams || food.last || serving, 1) };
     var back = el('div', 'q-sheet-back');
@@ -696,6 +730,7 @@
     var opener = sheet.opener;
     sheet = null;
     if (opener && opener.focus && document.contains(opener)) opener.focus({ preventScroll: true });
+    afterUse();
   }
 
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
@@ -750,11 +785,24 @@
     sync(false);
   }
 
+  // --- a new version of this page ---------------------------------------------------
+  // Its worker has fetched it while the old one is on the screen: show it now,
+  // not the next time the app is opened, unless something is being typed.
+  var isNew = false;
+  function newPage() {
+    if (!isNew || inUse() || state.busy || signin.going) return;
+    isNew = false;
+    location.reload();
+  }
+
   // --- start ------------------------------------------------------------------------
+  if (location.search.indexOf('?renew=') === 0) history.replaceState(null, '', '/quick/');
   index();
   render();
   $('q-search').addEventListener('input', function (e) {
     state.term = e.target.value || '';
+    if (state.term) holdRenewal();
+    else afterUse();
     drawTiles();
   });
   // Tapped, the search comes to the top of the screen, with the foods under it
@@ -794,6 +842,12 @@
     if (waiting().length && !state.busy && state.status !== 'signin') sync(false);
   }, RETRY_MS);
   if ('serviceWorker' in navigator) {
+    if (navigator.serviceWorker.controller) {          // not at the very first visit
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        isNew = true;
+        newPage();
+      });
+    }
     navigator.serviceWorker.register('/quick/sw.js', { scope: '/quick/' })
       .catch(function () { /* the page still works, it just isn't kept */ });
   }

@@ -26,8 +26,10 @@ SCRIPT = f"""<script>
 window.addEventListener('load', function () {{
   try {{
     var sw = navigator.serviceWorker;
-    if (!sw || sessionStorage.getItem('ph-signin') === '3') return;
+    if (!sw) return;
+    // every time: this is also how the phone hears of a new version of Log food
     sw.register('/quick/sw.js', {{scope: '/quick/'}}).catch(function () {{}});
+    if (sessionStorage.getItem('ph-signin') === '3') return;
     sw.register('{WORKER_PATH}', {{scope: '/'}}).then(function () {{
       return sw.getRegistrations();
     }}).then(function (all) {{
