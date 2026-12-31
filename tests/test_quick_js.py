@@ -12,8 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from nutrition import foodsearch, portions
-from nutrition.ui import fmt
+from nutrition import clock, foodsearch, mealtimes, portions
+from nutrition import db as db_module
+from nutrition.ui import day_is_early, fmt
 
 CORE = Path(__file__).parents[1] / "nutrition" / "static" / "quick" / "quick-core.js"
 NODE = shutil.which("node")
@@ -25,6 +26,7 @@ const calls = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const out = calls.map(([name, args]) => {
   if (name === 'dayOf') return core.dayOf(new Date(...args[0]), args[1]);
   if (name === 'timeOf') return core.timeOf(new Date(...args[0]));
+  if (name === 'isEarly') return core.isEarly(new Date(...args[0]), args[1]);
   if (name === 'rank') {
     const [found, total] = core.rank(...args);
     return [found.map(f => f.id), total];
@@ -105,3 +107,19 @@ def test_the_search_finds_what_the_add_sheet_finds(term):
     (1234567.8, "kcal")])
 def test_numbers_look_as_in_the_app(value, unit):
     assert run([["fmt", [value, unit]]]) == [fmt(value, unit)]
+
+
+@pytest.mark.parametrize("day_end", ["00:00", "04:00"])
+def test_the_order_and_early_in_the_day_match_today(day_end, monkeypatch):
+    times = ["12:15", "00:30", None, "07:30", "12:15", "03:59", "04:00", "23:50", None]
+    entries = [{"id": i, "eaten_at": t} for i, t in enumerate(times)]
+    clock.set_day_end(day_end)
+    moments = [(h, m) for h in (0, 3, 4, 12, 19, 20, 23) for m in (0, 59)]
+    order, *early = run([["inOrder", [entries, day_end]]]
+                        + [["isEarly", [[2026, 11, 31, h, m], day_end]] for h, m in moments])
+    assert order == mealtimes.in_order(entries)
+    expected = []
+    for h, m in moments:
+        monkeypatch.setattr(db_module, "_clock", lambda h=h, m=m: f"{h:02}:{m:02}")
+        expected.append(day_is_early(db_module.today_iso()))
+    assert early == expected

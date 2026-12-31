@@ -22,6 +22,8 @@ var FILES = [PAGE,
   '/static/quick/quick-core.js?v=' + VERSION,
   '/static/quick/quick-outbox.js?v=' + VERSION,
   '/static/quick/quick.js?v=' + VERSION,
+  '/static/quick/geist.woff2',
+  '/static/quick/geist-mono.woff2',
   '/static/favicon.png'];
 
 self.addEventListener('install', function (event) {

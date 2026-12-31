@@ -466,8 +466,10 @@ kept small on the phone): tap **Show**, then **Copy** to paste it somewhere.
 **Log food, quickly.** The app opens on **Log food**: a small separate page,
 `/quick/`, which your phone keeps a copy of. It
 opens at once, even without a connection or while the online version is
-still starting after a quiet spell, and shows today's calories, what you ate
-today and your recent foods, with a search over all your foods. Then it asks
+still starting after a quiet spell, and looks like a simpler **Today**: the
+summary, **Add food**, what you ate and what you planned, as a list or as cards,
+whichever you use on Today. Under that are your recent foods, with a search over
+all your foods. Then it asks
 the server for the latest and says how that went ("Up to date", "Server
 waking up…", "Offline", or "Your sign-in has expired"). An expired sign-in
 renews itself: the page blinks once. When Google doesn't go along, there is a
@@ -491,8 +493,8 @@ total includes them and says so. Each add is logged once, even when the
 phone has to send it twice, and it keeps the time you added it. A waiting
 add can be taken out with its ×. If the server refuses one (a food you
 archived in the meantime, say), it stays in the list in red with the reason.
-What you planned for today is under what you ate, with an **Eaten** button
-each: a tap logs it as you planned it, amount and ingredients included, with
+What you planned for today is under what you ate, as on Today: a tap on a
+food logs it as you planned it, amount and ingredients included, with
 the time you tapped. That works without a connection too. The phone gets your
 plan for today and the seven days after it when this page reaches the server,
 and when you put the app away.

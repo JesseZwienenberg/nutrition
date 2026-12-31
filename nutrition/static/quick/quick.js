@@ -256,7 +256,7 @@
     }, WAKING_AFTER_MS);
     outbox.unlessBusy(takeIn).then(function () { return full ? fetchData() : undefined; })
       .then(function () {
-        if (full) { state.ready = true; render(); }   // answered: it no longer has to start
+        if (full) { state.ready = true; render(); keepPhotos(); }   // answered: it no longer has to start
         return flush();
       })
       .then(function () {
@@ -411,16 +411,84 @@
     return WEEKDAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
   }
 
-  function entryRow(cls, time, name, grams, kcal) {
-    var row = el('li', cls);
-    var mark = el('span', 'q-entry-state');
-    if (ICONS[cls]) mark.innerHTML = ICONS[cls];
-    row.appendChild(mark);
-    row.appendChild(el('span', 'q-entry-time q-num', time || ''));
-    row.appendChild(el('span', 'q-entry-name', name));
-    row.appendChild(el('span', 'q-entry-amount q-num', C.fmt(grams) + ' g'));
-    row.appendChild(el('span', 'q-entry-kcal q-num', C.fmt(kcal, 'kcal') + ' kcal'));
-    return row;
+  // A logged or planned food the way Today draws it (today.entry_row and
+  // entry_tile): one line of a list, or a card, as Today is set.
+  function asCards() { return !!(state.today && state.today.view === 'cards'); }
+
+  // What the row needs, also from an answer or an add kept from before it had
+  // the photo and the portion: then the food's own.
+  function shown(e) {
+    var food = state.byId[e.food_id] || {};
+    return {
+      name: e.name, own: e.own || food.own || e.name, eaten_at: e.eaten_at,
+      photo: e.photo != null ? e.photo : food.photo, tweaked: e.tweaked,
+      kcal: C.fmt(e.kcal, 'kcal') + ' kcal',
+      amount: C.fmt(e.grams) + ' g · ' +
+              C.fmt(e.grams / (e.serving || food.serving || 100), 'x') + 'x'
+    };
+  }
+
+  // mark: '', 'waiting', 'saved' or 'refused'; onTap: the whole of it is a button.
+  function entryRow(entry, mark, onTap) {
+    var e = shown(entry);
+    var cards = asCards();
+    var item = el('li', mark);
+    var box = onTap ? button('', null, 'Log ' + e.name + ' as eaten', onTap) : el('div');
+    box.className = cards ? 'q-entry-card' : 'q-entry';
+    item.appendChild(box);
+    var amount = el('span', 'q-entry-amount q-num', e.amount);
+    var name = el('span', 'q-entry-name', e.name);
+    var pic = picture({ name: e.own, photo: e.photo }, cards ? 'q-entry-square' : 'q-entry-thumb');
+    var badge = el('span', 'q-entry-state');
+    if (ICONS[mark]) badge.innerHTML = ICONS[mark];
+    var under = el('span', 'q-entry-under');
+    under.appendChild(amount);
+    if (e.tweaked) under.appendChild(el('span', 'q-tweaked q-num', 'TWEAKED'));
+    if (cards) {
+      box.appendChild(pic);
+      box.appendChild(name);
+      box.appendChild(under);
+      var last = el('span', 'q-entry-under');
+      last.appendChild(el('span', 'q-entry-kcal q-num',
+                          e.kcal + (e.eaten_at && !onTap ? ' · ' + e.eaten_at : '')));
+      last.appendChild(badge);
+      box.appendChild(last);
+    } else {
+      box.appendChild(el('span', 'q-entry-time q-num', onTap ? '' : e.eaten_at || ''));
+      box.appendChild(pic);
+      var words = el('span', 'q-entry-words');
+      words.appendChild(name);
+      under.appendChild(badge);
+      words.appendChild(under);
+      box.appendChild(words);
+      box.appendChild(el('span', 'q-entry-kcal q-num', e.kcal));
+    }
+    return item;
+  }
+
+  // Protein, carbs and fat, each with a bar towards its goal (today._strip_macro).
+  function drawMacros(sum, known) {
+    var box = $('q-macros');
+    var goals = (state.today && state.today.goals) || {};
+    box.textContent = '';
+    [['protein_g', 'Protein', 'protein'], ['carbs_g', 'Carbs', 'carbs'],
+     ['fat_g', 'Fat', 'fat']].forEach(function (m) {
+      var grams = known ? sum(m[0]) : 0;
+      var goal = goals[m[0]];
+      var one = el('div', 'q-macro');
+      one.appendChild(el('div', 'q-muted', m[1]));
+      var line = el('div', 'q-num q-macro-line', known ? C.fmt(grams) : '–');
+      line.appendChild(el('span', 'q-muted', goal ? '/' + C.fmt(goal) + ' g' : ' g'));
+      one.appendChild(line);
+      var bar = el('div', 'q-bar');
+      bar.setAttribute('aria-hidden', 'true');
+      var fill = el('div');
+      fill.style.width = (goal ? Math.min(100, grams / goal * 100) : 0) + '%';
+      fill.style.background = 'var(--ph-' + m[2] + ')';
+      bar.appendChild(fill);
+      one.appendChild(bar);
+      box.appendChild(one);
+    });
   }
 
   function drawToday() {
@@ -431,46 +499,49 @@
     var sum = function (key) {
       return (today ? today[key] : 0) + open.reduce(function (s, q) { return s + q[key]; }, 0);
     };
-    $('q-day').textContent = 'Today · ' + niceDay(day);
+    $('q-day').textContent = niceDay(day);
+    $('q-eaten-word').textContent = C.isEarly(new Date(), dayEnd()) ? 'Eaten so far' : 'Eaten';
     var known = today || open.length;
     var kcal = known ? sum('kcal') : null;
     $('q-kcal').textContent = kcal == null ? '–' : C.fmt(kcal, 'kcal');
-    var goal = today ? today.goal_kcal : state.today && state.today.goal_kcal;
-    $('q-goal').textContent = goal ? 'of ' + C.fmt(goal, 'kcal') : '';
-    var bar = document.querySelector('.q-bar');
-    bar.classList.toggle('over', !!(goal && kcal > goal));
-    $('q-bar-fill').style.width = goal && kcal ? Math.min(100, kcal / goal * 100) + '%' : '0';
-    var lines = [];
-    if (known) {
-      lines.push('Protein ' + C.fmt(sum('protein_g')) + ' g · carbs ' +
-                 C.fmt(sum('carbs_g')) + ' g · fat ' + C.fmt(sum('fat_g')) + ' g.');
+    var goal = state.today && state.today.goal_kcal;
+    $('q-goal').textContent = goal ? '/ ' + C.fmt(goal, 'kcal') + ' kcal' : 'kcal';
+    var left = $('q-left');
+    left.textContent = '';
+    left.classList.toggle('over', !!(goal && kcal > goal));
+    if (goal && kcal != null) {
+      left.appendChild(el('span', '', C.fmt(Math.abs(goal - kcal), 'kcal')));
+      left.appendChild(el('span', 'q-left-word', kcal > goal ? ' kcal over' : ' kcal left'));
     }
-    if (!today) {
-      lines.push(open.length ? 'Only what you added here: the rest of today has not loaded yet.'
-                             : 'Nothing loaded for today yet.');
-    } else if (open.length) {
-      lines.push('Includes ' + plural(open.length, 'add') + ' that ' +
-                 (open.length === 1 ? 'has' : 'have') + ' not reached the server yet.');
-    }
-    $('q-macros').textContent = lines.join(' ');
+    drawMacros(sum, known);
+    $('q-note').textContent = !today
+      ? (open.length ? 'Only what you added here: the rest of today has not loaded yet.'
+                     : 'Nothing loaded for today yet.')
+      : open.length ? 'Includes ' + plural(open.length, 'add') + ' that ' +
+        (open.length === 1 ? 'has' : 'have') + ' not reached the server yet.' : '';
 
     var list = $('q-entries');
     list.textContent = '';
-    (today ? today.entries : []).forEach(function (e) {
-      list.appendChild(entryRow(state.justSaved[e.id] ? 'saved' : '', e.eaten_at, e.name,
-                                e.grams, e.kcal));
-    });
-    mine.forEach(function (q) {
-      var row = entryRow(q.state, q.eaten_at, q.name, q.grams, q.kcal);
+    list.className = 'q-entries' + (asCards() ? ' cards' : '');
+    var all = C.inOrder((today ? today.entries : []).concat(mine), dayEnd());
+    $('q-count').textContent = all.length ? plural(all.length, 'food') : '';
+    if (today && !all.length) list.appendChild(el('li', 'q-empty q-muted', 'Nothing logged yet'));
+    all.forEach(function (e) {
+      if (!e.client_id) {
+        list.appendChild(entryRow(e, state.justSaved[e.id] ? 'saved' : ''));
+        return;
+      }
+      var row = entryRow(e, e.state);
       var title = row.querySelector('.q-entry-name');
-      if (q.state === 'refused') {
-        title.appendChild(el('span', 'q-entry-reason', 'Not logged: ' + q.reason));
+      if (e.state === 'refused') {
+        title.parentNode.insertBefore(el('span', 'q-entry-reason', 'Not logged: ' + e.reason),
+                                      title.nextSibling);
       } else {
         title.appendChild(el('span', 'q-hidden', ' (waiting to be sent)'));
       }
-      if (!q.sending) {
-        row.appendChild(button('q-entry-remove', '×', 'Remove ' + q.name + ' from the queue',
-          function () { takeOut(q); }));
+      if (!e.sending) {
+        row.firstChild.appendChild(button('q-entry-remove', '×',
+          'Remove ' + e.name + ' from the queue', function () { takeOut(e); }));
       }
       list.appendChild(row);
     });
@@ -478,8 +549,9 @@
   }
 
   // What is planned for today and not eaten yet, as last heard: also from
-  // yesterday's answer, which has the days after it (quick.PLAN_DAYS). One
-  // tapped here is in the list above, waiting; taken out there, it is back.
+  // yesterday's answer, which has the days after it (quick.PLAN_DAYS). A tap
+  // logs it, as on Today: it is in the list above then, waiting; taken out
+  // there, it is back.
   function drawPlan(day) {
     var tapped = {};
     state.queue.forEach(function (q) { if (q.planned_id) tapped[q.planned_id] = true; });
@@ -489,12 +561,16 @@
     $('q-plan-title').hidden = !plan.length;
     var list = $('q-plan');
     list.textContent = '';
+    list.className = 'q-entries q-plan' + (asCards() ? ' cards' : '');
     plan.forEach(function (p) {
-      var row = entryRow('', '', p.name, p.grams, p.kcal);
-      row.querySelector('.q-entry-time').remove();
-      row.appendChild(button('q-eat', 'Eaten', 'Log ' + p.name + ' as eaten',
-                             function () { eat(p); }));
-      list.appendChild(row);
+      list.appendChild(entryRow(p, '', function () { eat(p); }));
+    });
+  }
+
+  // The photos of the days ahead, so that sw.js has them when there is no server.
+  function keepPhotos() {
+    ((state.today && state.today.planned) || []).forEach(function (p) {
+      if (p.photo) new Image().src = p.photo;
     });
   }
 
@@ -762,7 +838,8 @@
   // its own amount and ingredients.
   function eat(p) {
     enqueue({ planned_id: p.id, food_id: p.food_id, name: p.name, grams: p.grams, kcal: p.kcal,
-              protein_g: p.protein_g, carbs_g: p.carbs_g, fat_g: p.fat_g, day: p.day });
+              protein_g: p.protein_g, carbs_g: p.carbs_g, fat_g: p.fat_g, day: p.day,
+              own: p.own, photo: p.photo, serving: p.serving, tweaked: p.tweaked });
     render();
     toast('Logged ' + p.name + ', ' + C.fmt(p.grams) + ' g');
     sync(false);
@@ -771,7 +848,8 @@
   function add(food, grams) {
     var g = grams / 100;
     enqueue({ food_id: food.id, name: food.name, grams: grams, kcal: food.kcal * g,
-              protein_g: food.protein_g * g, carbs_g: food.carbs_g * g, fat_g: food.fat_g * g });
+              protein_g: food.protein_g * g, carbs_g: food.carbs_g * g, fat_g: food.fat_g * g,
+              own: food.own, photo: food.photo, serving: food.serving });
     // the amount offered next time, until the server says it anew
     food.last = grams;
     (state.foods.recent || []).forEach(function (r) { if (r.id === food.id) r.grams = grams; });
@@ -804,6 +882,11 @@
     if (state.term) holdRenewal();
     else afterUse();
     drawTiles();
+  });
+  // To the search and the foods you had lately, as Add food on Today
+  $('q-to-find').addEventListener('click', function () {
+    var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('q-search').scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
   });
   // Tapped, the search comes to the top of the screen, with the foods under it
   // (above the keyboard); again while the keyboard comes up, which makes the

@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy.exc import IntegrityError
 
-from . import clock, settings
+from . import clock, mealtimes, settings
 from .db import NutritionDB, clean_time, variation_label
 
 RECENT = 18                    # tiles shown before anything is typed
@@ -58,6 +58,7 @@ def foods_payload(db: NutritionDB) -> dict:
         foods.append({
             "id": f["id"],
             "name": variation_label(f),
+            "own": f["name"],
             "kcal": _round(f["energy_kcal"], 1),
             **{k: _round(f[k]) for k in MACROS},
             "serving": _round(f["serving_grams"] or 100, 1) or 100,
@@ -104,7 +105,23 @@ KEEP_SCRIPT = """<script>
       if (!data || !data[part]) return;
       localStorage.setItem('quick.' + what, JSON.stringify(data));
       localStorage.setItem('quick.kept', Date.now());
+      if (what === 'today') photos(data);
     }).catch(function () { /* then the page has what it had */ });
+  }
+  // the photos of the day and the plan, where sw.js looks for them (PHOTOS)
+  function photos(data) {
+    if (!window.caches) return;
+    caches.open('quick-photos').then(function (cache) {
+      data.entries.concat(data.planned || []).forEach(function (e) {
+        if ((e.photo || '').indexOf('/food-images/') !== 0) return;
+        cache.match(e.photo).then(function (kept) {
+          if (kept) return;
+          fetch(e.photo, {redirect: 'manual'}).then(function (r) {
+            if (r.ok) return cache.put(e.photo, r);
+          }).catch(function () { /* the letter, then */ });
+        });
+      });
+    }).catch(function () { /* blocked */ });
   }
   function both() {
     if (!window.socket || !window.socket.connected) return;
@@ -122,38 +139,54 @@ KEEP_SCRIPT = """<script>
 </script>"""
 
 
-def _name(entry: dict) -> str:
-    return (f'{entry["group_name"]} - {entry["name"]}' if entry["group_name"]
-            else entry["name"])
+def _entry(row: dict, as_picked: dict[int, float]) -> dict:
+    """An entry as the page draws it, the way Today does (today.entry_row):
+    ``own`` is the food's own name, whose first letter stands in for a photo,
+    ``serving`` what one portion of it weighs (of a meal with the kinds that
+    were picked, ``db.picked_servings``), ``tweaked`` its ingredients changed
+    by hand."""
+    picked = as_picked.get(row["entry_id"])
+    return {
+        "id": row["entry_id"], "food_id": row["base_id"],
+        "name": variation_label(row), "own": row["name"],
+        "grams": _round(row["grams"], 1), "kcal": _round(row["energy_kcal"], 1),
+        "serving": _round(picked or row["serving_grams"] or 100),
+        "tweaked": int(bool(row["customized"]) and not picked),
+        "photo": _photo(row["image_path"]),
+    }
 
 
 def today_payload(db: NutritionDB, day: str | None = None) -> dict:
-    """What was eaten on ``day`` (default today): the entries, oldest first,
-    with their calories, the day's totals and the calorie goal. Planned
-    entries are not eaten yet and count nowhere in those; they are in
-    ``planned``, also those of the next ``PLAN_DAYS`` days: the page may open
-    tomorrow with nothing but this answer."""
-    apply_settings(db)
+    """What was eaten on ``day`` (default today): the entries in the order
+    Today lists them, with their calories, the day's totals, and the goals for
+    calories and macros. Planned entries are not eaten yet and count nowhere in
+    those; they are in ``planned``, also those of the next ``PLAN_DAYS`` days:
+    the page may open tomorrow with nothing but this answer. ``view`` is how
+    Today shows them, "list" or "cards"."""
+    chosen = apply_settings(db)
     day = valid_day(day)
-    entries = db.entries_for_day(day)
+    entries = mealtimes.in_order(db.entries_for_day(day))
     planned = db.planned_entries(
         day, (date.fromisoformat(day) + timedelta(days=PLAN_DAYS)).isoformat())
-    goal = db.goals().get("energy_kcal") or {}
+    as_picked = db.picked_servings(entries + planned)
+    goals = db.goals()
+
+    def ideal(key: str) -> float | None:
+        goal = goals.get(key) or {}
+        return (goal["ideal"] or None) if goal.get("enabled") else None
+
     totals = {k: sum(e[k] or 0 for e in entries) for k in ("energy_kcal", *MACROS)}
+    kcal = (goals.get("energy_kcal") or {})
     return {
         "day": day,
-        "entries": [{
-            "id": e["entry_id"], "food_id": e["base_id"],
-            "name": _name(e),
-            "grams": _round(e["grams"], 1), "kcal": _round(e["energy_kcal"], 1),
-            "eaten_at": e["eaten_at"]} for e in entries],
-        "planned": [{
-            "id": e["entry_id"], "food_id": e["base_id"], "day": e["day"], "name": _name(e),
-            "grams": _round(e["grams"], 1), "kcal": _round(e["energy_kcal"], 1),
-            **{k: _round(e[k]) for k in MACROS}} for e in planned],
+        "view": chosen["today_view"],
+        "entries": [{**_entry(e, as_picked), "eaten_at": e["eaten_at"]} for e in entries],
+        "planned": [{**_entry(e, as_picked), "day": e["day"],
+                     **{k: _round(e[k]) for k in MACROS}} for e in planned],
         "kcal": _round(totals["energy_kcal"], 1),
         **{k: _round(totals[k], 1) for k in MACROS},
-        "goal_kcal": _round(goal.get("ideal"), 0) if goal.get("enabled") else None,
+        "goal_kcal": _round(kcal.get("ideal"), 0) if kcal.get("enabled") else None,
+        "goals": {k: ideal(k) for k in MACROS},
     }
 
 

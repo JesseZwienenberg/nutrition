@@ -107,7 +107,8 @@ def backup_download() -> FileResponse:
 # keeps with a service worker, so it opens at once, even offline or while
 # the server is still starting. It gets its data from the JSON routes below.
 QUICK_DIR = STATIC_DIR / "quick"
-QUICK_FILES = ("index.html", "quick.css", "quick-core.js", "quick-outbox.js", "quick.js", "sw.js")
+QUICK_FILES = ("index.html", "quick.css", "quick-core.js", "quick-outbox.js", "quick.js", "sw.js",
+               "geist.woff2", "geist-mono.woff2")
 
 
 @functools.cache

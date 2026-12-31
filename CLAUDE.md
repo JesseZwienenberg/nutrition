@@ -1171,7 +1171,12 @@ What the tests are:
   holds its pure functions, copies of `portions.py`, `clock.today`,
   `foodsearch.rank` and `ui.fmt`; `tests/test_quick_js.py` runs them with node
   against the Python. Change one side, change both. Colours come from
-  `theme.LIGHT`/`DARK` as CSS variables; no web fonts (it must open offline).
+  `theme.LIGHT`/`DARK` as CSS variables; the fonts are files of its own (it must open offline).
+  **It looks like Today (31 December):** the summary, the logged and the planned foods are
+  drawn as `today._day_strip`, `entry_row` and `entry_tile` draw them (`entryRow` in
+  `quick.js`, `.q-entry*` in `quick.css`; list or cards by `today_view`), without Today's
+  extras. Change how a food looks on Today, change it there too. `KEEP_SCRIPT` keeps the
+  photos of the day and the plan as well.
   **Sent after closing (30 December):** `quick-outbox.js` (page and worker) keeps a copy
   of the queue in the browser's cache store, and Background Sync ("quick-send") has the
   worker send it when the page is gone. The queue in `localStorage` stays the truth; the
@@ -1181,7 +1186,7 @@ What the tests are:
   bottom (`drawBar`, `go`): a page tapped while the server starts, or while an add is on
   its way, opens as soon as that is done. Tests: `tests/test_quick_outbox.py`.
   **Planned foods (30 December):** `today_payload`'s `planned` (`db.planned_entries`, that day
-  and `PLAN_DAYS` ahead, because the page may open tomorrow with only this answer). "Eaten"
+  and `PLAN_DAYS` ahead, because the page may open tomorrow with only this answer). A tap
   queues an item with `planned_id`; `db.eat_planned_once` turns that entry into a real one,
   so nothing is added and its own amounts stay. `quick.KEEP_SCRIPT`, on every page, saves
   the foods, the day and the plan for the quick page on a phone (when the app is put away,

@@ -85,6 +85,31 @@ def test_today_is_what_was_eaten_without_the_planned(seeded):
     assert today["goal_kcal"] == (round(goal["ideal"]) if goal.get("enabled") else None)
 
 
+def test_the_foods_come_as_today_draws_them(seeded):
+    """The photo, the portion, tweaked or not, in Today's order and view (31 December)."""
+    db, ids = seeded
+    db.db.execute("UPDATE foods SET image_path = 'oats.jpg' WHERE id = ?", (ids["oats"],))
+    early = db.add_entry(day(0), ids["wit"], 330)
+    db.set_entry_time(early, "07:15")
+    meal = db.add_entry_with_components(
+        day(0), ids["meal_porridge"], [{"food_id": ids["oats"], "grams": 25}], planned=True)
+    today = quick.today_payload(db, day(0))
+    first, oats = today["entries"][:2]
+    assert (first["id"], first["name"], first["own"]) == (
+        early, "Bier - Inedit (Wit)", "Inedit (Wit)")
+    serving = db.get_food(ids["oats"])["serving_grams"]
+    assert (oats["photo"], oats["serving"], oats["tweaked"]) == (
+        "/food-images/oats.jpg", serving, 0)
+    (planned,) = [p for p in today["planned"] if p["id"] == meal]
+    assert planned["tweaked"] == 1
+    goals = db.goals()
+    assert today["goals"] == {k: goals[k]["ideal"] if goals[k]["enabled"] else None
+                              for k in quick.MACROS}
+    assert today["view"] == "list"
+    settings.set_value(db, "today_view", "cards")
+    assert quick.today_payload(db, day(0))["view"] == "cards"
+
+
 def test_an_entry_with_its_own_values_counts_with_them(seeded):
     db, ids = seeded
     (wit,) = [e for e in quick.today_payload(db, day(4))["entries"]

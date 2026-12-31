@@ -1,6 +1,12 @@
 /* The quick-log page. Colours are the app's palette variables (filled in
    from core/theme.py in index.html), so it follows light and dark like the
-   rest of the app. No web fonts: the page has to open without a network. */
+   rest of the app, and so do its fonts: the app's own, kept on the phone with the
+   page (geist-LICENSE.txt), because it has to open without a network. What Today
+   shows too (the summary, the foods logged and planned) looks as it does there:
+   today._day_strip, entry_row and entry_tile, .ph-entry-* in core/theme.py.
+   Change one, change both. */
+@font-face { font-family: Geist; src: url(geist.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url(geist-mono.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
@@ -12,44 +18,115 @@ body {
   max-width: 560px; margin: 0 auto;
   padding: calc(14px + env(safe-area-inset-top)) 14px calc(112px + env(safe-area-inset-bottom));
 }
-.q-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.q-title, .q-day, .q-sheet-title {
+.q-title, .q-sheet-title {
   letter-spacing: -.02em; font-weight: 600; margin: 0;
 }
-.q-title { font-size: 28px; }
+.q-title { font-size: min(2.25rem, 7.8vw); line-height: 1; letter-spacing: -.03em; }
+.q-date { font-size: 14px; margin-top: 6px; }
+.q-tiny { font-size: 12px; }
 .q-muted { color: var(--ph-muted); }
 .q-small { font-size: 13px; }
 .q-num { font-family: "Geist Mono", ui-monospace, "Roboto Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
 
 .q-card {
   background: var(--ph-surface); border: 1px solid var(--ph-line); border-radius: 18px;
-  padding: 14px 16px; margin-top: 12px;
+  padding: 16px; margin-top: 16px;
 }
-.q-day { font-size: 17px; }
-.q-kcal { margin-top: 6px; font-size: 15px; }
-.q-kcal .q-num { font-size: 30px; font-weight: 500; letter-spacing: -.02em; }
-.q-unit { color: var(--ph-muted); }
-.q-bar { height: 4px; border-radius: 2px; background: var(--ph-track); margin: 8px 0 6px; overflow: hidden; }
-.q-bar > div { height: 100%; width: 0; background: var(--ph-primary); border-radius: 2px; transition: width .3s; }
-.q-bar.over > div { background: var(--ph-warn); }
+.q-kcal { margin-top: 4px; }
+#q-kcal { font-size: 30px; line-height: 1; letter-spacing: -.02em; }
+#q-left { margin-top: 4px; }
+#q-left.over { color: var(--ph-accent); }
+.q-left-word { color: var(--ph-muted); white-space: pre; }
+.over .q-left-word { color: inherit; }
+.q-macros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.q-macro { font-size: 11px; }
+.q-macro-line { font-size: 14px; margin: 4px 0; white-space: nowrap; }
+.q-macro-line span { font-size: 11px; white-space: pre; }
+.q-bar { height: 4px; border-radius: 2px; background: var(--ph-track); overflow: hidden; }
+.q-bar > div { height: 100%; border-radius: 2px; transition: width .3s; }
+.q-note { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--ph-track); }
+.q-note:empty { display: none; }
 
-.q-entries { list-style: none; margin: 10px 0 0; padding: 0; }
-.q-entries:empty { display: none; }
-.q-entries li {
-  display: flex; align-items: center; gap: 8px; padding: 7px 0;
-  border-top: 1px solid var(--ph-track); font-size: 14px;
+.q-big {
+  display: flex; align-items: center; gap: 16px; width: 100%; margin-top: 16px; padding: 15px 20px;
+  border: 0; border-radius: 16px; font: inherit; text-align: left; cursor: pointer;
+  color: var(--ph-on-primary); background: var(--ph-primary);
 }
-.q-entry-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.q-entry-amount { color: var(--ph-muted); white-space: nowrap; }
-.q-entry-kcal { white-space: nowrap; min-width: 64px; text-align: right; }
-.q-entry-time { color: var(--ph-muted); font-size: 12px; width: 38px; flex: 0 0 auto; }
-.q-entry-state { width: 16px; flex: 0 0 auto; display: inline-flex; justify-content: center; }
-.q-entry-state:empty { width: 0; margin-right: -8px; }
-.q-entry-state svg { width: 16px; height: 16px; }
+.q-big svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.q-big b { display: block; font-size: 18px; font-weight: 600; line-height: 1.25; }
+.q-big small { display: block; font-size: 12px; opacity: .7; }
+
+/* The foods, as on Today: a list in a card, or a card each (.cards) */
+.q-count { font-size: 14px; margin: 16px 0 8px; }
+.q-count:empty { display: none; }
+.q-entries {
+  list-style: none; margin: 0; padding: 6px 0; background: var(--ph-surface);
+  border: 1px solid var(--ph-line); border-radius: 18px;
+}
+.q-entries:empty { display: none; }
+.q-entries li + li { border-top: 1px solid var(--ph-track); }
+.q-empty { padding: 14px; text-align: center; font-size: 14px; }
+.q-entry {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 6px 14px;
+}
+button.q-entry, button.q-entry-card {
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.q-entry-time { flex: 0 0 auto; width: 38px; font-size: 11px; color: var(--ph-muted); }
+.q-entry .q-entry-thumb { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 10px; font-size: 17px; }
+.q-entry-words { flex: 1 1 0; min-width: 0; }
+.q-entry-name {
+  display: block; font-size: 14px; font-weight: 500; line-height: 20px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.q-entry-under { display: flex; align-items: center; gap: 2px 8px; }
+.q-entry-amount { color: var(--ph-muted); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.q-entry-kcal { flex: 0 0 auto; font-size: 14px; white-space: nowrap; }
+.q-tweaked {
+  background: var(--ph-accent); color: var(--ph-on-signal); border-radius: 6px; padding: 0 6px;
+  font-size: 10px; font-weight: 600;
+}
+.q-entry-state { flex: 0 0 auto; display: inline-flex; }
+.q-entry-state:empty { display: none; }
+.q-entry-state svg { width: 14px; height: 14px; }
 .q-entries li.waiting .q-entry-state { color: var(--ph-note); }
 .q-entries li.saved .q-entry-state { color: var(--ph-primary); }
-.q-entries li.failed { color: var(--ph-warn); }
-.q-entry-reason { display: block; font-size: 12px; white-space: normal; }
+.q-entries li.refused { color: var(--ph-warn); }
+.q-entry-reason { display: block; font-size: 12px; }
+
+.q-entries.cards {
+  display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  background: none; border: 0; padding: 0;
+}
+.q-entries.cards:empty { display: none; }
+.q-entries.cards li + li { border-top: 0; }
+.q-entries.cards li { min-width: 0; }
+.q-entries.cards li:only-child:not(.q-empty) { max-width: 260px; }
+.q-entry-card, button.q-entry-card {
+  display: block; position: relative; width: 100%; height: 100%; padding: 10px;
+  background: var(--ph-surface); border: 1px solid var(--ph-line); border-radius: 18px;
+}
+.q-entry-card .q-entry-name { margin-top: 6px; white-space: normal; }
+.q-entry-card .q-entry-amount, .q-entry-card .q-entry-kcal { font-size: 12px; line-height: 16px; }
+.q-entry-card .q-tweaked { position: absolute; top: 16px; left: 16px; border-radius: 9px; padding: 1px 7px; }
+.q-entry-card .q-letter { font-size: 40px; }
+
+/* What is planned: a blue line above it, dashed and paler, a tap logs it */
+.q-plan-title {
+  display: flex; align-items: center; gap: 12px; margin: 18px 0 12px;
+  font-size: 12px; font-weight: 500; color: var(--ph-muted);
+}
+.q-plan-title[hidden] { display: none; }
+.q-plan-title::before, .q-plan-title::after {
+  content: ""; flex: 1; height: 2px; border-radius: 1px; background: var(--ph-blue);
+}
+.q-plan { background: none; border-style: dashed; padding: 2px 0; }
+.q-plan .q-entry-thumb { opacity: .55; }
+.q-plan .q-entry-words { opacity: .7; }
+.q-plan .q-entry > .q-entry-kcal { color: var(--ph-muted); }
+.q-plan.cards { grid-template-columns: repeat(auto-fill, 150px); }
+.q-plan .q-entry-card { opacity: .55; }
 
 .q-status {
   margin: 12px 2px 0; font-size: 13px; color: var(--ph-muted);
@@ -104,14 +181,8 @@ button.q-tile:active .q-photo { transform: scale(.96); }
   flex: 0 0 auto; width: 28px; height: 28px; border-radius: 14px; border: 0; padding: 0;
   background: none; color: var(--ph-muted); font-size: 20px; line-height: 1; cursor: pointer;
 }
-/* What is planned for today: quieter than what was eaten, a tap logs it */
-.q-plan-title { margin: 16px 0 0; font-weight: 600; color: var(--ph-muted); }
-.q-plan { margin-top: 6px; }
-.q-plan .q-entry-name, .q-plan .q-entry-kcal { color: var(--ph-muted); }
-.q-eat {
-  flex: 0 0 auto; min-height: 36px; padding: 0 14px; border: 0; border-radius: 12px;
-  font: inherit; font-weight: 600; cursor: pointer;
-  color: var(--ph-primary); background: var(--ph-primary-soft);
+.q-entry-card .q-entry-remove {
+  position: absolute; top: 14px; right: 14px; background: var(--ph-surface); color: var(--ph-ink);
 }
 .q-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 

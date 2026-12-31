@@ -19,20 +19,28 @@
 <main class="q-page">
   <header class="q-head">
     <h1 class="q-title">Log food</h1>
+    <div class="q-date q-muted" id="q-day"></div>
   </header>
 
-  <section class="q-card" aria-labelledby="q-day">
-    <h2 class="q-day" id="q-day">Today</h2>
-    <div class="q-kcal"><span id="q-kcal" class="q-num">–</span> <span class="q-unit">kcal</span>
-      <span id="q-goal" class="q-muted"></span></div>
-    <div class="q-bar" aria-hidden="true"><div id="q-bar-fill"></div></div>
-    <div id="q-macros" class="q-muted q-small"></div>
-    <ul id="q-entries" class="q-entries"></ul>
-    <h3 id="q-plan-title" class="q-plan-title q-small" hidden>Planned, not eaten yet</h3>
-    <ul id="q-plan" class="q-entries q-plan" aria-labelledby="q-plan-title"></ul>
+  <section class="q-card" aria-label="Today so far">
+    <div class="q-muted q-tiny" id="q-eaten-word">Eaten</div>
+    <div class="q-kcal q-num"><span id="q-kcal">–</span> <span id="q-goal" class="q-muted q-tiny"></span></div>
+    <div id="q-left" class="q-num q-tiny"></div>
+    <div id="q-macros" class="q-macros"></div>
+    <div id="q-note" class="q-muted q-tiny q-note"></div>
   </section>
 
+  <button type="button" id="q-to-find" class="q-big">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    <span><b>Add food</b><small>Pick from your foods</small></span>
+  </button>
+
   <div id="q-status" class="q-status" role="status" aria-live="polite"></div>
+
+  <div id="q-count" class="q-count q-muted q-num"></div>
+  <ul id="q-entries" class="q-entries" aria-label="Eaten today"></ul>
+  <h2 id="q-plan-title" class="q-plan-title" hidden><span>Planned — tap to mark as eaten</span></h2>
+  <ul id="q-plan" class="q-entries q-plan" aria-labelledby="q-plan-title"></ul>
 
   <div class="q-find">
     <input id="q-search" class="q-search" type="search" placeholder="Search your foods…"
