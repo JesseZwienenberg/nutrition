@@ -880,6 +880,15 @@ BACK_HOME_SCRIPT = r"""<script>
 })();
 </script>"""
 
+# A green message that names the day something went to (ui.notify_day): a tap on
+# it opens that day. The message is Quasar's own, so the tap is caught here.
+_DAY_MESSAGE_SCRIPT = """<script>
+document.addEventListener('click', function (e) {
+  var note = e.target.closest && e.target.closest('.q-notification[data-ph-day]');
+  if (note) location.href = '/today/' + note.getAttribute('data-ph-day');
+});
+</script>"""
+
 
 def apply_theme(choice: str = "auto") -> str:
     """Style the page being built. ``choice`` is the Appearance setting:
@@ -902,6 +911,7 @@ def apply_theme(choice: str = "auto") -> str:
         f'<link rel="stylesheet" href="{_FONTS}">')
     ui.add_head_html(_CONNECTION_SCRIPT)
     ui.add_head_html(BACK_HOME_SCRIPT)
+    ui.add_head_html(_DAY_MESSAGE_SCRIPT)
     if choice not in PALETTES:
         ui.add_head_html(_SCHEME_SCRIPT.format(cookie=SCHEME_COOKIE, built=name))
     ui.add_css(f":root {{ {variables} }}\n" + _CSS)

@@ -1193,6 +1193,8 @@ What the tests are:
   while an amount or search is typed, at most every `RENEW_EVERY_MS`. A new version of the page
   shows by itself (`newPage`), and every page of the app asks for a newer `/quick/sw.js`.
   Tests: `tests/test_quick_renew.py`.
+- **A green message about another day opens that day at a tap (31 December):**
+  `ui.notify_day(message, day)` instead of `ui.notify`. Tests: `tests/test_day_message.py`.
 - **A box that comes to the top of the screen when tapped**, so what it finds or what
   is typed shows above the phone's keyboard: `ui.to_top_on_focus(box)`, 8 px from the
   top (`.ph-to-top`). The Foods search and About you in Settings; the day note on Today

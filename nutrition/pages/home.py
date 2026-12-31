@@ -150,7 +150,7 @@ def _notes_card(db: NutritionDB, day: str) -> None:
                 return
             chat_actions.apply(db, checked["proposal"])
             cards.mark(db, "notes", day, added=True)
-            ui.notify(f"Added {len(items)} to {weekday}", type="positive")
+            ui_.notify_day(f"Added {len(items)} to {weekday}", target)
             added_note()
 
         def dismiss() -> None:
