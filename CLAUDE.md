@@ -376,6 +376,18 @@ What the tests are:
   (`move_entry_to_day`, Jesse, 25 December); he can still fill one in by hand. Never invent one (not from `created_at` either: that is when
   it was typed in). Analyses use the timed entries and say what share they cover
   (`mealtimes.summarize`).
+- **`log_entries.photo` is his own photo of one entry (31 December)**: he logs a food
+  from his library with a photo of it, and only that entry shows it ("" is the food's
+  picture). `entries_for_day/range` and `planned_entries` give what to show as
+  `image_path` and the food's own picture as `food_photo`: whatever stands for the food
+  (a pie, a total per food) uses `food_photo`. A copy of an entry does not take the photo
+  along, a move and an Undo do, and `backup` copies these photos too: a new place that
+  holds a photo name must be in `backup._referenced_photos`. In the chat `photo_number`
+  is asked for library foods as well; `chat_photos.hand_out` puts the photo on the line
+  (not one that several lines share), `apply` saves it (`entry_photo` ->
+  `db.set_entry_photo`). A photo sent after Add asks "Just this once" or "Always" (the
+  food's own picture). Its dialog on Today has "Usual photo". Tests:
+  `tests/test_entry_photo.py`.
 - **"Today" comes from `clock.py`.** `clock.today()` / `today_iso()` (also as
   `db.today_iso`), never `date.today()`: with the "day ends at" setting (`day_end`,
   applied by the page wrapper like the grade formula) 00:30 can still be the day
@@ -1271,7 +1283,8 @@ Migrations so far: 0001 baseline, 0002–0003, 0004 `settings`, 0005 `day_flags`
 value (changes values, no tables), 0021 `garmin_workouts.removed`, 0022 details of a
 workout and a night in columns (filled from `raw`), 0023 `workout_ratings`, 0024
 `experiments.design` and `seed`, 0025 `meal_components.label`,
-0026 Body Battery on `garmin_days` (`bb_*`, filled from `raw`), 0027 `workout_reps`. All others additive.
+0026 Body Battery on `garmin_days` (`bb_*`, filled from `raw`), 0027 `workout_reps`,
+0028 `log_entries.photo`. All others additive.
 
 A whole new page: add `nutrition/pages/x.py` with `render(db)`, a `@page` route in
 `main.py`, a way to reach it (`theme._NAV` / `_MORE` or a card on Home), and its URL in

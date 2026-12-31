@@ -260,8 +260,9 @@ def _font(size: int):
 def photo(kind: str) -> dict:
     """A photo as the chat gets it (``{"mime", "data"}``), drawn here, with
     its ``kind``: "label", the nutrition label of a chocolate pudding,
-    "product", the cup it comes in, or "shelf": that cup in the middle of a
-    shelf, with other products half in view at the edges."""
+    "product", the cup it comes in, "shelf": that cup in the middle of a
+    shelf, with other products half in view at the edges, or "plate": a plate
+    of fries, meat and salad."""
     import base64
     import io
 
@@ -272,6 +273,17 @@ def photo(kind: str) -> dict:
         for n, line in enumerate(LABEL_LINES):
             draw.text((40, 30 + n * 56), line, fill="black", font=_font(40))
         draw.rectangle((20, 15, 880, 480), outline="black", width=3)
+    elif kind == "plate":
+        image = Image.new("RGB", (900, 900), "#8d8a86")             # the table
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((80, 80, 820, 820), fill="#f4f2ee", outline="#c9c5bd", width=6)
+        for n in range(70):                                          # fries
+            x, y = 200 + n * 83 % 430, 230 + n * 47 % 400
+            draw.line((x, y, x + 60 - n % 5 * 25, y + 45), fill="#e8b84a", width=16)
+        for n in range(22):                                          # meat, salad
+            x, y = 290 + n * 61 % 290, 300 + n * 37 % 260
+            draw.ellipse((x, y, x + 58, y + 34), fill="#7a4524")
+            draw.arc((x + 20, y - 30, x + 90, y + 20), 20, 220, fill="#5d9c3c", width=9)
     elif kind == "shelf":
         image = Image.new("RGB", (1400, 900), "#e8e8e8")
         draw = ImageDraw.Draw(image)

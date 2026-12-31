@@ -2238,6 +2238,14 @@ def _open_detail(db, row, refresh_all, day: str) -> None:
                               ).props("flat no-caps dense color=primary").style(
                         "align-self:flex-start;margin:2px 0 0 -6px").mark(
                         "entry-photo")
+                elif row["image_path"] != row["food_photo"]:
+                    # his own photo of this one entry (sent in the chat)
+                    ui.button("Usual photo", icon="undo", on_click=lambda: (
+                        db.set_entry_photo(row["entry_id"], ""),
+                        dialog.close(), refresh_all())).props(
+                        "flat no-caps dense color=primary").style(
+                        "align-self:flex-start;margin:2px 0 0 -6px").mark(
+                        "entry-usual-photo")
             ui.button(icon="close", on_click=dialog.close).props(
                 "flat round dense color=dark")
 

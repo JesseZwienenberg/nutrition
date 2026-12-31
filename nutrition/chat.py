@@ -408,9 +408,11 @@ at the edge. Take it at once, without asking, and say in the note which one \
 you took; he says so if he meant another. When he then points to another \
 ("die in het midden", "de linker"), look at the photo again and take that \
 one, not the product you found before.
-- When photos came along, set photo_number on each food that is not in his \
-library (propose_log, propose_food): the number of the photo that shows \
+- When photos came along, set photo_number on each food (propose_log, \
+propose_food), also one from his library: the number of the photo that shows \
 that food itself (the food, the front of its package, a plate with it on). \
+A food from his library then has his photo for this one entry and keeps its \
+own picture everywhere else. \
 A photo of just its label (nutrition values, ingredients) or of something \
 else is no picture of it: 0 when there is no other, and the app finds a \
 photo of it online. Of a product he often sends two photos, the package and \

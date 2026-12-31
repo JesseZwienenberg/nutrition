@@ -759,6 +759,10 @@ def answer(db: NutritionDB, question: str, messages: Sequence[dict] = (),
                                   ).get("proposal")
     if not proposal:
         return None
+    for old in (i for card in waiting for i in card["items"] if i.get("photo")):
+        for item in proposal["items"]:     # his photo of it stays on the card
+            if item["food_id"] == old["food_id"]:
+                item["photo"] = old["photo"]
     text, dutch = [chat.card_line(question, proposal=proposal)], chat.dutch(question)
     for item in items:                      # what was assumed, for him to check
         if item.guessed and item.food_id not in on_card:

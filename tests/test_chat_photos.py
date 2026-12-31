@@ -85,10 +85,17 @@ def test_the_foods_a_later_photo_can_be_of():
          "new_food_state": "saved"},
         library]
     assert chat_photos.foods_here(messages) == [            # the newest card first
-        {"name": "Pudding", "card": 7}, {"name": "Kwark", "food_id": 7},
+        {"name": "Pudding", "card": 7}, {"name": "Kwark", "card": 7},
         {"name": "Muesli", "food_id": 9}, {"name": "Skyr", "card": 5},
         {"name": "Tosti", "entry_id": 32, "day": "2026-12-15"},
         {"name": "Salade", "entry_id": 31, "day": "2026-12-15"}]
+    # once logged, a food of his own is known by its entry and its food; a new one
+    # he put into his library from the card is not: its picture is still to come
+    library["proposal"]["entry_ids"], library["proposal_state"] = [40, 41], "added"
+    library["proposal"]["items"][0].update(food_id=8, choice="library")
+    assert chat_photos.foods_here([library]) == [
+        {"name": "Pudding", "entry_id": 40, "day": "2026-12-15"},
+        {"name": "Kwark", "entry_id": 41, "day": "2026-12-15", "food_id": 7}]
     whole = [_card("open", "Brood", "Kaas", as_one=True, together_name="Tosti")]
     assert chat_photos.foods_here(whole) == [{"name": "Tosti", "card": 0}]
 
@@ -188,7 +195,7 @@ async def test_the_model_has_to_say_which_photo_shows_a_new_food(seeded):
     """Left out, his photo would quietly not be the picture (seen with the
     real model, for a product it found on Open Food Facts)."""
     db, ids = seeded
-    card = {"items": [{"food_id": ids["banana"], "grams": 100}, PUDDING]}
+    card = {"items": [{"food_id": ids["banana"], "grams": 100, "photo_number": 0}, PUDDING]}
     said = {"items": [card["items"][0], {**PUDDING, "photo_number": 1}]}
     client = Scripted(response(use("propose_log", card), stop="tool_use"),
                       response(use("propose_log", said, "call_2"), stop="tool_use"))

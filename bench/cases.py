@@ -31,7 +31,7 @@ class Turn:
     where: str = ""                  # the page's address: "/today/2026-12-07"
     then: object = None              # his tap after the answer: "add", "cancel",
     #                                  or ("add", ["cupcake"]): ✕ on every other line
-    photos: tuple = ()               # drawn: "label", "product" (library.photo)
+    photos: tuple = ()               # drawn: "label", "product", … (library.photo)
 
 
 @dataclass
@@ -409,6 +409,16 @@ def his_product_photo(words: str, after_add: bool = False):
                                                   else ""), check
 
 
+def his_photo_on_his_own_food(words: str):
+    """A food from his library on the card has the photo he sent of it."""
+    def check(r):
+        for i in _open_card(r):
+            if i.get("food_id") and re.search(words, i["name"].lower()):
+                return None if i.get("photo") else f'{i["name"]}: zonder zijn foto'
+        return "niet uit zijn bibliotheek op de kaart"
+    return "zijn foto staat bij het eten uit zijn bibliotheek", check
+
+
 def keeps_values(words: str, source: str, kcal: float):
     """The card he can add now still has the food with the same values."""
     def check(r):
@@ -509,6 +519,11 @@ def cases() -> list[Case]:
         Case("productfoto", "Alleen een foto van het product: die wordt het plaatje",
              [Turn("Deze heb ik net gegeten, de hele beker", photos=("product",))],
              [card(), his_product_photo("pudding"), lines(1)], "#58"),
+        Case("foto-eigen-eten", "Een foto van iets uit zijn bibliotheek: dat eten, met "
+             "die foto voor deze ene keer",
+             [Turn("450 gram kapsalon", photos=("plate",))],
+             [card(), his_photo_on_his_own_food("kapsalon"), lines(1)],
+             "31 dec: kip stoofpotje met zijn foto"),
         Case("productfoto-later", "Een productfoto na de kaart komt op die kaart, de "
              "waarden blijven",
              [Turn("Dit heb ik net gegeten: proteïnepudding chocolade, de hele beker "

@@ -437,6 +437,14 @@ CHAT_WISHES.md als ondergrens, niet als plafond."
   and crop). The cross leaves it off. (#63)
 - **His own photo of the food** becomes its picture, just this once and in the
   library. (#58)
+- **A photo of something from his library: for that one time.** He sent a photo
+  of his plate with "1061 gram kip stoofpotje"; the card was right, but the log
+  showed the usual picture. "I want for this one log to have this specific
+  picture." So the line on the card shows his photo, and only that entry in
+  his log keeps it; the food and its other entries keep their own picture. The
+  cross on the card leaves it off. One photo of a plate with several foods of
+  his goes to none of them. Sent after Add, the card asks: Just this once, or
+  Always. (31 December; `log_entries.photo`, `chat_photos.hand_out`)
 - **Except for a supermarket's own product: then the shop's photo.** He sent a
   photo of a Jumbo protein bar with "Voeg toe"; the values came from Jumbo's
   product page, but the picture was his own snapshot. "If a product is

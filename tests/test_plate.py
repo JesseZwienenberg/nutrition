@@ -115,7 +115,7 @@ async def test_a_photo_goes_with_the_question_only(seeded):
 # --- the panel ------------------------------------------------------------------------
 def _scripted(ids, monkeypatch):
     # a photo of the plate: it shows the kapsalon, so it can be its picture
-    plate = {"items": [{"food_id": ids["chicken"], "grams": 150},
+    plate = {"items": [{"food_id": ids["chicken"], "grams": 150, "photo_number": 0},
                        {**KAPSALON, "photo_number": 1}]}
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     clients = []
@@ -279,7 +279,8 @@ def test_only_a_photo_that_shows_the_food_may_be_its_picture(seeded):
         {"name": "Stroopwafel", "grams": 30, "description": "one", "photo_number": "yes"}]})
     chicken, kapsalon, salad, corndog, waffle = p["proposal"]["items"]
     assert kapsalon["photo_number"] == 2
-    assert not any("photo_number" in i for i in (chicken, salad, corndog, waffle))
+    assert chicken["photo_number"] == 1                     # his own food: for this entry
+    assert not any("photo_number" in i for i in (salad, corndog, waffle))
     assert [chat_actions.photo_number(v) for v in (1, "2", 0, -1, True, None, "x")] == [
         1, 2, None, None, None, None, None]
 

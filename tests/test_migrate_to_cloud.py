@@ -153,7 +153,7 @@ def test_command_line_prints_counts_before_and_after(local, target_url, capsys):
     out = capsys.readouterr().out
     assert "Source rows:" in out and "Target rows (before -> after):" in out
     assert "log_entries" in out and "->       19" in out
-    assert "photos used by foods: 2 (1 not found locally)" in out
+    assert "photos in use: 2 (1 not found locally)" in out
     assert "Added" in out and "1 photos" in out
     assert "password" not in out
 
