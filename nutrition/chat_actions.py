@@ -91,14 +91,15 @@ def missing_text(item: dict) -> str:
 # Which of the photos he sent may become a new food's picture: a photo of just
 # its label may not (the panel finds one online instead).
 PHOTO_NUMBER = {"type": "integer",
-                "description": "Only for a food that is not in his library, when "
-                               "photos came along: the number of the photo that "
-                               "shows what he had (the food itself, the front of its "
-                               "package, a plate with it on). It becomes the food's "
-                               "picture, also when its values come from a product "
-                               "you looked up. A single photo is number 1. 0 when "
-                               "they show only its label (nutrition values, "
-                               "ingredients) or something else."}
+                "description": "For every food, when photos came along: the number of "
+                               "the photo that shows what he had (the food itself, "
+                               "the front of its package, a plate with it on). It "
+                               "becomes a new food's picture, also when its values "
+                               "come from a product you looked up; for a food from "
+                               "his library it is the picture of this one entry. A "
+                               "single photo is number 1. 0 when they show only its "
+                               "label (nutrition values, ingredients) or something "
+                               "else."}
 
 BARCODE = {"type": "string",
            "description": "The barcode of a product found with search_products, as it "
@@ -352,7 +353,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
     that is not in the library has ``food_id`` None, its ``description``,
     ``photo_number`` when the model said which photo that came along shows
     that food (only then is it its picture; a photo of just its label is
-    not), and ``new`` None until its values are estimated
+    not; a food from his library has it too, for this one entry), and ``new`` None until its values are estimated
     (``fill_estimates``; the chat does that with a more capable model, see
     ``estimates.py``); the user then decides what becomes of it (see
     ``apply``). Reads only."""
@@ -376,12 +377,14 @@ def check(db: NutritionDB, arguments: dict) -> dict:
     if len(items) > MAX_ITEMS:
         return {"error": f"at most {MAX_ITEMS} foods per proposal"}
     wanted: list[tuple[int | dict, float]] = []
+    shown: dict[int, int | None] = {}  # which photo shows a food of his library
     library = None                     # read once, only when a new food needs it
     before = None                      # what he logged just once, likewise
     for item in items:
         try:
             grams = float(item["grams"])
             if item.get("food_id") is not None:
+                shown[len(wanted)] = photo_number(item.get("photo_number"))
                 wanted.append((int(item["food_id"]), grams))
                 continue
         except (KeyError, TypeError, ValueError):
@@ -417,6 +420,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             kept = item["card_line"]["new"]
             if same := (_same_name(library, name, "") or _same_product(library, {
                     "values_from": kept.get("source"), "shop_id": kept.get("product_id")})):
+                shown[len(wanted)] = photo_number(item.get("photo_number"))
                 wanted.append((same["id"], grams))     # in his library by now
                 continue
             wanted.append(({"name": item["card_line"]["name"], "line": item["card_line"],
@@ -482,7 +486,7 @@ def check(db: NutritionDB, arguments: dict) -> dict:
                        grams))
     foods = db.get_foods([fid for fid, _ in wanted if not isinstance(fid, dict)])
     out = []
-    for food_id, grams in wanted:
+    for place, (food_id, grams) in enumerate(wanted):
         new = isinstance(food_id, dict)
         food = food_id if new else foods.get(food_id)
         if food is None or food.get("archived"):
@@ -553,7 +557,9 @@ def check(db: NutritionDB, arguments: dict) -> dict:
             continue
         per_100 = food.get("energy_kcal") or 0
         out.append({"food_id": food_id, "name": label, "grams": round(grams, 1),
-                    "kcal_per_100": per_100, "energy_kcal": round(per_100 * grams / 100)})
+                    "kcal_per_100": per_100, "energy_kcal": round(per_100 * grams / 100),
+                    # his photo of it, for this one entry
+                    **({"photo_number": shown[place]} if shown.get(place) else {})})
     together = str(arguments.get("together_name") or "").strip()[:MAX_NAME]
     replaced = []
     if arguments.get("replaces"):
@@ -654,14 +660,16 @@ def _besides_values(item: dict) -> dict:
 
 
 def photo_unsaid(items) -> str | None:
-    """What is wrong when photos came along and a new food does not say which
-    of them shows it: left out, his own photo would quietly not be its
-    picture. None when every new food says so (0 for none is fine)."""
+    """What is wrong when photos came along and a food does not say which of
+    them shows it: left out, his own photo would quietly not be its picture
+    (of this one entry, for a food from his library). None when every food
+    says so (0 for none is fine)."""
     for item in items if isinstance(items, list) else []:
-        if (isinstance(item, dict) and item.get("food_id") is None
-                and item.get("same_as") is None and not item.get("card_line")
-                and "photo_number" not in item):
-            return (f"{item.get('name') or 'the new food'}: photos came along, so give "
+        if (isinstance(item, dict) and item.get("same_as") is None
+                and not item.get("card_line") and "photo_number" not in item):
+            what = item.get("name") or (f"food_id {item['food_id']}" if item.get("food_id")
+                                        is not None else "the new food")
+            return (f"{what}: photos came along, so give "
                     "photo_number too: the number of the photo that shows this food "
                     "itself or its package, or 0 when none does")
     return None
@@ -1111,7 +1119,8 @@ def apply(db: NutritionDB, proposal: dict) -> list[int]:
     Returns the new entry ids, also kept on the proposal (``entry_ids``): a
     photo he sends later finds its food by them. A new food must have been
     decided on first: saved into the library (it then has a ``food_id``) or
-    ``choice`` "once"."""
+    ``choice`` "once". A food from his library with an ``entry_photo`` (a
+    photo name) gets that as the picture of this entry only."""
     if proposal.get("as_one"):
         food, grams = combine(db, proposal, proposal.get("together_name", ""))
         new = db.add_entries(proposal["day"], [(food, grams)],
@@ -1130,7 +1139,9 @@ def apply(db: NutritionDB, proposal: dict) -> list[int]:
                          item["grams"]))
         else:
             raise ValueError(f"{item['name']}: library or just this once?")
-    new = db.add_entries(proposal["day"], rows, planned=proposal["planned"])
+    new = db.add_entries(proposal["day"], rows, planned=proposal["planned"], photos={
+        n: item["entry_photo"] for n, item in enumerate(proposal["items"])
+        if item.get("food_id") and item.get("entry_photo")})
     proposal["entry_ids"] = new
     _take_out_replaced(db, proposal)
     return new
@@ -1424,7 +1435,7 @@ PROPOSE_PHOTO = {
         "Make a photo he sent the picture of a food that is on a card in this "
         "conversation already: one still open, or one he added or saved. Call it "
         "when he sends a photo of that food itself or of its package after its "
-        "card was made. Only the picture changes: the amounts and values stay as "
+        "card was made. A food from his library gets it for that one entry. Only the picture changes: the amounts and values stay as "
         "they are, so do not call propose_log again for that food. Not for a "
         "photo of just its label: that gives values, not a picture."),
     "input_schema": {

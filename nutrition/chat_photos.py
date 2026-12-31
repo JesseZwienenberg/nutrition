@@ -5,7 +5,8 @@ Of a product he often has two: the package and its label. They come in one
 message or one after the other, in either order, so a new photo joins the
 earlier ones until the card they led to is in his log or library
 (``going_along``). The model gets them numbered and says by number which one
-shows a food: on a new card (``photo_number``, ``hand_out``), or for a food
+shows a food: on a new card (``photo_number``, ``hand_out``; for a food from
+his library it is the picture of that one entry only), or for a food
 that is on a card already (the ``propose_photo`` tool, ``foods_here``,
 ``give``). A supermarket's own product keeps the shop's photo instead
 (``his_for``).
@@ -109,14 +110,26 @@ def his_for(photos: list[dict], food: dict) -> dict | None:
 
 
 def hand_out(photos: list[dict], cards: list[dict]) -> None:
-    """Give each new food on new cards the photo that shows it, by the number
-    the model gave (``his_for``). One without (no photo, or only its label)
-    gets a picture found online, unless the shop gave one."""
+    """Give each food on new cards the photo that shows it, by the number
+    the model gave. A new food: ``his_for``; one without (no photo, or only
+    its label) gets a picture found online, unless the shop gave one. A food
+    from his library gets it for this one entry (Jesse, 31 December), but not
+    a photo that other lines share: one plate as the picture of three foods
+    says less than their own pictures."""
     for card in cards:
+        shown = [item.get("photo_number") for item in card["items"]]
         for item in card["items"]:
-            photo = his_for(photos, item)
+            number = item.get("photo_number")
+            photo = (his_for(photos, item) if not item.get("food_id") else
+                     numbered(photos, number) if shown.count(number) == 1 else None)
             if photo:
                 item["photo"] = photo
+
+
+def _his_own(item: dict) -> bool:
+    """Whether a line is a food he had in his library already, not a new one
+    he put into it from this card (that one's picture is still to be chosen)."""
+    return bool(item.get("food_id")) and item.get("choice") != "library"
 
 
 def foods_here(messages: list[dict]) -> list[dict]:
@@ -124,8 +137,9 @@ def foods_here(messages: list[dict]) -> list[dict]:
     of, the newest card first. On a card that is still open: ``{"name",
     "card"}``, the number of its message; nothing is saved yet, so the photo
     can go straight onto it (``put_on``). In his log or library: ``{"name"}``
-    with the ``entry_id`` and its ``day``, or the ``food_id``; there a new
-    picture is a change, so he is asked first."""
+    with the ``entry_id`` and its ``day`` (and the ``food_id`` when it came
+    from his library: the photo is then for that entry), or only the
+    ``food_id``; there a new picture is a change, so he is asked first."""
     out = []
     for number in range(len(messages) - 1, -1, -1):
         message, state = messages[number], _state(messages[number])
@@ -133,14 +147,15 @@ def foods_here(messages: list[dict]) -> list[dict]:
         if proposal:
             whole = [proposal.get("together_name") or ""] if proposal.get("as_one") else []
             if state == "added":
-                names = whole or [i["name"] for i in proposal["items"]]
-                out += [{"name": name, "entry_id": entry, "day": proposal["day"]}
-                        for name, entry in zip(names, proposal.get("entry_ids") or [])]
+                lines = [{"name": whole[0]}] if whole else proposal["items"]
+                out += [{"name": i["name"], "entry_id": entry, "day": proposal["day"],
+                         **({"food_id": i["food_id"]} if _his_own(i) else {})}
+                        for i, entry in zip(lines, proposal.get("entry_ids") or [])]
             elif state == "open" and whole:
                 out.append({"name": whole[0], "card": number})
             elif state == "open":
-                out += [{"name": i["name"], "food_id": i["food_id"]} if i.get("food_id")
-                        else {"name": i["name"], "card": number} for i in proposal["items"]]
+                out += [{"name": i["name"], "food_id": i["food_id"]}
+                        if i.get("food_id") and not _his_own(i) else {"name": i["name"], "card": number} for i in proposal["items"]]
         elif new_food and state == "open":
             out.append({"name": new_food["name"], "card": number})
         elif new_food and state == "saved" and message.get("new_food_id"):
@@ -172,7 +187,7 @@ def put_on(message: dict, name: str, photo: dict) -> None:
         return
     for holder in ([proposal] if proposal.get("as_one") else
                    [i for i in proposal["items"]
-                    if i["name"] == name and not i.get("food_id")]):
+                    if i["name"] == name and i.get("choice") != "library"]):
         holder["photo"] = photo
         for key in ("web_photo", "web_box", "finding_photo", "no_photo"):
             holder.pop(key, None)

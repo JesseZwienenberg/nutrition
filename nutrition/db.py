@@ -362,6 +362,12 @@ def _atomic(method):
     return wrapper
 
 
+# The picture of a log entry (``e``) of a food (``f``): his own photo of it,
+# else the food's.
+_ENTRY_PHOTO = ("COALESCE(NULLIF(e.photo, ''), f.image_path) AS image_path, "
+                "f.image_path AS food_photo")
+
+
 class NutritionDB:
     def __init__(self, url: str | None = None) -> None:
         """Open the database at ``url`` (default: ``DATABASE_URL``, or the
@@ -696,6 +702,13 @@ class NutritionDB:
         ``_keep_photo``)."""
         self.db.execute("UPDATE foods SET image_path = ? WHERE id = ?",
                         (self._keep_photo(image_path), food_id))
+
+    def set_entry_photo(self, entry_id: int, image_path: str) -> None:
+        """His own photo for this one entry, shown instead of the food's
+        picture wherever the entry shows; "" gives it the food's again. The
+        food and its other entries stay as they are."""
+        self.db.execute("UPDATE log_entries SET photo = ? WHERE id = ?",
+                        (self._keep_photo(image_path), entry_id))
 
     def _refresh_meals_with(self, food_id: int) -> None:
         """Work out again the values of every meal made with this food (its
@@ -1569,7 +1582,7 @@ class NutritionDB:
         ``restore_entry``): its own row, and its per-instance ingredient and
         nutrient overrides. None if there is no such entry."""
         row = self.db.query_one(
-            "SELECT day, food_id, grams, planned, created_at, eaten_at FROM log_entries "
+            "SELECT day, food_id, grams, planned, created_at, eaten_at, photo FROM log_entries "
             "WHERE id = ?", (entry_id,))
         if row is None:
             return None
@@ -1585,10 +1598,10 @@ class NutritionDB:
         its overrides. It gets a new id."""
         e = snapshot["entry"]
         new_id = self.db.insert(
-            "INSERT INTO log_entries(day,food_id,grams,planned,created_at,eaten_at) "
-            "VALUES(?,?,?,?,?,?)",
+            "INSERT INTO log_entries(day,food_id,grams,planned,created_at,eaten_at,photo) "
+            "VALUES(?,?,?,?,?,?,?)",
             (e["day"], e["food_id"], e["grams"], int(e["planned"]), e["created_at"],
-             e.get("eaten_at")))
+             e.get("eaten_at"), e.get("photo") or ""))
         for c in snapshot["components"]:
             self.db.execute(
                 "INSERT INTO log_entry_components(entry_id, food_id, grams) "
@@ -1616,7 +1629,8 @@ class NutritionDB:
         """Duplicates an entry onto another day, carrying along any
         per-instance ingredient/nutrient overrides. The copy is logged with
         the food as it is now: an entry of an earlier version (see
-        ``_freeze_before``) is copied as the food itself."""
+        ``_freeze_before``) is copied as the food itself. His own photo of
+        the original (``set_entry_photo``) stays with that one."""
         row = self.db.query_one(
             "SELECT COALESCE(f.version_of, f.id) AS food_id, e.grams, e.planned "
             "FROM log_entries e JOIN foods f ON f.id = e.food_id WHERE e.id=?",
@@ -1656,15 +1670,20 @@ class NutritionDB:
 
     @_atomic
     def add_entries(self, day: str, items: list[tuple[int | dict, float]],
-                    planned: bool = False) -> list[int]:
+                    planned: bool = False,
+                    photos: dict[int, str] | None = None) -> list[int]:
         """Log several foods (``(food_id, grams)``) on one day, all or nothing,
         in this order. Instead of a food id an item may hold a dict: a food
         logged just this once, kept out of the library (see
-        ``add_custom_entry``)."""
-        return [self.add_custom_entry(day, food, grams, planned=planned)
-                if isinstance(food, dict) else
-                self.add_entry(day, food, grams, planned=planned)
-                for food, grams in items]
+        ``add_custom_entry``). ``photos``: his own photo for some of these
+        entries, by place in ``items`` (``set_entry_photo``)."""
+        ids = [self.add_custom_entry(day, food, grams, planned=planned)
+               if isinstance(food, dict) else
+               self.add_entry(day, food, grams, planned=planned)
+               for food, grams in items]
+        for place, photo in (photos or {}).items():
+            self.set_entry_photo(ids[place], photo)
+        return ids
 
     @_atomic
     def copy_entries_to_day(self, entry_ids: list[int], day: str,
@@ -1711,7 +1730,11 @@ class NutritionDB:
         same as every other totals/streak/pattern query — it isn't real
         intake yet. Pass include_planned=True (the Today page does, to
         render both groups) to get those too, each row carrying its
-        ``planned`` flag."""
+        ``planned`` flag.
+
+        ``image_path`` is what to show for the entry: his own photo of it
+        (``set_entry_photo``), else the food's picture, which is in
+        ``food_photo`` either way."""
         coalesced = ",".join(
             f"COALESCE(ct.{k}, nt.{k}, f.{k} * e.grams / 100.0) AS {k}"
             for k in NUTRIENT_KEYS)
@@ -1727,7 +1750,7 @@ class NutritionDB:
                            AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
                        f.brand, f.serving_grams, f.serving_label,
-                       f.image_path, p.name AS group_name, {coalesced}
+                       {_ENTRY_PHOTO}, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id
@@ -1749,7 +1772,7 @@ class NutritionDB:
                        COALESCE(f.version_of, f.id) AS base_id,
                        CASE WHEN ct.entry_id IS NOT NULL THEN 1 ELSE 0 END
                            AS customized,
-                       f.serving_grams, f.image_path,
+                       f.serving_grams, {_ENTRY_PHOTO},
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
                        p.name AS group_name, {values}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
@@ -1848,7 +1871,7 @@ class NutritionDB:
                            AS nutrients_customized,
                        COALESCE(NULLIF(nt.override_name, ''), f.name) AS name,
                        f.brand, f.serving_grams, f.serving_label,
-                       f.image_path, p.name AS group_name, {coalesced}
+                       {_ENTRY_PHOTO}, p.name AS group_name, {coalesced}
                 FROM log_entries e JOIN foods f ON f.id = e.food_id
                 LEFT JOIN products p ON p.id = f.group_id
                 LEFT JOIN comp_totals ct ON ct.entry_id = e.id

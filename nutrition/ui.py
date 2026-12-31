@@ -687,7 +687,9 @@ def nutrient_breakdown(rows: list[dict], nutrient_key: str,
             # An entry of a food's earlier version counts with the food.
             key = (r.get("base_id") or r["food_id"], label)
         entry = by_food.setdefault(key, {"name": label, "value": 0.0,
-                                         "image_path": r["image_path"]})
+                                         # the food's, not his photo of one entry
+                                         "image_path": r.get("food_photo",
+                                                             r["image_path"])})
         entry["value"] += val
     items = sorted(by_food.values(), key=lambda x: x["value"], reverse=True)
     if len(items) <= MAX_PIE_SLICES:

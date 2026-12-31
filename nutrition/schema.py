@@ -127,6 +127,8 @@ log_entries = sa.Table(
     # same add sent twice (an answer lost on the way) is logged once. NULL for
     # every entry made elsewhere.
     sa.Column("client_id", sa.Text),
+    # His own photo for this one entry (a photo name); "" = the food's picture.
+    sa.Column("photo", sa.Text, server_default=""),
     sa.Index("idx_log_day", "day"),
     sa.Index("idx_log_client", "client_id", unique=True),
 )

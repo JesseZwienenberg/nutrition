@@ -1050,6 +1050,16 @@ They don't have to come together:
 - **The label later.** You get a new card with the values from the label,
   and the photo of the product stays its picture.
 
+### A photo of something from your library
+
+Send a photo of your plate with "1061 gram kip stoofpotje" and the food from
+your library is logged with your photo, just this once: that line in your log
+shows it, and the food itself and every other time you ate it keep their usual
+picture. On the card a cross takes the photo off; in your log, tap the line
+and then **Usual photo**. A photo of one plate with several foods from your
+library goes to none of them. Send the photo after you tapped Add and the chat
+asks: **Just this once**, or **Always** (the food's own picture from then on).
+
 ### Reading a label from a photo
 
 In the food form, **Read a label** (under Nutrients) lets you take a photo of

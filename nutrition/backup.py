@@ -72,8 +72,10 @@ def _photo_count(conn) -> int:
 
 
 def _referenced_photos(conn) -> list[str]:
-    """The photo names foods point at (remote URLs are not photos we hold)."""
-    names = conn.execute(sa.select(schema.foods.c.image_path).distinct()).scalars()
+    """The photo names foods and log entries point at (remote URLs are not
+    photos we hold)."""
+    names = {n for column in (schema.foods.c.image_path, schema.log_entries.c.photo)
+             for n in conn.execute(sa.select(column).distinct()).scalars()}
     return sorted(n for n in names if n and not n.startswith(("http://", "https://")))
 
 
@@ -165,7 +167,7 @@ def _run(source, target, source_photos, target_photos, overwrite, keep_target, d
     out(f"Target: {target.engine.url.render_as_string(hide_password=True)}")
     out("")
     _table("Source rows:", source_counts, None, out)
-    out(f"  photos used by foods: {len(wanted_photos)}"
+    out(f"  photos in use: {len(wanted_photos)}"
         + (f" ({len(missing_photos)} not found locally)" if missing_photos else ""))
     out("")
 

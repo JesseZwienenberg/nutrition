@@ -1230,11 +1230,13 @@ def install(db: NutritionDB) -> None:
                 with ui.column().classes("w-full gap-0").style(
                         f"border-top:1px solid {theme.LINE};padding:6px 0"
                         if index else "padding:6px 0"):
-                    # A new food has a photo and says where its values come from:
+                    # A new food has a photo and says where its values come from,
+                    # and one from his library may have his photo, for this once:
                     # on a phone its amount then gets a line of its own, instead of
                     # squeezing those words into a strip.
                     with ui.row().classes("items-center w-full gap-2"
-                                          + ("" if new else " no-wrap")):
+                                          + ("" if new or item.get("photo")
+                                             else " no-wrap")):
                         shown = (_small(item["photo"]) if item.get("photo") else
                                  item["web_photo"]["thumb"] if item.get("web_photo")
                                  else _shop_photo(item))
@@ -1243,7 +1245,7 @@ def install(db: NutritionDB) -> None:
                                 "flex:0 0 auto").props(
                                 'aria-label="Finding a photo"').mark(
                                 f"ask-finding-photo-{index}")
-                        elif new and shown and not as_one:
+                        elif shown and not as_one:
                             with ui.element("div").style(
                                     "position:relative;flex:0 0 auto"):
                                 ui.image(shown).style(
@@ -1261,9 +1263,13 @@ def install(db: NutritionDB) -> None:
                                         f"background:{theme.PAPER}").mark(
                                         f"ask-no-photo-{index}")
                         with ui.column().classes("gap-0 grow").style(
-                                "min-width:0" + (";flex-basis:170px" if new else "")):
+                                "min-width:0" + (";flex-basis:170px" if new or item.get("photo")
+                                                 else "")):
                             ui.label(chat_actions.named(item)).classes("text-sm").style(
                                 "overflow-wrap:anywhere")
+                            if not new and item.get("photo") and not as_one:
+                                ui.label("With your photo, just this once").classes(
+                                    "text-xs ph-muted").mark(f"ask-own-photo-{index}")
                             if new and item.get("values_from"):
                                 ui.label("Not in your library · " + chat_actions.source_text(
                                     item)).classes("text-xs ph-muted").style(
@@ -1399,6 +1405,7 @@ def install(db: NutritionDB) -> None:
                                 else item["name"],
                                 kcal_per_100=saved_food.get("energy_kcal",
                                                             item["kcal_per_100"]))
+                    item.pop("photo", None)      # it went into the form: the food's now
                     draw()
                 group_id, title = _as_variation(db, item)
                 with panel, ui.dialog().props("persistent") as form:
@@ -1447,6 +1454,9 @@ def install(db: NutritionDB) -> None:
                 for item in items:
                     if item.get("choice") == "once" and not proposal.get("as_one"):
                         item["image_path"] = await _image_for(item)
+                    elif item.get("food_id") and item.get("photo") and (
+                            not proposal.get("as_one")):
+                        item["entry_photo"] = labels.as_upload(item["photo"])
                 if message.get("proposal_state") != "adding":
                     return
                 # what it comes instead of, as it was: for the Undo on the day
@@ -1743,7 +1753,9 @@ def install(db: NutritionDB) -> None:
 
     def picture_card(message: dict) -> None:
         """His photo for a food that is in his log or library already: it
-        becomes its picture only with his tap."""
+        becomes its picture only with his tap. A food he logged from his
+        library: the picture of that entry, or, with the other button, of the
+        food itself."""
         picture = message["picture"]
         state = message.get("picture_state", "open")      # open | saved | no
         photo = picture.get("photo")                 # not in a conversation kept
@@ -1759,16 +1771,23 @@ def install(db: NutritionDB) -> None:
                 ui.label(f'Your photo for {picture["name"]}').classes("text-sm").style(
                     "font-weight:600;overflow-wrap:anywhere")
 
-            def use_it() -> None:
+            from_library = bool(picture.get("entry_id") and picture.get("food_id"))
+
+            def use_it(this_entry: bool = from_library) -> None:
                 if message.get("picture_state", "open") != "open":
                     return
                 entry_id, food_id = picture.get("entry_id"), picture.get("food_id")
                 if entry_id:
-                    food_id = db.entries_by_id([entry_id]).get(entry_id, {}).get("food_id")
+                    logged = db.entries_by_id([entry_id]).get(entry_id, {}).get("food_id")
+                    food_id = logged and (food_id or logged)
                 if not food_id:
                     ui.notify(f'{picture["name"]} is no longer in your log.', type="warning")
                     return
-                db.set_food_photo(food_id, labels.as_upload(photo))
+                if this_entry:
+                    db.set_entry_photo(entry_id, labels.as_upload(photo))
+                else:
+                    db.set_food_photo(food_id, labels.as_upload(photo))
+                picture["just_once"] = this_entry
                 message["picture_state"] = "saved"
                 if picture.get("day"):
                     to_the_day(picture["day"], [entry_id])
@@ -1784,12 +1803,17 @@ def install(db: NutritionDB) -> None:
                         "margin-top:6px"):
                     ui.button("No", on_click=no).props(
                         "flat no-caps dense color=grey-7").mark("ask-picture-no")
-                    ui.button("Use this photo", icon="check", on_click=use_it,
-                              color=None).props("unelevated no-caps dense").style(
+                    if from_library:
+                        ui.button("Always", on_click=lambda: use_it(False)).props(
+                            "flat no-caps dense color=primary").mark("ask-picture-always")
+                    ui.button("Just this once" if from_library else "Use this photo",
+                              icon="check", on_click=lambda: use_it(), color=None).props("unelevated no-caps dense").style(
                         f"background:{theme.PRIMARY};color:{theme.ON_PRIMARY};border-radius:12px;"
                         "padding:2px 14px").mark("ask-picture-use")
             else:
-                ui.label("This is its picture now." if state == "saved"
+                ui.label("Its picture, just this once." if state == "saved"
+                         and picture.get("just_once") else
+                         "This is its picture now." if state == "saved"
                          else "Not used.").classes("text-xs").style(
                     f"color:{theme.GOOD if state == 'saved' else theme.MUTED};"
                     "margin-top:4px")

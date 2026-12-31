@@ -603,7 +603,7 @@ def render(db: NutritionDB) -> None:
                         key, name = ("food", r["base_id"]), variation_label(r)
                     entry = by_food.setdefault(
                         key, {"name": name, "value": 0.0,
-                             "image_path": r["image_path"]})
+                             "image_path": r["food_photo"]})
                     entry["value"] += v
                 items = list(by_food.values())
             # Per-day average, not a raw total over the whole selected range
